@@ -1,0 +1,830 @@
+// Universal-key gateway. Agents call http://127.0.0.1:<port>/v1 (OpenAI format)
+// or /anthropic (Anthropic format) with the universal key or a scoped ik- key.
+// The gateway walks the fallback chain and retries the next working key on any
+// failure, so a dead, rate-limited or out-of-credit key never ends a session.
+// It also meters tokens and spend, enforces caps and scoped-key limits, resolves
+// ik:* model aliases, serves the opt-in response cache and writes the audit trail.
+// Real provider keys never leave this process.
+import http from 'node:http';
+import fs from 'node:fs';
+import crypto from 'node:crypto';
+import { Readable, Transform } from 'node:stream';
+import { getProvider } from './providers.js';
+import { gatewayLogFile, profileId } from './paths.js';
+import { secretSafeUrl, allowedGatewayHost, allowedHostFor, isLoopbackAddress } from './net.js';
+import { usageFromJson, SseUsage, promptChars, estimateTokens, recordUsage, capStatus, spent } from './usage.js';
+import { estimateCost, isFree, priceFor } from './pricing.js';
+import { isAlias, resolveAlias, anthropicModelFor, ALIASES } from './routing.js';
+import { cacheable, cacheKey, cacheGet, cachePut } from './cache.js';
+import { appendAudit } from './audit.js';
+import { isRetired } from './lifecycle.js';
+import { isTokenKey } from '../renderer/token-kind.js';
+import { APPROVAL_HEADER, APPROVAL_MAX_AGE_MS, approvalMac, macMatches } from './approval-auth.js';
+
+const HOP_HEADERS = new Set(['content-encoding', 'content-length', 'transfer-encoding', 'connection', 'keep-alive']);
+const ANTHROPIC_BASE = 'https://api.anthropic.com';
+const MASTER = { agent: 'master', agentLabel: 'Universal key', scoped: null };
+const NETWORK = { agent: 'network', agentLabel: 'Network access key', scoped: null };
+const REQUEST_ERRORS = new Set([400, 404, 405, 422]);   // this provider can't take this request: try the next key, no cooldown
+
+// Bodies that mean "this key is out of tokens / credits / quota", whatever the status code
+// (OpenAI 429 insufficient_quota, Anthropic 400 "credit balance is too low", 403 billing errors,
+// OpenRouter 402, DeepSeek "Insufficient Balance", ...).
+const OUT_OF_CREDIT = /insufficient[_ ]quota|exceeded your current quota|quota (has been )?exceeded|out of (credits|tokens|quota)|credit balance (is )?too low|insufficient (credits?|balance|funds)|insufficient_balance|not enough credits|billing (hard )?limit|billing[_ ]not[_ ]active|payment required|requires (more )?credits|no credits|account (is )?(suspended|deactivated) for (non-?payment|billing)/i;
+
+/**
+ * Why an upstream request failed: 'no_credits' | 'rate_limited' | 'auth' | 'request' | 'server' (provider_down).
+ * Every kind fails over to the next key in the same request; the kind only decides the cooldown
+ * and the key's health state.
+ */
+export function classifyFailure(status, text = '') {
+  const body = String(text || '').slice(0, 4000);
+  if (status === 402 || ([400, 403, 429].includes(status) && OUT_OF_CREDIT.test(body))) return 'no_credits';
+  if (status === 429) return 'rate_limited';
+  if (status === 401 || status === 403) return 'auth';
+  if (REQUEST_ERRORS.has(status)) return 'request';
+  return 'server';
+}
+const LOW_ROOM = 0.05;                                   // under 5% of the rate limit left = "nearly out"
+
+/** "6m0s", "1.5s", "250ms", "30" (seconds) or an HTTP/ISO date -> milliseconds from now. */
+export function parseResetMs(v, nowMs = Date.now()) {
+  if (v == null || v === '') return null;
+  const str = String(v).trim();
+  if (/^\d+(\.\d+)?$/.test(str)) return Math.round(Number(str) * 1000);
+  if (/^(\d+(\.\d+)?(ms|h|m|s))+$/i.test(str)) {
+    let ms = 0;
+    for (const [, n, u] of str.matchAll(/(\d+(?:\.\d+)?)(ms|h|m|s)/gi)) ms += Number(n) * { ms: 1, s: 1000, m: 60_000, h: 3_600_000 }[u.toLowerCase()];
+    return Math.round(ms);
+  }
+  const t = Date.parse(str);
+  return Number.isNaN(t) ? null : Math.max(0, t - nowMs);
+}
+
+/** Request rate-limit headers (OpenAI/Groq/OpenRouter style, or Anthropic) -> { remaining, limit, resetAt, seenAt } | null. */
+export function readRateLimit(headers, nowMs = Date.now()) {
+  if (!headers?.get) return null;
+  const pick = (...names) => { for (const n of names) { const v = headers.get(n); if (v != null && v !== '') return v; } return null; };
+  const rem = pick('x-ratelimit-remaining-requests', 'anthropic-ratelimit-requests-remaining', 'x-ratelimit-remaining', 'ratelimit-remaining');
+  if (rem == null || Number.isNaN(Number(rem))) return null;
+  const lim = pick('x-ratelimit-limit-requests', 'anthropic-ratelimit-requests-limit', 'x-ratelimit-limit', 'ratelimit-limit');
+  const reset = parseResetMs(pick('x-ratelimit-reset-requests', 'anthropic-ratelimit-requests-reset', 'x-ratelimit-reset', 'ratelimit-reset'), nowMs);
+  return { remaining: Number(rem), limit: lim != null && !Number.isNaN(Number(lim)) ? Number(lim) : null, resetAt: reset == null ? null : nowMs + reset, seenAt: nowMs };
+}
+
+/** Does the first SSE event report an error (some providers answer 200 and then stream an error)? */
+export function sseStartsWithError(text = '') {
+  const ev = String(text).replace(/\r/g, '').split('\n\n').map(x => x.trim()).find(Boolean) || '';
+  if (/^event:\s*error\s*$/m.test(ev)) return true;
+  const data = ev.split('\n').filter(l => l.startsWith('data:')).map(l => l.slice(5).trim()).join('');
+  if (!data || data === '[DONE]') return false;
+  try { const j = JSON.parse(data); return !!(j && typeof j === 'object' && (j.error || j.type === 'error')); } catch { return false; }
+}
+
+function safeEqual(a, b) {
+  const x = Buffer.from(String(a)); const y = Buffer.from(String(b));
+  return x.length === y.length && crypto.timingSafeEqual(x, y);
+}
+
+function json(res, status, obj, extra = {}) {
+  res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...extra });
+  res.end(JSON.stringify(obj));
+}
+
+function readBody(req, limit = 32 * 1024 * 1024) {
+  return new Promise((resolve, reject) => {
+    const chunks = []; let size = 0;
+    req.on('data', c => {
+      size += c.length;
+      if (size > limit) { const e = new Error('Request body is larger than 32 MB'); e.status = 413; reject(e); req.pause(); }
+      else chunks.push(c);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks)));
+    req.on('error', reject);
+  });
+}
+
+export function readGatewayLog(limit = 100) {
+  try {
+    const lines = fs.readFileSync(gatewayLogFile(), 'utf8').trim().split('\n');
+    return lines.slice(-limit).map(l => JSON.parse(l)).reverse();
+  } catch { return []; }
+}
+
+/** Does a scoped key's model list allow this model? Entries may end in * as a prefix wildcard. */
+export function modelAllowed(models = [], model = '') {
+  if (!models.length) return true;
+  const m = String(model || '').toLowerCase();
+  return models.some(x => { const p = String(x).toLowerCase(); return p.endsWith('*') ? m.startsWith(p.slice(0, -1)) : m === p; });
+}
+
+// Upstream timeouts: a dead or hung provider must not stall failover. Until the provider sends response
+// headers (and, for streams, the first chunk) the wait is short; once bytes flow the long limit applies.
+export const FIRST_BYTE_MS = { stream: 15_000, plain: 60_000 };
+export const TOTAL_MS = 600_000;
+
+/** Approval-dialog limiter: one dialog at a time, a cap per window, and a cool-off after a denial. */
+export function createApprovalLimiter({ now = () => Date.now(), max = 10, windowMs = 10 * 60_000, deniedCooloffMs = 30_000 } = {}) {
+  let pending = false; let recent = []; const denied = new Map();
+  const keyOf = (info) => `${info.action}|${info.requester}|${info.keyName}`;
+  return {
+    /** null = may ask; otherwise the reason to refuse without showing a dialog */
+    check(info) {
+      const t = now();
+      if (pending) return 'another approval request is already waiting';
+      recent = recent.filter(x => t - x < windowMs);
+      if (recent.length >= max) return `too many approval requests (max ${max} per ${Math.round(windowMs / 60_000)} minutes)`;
+      const d = denied.get(keyOf(info));
+      if (d !== undefined && t - d < deniedCooloffMs) return 'denied a moment ago; wait before asking again';
+      return null;
+    },
+    start() { pending = true; recent.push(now()); },
+    finish(info, approved) { pending = false; if (!approved) denied.set(keyOf(info), now()); else denied.delete(keyOf(info)); }
+  };
+}
+
+export const APPROVAL_ACTIONS = ['read_secret', 'add_key', 'import_keys', 'set_chain', 'create_scoped_key', 'revoke_scoped_key', 'change_cache', 'set_rotation', 'scan_folders'];
+
+// Unique keys and the network access key are for asking models things, not for running the owner's provider account:
+// only these POSTs are forwarded for them. Everything else (files, fine-tuning, organisation, stored responses, deletes)
+// is for the universal key on this Mac.
+const SHARED_PATHS = { openai: /^\/(chat\/completions|completions|responses|embeddings)$/, anthropic: /^\/v1\/messages(\/count_tokens)?$/ };
+
+// What a shared (unique or network) key sees of the provider's response headers: nothing that names the owner's account.
+const SHARED_RESPONSE_HEADERS = /^(content-type|cache-control|retry-after|x-ratelimit-[\w-]+|anthropic-ratelimit-[\w-]+)$/;
+const sharedHeaders = (h = {}) => Object.fromEntries(Object.entries(h).filter(([k]) => SHARED_RESPONSE_HEADERS.test(k) || /^x-infinitykeys-(provider|attempts|cache)$/.test(k)));
+// An encoded "." or ".." segment (..%2fadmin): refused, in case a provider decodes it.
+const encodedDotSegment = (raw) => /%2f|%5c|%2e/i.test(raw) && /(^|\/|%2f|%5c)(\.|%2e){1,2}($|\/|%2f|%5c)/i.test(raw);
+
+/**
+ * The most a request could cost in USD: its size in, and the output limit it asked for. Infinity when it set no limit.
+ * Used to stop several requests sent at once from each passing a budget that only one of them fits.
+ */
+function worstCost(list, modelOf, parsed, bytes, subPath, overrides) {
+  const limits = [parsed?.max_completion_tokens, parsed?.max_tokens, parsed?.max_output_tokens].map(Number).filter(x => x > 0);
+  const copies = Math.max(1, Number(parsed?.n) || 1, Number(parsed?.best_of) || 1);
+  const out = /^\/embeddings/.test(subPath) ? 0 : limits.length ? Math.max(...limits) * copies : Infinity;
+  const inp = Math.ceil(bytes / 3);
+  return Math.max(0, ...list.map(c => {
+    const price = priceFor(c.key.provider, modelOf(c), overrides);
+    return price ? (inp * price.in + (price.out && out ? out * price.out : 0)) / 1e6 : Infinity;
+  }));
+}
+
+/** A provider's short error code, when it is plainly a code and nothing secret. Never its message. */
+function safeErrorCode(text, secrets = []) {
+  let e; try { e = JSON.parse(String(text || '')).error; } catch { return undefined; }
+  const c = e?.code || e?.type;
+  if (typeof c !== 'string' || !/^[a-z][a-z0-9_.]{0,59}$/i.test(c) || /^(sk|org|proj|key)[_-]/i.test(c) || secrets.some(s => s.includes(c))) return undefined;
+  return c;
+}
+
+export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now(), approver = null, approvalTimeoutMs = 60_000, ui = null, firstByteMs = FIRST_BYTE_MS, approvalLimiter = null }) {
+  const limiter = approvalLimiter || createApprovalLimiter({ now });
+  const cooldown = new Map();               // keyId -> until (ms)
+  // Per-source bad-auth cool-off (defense in depth, F-2). Keyed by remote address.
+  const authFailures = new Map();           // src -> { count, firstAt, cooldownUntil }
+  const AUTH_FAIL_THRESHOLD = 10;
+  const AUTH_FAIL_WINDOW_MS = 60_000;
+  const AUTH_COOLDOWN_MS = 60_000;
+  const stats = { started: new Date().toISOString(), requests: 0, served: 0, failovers: 0, failed: 0, cacheHits: 0, blocked: 0 };
+  const listeners = new Set();
+  const warned = new Set();                 // "scope|period-id|state" already announced
+  const touched = new Map();                // scoped key id -> last lastUsedAt write
+  const pending = new Map();                // budgeted unique key id -> Set of { cost } for requests still running
+  const lastHoneyAlert = new Map();         // honey token id -> last alert time (throttled)
+  const rate = new Map();                   // keyId -> last rate-limit headers seen
+  let servers = [];                         // [{ host, server }]; 127.0.0.1 first
+  let server = null;                        // the loopback server
+
+  function log(event) {
+    const e = { at: new Date().toISOString(), ...event };
+    try {
+      fs.appendFileSync(gatewayLogFile(), JSON.stringify(e) + '\n', { mode: 0o600 });
+      const st = fs.statSync(gatewayLogFile());
+      if (st.size > 2_000_000) {             // keep the log small
+        const keep = fs.readFileSync(gatewayLogFile(), 'utf8').split('\n').slice(-2000).join('\n');
+        fs.writeFileSync(gatewayLogFile(), keep, { mode: 0o600 });
+      }
+    } catch {}
+    for (const fn of listeners) { try { fn(e); } catch {} }
+  }
+
+  function presentedToken(req) {
+    const bearer = (req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim();
+    return bearer || String(req.headers['x-api-key'] || '').trim();
+  }
+
+  /** master | scoped principal | { error } */
+  function authenticate(req, data, remote = false) {
+    const token = presentedToken(req);
+    if (!token) return { error: 'missing' };
+    if (safeEqual(token, data.settings.universalKey)) return remote ? { error: 'local_only' } : MASTER;
+    const nw = data.settings.network || {};
+    if (nw.enabled && nw.accessKey && safeEqual(token, nw.accessKey)) return NETWORK;
+    const sk = vault.matchScopedToken(token, data);
+    if (!sk) {
+      // Honey tokens are checked only after real keys fail to match: a canary is never a valid key.
+      const honey = vault.matchHoneyToken ? vault.matchHoneyToken(token, data) : null;
+      if (honey) return { honey };
+      return { error: 'bad' };
+    }
+    if (sk.revokedAt) return { error: 'revoked', label: sk.label };
+    if (sk.expiresAt && Date.parse(sk.expiresAt) <= now()) return { error: 'expired', label: sk.label };
+    return { agent: sk.id, agentLabel: sk.label, scoped: sk };
+  }
+
+  /** Fraction of the rate limit left, from fresh headers only (null = unknown or stale). */
+  function room(keyId, t) {
+    const r = rate.get(keyId);
+    if (!r) return null;
+    if (r.resetAt ? r.resetAt <= t : t - r.seenAt > 60_000) return null;
+    if (r.remaining <= 0) return 0;
+    return r.limit ? r.remaining / r.limit : null;
+  }
+
+  /** Healthy keys with room, then nearly rate-limited ones, then cooling down, then marked invalid (last resort). */
+  function order(list, settings = {}) {
+    const t = now();
+    const bad = list.filter(c => c.key.status?.state === 'invalid');
+    const ok = list.filter(c => c.key.status?.state !== 'invalid');
+    const cooling = ok.filter(c => cooldown.get(c.key.id) > t);
+    const ready = ok.filter(c => !(cooldown.get(c.key.id) > t));
+    const low = (c) => { const f = room(c.key.id, t); return f != null && f < LOW_ROOM; };
+    let roomy = ready.filter(c => !low(c));
+    if (settings.gateway?.spreadLoad) {
+      const f = (c) => room(c.key.id, t) ?? 1;
+      roomy = roomy.map((c, i) => ({ c, i })).sort((a, b) => f(b.c) - f(a.c) || a.i - b.i).map(x => x.c);
+    }
+    return [...roomy, ...ready.filter(low), ...cooling, ...bad];
+  }
+
+  function candidates(data, route) {
+    // Retired keys (superseded / revoked in the register) are never sent upstream. Neither is a token stored as an API key.
+    const sendable = (k) => !isRetired(k) && !isTokenKey(k);
+    const byId = new Map(data.keys.filter(sendable).map(k => [k.id, k]));
+    if (route === 'anthropic') {
+      const inChain = data.chain.map(c => byId.get(c.keyId)).filter(k => k && getProvider(k.provider)?.anthropic);
+      const rest = data.keys.filter(k => sendable(k) && getProvider(k.provider)?.anthropic && !inChain.includes(k));
+      return [...inChain, ...rest].map(k => ({ key: k, model: '' }));
+    }
+    return data.chain.map(c => ({ key: byId.get(c.keyId), model: c.model })).filter(c => c.key);
+  }
+
+  function upstreamFor(route, cand, subPath, clientHeaders) {
+    const k = cand.key;
+    const provider = getProvider(k.provider) || {};
+    const headers = { 'Content-Type': clientHeaders['content-type'] || 'application/json', Accept: clientHeaders.accept || '*/*' };
+    if (route === 'anthropic') {
+      headers['x-api-key'] = k.secret;
+      headers['anthropic-version'] = clientHeaders['anthropic-version'] || '2023-06-01';
+      if (clientHeaders['anthropic-beta']) headers['anthropic-beta'] = clientHeaders['anthropic-beta'];
+      const url = `${(k.baseUrl || ANTHROPIC_BASE).replace(/\/$/, '')}${subPath}`;
+      return secretSafeUrl(url).ok ? { url, headers } : null;
+    }
+    const base = (k.baseUrl || provider.openaiBaseUrl || '').replace(/\/$/, '');
+    if (!base) return null;
+    headers.Authorization = `Bearer ${k.secret}`;
+    if (k.provider === 'openrouter') { headers['HTTP-Referer'] = 'http://localhost'; headers['X-Title'] = 'InfinityKeys'; }
+    const url = `${base}${subPath}`;
+    return secretSafeUrl(url).ok ? { url, headers } : null;
+  }
+
+  function penalize(cand, status, retryAfter, text = '') {
+    const t = now();
+    const kind = status ? classifyFailure(status, text) : 'server';
+    if (kind === 'no_credits') {
+      const secs = Number(retryAfter) > 0 ? Math.min(Number(retryAfter), 3600) : 600;
+      cooldown.set(cand.key.id, t + secs * 1000);
+      vault.setStatus(cand.key.id, { state: 'no_credits', checkedAt: new Date().toISOString(), httpStatus: status, message: 'Out of credits or quota (seen by gateway)' });
+      return;
+    }
+    if (kind === 'request') return;   // the request doesn't fit this provider; the key itself is fine
+    if (kind === 'auth') {
+      vault.setStatus(cand.key.id, { state: 'invalid', checkedAt: new Date().toISOString(), httpStatus: status, message: 'Rejected during a gateway request' });
+    } else if (status === 429) {
+      const secs = Number(retryAfter) > 0 ? Math.min(Number(retryAfter), 3600) : 60;
+      cooldown.set(cand.key.id, t + secs * 1000);
+      vault.setStatus(cand.key.id, { state: 'rate_limited', checkedAt: new Date().toISOString(), httpStatus: status, message: 'Rate-limited (seen by gateway)' });
+    } else {
+      const secs = Number(retryAfter) > 0 ? Math.min(Number(retryAfter), 3600) : 15;
+      cooldown.set(cand.key.id, t + secs * 1000);
+      vault.setStatus(cand.key.id, { state: 'provider_down', checkedAt: new Date().toISOString(), httpStatus: status || null, message: status ? `Provider error ${status}` : 'Provider unreachable (seen by gateway)' });
+    }
+  }
+
+  /** Announce cap / budget thresholds once per period and state. */
+  function announce(settings, principal, keyId) {
+    try {
+      const cs = capStatus(settings.caps);
+      const day = new Date(now()).toLocaleDateString('en-CA');
+      const consider = (scope, label, st) => {
+        if (!st || st.state === 'ok' || !st.trigger) return;
+        const pid = st.trigger.period === 'daily' ? day : day.slice(0, 7);
+        const tag = `${scope}|${st.trigger.period}|${pid}|${st.state}`;
+        if (warned.has(tag)) return;
+        warned.add(tag);
+        log({ type: st.state === 'over' ? 'cap_reached' : 'cap_warning', scope, label, period: st.trigger.period,
+          spent: Number(st.trigger.spent.toFixed(4)), cap: st.trigger.cap, action: cs.action });
+      };
+      consider('global', 'All keys', cs.global);
+      if (keyId && cs.keys[keyId]) consider(`key:${keyId}`, vault.read().keys.find(k => k.id === keyId)?.name || keyId, cs.keys[keyId]);
+      const sk = principal.scoped;
+      if (sk?.budgetUsd > 0) {
+        const s = spent({ agent: sk.id }, sk.budgetPeriod === 'total' ? 'all' : sk.budgetPeriod === 'daily' ? 'today' : 'month');
+        const pct = (settings.caps?.warnAtPct ?? 80) / 100;
+        const state = s >= sk.budgetUsd ? 'over' : s >= sk.budgetUsd * pct ? 'warn' : 'ok';
+        const tag = `agent:${sk.id}|${sk.budgetPeriod}|${sk.budgetPeriod === 'daily' ? day : sk.budgetPeriod === 'monthly' ? day.slice(0, 7) : 'all'}|${state}`;
+        if (state !== 'ok' && !warned.has(tag)) {
+          warned.add(tag);
+          log({ type: state === 'over' ? 'budget_reached' : 'budget_warning', scope: `agent:${sk.id}`, label: sk.label, period: sk.budgetPeriod, spent: Number(s.toFixed(4)), cap: sk.budgetUsd });
+        }
+      }
+    } catch {}
+  }
+
+  function meter({ principal, cand, route, subPath, status, ok, usage, model, cached = false, attempts = [], latencyMs, settings }) {
+    const tokensIn = usage?.tokensIn || 0; const tokensOut = usage?.tokensOut || 0;
+    const cost = cached ? 0 : (ok && cand ? estimateCost({ provider: cand.key.provider, model, tokensIn, tokensOut }, settings.pricingOverrides) : 0);
+    const entry = { keyId: cand?.key.id || null, keyName: cand?.key.name || null, provider: cand?.key.provider || null, model: model || null,
+      agent: principal.agent, tokensIn, tokensOut, cost: cost == null ? null : cost, ok, cached };
+    try { recordUsage(entry); } catch {}
+    appendAudit({ event: 'request', agent: principal.agent, agentLabel: principal.agentLabel, keyId: entry.keyId, keyName: entry.keyName,
+      provider: entry.provider, model: entry.model, route, path: subPath.split('?')[0], status, ok, tokensIn, tokensOut,
+      cost: entry.cost == null ? null : Number(entry.cost.toFixed(6)), priced: entry.cost != null, estimated: !!usage?.estimated, cached,
+      latencyMs, attempts: attempts.map(a => ({ key: a.key, provider: a.provider, status: a.status ?? a.error })) });
+    if (principal.scoped) {
+      const last = touched.get(principal.scoped.id) || 0;
+      if (now() - last > 60_000) { touched.set(principal.scoped.id, now()); vault.touchScopedKey(principal.scoped.id); }
+    }
+    if (ok && !cached) announce(settings, principal, entry.keyId);
+  }
+
+  async function forward(req, res, route, subPath, principal, data) {
+    stats.requests++;
+    const t0 = now();
+    const settings = data.settings;
+    const sk = principal.scoped;
+    const deny = (status, type, message, extra = {}) => {
+      stats.blocked++;
+      appendAudit({ event: 'blocked', agent: principal.agent, agentLabel: principal.agentLabel, route, path: subPath.split('?')[0], status, ok: false, reason: type });
+      log({ type, route, path: subPath, agent: principal.agentLabel, ...extra });
+      return json(res, status, { error: { type, message } });
+    };
+
+    const raw = req.method === 'GET' ? null : await readBody(req);
+    let parsed = null;
+    if (raw && raw.length) { try { parsed = JSON.parse(raw.toString('utf8')); } catch {} }
+    // Shared (unique or network) keys: listed endpoints only, a JSON object body only, so what is checked is what is sent.
+    const shared = principal !== MASTER;
+    if (shared) {
+      if (req.method !== 'POST' || !SHARED_PATHS[route].test(subPath.split('?')[0])) {
+        return deny(403, 'infinitykeys_endpoint', 'This key may only send chat, completion, response, embedding and message requests. Use the universal key on the Mac for anything else.');
+      }
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || (parsed.model != null && typeof parsed.model !== 'string')) {
+        return deny(400, 'infinitykeys_body', 'Send the request as a plain JSON object (UTF-8, no byte-order mark) with the model as text.');
+      }
+    }
+    const requested = parsed?.model || '';
+    const alias = isAlias(requested) ? requested.toLowerCase() : null;
+    if (alias && !ALIASES.includes(alias)) return json(res, 400, { error: { type: 'infinitykeys_alias', message: `Unknown alias ${requested}. Use ${ALIASES.join(', ')}.` } });
+
+    // Scoped-key limits
+    if (sk) {
+      if (sk.budgetUsd > 0) {
+        const s = spent({ agent: sk.id }, sk.budgetPeriod === 'total' ? 'all' : sk.budgetPeriod === 'daily' ? 'today' : 'month');
+        if (s >= sk.budgetUsd) return deny(429, 'infinitykeys_budget', `Unique key "${sk.label}" has used its ${sk.budgetPeriod} budget ($${sk.budgetUsd}).`);
+      }
+      if (requested && requested !== 'auto' && !alias && !modelAllowed(sk.models, requested)) {
+        return deny(403, 'infinitykeys_scope', `Unique key "${sk.label}" may not use model ${requested}.`);
+      }
+    }
+
+    // Spend caps
+    const caps = capStatus(settings.caps);
+    let freeOnly = false;
+    if (caps.global.state === 'over') {
+      if (caps.action === 'block') return deny(429, 'infinitykeys_cap', `Usage cap reached ($${caps.global.trigger.cap} ${caps.global.trigger.period}). Raise it in InfinityKeys → Usage.`);
+      freeOnly = true;
+    }
+
+    // Candidates
+    let anthropicModel = null;
+    let list;
+    if (route === 'openai' && alias) list = resolveAlias(alias, data, settings.pricingOverrides);
+    else {
+      list = candidates(data, route);
+      if (route === 'anthropic' && alias) {
+        anthropicModel = anthropicModelFor(alias, settings);
+        if (!anthropicModel) return json(res, 400, { error: { type: 'infinitykeys_alias', message: `${requested} has no Anthropic model. Set one in InfinityKeys → Universal Key → Smart routing.` } });
+      }
+    }
+    const effModel = (c) => (route === 'anthropic' ? (anthropicModel || requested)
+      : alias ? c.model : (c.model || (requested && requested !== 'auto' ? requested : '') || getProvider(c.key.provider)?.defaultModel || ''));
+    const before = list.length;
+    // A shared key only reaches keys the owner put in the fallback chain, or of a provider that unique key is limited to.
+    // Smart-routing aliases and /anthropic would otherwise use any saved key.
+    if (shared) {
+      const chained = new Set(data.chain.map(c => c.keyId));
+      list = list.filter(c => chained.has(c.key.id) || sk?.providers?.includes(c.key.provider));
+    }
+    if (sk?.providers?.length) list = list.filter(c => sk.providers.includes(c.key.provider));
+    if (sk?.models?.length) list = list.filter(c => modelAllowed(sk.models, effModel(c)));
+    list = list.filter(c => caps.keys[c.key.id]?.state !== 'over');
+    // A budget can only be enforced when the price is known.
+    if (sk?.budgetUsd > 0 && list.length) {
+      list = list.filter(c => priceFor(c.key.provider, effModel(c), settings.pricingOverrides));
+      if (!list.length) return deny(403, 'infinitykeys_budget_unpriced', `No price is known for this model, so unique key "${sk.label}" (which has a budget) can't use it. Pick a priced model, or add its price in InfinityKeys → Usage.`);
+    }
+    if (freeOnly) list = list.filter(c => isFree(c.key.provider, effModel(c), settings.pricingOverrides));
+    list = order(list, settings);
+
+    if (!list.length) {
+      stats.failed++;
+      if (freeOnly) return deny(429, 'infinitykeys_cap', 'Usage cap reached and no free-tier key is available. Add a free provider or raise the cap.');
+      if (before) return deny(403, 'infinitykeys_scope', 'No key is allowed for this request (key limits or per-key usage caps).');
+      log({ type: 'no_candidates', route, path: subPath });
+      return json(res, 503, { error: { type: 'infinitykeys_no_keys', message: route === 'anthropic'
+        ? 'InfinityKeys has no Anthropic keys stored.' : alias ? `No keys match ${alias}. Add keys or edit the alias in InfinityKeys.` : 'InfinityKeys fallback chain is empty. Add keys to the chain in the app.' } });
+    }
+
+    // Response cache (opt-in)
+    const cacheCfg = settings.cache || {};
+    const useCache = !!cacheCfg.enabled && cacheable({ method: req.method, headers: req.headers, body: parsed });
+    const ck = useCache ? cacheKey({ scope: principal.agent, route, path: subPath, body: parsed }) : null;
+    if (useCache) {
+      const hit = cacheGet(ck, Number(cacheCfg.ttlSeconds) || 3600, now());
+      if (hit) {
+        stats.cacheHits++; stats.served++;
+        res.writeHead(hit.status, { ...(shared ? sharedHeaders(hit.headers) : hit.headers), 'x-infinitykeys-cache': 'hit' });
+        res.end(hit.body);
+        const cand = list.find(c => c.key.id === hit.meta?.keyId) || null;
+        meter({ principal, cand, route, subPath, status: hit.status, ok: true, usage: hit.meta?.usage, model: hit.meta?.model, cached: true, latencyMs: now() - t0, settings });
+        log({ type: 'cache_hit', route, path: subPath, key: hit.meta?.keyName, provider: hit.meta?.provider });
+        return;
+      }
+    }
+
+    // Budget under load: while other requests of this key are running, a new one must fit beside their worst cases.
+    // (Spend is only recorded when a request finishes.) A request with no output limit therefore runs on its own.
+    if (sk?.budgetUsd > 0) {
+      if (res.destroyed) return;
+      const open = pending.get(sk.id) || new Set();
+      const slot = { cost: worstCost(list, effModel, parsed, raw?.length || 0, subPath, settings.pricingOverrides) };
+      if (open.size) {
+        const used = spent({ agent: sk.id }, sk.budgetPeriod === 'total' ? 'all' : sk.budgetPeriod === 'daily' ? 'today' : 'month');
+        if (!(used + [...open].reduce((n, s) => n + s.cost, 0) + slot.cost <= sk.budgetUsd)) {
+          res.setHeader('Retry-After', '1');
+          return deny(429, 'infinitykeys_budget_busy', `Unique key "${sk.label}" has other requests running that could use up its budget. Retry when they finish, or set max_tokens to run requests side by side.`);
+        }
+      }
+      open.add(slot); pending.set(sk.id, open);
+      res.once('close', () => { open.delete(slot); if (!open.size) pending.delete(sk.id); });
+    }
+
+    const abort = new AbortController();
+    res.on('close', () => { if (!res.writableFinished) abort.abort(); });
+    const attempts = [];
+    let last = null;
+
+    for (const cand of list) {
+      const up = upstreamFor(route, cand, subPath, req.headers);
+      if (up && shared) up.headers['Content-Type'] = 'application/json';
+      if (!up) { attempts.push({ key: cand.key.name, provider: cand.key.provider, error: 'no usable base URL (missing, or plain http to a public host)' }); continue; }
+      let body = shared ? Buffer.from(JSON.stringify(parsed)) : raw;   // re-serialised: no duplicate-key tricks past the checks
+      const model = effModel(cand);
+      if (parsed && route === 'openai' && (alias || cand.model || !parsed.model || parsed.model === 'auto')) {
+        if (model) body = Buffer.from(JSON.stringify({ ...parsed, model }));
+      } else if (parsed && route === 'anthropic' && anthropicModel) {
+        body = Buffer.from(JSON.stringify({ ...parsed, model: anthropicModel }));
+      }
+      // Short wait for the first byte, long wait after that (see FIRST_BYTE_MS).
+      const firstByte = new AbortController();
+      const fbTimer = setTimeout(() => firstByte.abort(new DOMException('first byte timeout', 'TimeoutError')), parsed?.stream ? firstByteMs.stream : firstByteMs.plain);
+      fbTimer.unref?.();
+      try {
+        const upRes = await fetchImpl(up.url, { method: req.method, headers: up.headers, body: body && body.length ? body : undefined,
+          redirect: 'error',   // never replay a prompt to wherever a 3xx points
+          signal: AbortSignal.any([abort.signal, firstByte.signal, AbortSignal.timeout(TOTAL_MS)]) });
+        const isSseResp = upRes.ok && /text\/event-stream/i.test(upRes.headers.get('content-type') || '');
+        if (!isSseResp) clearTimeout(fbTimer);   // headers arrived; streams also wait for their first chunk below
+        const rl = readRateLimit(upRes.headers, now());
+        if (rl) rate.set(cand.key.id, rl);
+        const isSse = upRes.ok && /text\/event-stream/i.test(upRes.headers.get('content-type') || '');
+        let reader = null; let first = null;
+        if (isSse && upRes.body) {
+          // Nothing has been sent to the client yet, so a stream that dies (or opens with an error
+          // event) before its first byte can still fall over to the next key.
+          reader = upRes.body.getReader();
+          try { first = await reader.read(); clearTimeout(fbTimer); } catch (e) {
+            clearTimeout(fbTimer);
+            if (abort.signal.aborted) return;
+            penalize(cand, 0);
+            attempts.push({ key: cand.key.name, provider: cand.key.provider, error: `stream failed before the first byte (${e.cause?.code || e.message})` });
+            last = { status: 502, text: JSON.stringify({ error: { type: 'infinitykeys_stream', message: 'The provider stream failed before sending anything.' } }), type: 'application/json', cand };
+            continue;
+          }
+          const firstText = first.value ? Buffer.from(first.value).toString('utf8') : '';
+          if (!first.done && sseStartsWithError(firstText)) {
+            reader.cancel().catch(() => {});
+            penalize(cand, 503);
+            attempts.push({ key: cand.key.name, provider: cand.key.provider, error: 'stream opened with an error event' });
+            last = { status: 502, text: JSON.stringify({ error: { type: 'infinitykeys_stream', message: `The provider stream opened with an error: ${firstText.slice(0, 300)}` } }), type: 'application/json', cand };
+            continue;
+          }
+        }
+        if (upRes.ok) {
+          const headers = {};
+          upRes.headers.forEach((v, k) => { if (!HOP_HEADERS.has(k) && (!shared || SHARED_RESPONSE_HEADERS.test(k))) headers[k] = v; });
+          if (!shared) headers['x-infinitykeys-key'] = cand.key.name;
+          headers['x-infinitykeys-provider'] = cand.key.provider;
+          headers['x-infinitykeys-attempts'] = String(attempts.length + 1);
+          if (useCache) headers['x-infinitykeys-cache'] = 'miss';
+          stats.served++;
+          if (attempts.length) stats.failovers++;
+          cooldown.delete(cand.key.id);
+          if (['invalid', 'no_credits', 'error'].includes(cand.key.status?.state)) {
+            vault.setStatus(cand.key.id, { state: 'valid', checkedAt: new Date().toISOString(), httpStatus: upRes.status, message: 'Worked during a gateway request' });
+          }
+          log({ type: attempts.length ? 'failover_served' : 'served', route, path: subPath, key: cand.key.name, provider: cand.key.provider, attempts,
+            ...(principal.scoped ? { agent: principal.agentLabel } : {}) });
+          const done = (usage) => meter({ principal, cand, route, subPath, status: upRes.status, ok: true, usage,
+            model: usage?.model || model, attempts, latencyMs: now() - t0, settings });
+          if (reader) {
+            const sse = new SseUsage();
+            const pc = promptChars(parsed);
+            const tap = new Transform({
+              transform(chunk, _enc, cb) { try { sse.feed(chunk); } catch {} cb(null, chunk); },
+              flush(cb) { try { done(sse.result(pc)); } catch {} cb(); }
+            });
+            res.writeHead(upRes.status, headers);
+            async function* rest() {
+              if (first.value) yield Buffer.from(first.value);
+              if (first.done) return;
+              for (;;) { const r = await reader.read(); if (r.done) return; yield Buffer.from(r.value); }
+            }
+            res.on('close', () => { if (!res.writableFinished) reader.cancel().catch(() => {}); });
+            Readable.from(rest()).on('error', () => res.destroy()).pipe(tap).pipe(res);
+          } else {
+            const buf = upRes.body ? Buffer.from(await upRes.arrayBuffer()) : Buffer.alloc(0);
+            let usage = null;
+            try { usage = usageFromJson(JSON.parse(buf.toString('utf8'))); } catch {}
+            if (!usage && parsed) usage = { tokensIn: estimateTokens(promptChars(parsed)), tokensOut: estimateTokens(buf.length), model, estimated: true };
+            res.writeHead(upRes.status, headers);
+            res.end(buf);
+            if (useCache && upRes.status === 200) {
+              try { cachePut(ck, { status: upRes.status, headers: { ...headers, 'x-infinitykeys-cache': undefined }, body: buf,
+                meta: { keyId: cand.key.id, keyName: cand.key.name, provider: cand.key.provider, model: usage?.model || model, usage } }, cacheCfg.maxMb, now()); } catch {}
+            }
+            done(usage);
+          }
+          return;
+        }
+        const text = await upRes.text().catch(() => '');
+        penalize(cand, upRes.status, upRes.headers.get('retry-after'), text);
+        attempts.push({ key: cand.key.name, provider: cand.key.provider, status: upRes.status, ...(classifyFailure(upRes.status, text) === 'no_credits' ? { reason: 'out_of_credits' } : {}) });
+        last = { status: upRes.status, text, type: upRes.headers.get('content-type') || 'application/json', cand };
+      } catch (e) {
+        clearTimeout(fbTimer);
+        if (abort.signal.aborted) return;   // client went away
+        penalize(cand, 0);
+        const timedOut = e.name === 'TimeoutError' || firstByte.signal.aborted;
+        attempts.push({ key: cand.key.name, provider: cand.key.provider, error: timedOut ? 'timeout' : /redirect/i.test(String(e.cause?.message || e.message)) ? 'redirect refused' : (e.cause?.code || e.message) });
+      }
+    }
+    stats.failed++;
+    log({ type: 'all_failed', route, path: subPath, attempts });
+    meter({ principal, cand: last?.cand || null, route, subPath, status: last?.status || 502, ok: false, usage: null, model: null, attempts, latencyMs: now() - t0, settings });
+    const hdr = { 'x-infinitykeys-attempts': String(attempts.length) };
+    // A shared key never sees the provider's words or the owner's key names: errors can echo key fragments, account ids or headers.
+    if (shared) {
+      const status = last?.status || 502;
+      return json(res, status, { error: { type: 'infinitykeys_upstream', code: safeErrorCode(last?.text, list.map(c => c.key.secret)), message: `The provider could not complete the request (HTTP ${status}).` } }, hdr);
+    }
+    if (route === 'openai' && /^\/responses(\/|\?|$)/.test(subPath) && last && [404, 405, 501].includes(last.status)) {
+      return json(res, last.status, { error: { type: 'infinitykeys_unsupported', message: 'None of the keys in the fallback chain serve the OpenAI Responses API (/v1/responses). Point the agent at Chat Completions (/v1/chat/completions) instead, e.g. wire_api = "chat" in Codex.', attempts } }, hdr);
+    }
+    if (last) {
+      // The owner sees the provider's words, but never a stored key echoed back in them.
+      const text = list.reduce((t, c) => (c.key.secret ? t.split(c.key.secret).join('[redacted]') : t), String(last.text));
+      res.writeHead(last.status, { 'Content-Type': last.type, ...hdr }); return res.end(text);
+    }
+    json(res, 502, { error: { type: 'infinitykeys_all_failed', message: 'Every key in the fallback chain failed.', attempts } }, hdr);
+  }
+
+  const usedNonces = new Map();             // nonce -> when it can be forgotten
+  async function approval(req, res, src = 'unknown', rawText = null) {
+    let body = {};
+    try { body = JSON.parse((rawText ?? (await readBody(req, 64 * 1024)).toString('utf8')) || '{}'); } catch {}
+    const info = { action: APPROVAL_ACTIONS.includes(body.action) ? body.action : 'read_secret',
+      keyId: String(body.keyId || ''), keyName: String(body.keyName || '').slice(0, 100), provider: String(body.provider || '').slice(0, 60),
+      requester: String(body.requester || 'an MCP agent').slice(0, 100), summary: String(body.summary || '').slice(0, 300) };
+    const rec = (ok, reason) => appendAudit({ event: 'approval', agentLabel: String(info.requester).slice(0, 60), ok, action: info.action, reason, keyId: info.keyId || undefined, source: src });
+    if (!approver) { rec(false, 'no approver running'); return json(res, 503, { approved: false, reason: 'No approver is running. Open the InfinityKeys app to approve secret requests.' }); }
+    const refused = limiter.check(info);
+    if (refused) { rec(false, refused); return json(res, 429, { approved: false, reason: refused }); }
+    limiter.start();
+    let timer;
+    const timeout = new Promise(r => { timer = setTimeout(() => r({ approved: false, reason: 'timed out' }), approvalTimeoutMs); });
+    const decision = await Promise.race([Promise.resolve(approver(info)).then(v => (typeof v === 'object' ? v : { approved: !!v })).catch(() => ({ approved: false, reason: 'error' })), timeout]);
+    clearTimeout(timer);
+    limiter.finish(info, !!decision.approved);
+    rec(!!decision.approved, decision.reason || (decision.approved ? 'approved' : 'denied'));
+    const nonce = typeof body.nonce === 'string' ? body.nonce : '';
+    json(res, 200, { approved: !!decision.approved, reason: decision.reason || (decision.approved ? 'approved' : 'denied'),
+      ...(nonce ? { mac: approvalMac('answer', nonce, !!decision.approved, info.action, info.keyId) } : {}) });
+  }
+
+  /** The MCP server's approval request, proven with a MAC instead of the universal key. */
+  async function signedApproval(req, res, src) {
+    const text = (await readBody(req, 64 * 1024)).toString('utf8');
+    let body = null; try { body = JSON.parse(text); } catch {}
+    const t = now();
+    for (const [n, until] of usedNonces) if (until <= t) usedNonces.delete(n);
+    const fresh = body && typeof body.nonce === 'string' && body.nonce.length >= 16 && Math.abs(t - Number(body.at)) < APPROVAL_MAX_AGE_MS && !usedNonces.has(body.nonce);
+    if (!fresh || !macMatches(req.headers[APPROVAL_HEADER], 'request', text)) {
+      return rejectEarly(req, res, '/infinitykeys/approval', 401, 'infinitykeys_auth', 'This approval request could not be verified.');
+    }
+    usedNonces.set(body.nonce, t + 2 * APPROVAL_MAX_AGE_MS);
+    return approval(req, res, src, text);
+  }
+
+  const networkHosts = () => servers.filter(s => s.host !== '127.0.0.1').map(s => s.host);
+
+  // Pre-auth refusals (wrong Host header, browser Origin) count as blocked and are audited, throttled to one
+  // audit line per source and reason every 10 s so a flood can't push real history out of the audit file.
+  const earlyAuditAt = new Map();
+  function rejectEarly(req, res, p, status, type, message) {
+    stats.blocked++;
+    const src = req.socket?.remoteAddress || 'unknown', k = `${src}|${type}`, t = now();
+    if (t - (earlyAuditAt.get(k) || 0) > 10_000) {
+      if (earlyAuditAt.size > 500) earlyAuditAt.clear();
+      earlyAuditAt.set(k, t);
+      appendAudit({ event: 'blocked', agentLabel: 'unauthenticated', ok: false, status, reason: type.replace(/^infinitykeys_/, ''), path: p, source: src });
+    }
+    return json(res, status, { error: { type, message } });
+  }
+
+  async function handle(req, res) {
+    const url = new URL(req.url, 'http://localhost');
+    const p = url.pathname;
+    // Only answer to loopback host names, and never to web pages: a browser tab
+    // (or a DNS-rebinding site) must not be able to drive the local gateway.
+    // Network mode: callers on another machine must use an exact bound interface address as Host,
+    // may never be a browser page, and must present the network access key or a scoped key.
+    const remote = !isLoopbackAddress(req.socket.remoteAddress);
+    const magicDns = String(vault.getSettings().network?.magicDns || '').toLowerCase().replace(/\.$/, '');
+    if (ui && (p === '/ui' || p.startsWith('/ui/'))) {
+      if (await ui.handle(req, res, { remote, hosts: networkHosts(), magicDns })) return;
+    }
+    if (remote) {
+      if (!allowedHostFor(req.headers.host, [...networkHosts(), ...(magicDns ? [magicDns] : [])])) return rejectEarly(req, res, p, 421, 'infinitykeys_host', 'Use the gateway\'s LAN or Tailscale IP address shown in InfinityKeys.');
+      if (req.headers.origin) return rejectEarly(req, res, p, 403, 'infinitykeys_origin', 'Browser requests are not allowed over the network.');
+    } else {
+      if (!allowedGatewayHost(req.headers.host)) return rejectEarly(req, res, p, 421, 'infinitykeys_host', 'Use http://127.0.0.1 to reach the InfinityKeys gateway.');
+      // The only web page allowed is one served by this gateway itself, not any other site or app on this Mac.
+      const origin = String(req.headers.origin || '').toLowerCase();
+      const ownPort = server?.address()?.port;
+      if (origin && !['127.0.0.1', 'localhost', '[::1]'].some(h => origin === `http://${h}:${ownPort}`)) {
+        return rejectEarly(req, res, p, 403, 'infinitykeys_origin', 'Browser requests from web pages are not allowed.');
+      }
+    }
+    if (encodedDotSegment(String(req.url).split('?')[0])) return rejectEarly(req, res, p, 400, 'infinitykeys_path', 'That path is not allowed.');
+    // On this Mac anyone may ask whether InfinityKeys is here; the profile and counters need the universal key.
+    // From the network it needs a key and says nothing more than "ok".
+    if (p === '/health' && !remote) {
+      const full = safeEqual(presentedToken(req), vault.read().settings.universalKey);
+      return json(res, 200, { ok: true, name: 'InfinityKeys', ...(full ? { profile: safeProfileId(), ...stats } : {}) });
+    }
+    // Per-source bad-auth cool-off (defense in depth). It throttles BAD logins only: a request that authenticates
+    // with a valid key is never refused because of it, so a stray script on the same address cannot lock the
+    // owner's own agents out. (Keys are long and random, so guessing through the cool-off is not a realistic path;
+    // the cool-off keeps a flood cheap and quiet.)
+    const src = req.socket?.remoteAddress || 'unknown';
+    if (!remote && p === '/infinitykeys/approval' && req.method === 'POST' && req.headers[APPROVAL_HEADER]) return signedApproval(req, res, src);
+    const nowT = now();
+    const af = authFailures.get(src);
+    const cooling = !!(af && af.cooldownUntil && nowT < af.cooldownUntil);
+    const rateLimited = () => json(res, 429, { error: { type: 'infinitykeys_rate_limit', message: 'Too many failed authentication attempts. Try again in a minute.' } });
+    if (cooling && !presentedToken(req)) { stats.blocked++; return rateLimited(); }   // nothing to check: refuse cheaply
+    const data = vault.read();
+    const principal = authenticate(req, data, remote);
+    if (principal.honey) {
+      // A planted canary was just presented. Alert the owner, audit it, and answer with the SAME
+      // generic 401 a wrong key gets — the caller must not learn this was a tripwire.
+      stats.blocked++;                       // counts as a failed login; the response below stays identical to a wrong key's
+      let info = null;
+      try { info = vault.recordHoneyTrigger(principal.honey.id, src); } catch {}
+      const last = lastHoneyAlert.get(principal.honey.id) || 0;
+      if (nowT - last > 60_000) {
+        lastHoneyAlert.set(principal.honey.id, nowT);
+        log({ type: 'honey_triggered', id: principal.honey.id, label: principal.honey.label, source: src, count: info?.triggerCount ?? 0 });
+        appendAudit({ event: 'honey_token_triggered', agent: 'honey', agentLabel: `Honey token: ${principal.honey.label}`, ok: false, status: 401, reason: 'planted canary presented', path: p, source: src });
+      }
+      if (cooling) return rateLimited();
+      return json(res, 401, { error: { type: 'infinitykeys_auth', message: 'Use your InfinityKeys universal key or a unique key.' } });
+    }
+    if (principal.error && cooling) { stats.blocked++; return rateLimited(); }   // a refused login while cooling off (audited once, when it started)
+    if (principal.error) {
+      const af2 = authFailures.get(src) || { count: 0, firstAt: nowT, cooldownUntil: 0 };
+      if (nowT - af2.firstAt > AUTH_FAIL_WINDOW_MS) { af2.count = 0; af2.firstAt = nowT; af2.cooldownUntil = 0; }
+      af2.count++;
+      const coolingStarts = af2.count >= AUTH_FAIL_THRESHOLD && !(af2.cooldownUntil > nowT);
+      if (af2.count >= AUTH_FAIL_THRESHOLD) af2.cooldownUntil = nowT + AUTH_COOLDOWN_MS;
+      authFailures.set(src, af2);
+      // Every failed login counts as blocked and is audited with its reason and source. The presented key is
+      // never recorded. Per-source volume is bounded by the cool-off, which is itself audited once when it starts.
+      stats.blocked++;
+      appendAudit({ event: 'blocked', agentLabel: principal.label || 'unauthenticated', ok: false, status: 401,
+        reason: { missing: 'no_key', bad: 'bad_key' }[principal.error] || principal.error, path: p, source: src });
+      if (coolingStarts) appendAudit({ event: 'blocked', agentLabel: 'unauthenticated', ok: false, status: 429, reason: 'auth_cooldown', path: p, source: src });
+      const msg = principal.error === 'local_only' ? 'The universal key only works on this Mac. From another machine use the network access key (InfinityKeys → Universal Key → Network access) or a scoped agent key.'
+        : principal.error === 'revoked' ? `Unique key "${principal.label}" was revoked.`
+        : principal.error === 'expired' ? `Unique key "${principal.label}" has expired.` : 'Use your InfinityKeys universal key or a unique key.';
+      return json(res, 401, { error: { type: 'infinitykeys_auth', message: msg } });
+    }
+    // A good request does not clear the count of bad ones: it expires with its window.
+    const master = principal === MASTER;
+    if (p === '/health') return json(res, 200, { ok: true });
+
+    // Approvals are only taken from a signed request (above), never from the holder of a key.
+    if (p === '/infinitykeys/approval' && req.method === 'POST') {
+      return json(res, 403, { approved: false, reason: 'This approval request was not signed. Restart the agent so it loads the current InfinityKeys MCP server.', error: { message: 'Approvals must be signed by the InfinityKeys MCP server.' } });
+    }
+    if (p === '/infinitykeys/stats') {
+      if (!master) return json(res, 403, { error: { message: 'Only the universal key can read gateway stats.' } });
+      return json(res, 200, { ...stats, cooldowns: [...cooldown.entries()].map(([id, until]) => ({ id, until })) });
+    }
+    if (p === '/v1/models' && req.method === 'GET') {
+      const sk = principal.scoped;
+      const byId = new Map(data.keys.map(k => [k.id, k]));
+      const chain = data.chain.map(c => ({ ...c, key: byId.get(c.keyId) })).filter(c => c.key)
+        .filter(c => !sk?.providers?.length || sk.providers.includes(c.key.provider))
+        .filter(c => !sk?.models?.length || modelAllowed(sk.models, c.model || getProvider(c.key.provider)?.defaultModel));
+      return json(res, 200, { object: 'list', data: [{ id: 'auto', object: 'model', owned_by: 'infinitykeys' },
+        ...ALIASES.map(a => ({ id: a, object: 'model', owned_by: 'infinitykeys' })),
+        ...chain.map(c => ({ id: c.model || 'auto', object: 'model', owned_by: c.key.provider, ...(master ? { infinitykeys_key: c.key.name } : {}) }))] });
+    }
+    if (p.startsWith('/anthropic/')) return forward(req, res, 'anthropic', p.slice('/anthropic'.length) + url.search, principal, data);
+    if (p.startsWith('/v1/')) return forward(req, res, 'openai', p.slice('/v1'.length) + url.search, principal, data);
+    json(res, 404, { error: { message: `Unknown path ${p}` } });
+  }
+
+  return {
+    stats,
+    onEvent(fn) { listeners.add(fn); return () => listeners.delete(fn); },
+    setApprover(fn) { approver = fn; },
+    setUi(u) { ui = u; },
+    get port() { return server?.address()?.port ?? null; },
+    get running() { return !!server?.listening; },
+    /** Addresses actually listening, 127.0.0.1 first. */
+    get hosts() { return servers.filter(s => s.server.listening).map(s => s.host); },
+    listenErrors: [],
+    /** Listen on 127.0.0.1, plus (network mode) each LAN / Tailscale address in extraHosts on the same port. */
+    async start(port, { extraHosts = [] } = {}) {
+      const mk = () => http.createServer((req, res) => handle(req, res).catch(e => {
+        if (!res.headersSent) json(res, e.status || 500, { error: { message: e.message } }, e.status === 413 ? { Connection: 'close' } : {}); else res.destroy();
+      }));
+      const listen = (srv, p, host) => new Promise((resolve, reject) => { srv.once('error', reject); srv.listen(p, host, () => { srv.removeListener('error', reject); resolve(srv.address().port); }); });
+      server = mk();
+      const bound = await listen(server, port, '127.0.0.1');
+      servers = [{ host: '127.0.0.1', server }];
+      this.listenErrors = [];
+      for (const host of [...new Set(extraHosts)].filter(h => h && !isLoopbackAddress(h))) {
+        const srv = mk();
+        try { await listen(srv, bound, host); servers.push({ host, server: srv }); }
+        catch (e) { this.listenErrors.push({ host, error: e.code || e.message }); }
+      }
+      return bound;
+    },
+    stop() { const all = servers; servers = []; return Promise.all(all.map(s => new Promise(r => s.server.close(() => r())))).then(() => {}); }
+  };
+}
+
+/**
+ * Ask the running InfinityKeys app (through its gateway) to approve a raw-secret
+ * read. Resolves { approved, reason }. Denies if the app isn't running.
+ */
+export async function requestApproval({ port, info, timeoutMs = 75_000, fetchImpl = fetch }) {
+  try {
+    const nonce = crypto.randomBytes(24).toString('base64url');
+    const body = JSON.stringify({ ...info, nonce, at: Date.now() });
+    const r = await fetchImpl(`http://127.0.0.1:${port}/infinitykeys/approval`, {
+      method: 'POST', headers: { [APPROVAL_HEADER]: approvalMac('request', body), 'Content-Type': 'application/json' },
+      body, redirect: 'error', signal: AbortSignal.timeout(timeoutMs)
+    });
+    const j = await r.json().catch(() => ({}));
+    const reason = j.reason || j.error?.message || `HTTP ${r.status}`;
+    if (!(r.ok && j.approved === true)) return { approved: false, reason };
+    // "Approved" is believed only when it is signed for this very request.
+    const action = APPROVAL_ACTIONS.includes(info.action) ? info.action : 'read_secret';
+    if (!macMatches(j.mac, 'answer', nonce, true, action, String(info.keyId || ''))) {
+      return { approved: false, reason: 'The answer did not come from this InfinityKeys vault. Update or restart the InfinityKeys app, and check what is using its gateway port.' };
+    }
+    return { approved: true, reason };
+  } catch (e) {
+    return { approved: false, reason: e.name === 'TimeoutError' ? 'timed out' : 'The InfinityKeys app is not running, so nobody can approve the request.' };
+  }
+}
+
+function safeProfileId() { try { return profileId(); } catch { return 'default'; } }

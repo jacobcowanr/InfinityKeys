@@ -1,0 +1,101 @@
+/* InfinityKeys themes. Each theme is a set of tokens on [data-theme]; styles.css derives everything
+   from these, so a theme also works scoped to one element (the Appearance preview cards).
+   RGB tokens are "r, g, b" so they can take an alpha: rgba(var(--a1), .3).
+   Text colors are checked for WCAG AA (4.5:1) against --void and --panel-solid by test/appearance.test.js. */
+
+:root, [data-theme] {
+  --mono: "SF Mono", ui-monospace, Menlo, monospace;
+  --display: "SF Pro Display", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --text-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+}
+
+:root, [data-theme="dark"] {
+  color-scheme: dark;
+  --void: #04050b; --bg-base: #04050b;
+  --panel: rgba(14, 18, 46, 0.62); --panel-solid: #0e1230; --panel-2: rgba(30, 36, 86, 0.45);
+  --text: #e9eaff; --muted: #a1a6d2; --dim: #868cc0; --hi: #f5f3ff;
+  --accent-text: #c4b5fd; --accent-text-2: #f0abfc; --code-text: #c7d2fe; --bad-text: #fecaca; --on-accent: #ffffff;
+  --a1: 139, 92, 246; --a2: 99, 102, 241; --a3: 217, 70, 239; --a4: 96, 165, 250;
+  --btn1: 88, 80, 224; --btn2: 116, 68, 232; --btn3: 147, 51, 234;
+  --s0: 6, 8, 26; --s1: 16, 20, 52; --s2: 34, 40, 92; --veil-rgb: 4, 5, 14; --hl-rgb: 255, 255, 255; --shadow-rgb: 0, 0, 0;
+  --ok-rgb: 52, 211, 153; --bad-rgb: 236, 56, 56; --bad-fill-rgb: 200, 30, 30; --warn-rgb: 251, 191, 36; --nc-rgb: 251, 191, 36; --info-rgb: 148, 163, 230;
+  --idle-rgb: 124, 130, 182; --total-rgb: 226, 232, 255; --bad-deep-rgb: 127, 29, 29;
+  --stars: 0; --line-a: .16; --line-strong-a: .32; --glow-a: 0; --rf: 1;
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --void: #f4f5fb; --bg-base: linear-gradient(180deg, #f8f9fe 0%, #f1f2fb 55%, #e9ebfa 100%);
+  --panel: rgba(255, 255, 255, 0.86); --panel-solid: #ffffff; --panel-2: rgba(236, 238, 250, 0.85);
+  --text: #1a1c3a; --muted: #4a5075; --dim: #5c6284; --hi: #11122b;
+  --accent-text: #5b35d5; --accent-text-2: #a21caf; --code-text: #3730a3; --bad-text: #7f1d1d; --on-accent: #ffffff;
+  --a1: 109, 64, 230; --a2: 79, 70, 229; --a3: 192, 38, 211; --a4: 37, 99, 235;
+  --btn1: 79, 70, 229; --btn2: 109, 64, 230; --btn3: 126, 34, 206;
+  --s0: 255, 255, 255; --s1: 243, 244, 252; --s2: 226, 229, 248; --veil-rgb: 232, 234, 246; --hl-rgb: 255, 255, 255; --shadow-rgb: 30, 35, 90;
+  --ok-rgb: 4, 120, 87; --bad-rgb: 153, 27, 27; --bad-fill-rgb: 153, 27, 27; --warn-rgb: 161, 98, 7; --nc-rgb: 161, 98, 7; --info-rgb: 67, 82, 160;
+  --idle-rgb: 90, 96, 130; --total-rgb: 26, 28, 58; --bad-deep-rgb: 254, 202, 202;
+  --stars: 0; --line-a: .22; --line-strong-a: .45; --glow-a: .22; --rf: 1;
+}
+
+[data-theme="dark-red"] {
+  color-scheme: dark;
+  --void: #000000; --bg-base: #000000;
+  --panel: rgba(20, 20, 22, 0.92); --panel-solid: #141416; --panel-2: rgba(38, 38, 42, 0.7);
+  --text: #f4f4f5; --muted: #b9b9be; --dim: #a1a1a8; --hi: #ffffff;
+  --accent-text: #ff7d8e; --accent-text-2: #ffa3af; --code-text: #f0c4c8; --bad-text: #fecaca; --on-accent: #ffffff;
+  --a1: 200, 20, 56; --a2: 156, 14, 30; --a3: 220, 38, 70; --a4: 188, 56, 72;
+  --btn1: 156, 14, 30; --btn2: 164, 10, 46; --btn3: 159, 9, 46;
+  --s0: 14, 5, 7; --s1: 26, 26, 30; --s2: 52, 52, 58; --veil-rgb: 0, 0, 0; --hl-rgb: 255, 255, 255; --shadow-rgb: 0, 0, 0;
+  --ok-rgb: 52, 211, 153; --bad-rgb: 236, 56, 56; --bad-fill-rgb: 200, 30, 30; --warn-rgb: 251, 191, 36; --nc-rgb: 251, 191, 36; --info-rgb: 190, 190, 198;
+  --idle-rgb: 150, 150, 158; --total-rgb: 244, 244, 245; --bad-deep-rgb: 127, 29, 29;
+  --stars: .35; --line-a: .28; --line-strong-a: .55; --glow-a: .22; --rf: 1;
+}
+
+[data-theme="modern-galaxy"] {
+  color-scheme: light;
+  --void: #FEF5EA; --bg-base: linear-gradient(180deg, #FFFBF5 0%, #FEF5EA 55%, #F3E8D8 100%);
+  --panel: rgba(255, 255, 255, 0.94); --panel-solid: #ffffff; --panel-2: rgba(255, 248, 238, 0.9);
+  --text: #16110D; --muted: #5A4E3E; --dim: #6E604E; --hi: #16110D;
+  --accent-text: #5828A0; --accent-text-2: #6D28D9; --code-text: #4C1D95; --bad-text: #7f1d1d; --on-accent: #ffffff;
+  --a1: 91, 33, 182; --a2: 67, 56, 202; --a3: 192, 38, 211; --a4: 109, 40, 217;
+  --btn1: 76, 29, 149; --btn2: 91, 33, 182; --btn3: 67, 56, 202;
+  --s0: 255, 255, 255; --s1: 254, 245, 234; --s2: 243, 232, 216; --veil-rgb: 254, 245, 234; --hl-rgb: 255, 255, 255; --shadow-rgb: 22, 17, 13;
+  --ok-rgb: 17, 110, 52; --bad-rgb: 153, 27, 27; --bad-fill-rgb: 153, 27, 27; --warn-rgb: 146, 64, 14; --nc-rgb: 127, 29, 29; --info-rgb: 67, 56, 160;
+  --idle-rgb: 71, 85, 105; --total-rgb: 91, 33, 182; --bad-deep-rgb: 254, 202, 202;
+  --stars: 0; --line-a: .32; --line-strong-a: .6; --glow-a: .16; --rf: 1;
+}
+
+/* macOS Terminal "Pro" profile: translucent near-black window (rgba(30,30,30,.85) over a blurred desktop when vibrancy is on,
+   solid #1e1e1e otherwise), plain #F2F2F2 text (same fonts as every theme), gray block cursor, gray chrome, no glow. Accents are neutral grays;
+   Terminal's ANSI green/red/yellow are used only for status. */
+[data-theme="pro-terminal"] {
+  color-scheme: dark;
+  --void: #1e1e1e; --bg-base: #1e1e1e;
+  --panel: rgba(255, 255, 255, 0.035); --panel-solid: #1e1e1e; --panel-2: rgba(255, 255, 255, 0.06);
+  --text: #f2f2f2; --muted: #c4c4c4; --dim: #a8a8a8; --hi: #ffffff;
+  --accent-text: #f2f2f2; --accent-text-2: #d6d6d6; --code-text: #f2f2f2; --bad-text: #ff8a7a; --on-accent: #000000;
+  --a1: 168, 168, 168; --a2: 128, 128, 128; --a3: 214, 214, 214; --a4: 120, 120, 120;
+  --btn1: 214, 214, 214; --btn2: 230, 230, 230; --btn3: 242, 242, 242;
+  --s0: 38, 38, 38; --s1: 44, 44, 44; --s2: 72, 72, 72; --veil-rgb: 20, 20, 20; --hl-rgb: 255, 255, 255; --shadow-rgb: 0, 0, 0;
+  --ok-rgb: 37, 188, 36; --bad-rgb: 252, 57, 31; --bad-fill-rgb: 252, 57, 31; --warn-rgb: 234, 236, 35; --nc-rgb: 234, 236, 35; --info-rgb: 180, 180, 180;
+  --idle-rgb: 160, 160, 160; --total-rgb: 242, 242, 242; --bad-deep-rgb: 90, 20, 12;
+  --stars: 0; --line-a: .22; --line-strong-a: .45; --glow-a: 0; --rf: .4;
+}
+[data-theme="pro-terminal"] ::selection { background: #414141; }
+
+/* Colorblind: Okabe-Ito palette, high contrast. Valid = blue (#0072B2 fills, #56B4E9 text so it reads on black),
+   invalid/error = vermillion #D55E00, rate-limited = orange #E69F00, no credits = yellow #F0E442, idle = gray.
+   States also get a distinct shape and pattern, never color alone. */
+[data-theme="colorblind"] {
+  color-scheme: dark;
+  --void: #05060a; --bg-base: #05060a;
+  --panel: rgba(20, 22, 30, 0.96); --panel-solid: #14161e; --panel-2: rgba(40, 44, 58, 0.7);
+  --text: #ffffff; --muted: #d0d4e0; --dim: #b8bccb; --hi: #ffffff;
+  --accent-text: #8fd3ff; --accent-text-2: #f0e442; --code-text: #e8f4ff; --bad-text: #ffd0b0; --on-accent: #000000;
+  --a1: 86, 180, 233; --a2: 0, 114, 178; --a3: 204, 121, 167; --a4: 86, 180, 233;
+  --btn1: 86, 180, 233; --btn2: 86, 180, 233; --btn3: 120, 196, 240;
+  --s0: 10, 11, 16; --s1: 24, 26, 36; --s2: 48, 52, 70; --veil-rgb: 0, 0, 0; --hl-rgb: 255, 255, 255; --shadow-rgb: 0, 0, 0;
+  --ok-rgb: 86, 180, 233; --bad-rgb: 213, 94, 0; --bad-fill-rgb: 213, 94, 0; --warn-rgb: 230, 159, 0; --nc-rgb: 240, 228, 66; --info-rgb: 187, 187, 187;
+  --idle-rgb: 187, 187, 187; --total-rgb: 255, 255, 255; --bad-deep-rgb: 90, 40, 0;
+  --stars: 0; --line-a: .4; --line-strong-a: .8; --glow-a: 0; --rf: 1;
+}

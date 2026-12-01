@@ -1,0 +1,38 @@
+// Appearance settings: theme + overrides. Validated here so the app, the phone dashboard and
+// tests agree on what's allowed. Colors themselves live in src/renderer/themes.css.
+export const THEMES = [
+  { id: 'system', name: 'System default', note: 'Follows macOS light or dark' },
+  { id: 'dark', name: 'Dark', note: 'Deep-space violet' },
+  { id: 'light', name: 'Light', note: 'Soft white and violet' },
+  { id: 'dark-red', name: 'Dark & Red', note: 'Black with crimson, red sidebar' },
+  { id: 'modern-galaxy', name: 'Modern Galaxy', note: 'Parchment pages, purple-galaxy nav' },
+  { id: 'pro-terminal', name: 'Pro Terminal', note: 'macOS Terminal “Pro” profile' },
+  { id: 'colorblind', name: 'Colorblind', note: 'Okabe-Ito colors, shapes and patterns' }
+];
+export const THEME_IDS = THEMES.map(t => t.id);
+export const LIGHT_THEMES = ['light', 'modern-galaxy'];
+export const FONT_SIZES = { s: 0.9, m: 1, l: 1.12 };
+export const RADII = ['sharp', 'normal', 'round'];
+/** Old theme ids that were renamed; saved choices are mapped on read. */
+export const LEGACY_THEMES = { 'yellow-white': 'modern-galaxy' };
+export const migrateTheme = (t) => LEGACY_THEMES[t] || t;
+export const DEFAULT_APPEARANCE = { theme: 'system', fontSize: 'm', effects: true, radius: 'normal' };
+
+/** Clean an appearance patch (merged onto `base`). Throws on values that aren't allowed. */
+export function normalizeAppearance(patch = {}, base = DEFAULT_APPEARANCE) {
+  const out = { ...DEFAULT_APPEARANCE, ...(base || {}) };
+  out.theme = migrateTheme(out.theme);
+  if (!THEME_IDS.includes(out.theme)) out.theme = DEFAULT_APPEARANCE.theme;
+  if (patch.theme !== undefined) { const t = migrateTheme(patch.theme); if (!THEME_IDS.includes(t)) throw new Error(`Unknown theme "${patch.theme}"`); out.theme = t; }
+  if (patch.fontSize !== undefined) { if (!(patch.fontSize in FONT_SIZES)) throw new Error('Font size must be s, m or l'); out.fontSize = patch.fontSize; }
+  if (patch.effects !== undefined) out.effects = !!patch.effects;
+  if (patch.radius !== undefined) { if (!RADII.includes(patch.radius)) throw new Error('Roundness must be sharp, normal or round'); out.radius = patch.radius; }
+  for (const k of Object.keys(out)) if (!(k in DEFAULT_APPEARANCE)) delete out[k];
+  return out;
+}
+
+/** Theme actually shown: "system" resolves to light/dark. */
+export const effectiveTheme = (a, systemDark) => ((a?.theme || 'system') === 'system' ? (systemDark ? 'dark' : 'light') : a.theme);
+
+/** Window background before the page paints (avoids a flash). */
+export const WINDOW_BG = { dark: '#04050b', light: '#f4f5fb', 'dark-red': '#000000', 'modern-galaxy': '#fffdf6', 'pro-terminal': '#1e1e1e', colorblind: '#05060a' };

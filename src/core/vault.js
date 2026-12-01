@@ -1,0 +1,613 @@
+// Encrypted key vault shared by the desktop app, MCP server and CLI.
+// Every mutation is read-modify-write under a lockfile with an atomic rename,
+// so separate processes can safely share one vault file.
+import { classifyKey, isTokenKey } from '../renderer/token-kind.js';
+import fs from 'node:fs';
+import crypto from 'node:crypto';
+import { vaultFile, lockFile } from './paths.js';
+import { getDataKey, encrypt, decrypt } from './crypto.js';
+import { keyPageFor, getProvider } from './providers.js';
+import { newCredential, normalizeCredential, publicCredential, CLOUD_FIELDS } from './cloud.js';
+import { newOAuthToken, normalizeOAuth, publicOAuth, OAUTH_FIELDS } from './oauth.js';
+import { LIFECYCLES, ENVIRONMENT_SUGGESTIONS, isRetired, regLabel } from './lifecycle.js';
+import { statusLine } from '../renderer/status-line.js';
+
+export const STATES = ['valid', 'invalid', 'rate_limited', 'no_credits', 'provider_down', 'error', 'unchecked'];
+
+// ---- key register fields (lifecycle, purpose, environment, issued date) ----------------------
+export { LIFECYCLES, ENVIRONMENT_SUGGESTIONS, isRetired, regLabel };
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+function cleanDay(v, field) {
+  if (v === null || v === '' || v === undefined) return null;
+  const s = String(v).slice(0, 10);
+  if (!DAY_RE.test(s) || Number.isNaN(Date.parse(s))) throw new Error(`${field} must be a date (YYYY-MM-DD)`);
+  return s;
+}
+const cleanText = (v, max) => String(v ?? '').replace(/[\r\n]+/g, ' ').trim().slice(0, max);
+function nextRegNo(d) {
+  const max = Math.max(Number(d.registerSeq) || 0, ...d.keys.map(k => Number(k.regNo) || 0));
+  d.registerSeq = max + 1;
+  return d.registerSeq;
+}
+
+export function newUniversalKey() {
+  return 'ik-' + crypto.randomBytes(24).toString('base64url');
+}
+
+function defaults() {
+  return {
+    version: 1,
+    keys: [],
+    chain: [],          // [{ keyId, model }] — order = fallback order
+    reports: [],        // Claude Code monitor reports
+    scopedKeys: [],     // per-agent ik- keys (only a SHA-256 hash of each is stored)
+    honeyTokens: [],    // canary ik- keys planted where a leak would surface (hash-only, never served)
+    credentials: [],    // cloud / storage credentials (multi-field; never in the LLM chain)
+    oauthTokens: [],    // OAuth access/refresh tokens kept for the owner (never in the LLM chain, never sent anywhere)
+    settings: {
+      universalKey: newUniversalKey(),
+      gatewayPort: Number(process.env.INFINITYKEYS_GATEWAY_PORT) || 8790,   // env: first-run default for a second install
+      checkIntervalMin: 60,
+      monitorIntervalMin: 0,
+      allowAgentSecretRead: false,
+      providersFeedUrl: '',
+      autoUpdate: false,         // off until builds are Developer ID signed and notarized
+      caps: { dailyUsd: 0, monthlyUsd: 0, warnAtPct: 80, action: 'fallback', perKey: {} },
+      cache: { enabled: false, ttlSeconds: 3600, maxMb: 50 },
+      routes: {},                // alias -> [{ provider, model }]; empty = automatic
+      pricingOverrides: {},      // model prefix -> { in, out } USD per 1M tokens
+      reminderLeadDays: 7,
+      gateway: { spreadLoad: false },                         // order healthy keys by rate-limit room left
+      appearance: { theme: 'system', fontSize: 'm', effects: true, radius: 'normal' },
+      monitor: { agent: 'universal', model: '' },     // monitor agent: universal / key:<id> / cli:<claude|codex|hermes|grok>
+      network: { enabled: false, hosts: [], accessKey: '' },  // opt-in LAN / Tailscale access
+      security: { autoLockMin: 0, touchId: false, clipboardClearSec: 30 }, // idle lock, Touch ID, secret clipboard TTL
+      clipboardWatch: false,                                  // opt-in: offer to save copied API keys
+      alerts: { webhookUrl: '' }                              // optional Discord/Telegram/generic POST; empty = off
+    }
+  };
+}
+
+export const SECRET_ACCESS_MODES = ['off', 'ask', 'on'];
+
+/** get_secret mode. Legacy vaults used allowAgentSecretRead (true = on); the default is 'ask'. */
+export function secretAccessMode(settings = {}) {
+  if (SECRET_ACCESS_MODES.includes(settings.secretAccess)) return settings.secretAccess;
+  return settings.allowAgentSecretRead === true ? 'on' : 'ask';
+}
+
+const hashToken = (t) => crypto.createHash('sha256').update(String(t)).digest('hex');
+
+export function maskSecret(secret = '') {
+  if (secret.length <= 12) return '•'.repeat(Math.max(4, secret.length));
+  return `${secret.slice(0, 4)}…${secret.slice(-4)}`;
+}
+
+function sleepSync(ms) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); }
+
+/** Is the process that wrote this lockfile gone? Only then may another process take the lock over. */
+export function lockIsStale(lf, { isAlive = pidAlive, now = Date.now() } = {}) {
+  let text = ''; let st;
+  try { st = fs.statSync(lf); text = fs.readFileSync(lf, 'utf8').trim(); } catch { return false; }
+  const pid = Number(text);
+  if (Number.isInteger(pid) && pid > 0) return !isAlive(pid);
+  return now - st.mtimeMs > 5000;   // lockfile from an older version (no pid inside): age-based, as before
+}
+function pidAlive(pid) {
+  try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; }
+}
+
+// Settings objects merged one level deep by updateSettings (a partial patch keeps the other fields).
+// routes and pricingOverrides are replaced whole on purpose (removing an alias or price must stick).
+export const NESTED_SETTINGS = ['caps', 'cache', 'gateway', 'appearance', 'monitor', 'network', 'security', 'alerts'];
+export function mergeSettings(cur, patch) {
+  for (const [k, v] of Object.entries(patch || {})) {
+    if (NESTED_SETTINGS.includes(k) && v && typeof v === 'object' && !Array.isArray(v) && cur[k] && typeof cur[k] === 'object') cur[k] = { ...cur[k], ...v };
+    else cur[k] = v;
+  }
+  return cur;
+}
+
+function withLock(fn) {
+  const lf = lockFile();
+  const start = Date.now();
+  let fd;
+  for (;;) {
+    try { fd = fs.openSync(lf, 'wx'); fs.writeSync(fd, String(process.pid)); break; } catch (e) {
+      if (e.code !== 'EEXIST') throw e;
+      try { if (lockIsStale(lf)) fs.rmSync(lf, { force: true }); } catch {}
+      if (Date.now() - start > 8000) throw new Error('Timed out waiting for vault lock');
+      sleepSync(25);
+    }
+  }
+  try { return fn(); } finally { fs.closeSync(fd); fs.rmSync(lf, { force: true }); }
+}
+
+export class Vault {
+  read() {
+    const file = vaultFile();
+    if (!fs.existsSync(file)) return defaults();
+    const key = getDataKey({ allowCreate: false });
+    const data = JSON.parse(decrypt(fs.readFileSync(file, 'utf8'), key));
+    const d = defaults();
+    const settings = { ...d.settings, ...data.settings };
+    for (const k of NESTED_SETTINGS) if (d.settings[k] && data.settings?.[k] && typeof data.settings[k] === 'object') settings[k] = { ...d.settings[k], ...data.settings[k] };
+    const out = { ...d, ...data, settings, scopedKeys: data.scopedKeys || [], honeyTokens: data.honeyTokens || [], credentials: data.credentials || [], oauthTokens: data.oauthTokens || [] };
+    // A token is never part of the fallback chain, even one chained before it was recognised: nothing reading the vault sees it there, and the next write drops it.
+    const tokenIds = new Set((out.keys || []).filter(isTokenKey).map(k => k.id));
+    if (tokenIds.size) out.chain = (out.chain || []).filter(c => !tokenIds.has(c.keyId));
+    return out;
+  }
+
+  write(data) {
+    const file = vaultFile();
+    const key = getDataKey({ allowCreate: !fs.existsSync(file) });
+    const tmp = `${file}.${process.pid}.tmp`;
+    const fd = fs.openSync(tmp, 'w', 0o600);
+    try { fs.writeSync(fd, encrypt(JSON.stringify(data), key)); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+    fs.renameSync(tmp, file);
+  }
+
+  mutate(fn) {
+    return withLock(() => {
+      const data = this.read();
+      const result = fn(data);
+      this.write(data);
+      return result;
+    });
+  }
+
+  init() { if (!fs.existsSync(vaultFile())) this.mutate(() => {}); return this; }
+
+  // ---- keys ---------------------------------------------------------------
+  static publicKey(k, chain = []) {
+    const { secret, history, ...rest } = k;
+    const pos = chain.findIndex(c => c.keyId === k.id);
+    const status = rest.status ? { ...rest.status, message: statusLine(rest.status.message) } : rest.status;
+    const pub = { ...rest, status, masked: maskSecret(secret), inChain: pos >= 0, chainPosition: pos >= 0 ? pos + 1 : null, keyPage: keyPageFor(k) };
+    const tok = classifyKey(k);
+    if (tok) pub.token = { kind: tok.kind, provider: tok.provider };   // looks like a token, not an API key
+    // History goes out masked only — raw earlier secrets never leave the vault process.
+    if (history?.length) pub.history = history.map(h => ({ at: h.at, masked: maskSecret(h.secret) }));
+    return pub;
+  }
+
+  listKeys() {
+    const d = this.read();
+    return d.keys.map(k => Vault.publicKey(k, d.chain));
+  }
+
+  getKey(idOrName) {
+    const d = this.read();
+    return d.keys.find(k => k.id === idOrName) || d.keys.find(k => k.name.toLowerCase() === String(idOrName).toLowerCase()) || null;
+  }
+
+  addKey({ name, provider = 'custom', secret, tags = [], notes = '', baseUrl = '', check = null, keyPageUrl = '', expiresAt = null, rotateEveryDays = 0,
+    purpose = '', environment = '', issuedAt = null, lifecycle = 'active' }) {
+    if (!secret || typeof secret !== 'string') throw new Error('secret is required');
+    if (!LIFECYCLES.includes(lifecycle)) throw new Error(`Status must be one of: ${LIFECYCLES.join(', ')}`);
+    secret = secret.trim();
+    const now = new Date().toISOString();
+    const key = {
+      id: crypto.randomUUID(), name: (name || provider).trim(), provider, secret,
+      tags, notes: String(notes ?? '').slice(0, 2000), baseUrl, check, keyPageUrl, expiresAt: expiresAt || null, rotateEveryDays: Number(rotateEveryDays) || 0,
+      purpose: cleanText(purpose, 200), environment: cleanText(environment, 40), issuedAt: cleanDay(issuedAt, 'Issued date'),
+      lifecycle, lifecycleAt: lifecycle === 'active' ? null : now, replacedBy: null,
+      createdAt: now, updatedAt: now, rotatedAt: now,
+      status: { state: 'unchecked', checkedAt: null, httpStatus: null, message: 'Not checked yet', latencyMs: null }
+    };
+    return this.mutate(d => {
+      if (d.keys.some(k => k.secret === secret)) throw new Error('That key is already in the vault');
+      key.regNo = nextRegNo(d);
+      d.keys.push(key);
+      return Vault.publicKey(key, d.chain);
+    });
+  }
+
+  updateKey(id, patch) {
+    const allowed = ['name', 'provider', 'secret', 'tags', 'notes', 'baseUrl', 'check', 'checkScanAt', 'keyPageUrl', 'expiresAt', 'rotateEveryDays'];
+    return this.mutate(d => {
+      const k = d.keys.find(x => x.id === id);
+      if (!k) throw new Error('Key not found');
+      // Archive the previous secret before anything overwrites it (newest last, capped). The vault
+      // file is AES-encrypted at rest, so history entries get the same protection as the key itself.
+      if (patch.secret !== undefined && patch.secret !== k.secret) {
+        const prev = k.history || (k.history = []);
+        prev.push({ secret: k.secret, at: new Date().toISOString() });
+        if (prev.length > 20) k.history = prev.slice(-20);
+      }
+      for (const f of allowed) if (patch[f] !== undefined) k[f] = f === 'notes' ? String(patch[f] ?? '').slice(0, 2000) : patch[f];
+      if (patch.rotateEveryDays !== undefined) k.rotateEveryDays = Math.max(0, Number(patch.rotateEveryDays) || 0);
+      if (patch.expiresAt !== undefined) k.expiresAt = patch.expiresAt || null;
+      // register fields
+      if (patch.purpose !== undefined) k.purpose = cleanText(patch.purpose, 200);
+      if (patch.environment !== undefined) k.environment = cleanText(patch.environment, 40);
+      if (patch.issuedAt !== undefined) k.issuedAt = cleanDay(patch.issuedAt, 'Issued date');
+      if (patch.replacedBy !== undefined) {
+        const r = patch.replacedBy ? String(patch.replacedBy) : null;
+        if (r && (r === k.id || !d.keys.some(x => x.id === r))) throw new Error('"Replaced by" must be another saved key');
+        k.replacedBy = r;
+      }
+      if (patch.lifecycle !== undefined && patch.lifecycle !== (k.lifecycle || 'active')) {
+        if (!LIFECYCLES.includes(patch.lifecycle)) throw new Error(`Status must be one of: ${LIFECYCLES.join(', ')}`);
+        k.lifecycle = patch.lifecycle;
+        k.lifecycleAt = new Date().toISOString();
+        // A retired key leaves the fallback chain so the gateway can never pick it.
+        if (isRetired(k)) d.chain = d.chain.filter(c => c.keyId !== k.id);
+        else k.replacedBy = null;
+      }
+      if (patch.secret !== undefined) {
+        k.status = { state: 'unchecked', checkedAt: null, httpStatus: null, message: 'Secret changed', latencyMs: null };
+        k.rotatedAt = new Date().toISOString();
+      }
+      if (patch.markRotated) k.rotatedAt = new Date().toISOString();
+      if (!k.regNo) k.regNo = nextRegNo(d);
+      k.updatedAt = new Date().toISOString();
+      return Vault.publicKey(k, d.chain);
+    });
+  }
+
+  /** Masked earlier secrets for one key, newest first. Raw secrets never leave the vault process. */
+  keyHistory(id) {
+    const k = this.read().keys.find(x => x.id === id);
+    if (!k) throw new Error('Key not found');
+    return (k.history || []).map(h => ({ at: h.at, masked: maskSecret(h.secret) })).reverse();
+  }
+
+  /** Forget a key's earlier secrets (an old one may still work at the provider). */
+  clearKeyHistory(id) {
+    return this.mutate(d => {
+      const k = d.keys.find(x => x.id === id);
+      if (!k) throw new Error('Key not found');
+      const removed = k.history?.length || 0;
+      delete k.history;
+      return removed;
+    });
+  }
+
+  /** Put an earlier secret back. The current secret is archived first, so restore is itself reversible. */
+  restoreKeyVersion(id, at) {
+    return this.mutate(d => {
+      const k = d.keys.find(x => x.id === id);
+      if (!k) throw new Error('Key not found');
+      const entry = (k.history || []).find(h => h.at === at);
+      if (!entry) throw new Error('That version is no longer in the history');
+      if (entry.secret === k.secret) throw new Error('That version is already the current secret');
+      const now = new Date().toISOString();
+      const prev = k.history || (k.history = []);
+      prev.push({ secret: k.secret, at: now });
+      if (prev.length > 20) k.history = prev.slice(-20);
+      k.secret = entry.secret;
+      k.status = { state: 'unchecked', checkedAt: null, httpStatus: null, message: 'Secret restored from history', latencyMs: null };
+      k.rotatedAt = now;
+      k.updatedAt = now;
+      return Vault.publicKey(k, d.chain);
+    });
+  }
+
+  /** Give every key a stable register number (K-001…) in the order they were added. Idempotent. */
+  assignRegisterNumbers() {
+    const d = this.read();
+    if (d.keys.every(k => k.regNo)) return 0;
+    return this.mutate(dd => {
+      let n = 0;
+      for (const k of [...dd.keys].sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)))) {
+        if (!k.regNo) { k.regNo = nextRegNo(dd); n++; }
+      }
+      return n;
+    });
+  }
+
+  removeKey(id) {
+    return this.mutate(d => {
+      const before = d.keys.length;
+      d.keys = d.keys.filter(k => k.id !== id);
+      d.chain = d.chain.filter(c => c.keyId !== id);
+      return before !== d.keys.length;
+    });
+  }
+
+  setStatus(id, status) {
+    return this.mutate(d => {
+      const k = d.keys.find(x => x.id === id);
+      if (k) k.status = { ...k.status, ...status };
+      return !!k;
+    });
+  }
+
+  // ---- fallback chain -----------------------------------------------------
+  getChain() {
+    const d = this.read();
+    return d.chain.map(c => {
+      const k = d.keys.find(x => x.id === c.keyId);
+      return k ? { ...c, name: k.name, provider: k.provider, state: k.status.state, notes: k.notes || '' } : null;
+    }).filter(Boolean);
+  }
+
+  /**
+   * Replace the chain. Entries must point at saved keys: an unknown id throws, except for
+   * stale entries already in the chain (their key was deleted), which are dropped. Duplicates
+   * keep their first position.
+   */
+  setChain(chain) {
+    return this.mutate(d => {
+      const ids = new Set(d.keys.map(k => k.id));
+      const stale = new Set(d.chain.map(c => c.keyId).filter(id => !ids.has(id)));
+      const seen = new Set(); const next = [];
+      for (const c of chain || []) {
+        const id = String(c?.keyId || '');
+        if (!ids.has(id)) { if (stale.has(id)) continue; throw new Error(`Unknown key id "${id}". Pick a saved key.`); }
+        const k = d.keys.find(x => x.id === id);
+        if (isRetired(k)) throw new Error(`"${k.name}" is ${k.lifecycle}, so it can't be in the chain. Set its status back to active first.`);
+        if (isTokenKey(k)) continue;   // a token is not an API key: it never enters the chain
+        if (seen.has(id)) continue;
+        seen.add(id); next.push({ keyId: id, model: String(c.model || '').trim() });
+      }
+      d.chain = next;
+      return d.chain;
+    });
+  }
+
+  /** Can this key serve the fallback chain? (its provider has an OpenAI base URL, or the key has its own) */
+  static chainable(k) { return !isTokenKey(k) && !!(k?.baseUrl || getProvider(k?.provider)?.openaiBaseUrl); }
+
+  /**
+   * Chain picker data: only providers that have at least one saved chainable key, grouped by
+   * provider, with each key's name, masked secret, health and chain position. No secrets.
+   */
+  chainOptions() {
+    const d = this.read();
+    const pos = new Map(d.chain.map((c, i) => [c.keyId, i + 1]));
+    const groups = new Map();
+    for (const k of d.keys) {
+      if (!Vault.chainable(k) || isRetired(k)) continue;
+      const p = getProvider(k.provider);
+      if (!groups.has(k.provider)) groups.set(k.provider, { provider: k.provider, providerName: p?.name || k.provider, free: !!p?.free, keys: [] });
+      groups.get(k.provider).keys.push({ id: k.id, name: k.name, masked: maskSecret(k.secret), state: k.status?.state || 'unchecked',
+        notes: k.notes || '', inChain: pos.has(k.id), chainPosition: pos.get(k.id) || null });
+    }
+    return [...groups.values()].sort((a, b) => a.providerName.localeCompare(b.providerName));
+  }
+
+  /** Append saved chainable keys (ids) to the end of the chain, skipping ones already in it. */
+  addToChain(keyIds = [], model = '') {
+    return this.mutate(d => {
+      const have = new Set(d.chain.map(c => c.keyId));
+      for (const id of keyIds) {
+        const k = d.keys.find(x => x.id === id);
+        if (!k) throw new Error(`Unknown key id "${id}". Pick a saved key.`);
+        if (isTokenKey(k)) throw new Error(`"${k.name}" is a token, not an API key, so it can't be in the chain. Move it to Tokens.`);
+        if (!Vault.chainable(k)) throw new Error(`"${k.name}" is not a chain-ready key (its provider has no chat /v1 endpoint), so it can't be in the chain.`);
+        if (isRetired(k)) throw new Error(`"${k.name}" is ${k.lifecycle}, so it can't be in the chain. Set its status back to active first.`);
+        if (have.has(id)) continue;
+        have.add(id); d.chain.push({ keyId: id, model: String(model || '').trim() });
+      }
+      return d.chain.length;
+    });
+  }
+
+  removeFromChain(keyId) { return this.mutate(d => { const n = d.chain.length; d.chain = d.chain.filter(c => c.keyId !== keyId); return n !== d.chain.length; }); }
+
+  moveInChain(keyId, toIndex) {
+    return this.mutate(d => {
+      const i = d.chain.findIndex(c => c.keyId === keyId);
+      if (i < 0) throw new Error('That key is not in the chain.');
+      const j = Math.max(0, Math.min(d.chain.length - 1, Number(toIndex) | 0));
+      const [e] = d.chain.splice(i, 1); d.chain.splice(j, 0, e);
+      return true;
+    });
+  }
+
+  setChainModel(keyId, model) {
+    return this.mutate(d => {
+      const e = d.chain.find(c => c.keyId === keyId);
+      if (!e) throw new Error('That key is not in the chain.');
+      e.model = String(model || '').trim().slice(0, 200);
+      return true;
+    });
+  }
+
+  /** Chain entries whose key was deleted: counted, then removed. Returns how many were dropped. */
+  pruneChain() {
+    const d0 = this.read(); const ids = new Set(d0.keys.map(k => k.id));
+    if (d0.chain.every(c => ids.has(c.keyId))) return 0;
+    return this.mutate(d => { const n = d.chain.length; const live = new Set(d.keys.map(k => k.id)); d.chain = d.chain.filter(c => live.has(c.keyId)); return n - d.chain.length; });
+  }
+
+  // ---- settings / reports -------------------------------------------------
+  getSettings() { return this.read().settings; }
+  updateSettings(patch) { return this.mutate(d => mergeSettings(d.settings, patch)); }
+  rotateUniversalKey() { return this.mutate(d => (d.settings.universalKey = newUniversalKey())); }
+
+  // ---- per-agent unique keys --------------------------------------------
+  static publicScoped(s) { const { hash, ...rest } = s; return rest; }
+
+  /** Mint a scoped key. Returns { scoped, key }; the plaintext key is only returned here, once. */
+  createScopedKey({ label, providers = [], models = [], budgetUsd = 0, budgetPeriod = 'monthly', expiresAt = null, kind = 'agent' }) {
+    if (!['agent', 'member'].includes(kind)) throw new Error('kind must be "agent" or "member"');
+    if (!label || !String(label).trim()) throw new Error('label is required');
+    if (!['daily', 'monthly', 'total'].includes(budgetPeriod)) throw new Error('budgetPeriod must be daily, monthly or total');
+    if (expiresAt && Number.isNaN(Date.parse(expiresAt))) throw new Error('expiresAt is not a valid date');
+    const key = newUniversalKey();
+    const scoped = {
+      id: crypto.randomUUID(), kind, label: String(label).trim().slice(0, 80), hash: hashToken(key), hint: `${key.slice(0, 5)}…${key.slice(-4)}`,
+      providers: [...new Set(providers.map(String).filter(Boolean))], models: [...new Set(models.map(String).filter(Boolean))],
+      budgetUsd: Math.max(0, Number(budgetUsd) || 0), budgetPeriod, expiresAt: expiresAt ? new Date(expiresAt).toISOString() : null,
+      revokedAt: null, createdAt: new Date().toISOString(), lastUsedAt: null
+    };
+    return this.mutate(d => {
+      if (d.scopedKeys.some(x => !x.revokedAt && x.label.toLowerCase() === scoped.label.toLowerCase())) throw new Error(`An active unique key named "${scoped.label}" already exists`);
+      d.scopedKeys.push(scoped);
+      return { scoped: Vault.publicScoped(scoped), key };
+    });
+  }
+
+  listScopedKeys() { return this.read().scopedKeys.map(Vault.publicScoped); }
+
+  findScopedKey(ref) {
+    const list = this.read().scopedKeys;
+    return list.find(s => s.id === ref) || list.filter(s => s.label.toLowerCase() === String(ref).toLowerCase()).sort((a, b) => !!a.revokedAt - !!b.revokedAt)[0] || null;
+  }
+
+  /** Look up a presented token by hash (constant-time compare). Returns the full record or null. */
+  matchScopedToken(token, data = this.read()) {
+    if (!token) return null;
+    const h = Buffer.from(hashToken(token), 'hex');
+    return data.scopedKeys.find(s => { const x = Buffer.from(s.hash, 'hex'); return x.length === h.length && crypto.timingSafeEqual(x, h); }) || null;
+  }
+
+  // ---- honey tokens: canary keys for catching leaks. Stored hash-only, kept OUT of keys[], the
+  // register, exports and monitor snapshots, so a planted token looks like an ordinary key. The
+  // gateway never serves one; if anything presents it, that is a leak signal and the app alerts.
+  addHoneyToken({ label, note = '' }) {
+    if (!label || !String(label).trim()) throw new Error('label is required');
+    const token = newUniversalKey();
+    const honey = {
+      id: crypto.randomUUID(), label: String(label).trim().slice(0, 80), note: String(note ?? '').slice(0, 300),
+      hash: hashToken(token), hint: `${token.slice(0, 5)}…${token.slice(-4)}`,
+      createdAt: new Date().toISOString(), triggeredAt: null, triggerCount: 0, lastSource: null
+    };
+    return this.mutate(d => {
+      d.honeyTokens = d.honeyTokens || [];
+      if (d.honeyTokens.some(x => x.label.toLowerCase() === honey.label.toLowerCase())) throw new Error(`A honey token named "${honey.label}" already exists`);
+      d.honeyTokens.push(honey);
+      return { honey: Vault.publicHoney(honey), token };
+    });
+  }
+  listHoneyTokens() { return (this.read().honeyTokens || []).map(Vault.publicHoney); }
+  removeHoneyToken(id) {
+    return this.mutate(d => {
+      const before = (d.honeyTokens || []).length;
+      d.honeyTokens = (d.honeyTokens || []).filter(x => x.id !== id);
+      if (d.honeyTokens.length === before) throw new Error('Honey token not found');
+      return true;
+    });
+  }
+  matchHoneyToken(token, data = this.read()) {
+    if (!token) return null;
+    const h = Buffer.from(hashToken(token), 'hex');
+    return (data.honeyTokens || []).find(x => { const y = Buffer.from(x.hash, 'hex'); return y.length === h.length && crypto.timingSafeEqual(y, h); }) || null;
+  }
+  recordHoneyTrigger(id, source = '') {
+    return this.mutate(d => {
+      const t = (d.honeyTokens || []).find(x => x.id === id);
+      if (!t) throw new Error('Honey token not found');
+      t.triggeredAt = new Date().toISOString();
+      t.triggerCount = (t.triggerCount || 0) + 1;
+      t.lastSource = String(source || '').slice(0, 80);
+      return Vault.publicHoney(t);
+    });
+  }
+  static publicHoney(h) { const { hash, ...rest } = h; return rest; }
+
+  revokeScopedKey(ref) {
+    const target = this.findScopedKey(ref);
+    if (!target) throw new Error(`No unique key "${ref}"`);
+    return this.mutate(d => {
+      const s = d.scopedKeys.find(x => x.id === target.id);
+      if (!s.revokedAt) s.revokedAt = new Date().toISOString();
+      return Vault.publicScoped(s);
+    });
+  }
+
+  touchScopedKey(id) {
+    try { this.mutate(d => { const s = d.scopedKeys.find(x => x.id === id); if (s) s.lastUsedAt = new Date().toISOString(); }); } catch {}
+  }
+
+  // ---- cloud / storage credentials ----------------------------------------
+  listCredentials() { return this.read().credentials.map(publicCredential); }
+  getCredential(ref) {
+    const list = this.read().credentials;
+    return list.find(c => c.id === ref) || list.find(c => c.name.toLowerCase() === String(ref).toLowerCase()) || null;
+  }
+  addCredential(input) {
+    const c = newCredential(input);
+    return this.mutate(d => {
+      const sec = c.fields.secretAccessKey || c.fields.apiToken;
+      if (d.credentials.some(x => (x.fields.secretAccessKey || x.fields.apiToken) === sec)) throw new Error('That credential is already in the vault');
+      d.credentials.push(c);
+      return publicCredential(c);
+    });
+  }
+  /** Blank secret fields keep the stored value; send null to clear one. */
+  updateCredential(id, patch = {}) {
+    return this.mutate(d => {
+      const c = d.credentials.find(x => x.id === id);
+      if (!c) throw new Error('Credential not found');
+      const fields = { ...(patch.fields || {}) };
+      for (const f of CLOUD_FIELDS) {
+        if (f.secret && fields[f.id] === '') delete fields[f.id];
+        if (fields[f.id] === null) fields[f.id] = '';
+      }
+      if (patch.provider && patch.provider !== c.provider && fields.endpoint === undefined) fields.endpoint = '';
+      Object.assign(c, normalizeCredential({ ...patch, fields }, c), { updatedAt: new Date().toISOString() });
+      return publicCredential(c);
+    });
+  }
+  removeCredential(id) {
+    return this.mutate(d => { const n = d.credentials.length; d.credentials = d.credentials.filter(c => c.id !== id); return n !== d.credentials.length; });
+  }
+
+  // ---- OAuth tokens -----------------------------------------------------------
+  listOAuthTokens() { return this.read().oauthTokens.map(t => publicOAuth(t)); }
+  getOAuthToken(ref) {
+    const list = this.read().oauthTokens;
+    return list.find(t => t.id === ref) || list.find(t => t.name.toLowerCase() === String(ref).toLowerCase()) || null;
+  }
+  /**
+   * Move keys that are really tokens into the Tokens section: the secret is copied into a token, then the key (and its
+   * fallback-chain entry) is removed, all in one vault write. Nothing is removed unless its token was stored.
+   */
+  moveKeysToTokens(ids) {
+    return this.mutate(d => {
+      const moved = []; const skipped = [];
+      for (const id of ids) {
+        const k = d.keys.find(x => x.id === id);
+        if (!k) { skipped.push({ id, why: 'not found' }); continue; }
+        const tok = classifyKey(k);
+        if (!tok) { skipped.push({ id, name: k.name, why: 'is an API key' }); continue; }
+        let t; try { t = newOAuthToken({ provider: tok.provider, name: k.name, fields: { [tok.field]: k.secret }, notes: k.notes || '' }); }
+        catch (e) { skipped.push({ id, name: k.name, why: e.message }); continue; }   // left exactly where it is
+        const same = (x) => x.fields.accessToken === t.fields.accessToken || (t.fields.refreshToken && x.fields.refreshToken === t.fields.refreshToken);
+        const dup = d.oauthTokens.some(same);
+        if (!dup) d.oauthTokens.push(t);
+        d.keys = d.keys.filter(x => x.id !== id);
+        d.chain = d.chain.filter(c => c.keyId !== id);
+        moved.push({ name: k.name, alreadyStored: dup });
+      }
+      return { moved, skipped };
+    });
+  }
+
+  addOAuthToken(input) {
+    const t = newOAuthToken(input);
+    return this.mutate(d => {
+      const same = (x) => (t.fields.accessToken && x.fields.accessToken === t.fields.accessToken) || (t.fields.refreshToken && x.fields.refreshToken === t.fields.refreshToken);
+      if (d.oauthTokens.some(same)) throw new Error('That token is already in the vault');
+      d.oauthTokens.push(t);
+      return publicOAuth(t);
+    });
+  }
+  /** Blank secret fields keep the stored value; send null to clear one. */
+  updateOAuthToken(id, patch = {}) {
+    return this.mutate(d => {
+      const t = d.oauthTokens.find(x => x.id === id);
+      if (!t) throw new Error('Token not found');
+      const fields = { ...(patch.fields || {}) };
+      for (const f of OAUTH_FIELDS) {
+        if (f.secret && fields[f.id] === '') delete fields[f.id];
+        if (fields[f.id] === null) fields[f.id] = '';
+      }
+      Object.assign(t, normalizeOAuth({ ...patch, fields }, t), { updatedAt: new Date().toISOString() });
+      return publicOAuth(t);
+    });
+  }
+  removeOAuthToken(id) {
+    return this.mutate(d => { const n = d.oauthTokens.length; d.oauthTokens = d.oauthTokens.filter(t => t.id !== id); return n !== d.oauthTokens.length; });
+  }
+
+  addReport(report) {
+    return this.mutate(d => { d.reports.unshift(report); d.reports = d.reports.slice(0, 50); return report; });
+  }
+  listReports() { return this.read().reports; }
+}

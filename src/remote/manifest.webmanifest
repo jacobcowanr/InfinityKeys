@@ -1,0 +1,10 @@
+{
+  "name": "InfinityKeys",
+  "short_name": "InfinityKeys",
+  "start_url": "/ui",
+  "scope": "/ui",
+  "display": "standalone",
+  "background_color": "#05060d",
+  "theme_color": "#05060d",
+  "icons": [{ "src": "/ui/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}

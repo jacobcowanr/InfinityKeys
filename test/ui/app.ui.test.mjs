@@ -1,0 +1,89 @@
+// Electron UI tests. FAKE data, temp INFINITYKEYS_HOME, file keystore, its own userData, port 18790:
+// never touches the installed app, the real vault or the Keychain. Run: npm run test:ui
+// No call here may trigger Touch ID (security-lowering IPC); only passcode paths are exercised.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const { _electron } = createRequire(import.meta.url)('playwright-core');
+const electronPath = createRequire(import.meta.url)('electron');
+
+let app, page, home, userData, workId;
+const ik = (channel, ...args) => page.evaluate(([c, a]) => window.ik.call(c, ...a).then(d => ({ ok: true, d }), e => ({ ok: false, e: e.message })), [channel, args]);
+
+before(async () => {
+  home = fs.mkdtempSync(path.join(os.tmpdir(), 'ik-ui-home-'));
+  userData = fs.mkdtempSync(path.join(os.tmpdir(), 'ik-ui-ud-'));
+  const env = { ...process.env, INFINITYKEYS_HOME: home, INFINITYKEYS_KEYSTORE: 'file' };
+  workId = JSON.parse(execFileSync('node', [path.join(root, 'test/ui/seed.mjs')], { env, encoding: 'utf8' }).trim().split('\n').pop()).workId;
+  app = await _electron.launch({ executablePath: electronPath, args: [root, `--user-data-dir=${userData}`], env, timeout: 60000 });
+  page = await app.firstWindow();
+  await page.waitForFunction(() => !!window.ik, null, { timeout: 30000 });
+});
+after(async () => { try { await app?.close(); } catch {} fs.rmSync(home, { recursive: true, force: true }); fs.rmSync(userData, { recursive: true, force: true }); });
+
+test('two profiles exist, so the app starts locked and the lock screen has the profile picker', async () => {
+  const lock = await ik('lock:state');
+  assert.equal(lock.d.locked, true);
+  await page.waitForSelector('#lockProfileSel', { timeout: 15000 });
+  const names = await page.$$eval('#lockProfileSel option', o => o.map(x => x.textContent.trim()));
+  assert.ok(names.some(n => /work/i.test(n)), `picker lists Work: ${names}`);
+});
+
+test('while locked, reads of secrets and every write are refused', async () => {
+  for (const [ch, ...a] of [['keys:reveal', 'x'], ['keys:copy', 'x'], ['universal:reveal'], ['export:keys', { format: 'encrypted', password: 'long-enough-pass' }], ['scoped:create', { label: 'x' }], ['profiles:create', { name: 'Sneaky' }]]) {
+    const r = await ik(ch, ...a);
+    assert.equal(r.ok, false, ch); assert.match(r.e, /locked/i, ch);
+  }
+  assert.equal((await ik('state:get')).ok, true, 'state:get is allowed while locked');
+  const st = JSON.stringify((await ik('state:get')).d);
+  assert.ok(!/DEMOx/.test(st), 'state:get must not leak raw secrets');
+});
+
+test('unlock with several profiles needs the passcode: wrong ones fail and 5 wrong lock out, even for the right passcode', async () => {
+  assert.match((await ik('lock:unlock')).e, /PASSCODE_REQUIRED/);
+  for (let i = 0; i < 5; i++) assert.match((await ik('auth:passcode', 'wrong-' + i)).e, /Wrong passcode/);
+  assert.match((await ik('auth:passcode', 'default-pass-1')).e, /Too many wrong passcodes/, 'right passcode is refused during lock-out');
+});
+
+test('passcode attempts are counted per profile: another profile is not locked out', async () => {
+  const sw = await ik('profiles:switch', workId); assert.equal(sw.ok, true);
+  assert.equal((await ik('lock:state')).d.locked, true, 'a switched-to profile opens locked');
+  assert.match((await ik('lock:unlock')).e, /PASSCODE_REQUIRED/);
+  assert.match((await ik('auth:passcode', 'nope')).e, /Wrong passcode/, 'Work has its own counter');
+  assert.equal((await ik('auth:passcode', 'work-pass-1')).ok, true);
+  assert.equal((await ik('lock:unlock')).ok, true);
+  assert.equal((await ik('lock:state')).d.locked, false);
+});
+
+test('a passcode check in one profile does not unlock another one that was switched to within the minute', async () => {
+  assert.equal((await ik('auth:passcode', 'work-pass-1')).ok, true);          // fresh check in Work
+  assert.equal((await ik('profiles:switch', 'default')).ok, true);            // switch to Default, opens locked
+  const r = await ik('lock:unlock');
+  assert.equal(r.ok, false); assert.match(r.e, /PASSCODE_REQUIRED/, 'Default still demands its own passcode');
+});
+
+test('Default is still locked out by its earlier wrong guesses, and switching away and back does not reset them', async () => {
+  assert.match((await ik('auth:passcode', 'default-pass-1')).e, /Too many wrong passcodes/);
+});
+
+test('Work is a fresh profile: after unlock it has its own empty vault, not the Default keys', async () => {
+  assert.equal((await ik('profiles:switch', workId)).ok, true);
+  assert.equal((await ik('auth:passcode', 'work-pass-1')).ok, true);
+  assert.equal((await ik('lock:unlock')).ok, true);
+  const s = (await ik('state:get')).d;
+  assert.equal(s.profile.id, workId);
+  assert.equal((s.keys || []).length, 0, 'Work is a fresh profile: no keys');
+});
+
+test('deleting a profile needs the exact typed name and that profile\'s own passcode (checked before any Touch ID)', async () => {
+  assert.equal((await ik('profiles:switch', 'default')).ok, true);
+  // default is locked and passcode-locked out, so a delete attempt must be refused as locked
+  const r = await ik('profiles:delete', workId, 'Work', 'work-pass-1');
+  assert.equal(r.ok, false); assert.match(r.e, /locked/i);
+});

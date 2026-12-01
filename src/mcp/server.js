@@ -1,0 +1,436 @@
+#!/usr/bin/env node
+// InfinityKeys MCP server (stdio). Add it to any MCP-capable agent:
+//   claude mcp add infinitykeys -- node /path/to/InfinityKeys/src/mcp/server.js
+// Works whether or not the desktop app is open (it reads the same encrypted vault).
+import '../main/testing-env.js';   // first: the (Testing) bundle self-configures before anything reads the env
+import path from 'node:path';
+import os from 'node:os';
+import fs from 'node:fs';
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { z } from 'zod';
+import { Vault, secretAccessMode, regLabel } from '../core/vault.js';
+import { buildRegister } from '../core/register.js';
+import { checkOne, checkAllKeys } from '../core/checker.js';
+import { loadProviders, detectProvider, BAD_STATES } from '../core/providers.js';
+import { readGatewayLog, requestApproval } from '../core/gateway.js';
+import { usageSummary, capStatus } from '../core/usage.js';
+import { cacheStats, cacheClear } from '../core/cache.js';
+import { previewRoutes, cleanRouteEntries, ALIASES } from '../core/routing.js';
+import { dueKeys } from '../core/reminders.js';
+import { scanForLeaks, publicFinding, defaultRoots } from '../core/leakscan.js';
+import { searchAudit, appendAudit } from '../core/audit.js';
+import { healthReport } from '../core/health.js';
+import { scanFiles, scanUploads, publicCandidate, normalizeSecret } from '../core/importer.js';
+import { resolveProfileArg, getProfile } from '../core/profiles.js';
+import { unlockFromEnv, PASSPHRASE_REQUIRED } from '../core/crypto.js';
+
+// The server serves one profile for its whole life: --profile <id or name>, else INFINITYKEYS_PROFILE,
+// else the profile that was active in the app when the agent started it.
+let profileId;
+try { profileId = resolveProfileArg(process.argv, process.env); } catch (e) { process.stderr.write(`infinitykeys mcp: ${e.message}\n`); process.exit(1); }
+// A passphrase-protected profile can only be read once unlocked. The MCP server stays up either way
+// (so the agent host sees a clear message instead of "connection closed"); tools just report the state.
+const unlockState = unlockFromEnv();
+if (unlockState === 'needs-passphrase' || unlockState === 'wrong') {
+  process.stderr.write(`infinitykeys mcp: this profile's vault is passphrase-protected and ${unlockState === 'wrong' ? 'INFINITYKEYS_PASSPHRASE is wrong' : 'INFINITYKEYS_PASSPHRASE is not set'}. Tools will report "vault sealed" until it is unlocked.\n`);
+}
+const sealedMessage = 'This profile\'s vault is passphrase-protected and sealed for this MCP server. Set INFINITYKEYS_PASSPHRASE in the server\'s environment (note: that puts the passphrase where this agent can read it), or use the InfinityKeys app.';
+const vault = new Vault().init();
+const MCP_VERSION = '0.3.3';
+const server = new McpServer({ name: 'infinitykeys', version: MCP_VERSION });
+// Every tool: a sealed vault becomes a clear message, not a stack trace.
+const _register = server.registerTool.bind(server);
+server.registerTool = (name, config, cb) => _register(name, config, async (...args) => {
+  try { return await cb(...args); }
+  catch (e) {
+    if (e?.message === PASSPHRASE_REQUIRED) return { content: [{ type: 'text', text: sealedMessage }], isError: true };
+    throw e;
+  }
+});
+
+// Vault writes from an agent (new keys, imports, chain or routing changes, new scoped keys) need the same
+// Allow/Deny dialog as get_secret, unless "Raw secret access" is set to "on" in the app.
+async function approveWrite(action, info) {
+  const s = vault.getSettings();
+  if (secretAccessMode(s) === 'on') return { approved: true, reason: 'mode on' };
+  const d = await requestApproval({ port: s.gatewayPort, info: { action, requester: 'MCP agent', ...info } });
+  appendAudit({ event: 'agent_write', agent: 'mcp', agentLabel: 'MCP agent', ok: d.approved, action, reason: d.reason, keyName: info.keyName || '' });
+  return d;
+}
+const notApproved = (d) => fail(`Not approved: ${d.reason}. Ask the person at the Mac to approve it in InfinityKeys, or make the change in the app.`);
+
+const ok = (data) => ({ content: [{ type: 'text', text: typeof data === 'string' ? data : JSON.stringify(data, null, 2) }] });
+const fail = (msg) => ({ content: [{ type: 'text', text: msg }], isError: true });
+const find = (ref) => vault.getKey(ref);
+const realFolder = (p) => { const abs = path.resolve(String(p).replace(/^~(?=$|\/)/, os.homedir())); try { return fs.realpathSync(abs); } catch { return abs; } };
+const pub = (k) => { const d = vault.read(); return Vault.publicKey(k, d.chain); };
+
+server.registerTool('list_keys', {
+  description: 'List stored API keys (secrets masked) with provider, health status, fallback-chain position and register fields (register id K-###, lifecycle active/superseded/revoked, purpose, environment). Bad active keys include replaceAt: a direct link to the provider\'s API-key page.',
+  inputSchema: { provider: z.string().optional().describe('Filter by provider id'), state: z.string().optional().describe('Filter by health, e.g. valid, invalid'),
+    lifecycle: z.enum(['active', 'superseded', 'revoked']).optional().describe('Filter by lifecycle') }
+}, async ({ provider, state, lifecycle }) => ok(vault.listKeys()
+  .filter(k => (!provider || k.provider === provider) && (!state || k.status?.state === state) && (!lifecycle || (k.lifecycle || 'active') === lifecycle))
+  .map(({ id, name, provider, masked, tags, status, inChain, chainPosition, keyPage, regNo, lifecycle: lc, purpose, environment }) => ({ id, register: regLabel(regNo) || null,
+    name, provider, masked, tags, lifecycle: lc || 'active', purpose: purpose || '', environment: environment || '', status, inChain, chainPosition,
+    ...((lc || 'active') === 'active' && BAD_STATES.includes(status?.state) ? { replaceAt: keyPage } : {}) }))));
+
+server.registerTool('key_register', {
+  description: 'The key register as Markdown: one row per key with register id, purpose, environment, how agents reach it, where it is stored, created / expires / rotate-by dates, dashboard link, lifecycle status, replaced-by and last health. Metadata only: never contains a secret or a masked secret.',
+  inputSchema: {}
+}, async () => ok(buildRegister(vault.read(), { profileName: getProfile(profileId)?.name || profileId, appVersion: MCP_VERSION })));
+
+server.registerTool('get_universal_endpoint', {
+  description: 'Get the local InfinityKeys gateway endpoints. Point any chat-API (/v1) or Anthropic (/anthropic) client here instead of using raw provider keys; the gateway falls back to the next working key automatically. The universal key itself is never returned here: put it in the client\'s own config (copy it in the InfinityKeys app), or call create_scoped_key for a limited key.',
+  inputSchema: {}
+}, async () => {
+  const s = vault.getSettings();
+  const base = `http://127.0.0.1:${s.gatewayPort}`;
+  return ok({ openaiBaseUrl: `${base}/v1`, anthropicBaseUrl: `${base}/anthropic`, model: 'auto',
+    apiKey: 'Not returned to agents. Use the universal key from the InfinityKeys app (Universal Key → Copy) in this client\'s config or environment (e.g. OPENAI_API_KEY), outside the chat transcript, or ask for a scoped key with create_scoped_key (needs approval).',
+    profile: { id: profileId, name: getProfile(profileId)?.name || profileId },
+    note: 'The gateway runs while the InfinityKeys app (or `infinitykeys gateway`) is running, and serves the profile that is active in the app. Keys from this MCP profile only work there while it is the active profile.' });
+});
+
+server.registerTool('get_secret', {
+  description: 'Return the raw secret for one key. Controlled by the "Raw secret access" mode in InfinityKeys: off (always refused), ask (default: the person at the Mac must click Allow in the InfinityKeys app; times out as denied), on (allowed). Prefer get_universal_endpoint or a scoped key.',
+  inputSchema: { key: z.string().describe('Key id or name'), reason: z.string().optional().describe('Why the raw secret is needed (shown in the approval dialog)') }
+}, async ({ key, reason }) => {
+  const s = vault.getSettings();
+  const mode = secretAccessMode(s);
+  const k = find(key);
+  if (!k) return fail(`No key named or with id "${key}"`);
+  const audit = (ok, why) => appendAudit({ event: 'secret_access', agent: 'mcp', agentLabel: 'MCP agent', keyId: k.id, keyName: k.name, provider: k.provider, ok, mode, reason: why });
+  if (mode === 'off') { audit(false, 'mode off'); return fail('Raw secret access is off in InfinityKeys (Agents & MCP). Use get_universal_endpoint or a unique key instead.'); }
+  if (mode === 'ask') {
+    const d = await requestApproval({ port: s.gatewayPort,
+      info: { keyId: k.id, keyName: k.name, provider: k.provider, requester: reason ? `MCP agent: ${reason}` : 'MCP agent' } });
+    if (!d.approved) { audit(false, d.reason); return fail(`Not approved: ${d.reason}. Use get_universal_endpoint or a unique key instead.`); }
+  }
+  audit(true, mode === 'ask' ? 'approved' : 'mode on');
+  return ok({ name: k.name, provider: k.provider, secret: k.secret });
+});
+
+server.registerTool('list_cloud_credentials', {
+  description: 'List stored cloud / storage credentials (Cloudflare R2, AWS S3, Backblaze B2, DigitalOcean Spaces, Wasabi, S3-compatible, Cloudflare API tokens). Secret access keys and API tokens are masked; endpoint, bucket, region and account ID are shown.',
+  inputSchema: { provider: z.string().optional().describe('Filter by provider id, e.g. cloudflare-r2, aws-s3') }
+}, async ({ provider }) => ok(vault.listCredentials().filter(c => !provider || c.provider === provider)));
+
+server.registerTool('get_cloud_credential', {
+  description: 'Return one cloud / storage credential with its secret fields. Same rules as get_secret: controlled by the "Raw secret access" mode (off, ask = approved in the InfinityKeys app, on).',
+  inputSchema: { credential: z.string().describe('Credential id or name'), reason: z.string().optional() }
+}, async ({ credential, reason }) => {
+  const s = vault.getSettings();
+  const mode = secretAccessMode(s);
+  const c = vault.getCredential(credential);
+  if (!c) return fail(`No cloud credential named or with id "${credential}"`);
+  const audit = (ok, why) => appendAudit({ event: 'secret_access', agent: 'mcp', agentLabel: 'MCP agent', keyId: c.id, keyName: c.name, provider: c.provider, ok, mode, reason: why });
+  if (mode === 'off') { audit(false, 'mode off'); return fail('Raw secret access is off in InfinityKeys (Agents & MCP).'); }
+  if (mode === 'ask') {
+    const d = await requestApproval({ port: s.gatewayPort,
+      info: { keyId: c.id, keyName: c.name, provider: c.provider, requester: reason ? `MCP agent: ${reason}` : 'MCP agent' } });
+    if (!d.approved) { audit(false, d.reason); return fail(`Not approved: ${d.reason}.`); }
+  }
+  audit(true, mode === 'ask' ? 'approved' : 'mode on');
+  return ok({ name: c.name, provider: c.provider, fields: c.fields, notes: c.notes });
+});
+
+server.registerTool('add_key', {
+  description: 'Store a new API key in the vault. Provider is auto-detected from the key prefix when omitted. The key is health-checked right away. Needs approval in the InfinityKeys app (unless Raw secret access is "on").',
+  inputSchema: {
+    secret: z.string().min(8), name: z.string().optional(), provider: z.string().optional(),
+    tags: z.array(z.string()).optional(), addToChain: z.boolean().optional().describe('Append to the universal-key fallback chain'),
+    model: z.string().optional().describe('Model to use for this key in the fallback chain')
+  }
+}, async ({ secret, name, provider, tags, addToChain, model }) => {
+  try {
+    const n = normalizeSecret(secret);
+    if (n.placeholder) return fail('That looks like a placeholder, not a real key.');
+    const p = provider || detectProvider(n.value) || 'custom';
+    const d = await approveWrite('add_key', { keyName: name || p, provider: p, summary: `Add a ${p} key${addToChain ? ' and put it in the fallback chain' : ''}` });
+    if (!d.approved) return notApproved(d);
+    const k = vault.addKey({ secret: n.value, name, provider: p, tags: tags || [] });
+    if (addToChain) vault.setChain([...vault.read().chain, { keyId: k.id, model: model || '' }]);
+    const status = await checkOne(vault, k.id);
+    return ok({ added: { id: k.id, name: k.name, provider: p, masked: k.masked }, corrections: n.fixes, warnings: n.warnings, status });
+  } catch (e) { return fail(e.message); }
+});
+
+server.registerTool('import_keys_from_text', {
+  description: 'Find API keys in file contents (.env, JSON, YAML, CSV, notes), identify each provider and repair formatting (quotes, Bearer prefixes, VAR= prefixes, line breaks, invisible characters, wrong prefix case). dryRun (default true) only previews; set dryRun=false to import every non-placeholder, non-duplicate key (needs approval in the InfinityKeys app).',
+  inputSchema: { text: z.string(), filename: z.string().optional(), dryRun: z.boolean().optional(), addToChain: z.boolean().optional() }
+}, async ({ text, filename, dryRun = true, addToChain = false }) =>
+  importCandidates(scanFiles([{ name: filename || 'agent input', text }], vault), dryRun, addToChain));
+
+// Reading arbitrary local files is off by default: an injected prompt could point it at any file.
+// Set INFINITYKEYS_MCP_FILE_IMPORT=1 in the MCP server's environment to turn it on (imports still need approval).
+if (process.env.INFINITYKEYS_MCP_FILE_IMPORT === '1') server.registerTool('import_keys_from_file', {
+  description: 'Find API keys in a local file of any common format: PDF (scanned PDFs via OCR), Word .docx, Excel .xlsx, PowerPoint .pptx, OpenDocument, RTF, CSV, zip archives, screenshots/photos (PNG, JPEG, HEIC… read on-device with Apple Vision), .env, JSON, YAML or plain text. Identifies each provider, repairs formatting, never imports spreadsheet password columns. dryRun (default true) only previews.',
+  inputSchema: { path: z.string().describe('Absolute path to the file'), dryRun: z.boolean().optional(), addToChain: z.boolean().optional() }
+}, async ({ path: filePath, dryRun = true, addToChain = false }) => {
+  const fs = await import('node:fs');
+  const nodePath = await import('node:path');
+  let st;
+  try { st = fs.statSync(filePath); } catch { return fail(`No file at ${filePath}`); }
+  if (!st.isFile()) return fail('That path is not a file');
+  if (st.size > 25 * 1024 * 1024) return fail('File is larger than 25 MB');
+  return importCandidates(await scanUploads([{ name: nodePath.basename(filePath), bytes: fs.readFileSync(filePath) }], vault), dryRun, addToChain);
+});
+
+async function importCandidates(all, dryRun, addToChain) {
+  const unreadable = all.filter(c => c.skipped).map(({ file, reason }) => ({ file, reason }));
+  const cands = all.filter(c => !c.skipped);
+  if (dryRun) return ok({ dryRun: true, found: cands.map(publicCandidate), ...(unreadable.length ? { unreadable } : {}) });
+  const want = cands.filter(c => c.selected && c.kind !== 'oauth');
+  if (want.length) {
+    const d = await approveWrite('import_keys', { keyName: want.map(c => c.name).slice(0, 5).join(', '), summary: `Import ${want.length} key(s)${addToChain ? ' into the vault and the fallback chain' : ' into the vault'}` });
+    if (!d.approved) return notApproved(d);
+  }
+  const added = []; const skipped = [...unreadable.map(u => ({ name: u.file, reason: u.reason }))];
+  for (const c of cands) {
+    if (c.kind === 'oauth') { skipped.push({ name: c.name, reason: 'OAuth token: add it in the InfinityKeys app (Vault → OAuth tokens). Agents cannot import these.' }); continue; }
+    if (!c.selected) { skipped.push({ name: c.name, reason: c.placeholder ? 'placeholder' : `duplicate of ${c.duplicateOf}` }); continue; }
+    try {
+      const k = vault.addKey({ name: c.name, provider: c.provider, secret: c.value, tags: ['imported'] });
+      if (addToChain && c.chainable) vault.setChain([...vault.read().chain, { keyId: k.id, model: '' }]);
+      added.push({ ...(await checkOne(vault, k.id)), corrections: c.fixes, warnings: c.warnings });
+    } catch (e) { skipped.push({ name: c.name, reason: e.message }); }
+  }
+  return ok({ added, skipped });
+}
+
+server.registerTool('check_key', {
+  description: 'Run a live health check against the provider for one key.',
+  inputSchema: { key: z.string().describe('Key id or name') }
+}, async ({ key }) => {
+  const k = find(key);
+  return k ? ok(await checkOne(vault, k.id)) : fail(`No key named or with id "${key}"`);
+});
+
+server.registerTool('check_all_keys', {
+  description: 'Run live health checks for every stored key and return the results.',
+  inputSchema: {}
+}, async () => ok((await checkAllKeys(vault)).map(({ name, provider, state, httpStatus, message, latencyMs }) => ({ name, provider, state, httpStatus, message, latencyMs }))));
+
+server.registerTool('get_fallback_chain', {
+  description: 'Show the ordered fallback chain behind the universal key.',
+  inputSchema: {}
+}, async () => ok(vault.getChain()));
+
+server.registerTool('set_fallback_chain', {
+  description: 'Replace the fallback chain order. Each entry must be the id (or exact name) of a key already saved in the vault whose provider has a chat /v1 endpoint (chain-ready); see list_keys. No new keys or base URLs can be entered here. The gateway still fails over automatically, in this order, when a key is out of credits, rate-limited, rejected or down.',
+  inputSchema: { entries: z.array(z.object({ key: z.string(), model: z.string().optional() })) }
+}, async ({ entries }) => {
+  const d = vault.read();
+  const resolved = []; const seen = new Set();
+  for (const e of entries) {
+    const want = String(e.key || '');
+    const k = d.keys.find(x => x.id === want) || (d.keys.filter(x => x.name === want).length === 1 ? d.keys.find(x => x.name === want) : null);
+    if (!k) return fail(`Unknown key "${want}". Use the id of a saved key from list_keys.`);
+    if (!Vault.chainable(k)) return fail(`"${k.name}" is not a chain-ready key (its provider has no chat /v1 endpoint), so it can't be in the chain.`);
+    if (seen.has(k.id)) continue;
+    seen.add(k.id); resolved.push({ keyId: k.id, model: e.model || '' });
+  }
+  const names = resolved.map(x => d.keys.find(k => k.id === x.keyId)?.name).join(' → ');
+  const ap = await approveWrite('set_chain', { keyName: names.slice(0, 100), summary: `Replace the fallback chain with: ${names}`.slice(0, 300) });
+  if (!ap.approved) return notApproved(ap);
+  vault.setChain(resolved);
+  return ok(vault.getChain());
+});
+
+server.registerTool('list_free_providers', {
+  description: 'List providers that offer free API keys, with signup links to get a key.',
+  inputSchema: { category: z.string().optional().describe('llm, search, media, ...'), query: z.string().optional() }
+}, async ({ category, query }) => {
+  const q = (query || '').toLowerCase();
+  const { version, providers } = loadProviders();
+  return ok({ version, note: 'Free tiers change; confirm on the provider site.', providers: providers
+    .filter(p => p.free && (!category || p.category === category) && (!q || `${p.name} ${p.freeTier}`.toLowerCase().includes(q)))
+    .map(({ id, name, category, freeTier, signupUrl, openaiBaseUrl, source }) => ({ id, name, category, freeTier, signupUrl, chainReady: !!openaiBaseUrl, ...(source === 'freellmapi' ? { unverified: 'community-listed third party, not reviewed; prompts and the key pass through this company' } : {}) })) });
+});
+
+server.registerTool('health_report', {
+  description: 'Summarize vault health: status counts, fallback-chain risks, stale checks and gateway failovers in the last 24h.',
+  inputSchema: {}
+}, async () => ok(healthReport(vault)));
+
+server.registerTool('gateway_activity', {
+  description: 'Recent universal-key gateway events (served, failovers, failures). Contains no secrets.',
+  inputSchema: { limit: z.number().int().min(1).max(200).optional() }
+}, async ({ limit }) => ok(readGatewayLog(limit || 30)));
+
+// ---------------------------------------------------------------- spend, scoped keys, leaks, rotation, routing, cache, audit
+const scopedLabel = () => new Map(vault.read().scopedKeys.map(x => [x.id, x.label]));
+const round = (b) => ({ ...b, cost: Number((b.cost || 0).toFixed(4)) });
+const roundMap = (m, names) => Object.fromEntries(Object.entries(m).map(([id, b]) => [names?.get(id) || id, round(b)]));
+
+server.registerTool('usage_summary', {
+  description: 'Token usage and estimated spend from gateway traffic, broken down by key, provider, model and agent (unique key), plus spend-cap status. Costs are estimates from approximate list prices; free-tier providers count as $0.',
+  inputSchema: { period: z.string().optional().describe('today (default), month, all, YYYY-MM-DD or YYYY-MM') }
+}, async ({ period = 'today' }) => {
+  const d = vault.read();
+  const u = usageSummary(period);
+  const keyNames = new Map(d.keys.map(k => [k.id, k.name]));
+  const agents = new Map([['master', 'Universal key'], ...scopedLabel()]);
+  return ok({ period, total: round(u.total), byProvider: roundMap(u.byProvider), byModel: roundMap(u.byModel),
+    byKey: roundMap(u.byKey, keyNames), byAgent: roundMap(u.byAgent, agents), caps: capStatus(d.settings.caps),
+    note: 'Estimated from approximate list prices. Unpriced models are counted in "unpriced" and add $0.' });
+});
+
+server.registerTool('list_scoped_keys', {
+  description: 'List per-agent unique ik- keys (no secrets): label, allowed providers/models, budget and spend, expiry, revoked/expired state.',
+  inputSchema: {}
+}, async () => {
+  const now = Date.now();
+  return ok(vault.listScopedKeys().map(s => {
+    const per = s.budgetPeriod === 'total' ? 'all' : s.budgetPeriod === 'daily' ? 'today' : 'month';
+    const spentUsd = usageSummary(per).byAgent[s.id]?.cost || 0;
+    return { ...s, spentUsd: Number(spentUsd.toFixed(4)),
+      state: s.revokedAt ? 'revoked' : s.expiresAt && Date.parse(s.expiresAt) <= now ? 'expired' : 'active' };
+  }));
+});
+
+server.registerTool('create_scoped_key', {
+  description: 'Mint a unique ik- key for one agent, limited to some providers/models, with an optional spend budget and expiry. The key is returned ONCE; only its hash is stored. Use it with the gateway exactly like the universal key.',
+  inputSchema: {
+    label: z.string().min(1), providers: z.array(z.string()).optional().describe('Allowed provider ids (empty = all)'),
+    models: z.array(z.string()).optional().describe('Allowed models; a trailing * is a prefix wildcard (empty = all)'),
+    budgetUsd: z.number().min(0).optional(), budgetPeriod: z.enum(['daily', 'monthly', 'total']).optional(),
+    expiresInDays: z.number().positive().optional(), expiresAt: z.string().optional().describe('ISO date; overrides expiresInDays')
+  }
+}, async ({ label, providers, models, budgetUsd, budgetPeriod, expiresInDays, expiresAt }) => {
+  try {
+    const ap = await approveWrite('create_scoped_key', { keyName: label, summary: `Create unique key "${label}"${providers?.length ? ` for ${providers.join(', ')}` : ' for all providers'}${budgetUsd ? `, budget $${budgetUsd}` : ', no budget'}` });
+    if (!ap.approved) return notApproved(ap);
+    const exp = expiresAt || (expiresInDays ? new Date(Date.now() + expiresInDays * 86400000).toISOString() : null);
+    const r = vault.createScopedKey({ label, providers: providers || [], models: models || [], budgetUsd: budgetUsd || 0, budgetPeriod: budgetPeriod || 'monthly', expiresAt: exp });
+    appendAudit({ event: 'scoped_key_created', agent: 'mcp', agentLabel: 'MCP agent', scopedKeyId: r.scoped.id, label: r.scoped.label, ok: true });
+    const s = vault.getSettings();
+    return ok({ scopedKey: r.key, details: r.scoped, openaiBaseUrl: `http://127.0.0.1:${s.gatewayPort}/v1`, anthropicBaseUrl: `http://127.0.0.1:${s.gatewayPort}/anthropic`,
+      note: 'Store this key now; InfinityKeys cannot show it again.' });
+  } catch (e) { return fail(e.message); }
+});
+
+server.registerTool('revoke_scoped_key', {
+  description: 'Revoke a unique key by id or label. It stops working immediately; the universal key is unaffected. Needs approval in the InfinityKeys app (unless Raw secret access is "on").',
+  inputSchema: { key: z.string() }
+}, async ({ key }) => {
+  try {
+    const ap = await approveWrite('revoke_scoped_key', { keyName: String(key).slice(0, 100), summary: `Revoke unique key "${key}"`.slice(0, 300) });
+    if (!ap.approved) return notApproved(ap);
+    const r = vault.revokeScopedKey(key);
+    appendAudit({ event: 'scoped_key_revoked', agent: 'mcp', agentLabel: 'MCP agent', scopedKeyId: r.id, label: r.label, ok: true });
+    return ok(r);
+  } catch (e) { return fail(e.message); }
+});
+
+server.registerTool('scan_for_leaks', {
+  description: 'Read-only scan of folders (default: ~/Projects plus folders added in the Leak Scan tab of the app) and optionally git history for API keys: known key formats and values matching keys stored in the vault (compared by hash). Returns masked findings with file and line. Never edits or deletes files.',
+  inputSchema: { paths: z.array(z.string()).optional(), includeGitHistory: z.boolean().optional(), maxCommits: z.number().int().min(1).max(5000).optional() }
+}, async ({ paths, includeGitHistory = false, maxCommits = 300 }) => {
+  const configured = defaultRoots(vault.getSettings().leakScan || {});
+  // Folders outside the ones set up in the app (symlinks resolved) need approval.
+  const roots = paths?.length ? paths.map(realFolder) : configured;
+  if (paths?.length) {
+    const allowed = configured.filter(r => !r.dotfilesOnly).map(r => realFolder(r.path));
+    const outside = roots.filter(p => !allowed.some(a => p === a || p.startsWith(a + path.sep)));
+    if (outside.length) {
+      const ap = await approveWrite('scan_folders', { summary: `Scan ${outside.join(', ')}`.slice(0, 300) });
+      if (!ap.approved) return notApproved(ap);
+    }
+  }
+  const r = await scanForLeaks({ roots, includeGitHistory, maxCommits, vault });
+  return ok({ stats: r.stats, findings: r.findings.slice(0, 500).map(publicFinding),
+    note: 'Values are masked. To store a found key, call import_leaked_key with its file and line. Files are never modified.' });
+});
+
+server.registerTool('import_leaked_key', {
+  description: 'Import a key found by scan_for_leaks into the vault, by file path and line. Re-reads that file; does not modify it.',
+  inputSchema: { file: z.string(), line: z.union([z.number(), z.string()]), name: z.string().optional(), addToChain: z.boolean().optional() }
+}, async ({ file, line, name, addToChain }) => {
+  const r = await scanForLeaks({ roots: [file], vault });
+  const f = r.findings.find(x => String(x.line) === String(line) && !x.vaultKey);
+  if (!f) return fail('No new (not already stored) key found at that file and line.');
+  const ap = await approveWrite('import_keys', { keyName: name || f.provider || 'key', provider: f.provider || '', summary: `Import a key found in ${file.split('/').pop()} (line ${line})` });
+  if (!ap.approved) return notApproved(ap);
+  try {
+    const provider = f.provider || 'custom';
+    const k = vault.addKey({ name: name || `${provider} · ${file.split('/').pop()}`, provider, secret: f.value, tags: ['imported', 'leak-scan'], notes: `Found by leak scan in ${file} (line ${line})` });
+    if (addToChain && loadProviders().providers.find(p => p.id === provider)?.openaiBaseUrl) vault.setChain([...vault.read().chain, { keyId: k.id, model: '' }]);
+    const status = await checkOne(vault, k.id);
+    return ok({ added: { id: k.id, name: k.name, provider, masked: k.masked }, status, note: 'The original file was not changed. Consider removing the key from it.' });
+  } catch (e) { return fail(e.message); }
+});
+
+server.registerTool('key_reminders', {
+  description: 'Keys that expire or are due for rotation within N days (default: the app setting, 7), with a link to each provider’s API-key page.',
+  inputSchema: { withinDays: z.number().int().min(0).max(3650).optional() }
+}, async ({ withinDays }) => {
+  const d = vault.read();
+  return ok(dueKeys(d.keys, { leadDays: withinDays ?? d.settings.reminderLeadDays ?? 7 }));
+});
+
+server.registerTool('set_key_rotation', {
+  description: 'Set a key’s expiry date and/or rotation interval, or mark it as just rotated.',
+  inputSchema: { key: z.string(), expiresAt: z.string().nullable().optional().describe('ISO date, or null to clear'),
+    rotateEveryDays: z.number().int().min(0).max(3650).optional().describe('0 = no rotation reminder'), markRotated: z.boolean().optional() }
+}, async ({ key, expiresAt, rotateEveryDays, markRotated }) => {
+  const k = find(key); if (!k) return fail(`No key named or with id "${key}"`);
+  if (expiresAt && Number.isNaN(Date.parse(expiresAt))) return fail('expiresAt is not a valid date');
+  const changes = [expiresAt !== undefined && `expires ${expiresAt || 'never'}`, rotateEveryDays !== undefined && `rotate every ${rotateEveryDays || '–'} days`, markRotated && 'mark as just rotated'].filter(Boolean).join(', ');
+  const ap = await approveWrite('set_rotation', { keyName: k.name, summary: `Change "${k.name}": ${changes}`.slice(0, 300) });
+  if (!ap.approved) return notApproved(ap);
+  const r = vault.updateKey(k.id, { expiresAt: expiresAt === undefined ? undefined : expiresAt, rotateEveryDays, markRotated });
+  return ok({ id: r.id, name: r.name, expiresAt: r.expiresAt, rotateEveryDays: r.rotateEveryDays, rotatedAt: r.rotatedAt });
+});
+
+server.registerTool('get_model_routes', {
+  description: `Smart-routing aliases (${ALIASES.join(', ')}) and the keys/models each resolves to right now. Send one as the "model" to the gateway.`,
+  inputSchema: {}
+}, async () => { const d = vault.read(); return ok(previewRoutes(d, d.settings.pricingOverrides)); });
+
+server.registerTool('set_model_routes', {
+  description: 'Override one alias with an ordered list of { provider, model }, or pass an empty list to go back to automatic routing. Each provider must already have a saved key in the vault.',
+  inputSchema: { alias: z.enum(ALIASES), entries: z.array(z.object({ provider: z.string(), model: z.string().optional() })) }
+}, async ({ alias, entries }) => {
+  let clean; try { clean = cleanRouteEntries(entries, vault.read().keys); } catch (e) { return fail(e.message); }
+  const ap = await approveWrite('set_chain', { keyName: alias, summary: `Change the "${alias}" route to ${clean.map(e => `${e.provider}${e.model ? `/${e.model}` : ''}`).join(' → ') || 'automatic'}`.slice(0, 300) });
+  if (!ap.approved) return notApproved(ap);
+  const routes = { ...(vault.getSettings().routes || {}) };
+  if (clean.length) routes[alias] = clean; else delete routes[alias];
+  vault.updateSettings({ routes });
+  const d = vault.read();
+  return ok(previewRoutes(d, d.settings.pricingOverrides).find(r => r.alias === alias));
+});
+
+server.registerTool('cache_stats', {
+  description: 'Response-cache settings and statistics (hit rate, entries, size).',
+  inputSchema: {}
+}, async () => ok({ settings: vault.getSettings().cache, stats: cacheStats() }));
+
+server.registerTool('configure_cache', {
+  description: 'Turn the opt-in response cache on or off, set its TTL and size limit, or clear it. Only identical non-streaming requests are cached; clients opt out per request with "Cache-Control: no-store" or "x-infinitykeys-cache: off".',
+  inputSchema: { enabled: z.boolean().optional(), ttlSeconds: z.number().int().min(10).max(30 * 86400).optional(), maxMb: z.number().min(1).max(2048).optional(), clear: z.boolean().optional() }
+}, async ({ enabled, ttlSeconds, maxMb, clear }) => {
+  const cur = vault.getSettings().cache || {};
+  const next = { ...cur, ...(enabled !== undefined ? { enabled } : {}), ...(ttlSeconds ? { ttlSeconds } : {}), ...(maxMb ? { maxMb } : {}) };
+  // Keeping more on disk (turning the cache on, a longer TTL, a bigger limit) needs approval; turning it down does not.
+  if ((enabled === true && !cur.enabled) || ttlSeconds > (cur.ttlSeconds || 3600) || maxMb > (cur.maxMb || 50)) {
+    const ap = await approveWrite('change_cache', { summary: `Response cache ${next.enabled ? 'on' : 'off'}, keep ${next.ttlSeconds || 3600}s, up to ${next.maxMb || 50} MB` });
+    if (!ap.approved) return notApproved(ap);
+  }
+  vault.updateSettings({ cache: next });
+  const removed = clear ? cacheClear() : 0;
+  return ok({ settings: next, cleared: removed, stats: cacheStats() });
+});
+
+server.registerTool('search_audit', {
+  description: 'Search the audit trail: which agent or unique key used which provider and key, when, tokens, estimated cost and status. Also records raw-secret requests and unique-key changes. Never contains secrets.',
+  inputSchema: { query: z.string().optional(), agent: z.string().optional().describe('Agent id or label'), provider: z.string().optional(),
+    event: z.string().optional().describe('request, blocked, secret_access, scoped_key_created, scoped_key_revoked'),
+    status: z.string().optional().describe('ok, error, or an HTTP status'), since: z.string().optional(), until: z.string().optional(),
+    limit: z.number().int().min(1).max(500).optional() }
+}, async ({ query, agent, provider, event, status, since, until, limit }) => ok(searchAudit({ q: query, agent, provider, event, status, since, until, limit: limit || 50 })));
+
+await server.connect(new StdioServerTransport());

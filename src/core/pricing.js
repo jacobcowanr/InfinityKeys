@@ -1,0 +1,59 @@
+// Spend estimates. Prices are approximate list prices (USD per 1M tokens) from
+// data/pricing.json, overridable in settings. Free-tier providers count as $0.
+import fs from 'node:fs';
+import { pricingFile } from './paths.js';
+import { getProvider } from './providers.js';
+
+let bundled = null;
+export function bundledPricing() {
+  if (!bundled) { try { bundled = JSON.parse(fs.readFileSync(pricingFile(), 'utf8')); } catch { bundled = { models: {} }; } }
+  return bundled;
+}
+
+const norm = (m = '') => String(m).toLowerCase().replace(/^models\//, '');
+
+function longestPrefix(table, model) {
+  let best = null;
+  for (const [prefix, price] of Object.entries(table || {})) {
+    const p = prefix.toLowerCase();
+    if (model.startsWith(p) && (!best || p.length > best.len)) best = { len: p.length, price };
+  }
+  return best?.price || null;
+}
+
+/**
+ * Price for a provider/model in USD per 1M tokens: { in, out, source } or null when unknown.
+ * overrides: { "<model prefix>" or "<provider>/<model prefix>": { in, out } }
+ */
+export function priceFor(provider, model, overrides = {}) {
+  const m = norm(model);
+  const bare = m.includes('/') ? m.slice(m.lastIndexOf('/') + 1) : m;
+  const scoped = {}; const plain = {};
+  for (const [k, v] of Object.entries(overrides || {})) {
+    if (!v || typeof v !== 'object') continue;
+    const [p, rest] = k.includes('/') ? [k.slice(0, k.indexOf('/')), k.slice(k.indexOf('/') + 1)] : [null, k];
+    if (p === null) plain[k] = v; else if (p.toLowerCase() === String(provider).toLowerCase()) scoped[rest] = v;
+  }
+  const o = longestPrefix(scoped, m) || longestPrefix(scoped, bare) || longestPrefix(plain, m) || longestPrefix(plain, bare);
+  if (o) return { in: Number(o.in) || 0, out: Number(o.out) || 0, source: 'override' };
+  if (provider === 'openrouter') {
+    if (m.endsWith(':free')) return { in: 0, out: 0, source: 'free model' };
+  } else if (getProvider(provider)?.free) {
+    return { in: 0, out: 0, source: 'free tier' };
+  }
+  const b = longestPrefix(bundledPricing().models, bare) || longestPrefix(bundledPricing().models, m);
+  return b ? { in: b.in, out: b.out, source: 'list price (approx.)' } : null;
+}
+
+/** Estimated cost in USD, or null when the model has no known price. */
+export function estimateCost({ provider, model, tokensIn = 0, tokensOut = 0 }, overrides) {
+  const p = priceFor(provider, model, overrides);
+  if (!p) return null;
+  return (tokensIn * p.in + tokensOut * p.out) / 1e6;
+}
+
+/** True when requests to this provider/model are expected to cost nothing. */
+export function isFree(provider, model, overrides) {
+  const p = priceFor(provider, model, overrides);
+  return !!p && p.in === 0 && p.out === 0;
+}

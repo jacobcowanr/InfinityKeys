@@ -1,0 +1,66 @@
+name: Bug report
+description: Something in InfinityKeys is broken or unsafe
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for a report. **Do not paste real API keys, vault files, passcodes, or your real LAN / Tailscale address.** Use placeholders such as `ik-xxxxxxxx` and `http://127.0.0.1:8790`.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you expect, and what did you see instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: A short numbered list. Use fake keys only.
+      placeholder: |
+        1. Add a fake key in a throwaway INFINITYKEYS_HOME
+        2. Call POST http://127.0.0.1:8790/v1/chat/completions
+        3. …
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: App version (for example 0.2.0), commit, or "built from source on YYYY-MM-DD".
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: macOS version and chip
+      placeholder: macOS 15, Apple silicon
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How did you run it?
+      options:
+        - Installed .app (local dist build)
+        - npm start from source
+        - Headless CLI gateway
+        - MCP server only
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs
+      description: Paste only redacted logs. Strip secrets, home-directory paths, and personal IPs before submitting.
+    validations:
+      required: false
+  - type: checkboxes
+    id: safety
+    attributes:
+      label: Safety checklist
+      options:
+        - label: This report does not contain a real API key, vault file, backup, passcode, or personal network address.
+          required: true

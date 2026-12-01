@@ -1,0 +1,20 @@
+name: test
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: macos-latest   # OCR (Apple Vision) and PDF tests need macOS
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+        env:
+          INFINITYKEYS_KEYSTORE: file   # tests use a temp home and fake keys; never the Keychain
+      - run: npm audit --omit=dev

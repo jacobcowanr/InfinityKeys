@@ -1,0 +1,61 @@
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - name: Test
+        env:
+          INFINITYKEYS_KEYSTORE: file
+        run: npm test
+
+      # Unsigned build: no Apple Developer certificate is used, so macOS will
+      # warn on first launch (right-click > Open). Signing and notarization are
+      # tracked as a follow-up; see SECURITY.md and the roadmap in README.md.
+      - name: Build DMG and ZIP
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+          # No publish provider is configured. Empty values keep electron-builder
+          # from inferring one from the CI token, which crashes the update-info step.
+          GITHUB_TOKEN: ""
+          GH_TOKEN: ""
+        run: npx electron-builder --mac --publish never
+
+      - name: Upload to the GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          generate_release_notes: true
+          files: |
+            dist/*.dmg
+            dist/*.zip
+            dist/*.blockmap
+
+      - name: Keep the artifacts for manual download
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: InfinityKeys-macOS
+          path: |
+            dist/*.dmg
+            dist/*.zip
+          if-no-files-found: warn

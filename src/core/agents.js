@@ -1,0 +1,57 @@
+// Copy-ready setup for the main coding agents. Snippets are built twice: once with the key masked
+// (for display in the app) and once with the real key (only ever written to the clipboard by the main process).
+
+export const AGENTS = [
+  { id: 'claude-code', name: 'Claude Code', route: 'anthropic', where: 'Shell profile (~/.zshrc), or "env" in ~/.claude/settings.json' },
+  { id: 'codex', name: 'Codex CLI', route: 'openai', where: '~/.codex/config.toml, plus the env var in your shell profile' },
+  { id: 'cursor', name: 'Cursor', route: 'openai', where: 'Cursor → Settings → Models → API Keys' },
+  { id: 'hermes', name: 'Hermes Agent', route: 'openai', where: '~/.hermes/config.yaml (or run `hermes model` and pick a custom endpoint)' },
+  { id: 'opencode', name: 'OpenCode', route: 'openai', where: '~/.config/opencode/opencode.json' },
+  { id: 'aider', name: 'Aider', route: 'openai', where: 'Command line, or ~/.aider.conf.yml' },
+  { id: 'continue', name: 'Continue', route: 'openai', where: '~/.continue/config.yaml' },
+  { id: 'cline', name: 'Cline', route: 'openai', where: 'Cline → Settings → API Provider' },
+  { id: 'generic', name: 'Any chat-API (/v1) client', route: 'openai', where: 'Environment variables / SDK options' }
+];
+
+export function maskKey(k = '') { return k.length > 12 ? `${k.slice(0, 5)}…${k.slice(-4)}` : '••••'; }
+
+/** baseUrl like http://127.0.0.1:8790 (no trailing slash). */
+export function agentSnippet(id, { baseUrl, key, model = 'auto', anthropicModel = '' }) {
+  const v1 = `${baseUrl}/v1`; const anth = `${baseUrl}/anthropic`;
+  switch (id) {
+    case 'claude-code': return {
+      text: `export ANTHROPIC_BASE_URL=${anth}\nexport ANTHROPIC_AUTH_TOKEN=${key}\n${anthropicModel ? `export ANTHROPIC_MODEL=${anthropicModel}\n` : ''}claude`,
+      note: 'Uses the /anthropic route, which falls back across every Anthropic key you store. Unset ANTHROPIC_API_KEY if it is set, or Claude Code may prefer it.' };
+    case 'codex': return {
+      text: `# ~/.codex/config.toml\nmodel = "${model}"\nmodel_provider = "infinitykeys"\n\n[model_providers.infinitykeys]\nname = "InfinityKeys"\nbase_url = "${v1}"\nenv_key = "INFINITYKEYS_API_KEY"\nwire_api = "chat"\n\n# shell profile\nexport INFINITYKEYS_API_KEY=${key}`,
+      note: 'wire_api = "chat" sends Chat Completions, which every chain provider supports. /v1/responses is forwarded too, but only providers with the Responses API (OpenAI) can answer it.' };
+    case 'cursor': return {
+      text: `OpenAI API Key:          ${key}\nOverride OpenAI Base URL: ${v1}\nModel name to add:       ${model}`,
+      note: 'Cursor sends custom-endpoint requests from its own servers, so 127.0.0.1 is not reachable from them. Use a network or tunnel URL that Cursor can reach, or use the other agents locally.' };
+    case 'hermes': return {
+      text: `# one-off run (nothing saved):\nhermes chat --provider custom --base-url ${v1} --api-key ${key} -m ${model}\n\n# or permanently, ~/.hermes/config.yaml (or run \`hermes model\` → custom endpoint):\nmodel:\n  provider: "custom"\n  base_url: "${v1}"\n  api_key: "${key}"\n  default: "${model}"`,
+      note: 'For Hermes on another machine (e.g. a Linux VM or server), turn on network access below and pick the LAN or Tailscale URL; the network access key is filled in for you.' };
+    case 'opencode': return {
+      text: JSON.stringify({ $schema: 'https://opencode.ai/config.json', provider: { infinitykeys: { npm: '@ai-sdk/openai-compatible', name: 'InfinityKeys',
+        options: { baseURL: v1, apiKey: key }, models: { [model]: { name: `InfinityKeys ${model}` } } } }, model: `infinitykeys/${model}` }, null, 2),
+      note: 'Merge into your existing opencode.json if you have one.' };
+    case 'aider': return {
+      text: `aider --openai-api-base ${v1} --openai-api-key ${key} --model openai/${model}`,
+      note: 'The openai/ prefix tells Aider (LiteLLM) to use the OpenAI-compatible endpoint.' };
+    case 'continue': return {
+      text: `# ~/.continue/config.yaml\nmodels:\n  - name: InfinityKeys\n    provider: openai\n    model: ${model}\n    apiBase: ${v1}\n    apiKey: ${key}\n    roles: [chat, edit, apply]`,
+      note: '' };
+    case 'cline': return {
+      text: `API Provider: OpenAI Compatible\nBase URL:     ${v1}\nAPI Key:      ${key}\nModel ID:     ${model}`,
+      note: 'Paste each field into Cline\'s settings.' };
+    default: return {
+      text: `export OPENAI_BASE_URL=${v1}\nexport OPENAI_API_BASE=${v1}\nexport OPENAI_API_KEY=${key}\n\ncurl ${v1}/chat/completions -H "Authorization: Bearer $OPENAI_API_KEY" -H "Content-Type: application/json" -d '{"model":"${model}","messages":[{"role":"user","content":"hi"}]}'`,
+      note: 'Model "auto" uses each chain entry\'s model; ik:fast, ik:cheap, ik:best and ik:free use smart routing. GET /v1/models lists them.' };
+  }
+}
+
+/** Display list: every snippet with the key masked. */
+export function agentSnippets({ baseUrl, key, model, anthropicModel }) {
+  const masked = maskKey(key);
+  return AGENTS.map(a => ({ ...a, ...agentSnippet(a.id, { baseUrl, key: masked, model, anthropicModel }) }));
+}

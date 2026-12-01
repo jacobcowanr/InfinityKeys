@@ -1,0 +1,122 @@
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { tempHome } from './helpers.js';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+
+const serverPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../src/mcp/server.js');
+let client, Vault, home;
+const text = r => r.content[0].text;
+
+before(async () => {
+  home = tempHome();
+  ({ Vault } = await import('../src/core/vault.js'));
+  const v = new Vault().init();
+  v.addKey({ name: 'groq', provider: 'groq', secret: 'gsk_mcp_test_secret_123' });
+  v.updateSettings({ gatewayPort: 1 });   // nothing listens here, so "ask" mode can't reach an approver
+  client = new Client({ name: 'test', version: '1.0.0' });
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [serverPath],
+    env: { ...process.env, INFINITYKEYS_HOME: home, INFINITYKEYS_KEYSTORE: 'file' } }));
+});
+after(async () => client?.close());
+
+test('exposes the expected tools', async () => {
+  const { tools } = await client.listTools();
+  const names = tools.map(t => t.name).sort();
+  for (const n of ['add_key', 'check_all_keys', 'check_key', 'gateway_activity', 'get_fallback_chain', 'get_secret',
+    'get_universal_endpoint', 'health_report', 'import_keys_from_text', 'list_free_providers', 'list_keys', 'set_fallback_chain',
+    'usage_summary', 'list_scoped_keys', 'create_scoped_key', 'revoke_scoped_key', 'scan_for_leaks', 'import_leaked_key', 'key_reminders',
+    'set_key_rotation', 'get_model_routes', 'set_model_routes', 'cache_stats', 'configure_cache', 'search_audit',
+    'list_cloud_credentials', 'get_cloud_credential', 'key_register']) assert.ok(names.includes(n), n);
+  assert.ok(!names.includes('import_keys_from_file'), 'arbitrary file reads are off by default');
+  assert.equal(names.length, 28);
+});
+
+test('list_keys has register fields + lifecycle filter; key_register is metadata only', async () => {
+  const keys = JSON.parse(text(await client.callTool({ name: 'list_keys', arguments: {} })));
+  const g = keys.find(k => k.name === 'groq');
+  assert.match(g.register, /^K-\d{3}$/);
+  assert.equal(g.lifecycle, 'active');
+  assert.equal('purpose' in g && 'environment' in g, true);
+  const retired = JSON.parse(text(await client.callTool({ name: 'list_keys', arguments: { lifecycle: 'revoked' } })));
+  assert.deepEqual(retired, []);
+  const reg = text(await client.callTool({ name: 'key_register', arguments: {} }));
+  assert.match(reg, /# API Key Register/);
+  assert.match(reg, /\| groq \| Groq \|/);
+  assert.ok(!reg.includes('gsk_mcp_test_secret_123') && !reg.includes('_123 '), 'no secret or masked secret');
+});
+
+test('import_keys_from_file (opt-in) reads an Excel workbook, previews masked keys, skips passwords', async () => {
+  const client = new Client({ name: 'test-files', version: '1.0.0' });
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [serverPath],
+    env: { ...process.env, INFINITYKEYS_HOME: home, INFINITYKEYS_KEYSTORE: 'file', INFINITYKEYS_MCP_FILE_IMPORT: '1' } }));
+  const xlsx = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'fixtures/keys.xlsx');
+  const r = await client.callTool({ name: 'import_keys_from_file', arguments: { path: xlsx } });
+  const j = JSON.parse(text(r));
+  assert.equal(j.dryRun, true);
+  assert.deepEqual(j.found.map(c => c.provider).sort(), ['deepseek', 'google']);
+  assert.ok(!text(r).includes('DeepSeekFixtureSheetKey00000000002'), 'secrets are masked');
+  assert.ok(!text(r).includes('Hunter2'), 'password column ignored');
+  const missing = await client.callTool({ name: 'import_keys_from_file', arguments: { path: '/nope/missing.pdf' } });
+  assert.equal(missing.isError, true);
+  const write = await client.callTool({ name: 'import_keys_from_file', arguments: { path: xlsx, dryRun: false } });
+  assert.equal(write.isError, true, 'a real import needs approval (and the app is not running)');
+  await client.close();
+});
+
+test('import_keys_from_text previews with repairs and never echoes secrets', async () => {
+  const r = await client.callTool({ name: 'import_keys_from_text', arguments: { text: 'OPENROUTER_API_KEY="SK_OR_v1_mcpimporttest0000000"\nX=your-api-key-here', filename: '.env' } });
+  const j = JSON.parse(text(r));
+  assert.equal(j.dryRun, true);
+  const or = j.found.find(c => c.provider === 'openrouter');
+  assert.ok(or.fixes.some(f => /fixed prefix/.test(f)));
+  assert.ok(!text(r).includes('mcpimporttest0000000'));
+});
+
+test('list_keys masks secrets', async () => {
+  const r = await client.callTool({ name: 'list_keys', arguments: {} });
+  assert.ok(!text(r).includes('gsk_mcp_test_secret_123'));
+  assert.match(text(r), /gsk_…_123/);
+});
+
+test('get_secret asks by default (denied when the app is not running), off refuses, on allows', async () => {
+  const r = await client.callTool({ name: 'get_secret', arguments: { key: 'groq' } });
+  assert.equal(r.isError, true);
+  assert.match(text(r), /not running/);
+  assert.ok(!text(r).includes('gsk_mcp_test_secret_123'));
+  new Vault().updateSettings({ secretAccess: 'off' });
+  const off = await client.callTool({ name: 'get_secret', arguments: { key: 'groq' } });
+  assert.match(text(off), /off/);
+  new Vault().updateSettings({ secretAccess: 'on' });
+  assert.match(text(await client.callTool({ name: 'get_secret', arguments: { key: 'groq' } })), /gsk_mcp_test_secret_123/);
+  new Vault().updateSettings({ secretAccess: undefined });
+  // legacy setting still honoured
+  new Vault().updateSettings({ allowAgentSecretRead: true });
+  const r2 = await client.callTool({ name: 'get_secret', arguments: { key: 'groq' } });
+  assert.match(text(r2), /gsk_mcp_test_secret_123/);
+  new Vault().updateSettings({ allowAgentSecretRead: false });
+});
+
+test('universal endpoint, free providers, chain and health', async () => {
+  const raw = text(await client.callTool({ name: 'get_universal_endpoint', arguments: {} }));
+  const ep = JSON.parse(raw);
+  assert.equal(ep.universalKey, undefined);
+  assert.ok(!raw.includes(new Vault().getSettings().universalKey), 'no universal key in agent output');
+  assert.match(ep.openaiBaseUrl, /127\.0\.0\.1:\d+\/v1$/);
+  const fp = JSON.parse(text(await client.callTool({ name: 'list_free_providers', arguments: { category: 'llm' } })));
+  assert.ok(fp.providers.length > 20 && fp.providers.every(p => p.signupUrl));
+  const refused = await client.callTool({ name: 'set_fallback_chain', arguments: { entries: [{ key: 'groq', model: 'llama' }] } });
+  assert.equal(refused.isError, true, 'chain edits need approval; nobody can approve while the app is closed');
+  assert.equal(new Vault().getChain().length, 0);
+  const add = await client.callTool({ name: 'add_key', arguments: { secret: 'gsk_fakeMcpAddRefused000000000000000' } });
+  assert.equal(add.isError, true, 'add_key needs approval too');
+  new Vault().updateSettings({ secretAccess: 'on' });   // "Always allow" lets writes through without a dialog
+  const chain = JSON.parse(text(await client.callTool({ name: 'set_fallback_chain', arguments: { entries: [{ key: 'groq', model: 'llama' }] } })));
+  assert.equal(chain[0].model, 'llama');
+  new Vault().updateSettings({ secretAccess: 'ask' });
+  const h = JSON.parse(text(await client.callTool({ name: 'health_report', arguments: {} })));
+  assert.equal(h.counts.total, 1);
+  assert.ok(h.issues.some(i => /fewer than 2/.test(i)));
+});

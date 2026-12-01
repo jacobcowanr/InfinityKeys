@@ -1,0 +1,75 @@
+// Is this secret a TOKEN rather than an API key? No Node APIs: the sandboxed renderer imports this file, and so does the core.
+//
+// Tokens (OAuth access/refresh tokens, bot tokens) are not LLM API keys: they cannot be health-checked like one, must never
+// sit in the fallback chain, and show up as "invalid" when an API-key checker tries them. They belong in the Tokens section.
+//
+// What counts, in order:
+//   1. an OAuth token: a name with OAUTH and TOKEN/ACCESS/REFRESH (CLAUDE_CODE_OAUTH_TOKEN), a REFRESH_TOKEN, or an Anthropic
+//      sk-ant-oat… / sk-ant-ort… value;
+//   2. a plain token: a name that ends in TOKEN (DISCORD_BOT_TOKEN, SLACK_BOT_TOKEN, ..._TOKEN_PROD, botToken), when the value is NOT recognised as a
+//      key for a known API provider. GITHUB_TOKEN (ghp_…) and HF_TOKEN stay keys: GitHub Models and Hugging Face accept them
+//      as API keys and the app can health-check them.
+
+const OAUTH_NAME = /OAUTH/i, OAUTH_TOKENISH = /TOKEN|ACCESS|REFRESH/i;
+// ..._TOKEN, optionally followed by a number or environment word (DISCORD_BOT_TOKEN_2, _PROD), and camelCase (botToken).
+const TOKEN_NAME = /(^|[_\-\s.])TOKEN([_\-](\d+|PROD|PRODUCTION|DEV|STAGING|STAGE|TEST|LOCAL|OLD|NEW|BACKUP|PRIMARY|SECONDARY))*$/i;
+const CAMEL_TOKEN = /[a-z0-9]Token\d*$/;
+// Names of services whose "token" is really their API key (the app has a health check for them).
+const API_KEY_TOKENS = /GITHUB|(^|_)GH_|HUGGING|(^|_)HF(_|$)|REPLICATE/i;
+
+export const isOAuthToken = (name = '', value = '') =>
+  (OAUTH_NAME.test(name) && OAUTH_TOKENISH.test(name)) || /REFRESH_TOKEN/i.test(name) || /^sk-ant-o(at|rt)\d*-/i.test(value);
+
+export const oauthTokenField = (name = '', value = '') =>
+  (/REFRESH/i.test(name) || /^sk-ant-ort/i.test(value) ? 'refreshToken' : 'accessToken');
+
+/** Which token provider (see OAUTH_PROVIDERS) a token's name points to. */
+export function tokenProviderFor(name = '', fallback = 'custom') {
+  const n = String(name).toUpperCase();
+  if (/DISCORD/.test(n)) return 'discord';
+  if (/ANTHROPIC|CLAUDE/.test(n)) return 'anthropic';
+  if (/OPENAI|CODEX/.test(n)) return 'openai';
+  if (/GOOGLE|GEMINI/.test(n)) return 'google';
+  if (/GITHUB|(^|_)GH_/.test(n)) return 'github';
+  if (/MICROSOFT|AZURE/.test(n)) return 'microsoft';
+  if (/SLACK/.test(n)) return 'slack';
+  if (/NOTION/.test(n)) return 'notion';
+  return fallback;
+}
+
+/**
+ * Classify one secret. `providerKnown` is true when the value was recognised as a key for a known API provider
+ * (by prefix), or the vault already stores it under one. Returns { provider, field } for a token, or null for an API key.
+ */
+export function classifyToken(name = '', value = '', { providerKnown = false } = {}) {
+  if (isOAuthToken(name, value)) return { kind: 'oauth', provider: tokenProviderFor(name), field: oauthTokenField(name, value) };
+  const n = String(name).trim();
+  if ((TOKEN_NAME.test(n) || CAMEL_TOKEN.test(n)) && !providerKnown && !API_KEY_TOKENS.test(name))
+    return { kind: 'token', provider: tokenProviderFor(name), field: 'accessToken' };
+  return null;
+}
+
+// Shapes that are API keys whatever the key is called.
+const API_KEY_VALUE = /^(sk-|AIza|gsk_|csk-|xai-|r8_|hf_|gh[pousr]_|github_pat_|nvapi-|pplx-|fw_|tvly-)/;
+// A bot, session or webhook token is never an API key, whatever provider it was filed under.
+const NEVER_A_KEY = /(BOT|SESSION|WEBHOOK)[_\-]?TOKEN/i;
+
+/** Does the key's own name say whose API key it is (TOGETHER_API_TOKEN under "together")? */
+function namesProvider(name, provider) {
+  const first = String(provider || '').toLowerCase().split(/[-_]/)[0];
+  return first.length >= 3 && first !== 'custom' && String(name || '').toLowerCase().replace(/[^a-z0-9]/g, '').includes(first);
+}
+
+/**
+ * The same question for a stored key record. Filing it under a provider is not enough to make it an API key:
+ * the value must look like one, or the name must name that provider.
+ */
+export function classifyKey(k) {
+  if (!k) return null;
+  const providerKnown = !!k.provider && k.provider !== 'custom' && !NEVER_A_KEY.test(k.name || '')
+    && (API_KEY_VALUE.test(k.secret || '') || namesProvider(k.name, k.provider));
+  return classifyToken(k.name, k.secret, { providerKnown });
+}
+
+/** Is this "API key" really a token? Token keys are never chained or routed. */
+export const isTokenKey = (k) => !!classifyKey(k);

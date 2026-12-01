@@ -1,0 +1,98 @@
+# InfinityKeys threat model
+
+## Reporting vulnerabilities
+
+Please report security issues privately with **Report a vulnerability** in the repository's Security tab (GitHub Security Advisories) rather than in a public issue. Include the InfinityKeys version, macOS version, and steps to reproduce. You can expect an initial response within a few days.
+
+Local-only API-key vault for one Mac. No cloud account, no telemetry of secrets. macOS only.
+
+## Assets
+
+- Provider API keys and cloud credentials (the vault)
+- The 32-byte vault data key (macOS Keychain item `InfinityKeys Vault` / `infinitykeys-data-key`, or a `0600` file off-macOS)
+- The universal gateway key and optional network access key
+- Clipboard copies of secrets
+- Gateway and MCP request traffic (prompts, not provider secrets)
+
+## Trust boundary
+
+Everything running as your macOS user can, in the end, read the vault (see **Keychain** below). Inside that, the renderer, the remote `/ui`, MCP agents and network callers are **not** given raw secrets or the universal key unless you allow it.
+
+| Surface | Trust | Controls |
+|---|---|---|
+| Main process | Trusted | Holds secrets, talks to providers, reads the clipboard |
+| Renderer | Untrusted | Gets masked keys only; CSP `connect-src 'none'`; no raw clipboard read; every IPC call is refused while locked except a few reads |
+| MCP stdio | Semi-trusted | `get_secret` is off / ask / on. Vault writes (`add_key`, real imports, chain and route changes, `create_scoped_key`, `import_leaked_key`) need the same Allow/Deny dialog unless the mode is "on". The universal key is never returned. Arbitrary file reads (`import_keys_from_file`) are off unless `INFINITYKEYS_MCP_FILE_IMPORT=1`. Approval dialogs are rate-limited |
+| Gateway `:8790` | Semi-trusted | Universal key (this Mac only), network key, or unique key; Host and Origin checks (no web page but the gateway's own); `/health` counters need the universal key; approvals only as signed requests |
+| Network key | Powerful | Spends every key in the chain with no budget. Prefer a unique key with a budget for other machines. Tailscale addresses by default; plain LAN only after an explicit opt-in |
+| Remote `/ui` | Untrusted until passcode | scrypt N=2^17 passcode, HttpOnly SameSite=Strict cookie bound to the client IP, CSRF header, rate-limited login; never returns the universal key to a remote caller; read-only while the app is locked |
+| Clipboard | Hostile after copy | Auto-clear (default 30s) on secret copy paths |
+
+## Threats (STRIDE-ish)
+
+**Spoofing.** A webpage must not call the gateway. Foreign `Host` headers and browser `Origin`s are refused. Remote UI needs a passcode and same-origin POSTs; a stolen session cookie does not work from another address.
+
+**Tampering.** Vault writes take a lockfile (holding the writer's pid; it is only taken over when that process is gone), fsync a temp file and rename it atomically. `vault.enc` is AES-256-GCM. A truncated or swapped blob fails decrypt rather than loading garbage. Upstream fetches never follow redirects, so a 3xx can't replay a prompt to another host.
+
+**Repudiation.** Audit log is append-only, never stores secrets, rotates at 5 MB. Agent write requests (approved or not) are logged as `agent_write`.
+
+**Information disclosure.** Renderer never receives raw secrets except via explicit reveal/copy IPC after unlock. Leak scanner and import previews are masked. Clipboard auto-clear covers `keys:copy`, `universal:copy`, cloud secret fields and agent snippets. Secrets are never passed on a command line: the Keychain item is written through `security -i` on stdin, and the monitor gives Hermes a key only through its environment. The Agent Monitor sends a secret-free snapshot (key names, providers, chain layout, error text, spend) to the model you pick.
+
+**Denial of service.** Per-provider circuit breaker: 5xx and network failures mark `provider_down` and cool the key briefly so the chain moves on. Each upstream attempt has a short first-byte timeout (15 s for streams, 60 s otherwise) before failing over. Spend caps can block or fall back.
+
+**Elevation.** Scoped `ik-` keys are stored as hashes. Raw secret access defaults to **ask**. Lowering a security setting (Touch ID off, longer auto-lock or clipboard time, agent secret access up, network or remote dashboard on, passcode changes, auto-update on, provider feed change) always asks for Touch ID, or the app passcode on Macs without Touch ID, even when "Ask for Touch ID" is off.
+
+## Lock and Touch ID
+
+- Locking hides the vault in the app and refuses every IPC call except `state:get` (which then carries nothing from the vault), unlock and a few cosmetic reads. Agent approval requests are denied and the remote dashboard refuses login and reads. Any configured lock also applies at launch.
+- The lock does **not** stop the gateway (agents keep working) and does not affect the MCP server or CLI, which are separate processes that open the vault themselves.
+- On a Mac without Touch ID, set an **app passcode** (Settings → Security). It is then needed to unlock and to approve security changes. Without Touch ID and without a passcode, the lock checks nothing; the Settings page says so.
+
+## Packaged app
+
+The packaged app refuses to start with `--remote-debugging-port`, `--remote-debugging-pipe` or `--inspect*`, and the Electron fuses for `NODE_OPTIONS` and Node inspect arguments are off. **Limits:** `RunAsNode` stays on (agents start the MCP server that way), the sources are not in a signed archive, and the build has no Developer ID signature, so a program running as you can still modify the app. The vault passphrase protects a vault at rest; it does not defend against such a program once you unlock.
+
+## Profiles
+
+- Each profile has its own vault file, random data key and Keychain item (the Default profile keeps the original item name). A profile can't decrypt another profile's vault with its own key, and its universal, network and unique keys only work while it is the active profile.
+- Profile ids are generated (`[a-z0-9-]`) and validated everywhere they become a path or a Keychain account name, so a profile name can't escape the data folder.
+- `profiles.json` holds names, ids, key counts and a has-passcode flag. No secrets.
+- Switching locks the current profile, clears in-memory scans that hold secrets, and restarts the gateway and remote dashboard (old dashboard sessions end).
+- With several profiles, a profile's app passcode is required to unlock it (Touch ID alone is not enough, since anyone enrolled on the Mac could use it). Wrong-passcode limits are per profile and survive switching.
+- **Limit:** profiles separate data inside the app. They are not a boundary against processes running as the same macOS user, which can read every profile's Keychain item (see below). Use separate macOS accounts to separate people who don't trust each other.
+
+## Keychain
+
+**Limitation.** The data key is a generic password created with `/usr/bin/security`, so it is **not bound to the InfinityKeys app**. While your login keychain is unlocked, any process running as you (including AI agents that have a shell, such as Claude Code, Codex or Hermes) can read it with `security find-generic-password` and decrypt `~/.infinitykeys/vault.enc`. The `get_secret` modes, the approval dialogs and the app lock therefore protect against agents that only use the MCP tools or the gateway, **not** against code that runs shell commands as you.
+
+What this means:
+- A copy of `vault.enc` on its own (a backup, a synced folder) is useless without the Keychain item.
+- Without a vault passphrase (below), anything that can run commands as your user can read every key.
+
+### Vault passphrase (opt-in, closes the gap above for data at rest)
+
+**Settings → Security → Vault passphrase** wraps the data key before it is stored. The Keychain (or key file) then holds only `scrypt(passphrase, N=2^17)` → AES-256-GCM **ciphertext**, so `security find-generic-password` alone returns nothing that opens the vault. The data key itself never changes, so `vault.enc` is not re-encrypted when you turn it on or off.
+
+- **When you type it:** once each time the app starts (the profile opens sealed: no gateway, no timers, no keys or settings readable). After that the data key lives in the app's memory, so locking the screen doesn't ask again.
+- **Everything inside the vault is protected too**, including the universal key and unique keys, because they are stored in `vault.enc`.
+- **Attempts:** 5 wrong tries per 5 minutes, per profile. A wrong passphrase never creates a fresh key or orphans the vault. Turning it on or off needs Touch ID (or the app passcode); changing it needs the current one.
+- **Safe writes:** the Keychain item is updated in place (`-U`), read back and compared, and the previous value is restored if anything fails.
+- **If you forget it, nothing can recover the vault key.** Only a **Recovery Backup** (its own passphrase) can restore your keys. Make one before turning this on.
+- **Choose a long passphrase** (four or more random words). An attacker who copies the wrapped blob can try guesses offline; scrypt slows them down but a short passphrase is still guessable.
+
+**What it does not do:**
+- While the app is running and unlocked, the data key is in its memory. This protects the key **at rest**; it is not a defence against a fully compromised, live session as you.
+- The CLI and MCP server are separate processes and need the passphrase too (`INFINITYKEYS_PASSPHRASE`, or a hidden prompt for the CLI). **For an MCP server the variable sits in the agent host's config, where that agent can read it**, so it protects against *other* processes, not against the agent you gave it to. Leaving the MCP server sealed (its tools then say so) is the strict choice.
+- It doesn't make the app a security boundary against code that can attach to or inject into the running app.
+
+### Why the app-bound ACL isn't done yet
+
+Restricting the item's ACL to the signed app (`-T`) would lock out the CLI and the MCP server, which read the vault directly. The complete fix is for the MCP server and CLI to ask the running app over a local socket, with the item bound to a Developer ID-signed app. That needs code signing and is on the backlog. Back up `vault.enc` (still encrypted) before any Keychain migration.
+
+## Distribution
+
+Builds are not Developer ID signed or notarized yet, and `asar` is off, so any local process can edit the app's JavaScript in `/Applications`. Auto-update is off by default and never runs on an unsigned build. Treat Developer ID signing and notarization as the gate for 1.0. If you download a build, you may need `xattr -dr com.apple.quarantine /Applications/InfinityKeys.app` the first time.
+
+## Out of scope (for now)
+
+Code signing / notarization, Homebrew casks, multi-device sync, and treating other processes running as the same macOS user as hostile (that includes one profile's user against another's).

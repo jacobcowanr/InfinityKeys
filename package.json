@@ -1,0 +1,93 @@
+{
+  "name": "infinitykeys",
+  "productName": "InfinityKeys",
+  "version": "0.3.3",
+  "description": "Local, encrypted API key vault for macOS: health checks, one universal key with automatic provider failover through a local gateway, an MCP server for agents, encrypted export and backup, and an AI Agent Monitor.",
+  "type": "module",
+  "main": "src/main/main.js",
+  "bin": {
+    "infinitykeys-mcp": "src/mcp/server.js",
+    "infinitykeys": "src/cli/infinitykeys.js"
+  },
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.js",
+    "mcp": "node src/mcp/server.js",
+    "gateway": "node src/cli/infinitykeys.js gateway",
+    "providers:sync": "node scripts/sync-freellmapi.js",
+    "dist": "electron-builder --mac",
+    "dist:local": "electron-builder --mac -c.directories.output=Backups/dist",
+    "test:ui": "node --test --test-concurrency=1 test/ui/*.test.mjs"
+  },
+  "author": {
+    "name": "Jacob Cowan",
+    "url": "https://github.com/jacobcowanr"
+  },
+  "homepage": "https://github.com/jacobcowanr/InfinityKeys#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jacobcowanr/InfinityKeys.git"
+  },
+  "bugs": {
+    "url": "https://github.com/jacobcowanr/InfinityKeys/issues"
+  },
+  "license": "MIT",
+  "keywords": [
+    "electron",
+    "macos",
+    "api-keys",
+    "vault",
+    "secrets",
+    "llm",
+    "mcp",
+    "gateway"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "build": {
+    "appId": "com.infinitykeys.app",
+    "productName": "InfinityKeys",
+    "publish": null,
+    "asar": false,
+    "electronFuses": {
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "resetAdHocDarwinSignature": true
+    },
+    "files": [
+      "src/**",
+      "data/**",
+      "package.json",
+      "node_modules/**"
+    ],
+    "mac": {
+      "category": "public.app-category.developer-tools",
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "icon": "build/icon.icns"
+    },
+    "directories": {
+      "buildResources": "build",
+      "output": "dist"
+    },
+    "dmg": {
+      "icon": "build/icon.icns"
+    }
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "electron-updater": "^6.8.11",
+    "jszip": "^3.10.2",
+    "pdfjs-dist": "^6.5.438",
+    "qrcode": "^1.5.4",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "electron": "^45.3.4",
+    "electron-builder": "^26.18.0",
+    "playwright-core": "^1.49.1"
+  }
+}

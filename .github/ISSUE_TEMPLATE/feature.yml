@@ -1,0 +1,44 @@
+name: Feature request
+description: Suggest an idea for InfinityKeys
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Describe the problem first, then the idea. Please check the Roadmap section of the README in case it is already planned. Do not include real keys or personal infrastructure details.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What is hard or missing today? Who does it affect?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Proposed idea
+      description: A sketch is enough. If you have an alternative, mention it.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Vault and security
+        - Gateway and failover
+        - Agents and MCP
+        - Remote and mobile
+        - Usability and themes
+        - Docs or packaging
+        - Other
+    validations:
+      required: true
+  - type: checkboxes
+    id: safety
+    attributes:
+      label: Safety checklist
+      options:
+        - label: This request does not contain a real API key, vault file, backup, passcode, or personal network address.
+          required: true

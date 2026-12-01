@@ -1,0 +1,180 @@
+// Token usage: read it from provider responses (JSON or SSE streams), keep a
+// local per-day ledger (~/.infinitykeys/usage.json), and evaluate spend caps.
+import fs from 'node:fs';
+import { usageFile } from './paths.js';
+
+const KEEP_DAYS = 400;
+
+export const localDay = (t = Date.now()) => new Date(t).toLocaleDateString('en-CA');   // YYYY-MM-DD, local time
+export const localMonth = (t = Date.now()) => localDay(t).slice(0, 7);
+
+/** Usage from a complete JSON response body (OpenAI chat/responses/embeddings or Anthropic messages). */
+export function usageFromJson(obj) {
+  const u = obj?.usage || obj?.x_groq?.usage;
+  if (!u || typeof u !== 'object') return null;
+  const tokensIn = (u.prompt_tokens ?? u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0);
+  const tokensOut = u.completion_tokens ?? u.output_tokens ?? 0;
+  if (!tokensIn && !tokensOut) return null;
+  return { tokensIn: Number(tokensIn) || 0, tokensOut: Number(tokensOut) || 0, model: obj.model || obj.message?.model || '' };
+}
+
+/** Rough token estimate (≈4 characters per token) for text we can see. */
+export const estimateTokens = (chars) => Math.ceil((chars || 0) / 4);
+
+/** Characters of prompt text in an OpenAI- or Anthropic-style request, for estimates. */
+export function promptChars(body) {
+  if (!body || typeof body !== 'object') return 0;
+  const parts = [];
+  const take = (c) => {
+    if (typeof c === 'string') parts.push(c);
+    else if (Array.isArray(c)) c.forEach(x => take(typeof x === 'string' ? x : x?.text ?? x?.content));
+  };
+  for (const m of body.messages || []) take(m?.content);
+  take(body.system); take(body.prompt); take(body.input);
+  return parts.reduce((n, s) => n + (typeof s === 'string' ? s.length : 0), 0);
+}
+
+/**
+ * Incremental parser for a server-sent-events stream. Picks up real usage when
+ * the provider sends it (OpenAI include_usage, Groq x_groq, Anthropic
+ * message_start/message_delta) and counts visible output characters otherwise.
+ */
+export class SseUsage {
+  constructor() { this.buf = ''; this.tokensIn = 0; this.tokensOut = 0; this.chars = 0; this.model = ''; this.real = false; }
+  feed(chunk) {
+    this.buf += chunk.toString('utf8');
+    let i;
+    while ((i = this.buf.indexOf('\n')) >= 0) {
+      const line = this.buf.slice(0, i).trim(); this.buf = this.buf.slice(i + 1);
+      if (!line.startsWith('data:')) continue;
+      const data = line.slice(5).trim();
+      if (!data || data === '[DONE]') continue;
+      let ev; try { ev = JSON.parse(data); } catch { continue; }
+      this.model = this.model || ev.model || ev.message?.model || '';
+      if (ev.type === 'message_start' && ev.message?.usage) {
+        const u = ev.message.usage;
+        this.tokensIn = (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0);
+        this.tokensOut = u.output_tokens || 0; this.real = true;
+      } else if (ev.type === 'message_delta' && ev.usage) {
+        if (ev.usage.output_tokens != null) this.tokensOut = ev.usage.output_tokens;
+        if (ev.usage.input_tokens) this.tokensIn = ev.usage.input_tokens;
+        this.real = true;
+      } else if (ev.type === 'content_block_delta') {
+        this.chars += (ev.delta?.text || ev.delta?.partial_json || ev.delta?.thinking || '').length;
+      } else {
+        const u = usageFromJson(ev);
+        if (u) { this.tokensIn = u.tokensIn; this.tokensOut = u.tokensOut; this.real = true; }
+        for (const c of ev.choices || []) this.chars += (c.delta?.content || c.delta?.reasoning_content || c.text || '').length;
+        if (ev.type === 'response.output_text.delta') this.chars += (ev.delta || '').length;
+        if (ev.type === 'response.completed' && ev.response) {
+          const u2 = usageFromJson(ev.response);
+          if (u2) { this.tokensIn = u2.tokensIn; this.tokensOut = u2.tokensOut; this.real = true; }
+        }
+      }
+    }
+  }
+  result(promptCharCount = 0) {
+    if (this.real) return { tokensIn: this.tokensIn, tokensOut: this.tokensOut, model: this.model, estimated: false };
+    return { tokensIn: estimateTokens(promptCharCount), tokensOut: estimateTokens(this.chars), model: this.model, estimated: true };
+  }
+}
+
+// ---------------------------------------------------------------- ledger
+function emptyBucket() { return { requests: 0, tokensIn: 0, tokensOut: 0, cost: 0, unpriced: 0, cached: 0, errors: 0 }; }
+function addTo(map, id, e) {
+  if (!id) return;
+  const b = map[id] || (map[id] = emptyBucket());
+  b.requests++; b.tokensIn += e.tokensIn || 0; b.tokensOut += e.tokensOut || 0;
+  b.cost += e.cost || 0; if (e.cost == null && !e.cached && e.ok) b.unpriced++;
+  if (e.cached) b.cached++; if (!e.ok) b.errors++;
+}
+
+export function readLedger() {
+  try {
+    const d = JSON.parse(fs.readFileSync(usageFile(), 'utf8'));
+    return { days: d.days || {}, totals: d.totals || { byAgent: {} } };
+  } catch { return { days: {}, totals: { byAgent: {} } }; }
+}
+
+function writeLedger(d) {
+  const tmp = `${usageFile()}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(d), { mode: 0o600 });
+  fs.renameSync(tmp, usageFile());
+}
+
+/**
+ * Record one request. e = { at?, keyId, keyName, provider, model, agent, tokensIn, tokensOut, cost, ok, cached }
+ * Returns the updated ledger.
+ */
+export function recordUsage(e) {
+  const d = readLedger();
+  const day = localDay(e.at ? Date.parse(e.at) : Date.now());
+  const b = d.days[day] || (d.days[day] = { total: emptyBucket(), byKey: {}, byProvider: {}, byModel: {}, byAgent: {} });
+  addTo(b, 'total', e);   // b.total
+  addTo(b.byKey, e.keyId, e); addTo(b.byProvider, e.provider, e);
+  addTo(b.byModel, e.model ? `${e.provider}/${e.model}` : null, e); addTo(b.byAgent, e.agent || 'master', e);
+  d.totals.byAgent = d.totals.byAgent || {};
+  addTo(d.totals.byAgent, e.agent || 'master', e);
+  const days = Object.keys(d.days).sort();
+  for (const old of days.slice(0, Math.max(0, days.length - KEEP_DAYS))) delete d.days[old];
+  writeLedger(d);
+  return d;
+}
+
+function merge(into, from) {
+  for (const [id, b] of Object.entries(from || {})) {
+    const t = into[id] || (into[id] = emptyBucket());
+    for (const k of Object.keys(t)) t[k] += b[k] || 0;
+  }
+  return into;
+}
+
+/** Aggregate for 'today' | 'month' | 'all' | a YYYY-MM-DD | a YYYY-MM. */
+export function usageSummary(period = 'today', { ledger = readLedger(), now = Date.now() } = {}) {
+  const want = period === 'today' ? localDay(now) : period === 'month' ? localMonth(now) : period === 'all' ? '' : String(period);
+  const out = { period, total: emptyBucket(), byKey: {}, byProvider: {}, byModel: {}, byAgent: {}, days: [] };
+  for (const [day, b] of Object.entries(ledger.days).sort()) {
+    if (want && !day.startsWith(want)) continue;
+    merge(out, { total: b.total }); merge(out.byKey, b.byKey); merge(out.byProvider, b.byProvider);
+    merge(out.byModel, b.byModel); merge(out.byAgent, b.byAgent);
+    out.days.push({ day, ...b.total });
+  }
+  return out;
+}
+
+/** Spend in USD for a scope over a period. scope: { agent } | { keyId } | {} (global). */
+export function spent(scope = {}, period = 'today', opts = {}) {
+  const s = usageSummary(period === 'total' ? 'all' : period, opts);
+  if (scope.agent) return s.byAgent[scope.agent]?.cost || 0;
+  if (scope.keyId) return s.byKey[scope.keyId]?.cost || 0;
+  return s.total.cost;
+}
+
+export const DEFAULT_CAPS = { dailyUsd: 0, monthlyUsd: 0, warnAtPct: 80, action: 'fallback', perKey: {} };
+
+/**
+ * Evaluate caps. Returns { global: { state: 'ok'|'warn'|'over', ... }, keys: { [keyId]: {...} } }.
+ * A cap of 0 (or missing) means no cap.
+ */
+export function capStatus(caps = {}, opts = {}) {
+  const c = { ...DEFAULT_CAPS, ...caps };
+  const ledger = opts.ledger || readLedger();
+  const o = { ...opts, ledger };
+  const judge = (spentDay, spentMonth, daily, monthly) => {
+    const checks = [];
+    if (daily > 0) checks.push({ period: 'daily', spent: spentDay, cap: daily });
+    if (monthly > 0) checks.push({ period: 'monthly', spent: spentMonth, cap: monthly });
+    let state = 'ok'; let worst = null;
+    for (const ch of checks) {
+      const s = ch.spent >= ch.cap ? 'over' : ch.spent >= ch.cap * (c.warnAtPct / 100) ? 'warn' : 'ok';
+      if (s === 'over' || (s === 'warn' && state === 'ok')) { state = s; worst = ch; }
+    }
+    return { state, spentToday: spentDay, spentMonth, dailyUsd: daily || 0, monthlyUsd: monthly || 0, trigger: worst };
+  };
+  const global = judge(spent({}, 'today', o), spent({}, 'month', o), Number(c.dailyUsd) || 0, Number(c.monthlyUsd) || 0);
+  const keys = {};
+  for (const [keyId, kc] of Object.entries(c.perKey || {})) {
+    keys[keyId] = judge(spent({ keyId }, 'today', o), spent({ keyId }, 'month', o), Number(kc?.dailyUsd) || 0, Number(kc?.monthlyUsd) || 0);
+  }
+  return { action: c.action === 'block' ? 'block' : 'fallback', warnAtPct: c.warnAtPct, global, keys };
+}

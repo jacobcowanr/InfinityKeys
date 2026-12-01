@@ -1,0 +1,1238 @@
+// InfinityKeys desktop app (Electron main process).
+import './testing-env.js';   // first: the (Testing) bundle self-configures before anything reads the env
+import { app, BrowserWindow, ipcMain, shell, clipboard, Notification, nativeTheme, dialog, Tray, Menu, nativeImage, systemPreferences, powerMonitor } from 'electron';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { Vault, secretAccessMode, SECRET_ACCESS_MODES, newUniversalKey } from '../core/vault.js';
+import { usageSummary, capStatus } from '../core/usage.js';
+import { cacheStats, cacheClear } from '../core/cache.js';
+import { normalizeAppearance, effectiveTheme, WINDOW_BG, FONT_SIZES, LIGHT_THEMES } from '../core/appearance.js';
+import { previewRoutes, cleanRouteEntries, ALIASES } from '../core/routing.js';
+import { dueKeys, reminderText, takeUnnotified } from '../core/reminders.js';
+import { scanForLeaks, publicFinding, defaultRoots, ICLOUD_OBSIDIAN } from '../core/leakscan.js';
+import { searchAudit, appendAudit } from '../core/audit.js';
+import { checkAllKeys, checkOne, checkingIds, onCheckingChange } from '../core/checker.js';
+import { loadProviders, loadStorage, detectProvider, updateProvidersFromFeed } from '../core/providers.js';
+import { createGateway, readGatewayLog } from '../core/gateway.js';
+import { healthReport } from '../core/health.js';
+import { keystoreMode, resetKeyCache, keyProtection, keyAvailable, unlockWithPassphrase, enablePassphrase, disablePassphrase, changePassphrase, PASSPHRASE_REQUIRED, WRONG_PASSPHRASE, MIN_PASSPHRASE as MIN_VAULT_PASS } from '../core/crypto.js';
+import { runMonitor, findHermes, mcpSnippets, writeMcpConfig, MONITOR_TOOLS, monitorOptions, normalizeMonitorChoice } from '../agent/monitor.js';
+import { detectInterfaces, isTailscaleIp } from '../core/net.js';
+import { createRemoteUI, hashPasscode, verifyPasscode } from '../core/remoteui.js';
+import { LOCKED_ALLOWED, securityLowering, PASSCODE_REQUIRED, lockAtLaunch, revealNeedsAuth, rendererSettings, lockedState } from './policy.js';
+import { refusedLaunchSwitch } from './launch-guard.js';
+import { sendAlert, validWebhookUrl } from '../core/alerts.js';
+import { CLOUD_PROVIDERS, CLOUD_FIELDS, cloudSnippets, maskedForSnippets, publicCredential, endpointFor } from '../core/cloud.js';
+import { agentSnippets, agentSnippet } from '../core/agents.js';
+import { OAUTH_PROVIDERS, OAUTH_FIELDS, publicOAuth } from '../core/oauth.js';
+import { writeBackup, restoreBackup, defaultBackupDir, MIN_PASSPHRASE } from '../core/backup.js';
+import { listModels } from '../core/models.js';
+import { buildExport, encryptExport, readExport, toDotEnv, importExport, writePrivate, MIN_EXPORT_PASSWORD } from '../core/exporter.js';
+import { buildRegister } from '../core/register.js';
+import { approvalText } from '../core/approval-text.js';
+import { previewRemoveAll, removeAllData, CONFIRM_PHRASE } from '../core/wipe.js';
+import { installHook } from '../core/hooks.js';
+import { execFileSync, spawnSync } from 'node:child_process';
+import os from 'node:os';
+import QRCode from 'qrcode';
+import { home, profileId, setActiveProfile } from '../core/paths.js';
+import { ensureIndex, listProfiles, getProfile, createProfile, renameProfile, deleteProfile, switchProfile as recordActiveProfile, noteProfileFacts } from '../core/profiles.js';
+import { scanFiles, scanUploads, publicCandidate, normalizeSecret } from '../core/importer.js';
+import crypto from 'node:crypto';
+import { installPipeGuards, log } from './safe-log.js';
+// A closed stdout (detached launch) must never crash the app; other uncaught errors still show Electron's usual dialog.
+installPipeGuards(process, (e) => { try { dialog.showErrorBox('InfinityKeys error', String(e?.stack || e)); } catch { /* app not ready */ } });
+import fs from 'node:fs';
+
+// Refuse to run with a debugger attached (before any window or key exists).
+const refused = refusedLaunchSwitch(process.argv, app.isPackaged);
+if (refused) { console.error(`InfinityKeys does not start with ${refused}: a debugger could read your keys.`); app.exit(1); process.exit(1); }
+
+const scans = new Map();   // scanId -> candidates (with secrets); never sent to the renderer
+const leakScans = new Map();   // scanId -> leak findings (with secrets); never sent to the renderer
+let leakScanRunning = false;
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+let win = null;
+let vault;
+let gateway;
+let gatewayError = null;
+let monitorRunning = false;
+let chainPruned = 0;   // stale chain entries dropped at startup (shown once in the UI)
+const timers = {};
+const updateState = { status: 'idle', message: '' };
+
+// Dev smoke mode runs beside the installed app with its own profile, so it doesn't hit the single-instance lock.
+if (process.env.INFINITYKEYS_SMOKE_DIR) app.setPath('userData', path.join(process.env.INFINITYKEYS_SMOKE_DIR, 'userdata'));
+// A second install ("InfinityKeys (Testing)") keeps its own Electron state and single-instance lock, so both apps can run at once.
+if (process.env.INFINITYKEYS_USER_DATA) app.setPath('userData', process.env.INFINITYKEYS_USER_DATA);
+if (!app.requestSingleInstanceLock()) app.quit();
+
+function clipboardClearMs() {
+  const n = Number(vault?.getSettings()?.security?.clipboardClearSec);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return Math.min(600, n) * 1000;
+}
+function copyThenClear(text) {
+  const v = String(text ?? '');
+  clipboard.writeText(v);
+  const ms = clipboardClearMs();
+  if (ms) setTimeout(() => { try { if (clipboard.readText() === v) clipboard.clear(); } catch { /* ignore */ } }, ms);
+  return true;
+}
+function send(channel, payload) { if (win && !win.isDestroyed()) win.webContents.send(channel, payload); }
+onCheckingChange(ids => send('keys:checking', ids));   // the window shows "Checking…" on exactly these keys
+function notify(title, body, onClick) {
+  if (!Notification.isSupported()) return;
+  const n = new Notification({ title, body });
+  if (onClick) n.on('click', onClick);
+  n.show();
+}
+
+const looksOAuthName = (n = '') => (/OAUTH/i.test(n) && /TOKEN|ACCESS|REFRESH/i.test(n)) || /REFRESH_TOKEN/i.test(n);
+
+function openKeyPage(id) {
+  const k = vault.listKeys().find(x => x.id === id);
+  if (!k) throw new Error('Key not found');
+  if (looksOAuthName(k.name)) return null;   // an OAuth token is not made on the API-keys page; the app shows where it does come from
+  if (k.keyPage && /^https:\/\//.test(k.keyPage)) {
+    if (process.env.INFINITYKEYS_DRY_OPEN) log(`[dry-open] ${k.keyPage}`);   // dev/testing: don't open a browser
+    else shell.openExternal(k.keyPage);
+  }
+  return k.keyPage;
+}
+
+function focusAndSwap(id) {
+  if (!win) createWindow();
+  win.show(); win.focus();
+  try { openKeyPage(id); } catch {}
+  const sendSwap = () => send('ui:swap', id);
+  if (win.webContents.isLoading()) win.webContents.once('did-finish-load', sendSwap); else sendSwap();
+}
+
+const SMOKE_DIR = process.env.INFINITYKEYS_SMOKE_DIR;   // dev only: screenshot every view, then quit
+
+async function smokeShots() {
+  const wait = (ms) => new Promise(r => setTimeout(r, ms));
+  win.webContents.on('console-message', (...a) => {
+    const e = a[0]; const level = e?.level ?? a[1]; const msg = e?.message ?? a[2];
+    if (level === 'error' || level === 'warning' || level >= 2) log(`[renderer ${level}] ${msg}`);
+  });
+  await wait(2500);
+  if (process.env.INFINITYKEYS_SMOKE_THEMES) {   // dev only: a full-window screenshot of the whole app per theme, for docs/themes/
+    const js = (code) => win.webContents.executeJavaScript(code);
+    const snap = async (name) => { const img = await win.webContents.capturePage(); fs.writeFileSync(path.join(SMOKE_DIR, `${name}.png`), img.toPNG()); log(`[smoke] ${name} ${img.getSize().width}x${img.getSize().height}`); };
+    const [w, h] = String(process.env.INFINITYKEYS_SMOKE_SIZE || '1440x900').split('x').map(Number);
+    win.setContentSize(w || 1440, h || 900); await wait(800);
+    const runs = [['system-light', 'system', 'light'], ['system-dark', 'system', 'dark'], ['dark', 'dark'], ['light', 'light'], ['dark-red', 'dark-red'],
+      ['modern-galaxy', 'modern-galaxy'], ['pro-terminal', 'pro-terminal'], ['colorblind', 'colorblind']];
+    for (const [name, theme, os] of runs) {
+      nativeTheme.themeSource = os || (LIGHT_THEMES.includes(theme) ? 'light' : 'dark');
+      await js(`window.IKTheme.apply(${JSON.stringify({ theme })})`);
+      send('ui:view', 'vault'); await wait(1400); await snap(name);
+    }
+    if (process.env.INFINITYKEYS_SMOKE_EXTRA) {   // also the Settings page (previews, headings) and the Leak Scan tab
+      nativeTheme.themeSource = 'dark'; await js(`window.IKTheme.apply({ theme: 'dark' })`);
+      send('ui:view', 'settings'); await wait(1400); await snap('extra-settings');
+      await js(`document.getElementById('networkPanel')?.scrollIntoView()`); await wait(600); await snap('extra-settings-tailscale');
+      await js(`document.getElementById('exportPanel')?.scrollIntoView()`); await wait(600); await snap('extra-settings-export');
+      await js(`document.getElementById('profilesPanel')?.scrollIntoView()`); await wait(600); await snap('extra-settings-profiles');
+      const other = listProfiles().profiles.find(p => p.id !== profileId());   // dev only: exercise a real switch (opens locked)
+      if (other) { await switchToProfile(other.id); await wait(1500); await snap('extra-switched-locked'); }
+      send('ui:view', 'leaks'); await wait(1200); await snap('extra-leaks');
+      send('ui:view', 'monitor'); await wait(1200); await snap('extra-monitor');
+      // Lock the app for real and confirm the lock veil renders the logo mark (not the old orb).
+      send('ui:view', 'vault'); await wait(900);
+      await js(`document.querySelector('[data-act="lockNow"]')?.click()`); await wait(900);
+      const lockMark = await js(`(() => { const el = document.getElementById('lockVeil'); return !!el && !!el.querySelector('svg.ik-mark'); })()`);
+      log(`[smoke] lock-mark ${lockMark}`);
+      await snap('extra-lock');
+    }
+    app.exit(0); return;
+  }
+  for (const v of ['vault', 'universal', 'spend', 'agentkeys', 'leaks', 'audit', 'agents', 'settings']) {
+    send('ui:view', v);
+    await wait(1500);
+    const img = await win.webContents.capturePage();
+    fs.writeFileSync(path.join(SMOKE_DIR, `${v}.png`), img.toPNG());
+    log(`[smoke] ${v} ${img.getSize().width}x${img.getSize().height}`);
+  }
+  const shot = async (name) => { const img = await win.webContents.capturePage(); fs.writeFileSync(path.join(SMOKE_DIR, `${name}.png`), img.toPNG()); log(`[smoke] ${name}`); };
+  send('ui:view', 'universal'); await wait(1500);
+  await win.webContents.executeJavaScript(`document.getElementById('agentsPanel')?.scrollIntoView()`); await wait(700); await shot('universal-agentsPanel');
+  await win.webContents.executeJavaScript(`document.querySelector('[data-act="chainPick"]')?.click()`); await wait(900); await shot('chain-picker');
+  await win.webContents.executeJavaScript(`document.getElementById('modal')?.open && document.getElementById('modal').close('cancel')`); await wait(300);
+  await win.webContents.executeJavaScript(`document.getElementById('routesPanel')?.scrollIntoView()`); await wait(600); await shot('routes');
+  send('ui:view', 'monitor'); await wait(1200); await shot('monitor');
+  win.setSize(420, 860); await wait(800);
+  for (const v of ['vault', 'universal']) { send('ui:view', v); await wait(1200); await shot(`narrow-${v}`); }
+  app.exit(0);
+}
+
+// ---- appearance: native light/dark, window background (no flash) and text size
+function appearance() { try { return normalizeAppearance({}, vault?.getSettings().appearance); } catch { return normalizeAppearance({}); } }
+function windowBg() { return WINDOW_BG[effectiveTheme(appearance(), nativeTheme.shouldUseDarkColors)] || '#04050b'; }
+function applyAppearanceNative() {
+  const a = appearance();
+  nativeTheme.themeSource = a.theme === 'system' ? 'system' : (LIGHT_THEMES.includes(a.theme) ? 'light' : 'dark');
+  if (!win || win.isDestroyed()) return;
+  // Pro Terminal is translucent like Terminal's Pro profile: macOS vibrancy behind a see-through page. Solid #1e1e1e elsewhere or with effects off.
+  const vibrant = process.platform === 'darwin' && !SMOKE_DIR && a.effects !== false && effectiveTheme(a, nativeTheme.shouldUseDarkColors) === 'pro-terminal';
+  try { win.setVibrancy(vibrant ? 'under-window' : null); } catch { /* older macOS */ }
+  win.setBackgroundColor(vibrant ? '#00000000' : windowBg());
+  win.webContents.setZoomFactor(FONT_SIZES[a.fontSize] || 1);
+  win.webContents.executeJavaScript(`document.documentElement.dataset.vibrancy = ${JSON.stringify(vibrant ? 'on' : 'off')}`).catch(() => {});
+}
+
+function createWindow() {
+  win = new BrowserWindow({
+    show: !SMOKE_DIR,
+    width: 1280, height: 840, minWidth: 400, minHeight: 560, title: 'InfinityKeys',
+    backgroundColor: windowBg(),
+    titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
+    visualEffectState: 'active',
+    webPreferences: { preload: path.join(here, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true }
+  });
+  win.loadFile(path.join(here, '..', 'renderer', 'index.html'));
+  win.webContents.on('did-finish-load', () => { try { applyAppearanceNative(); } catch {} });
+  win.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//.test(url)) shell.openExternal(url); return { action: 'deny' }; });
+  win.webContents.on('will-navigate', e => e.preventDefault());
+  win.on('closed', () => { win = null; });
+}
+
+function openView(v) {
+  if (!win) createWindow();
+  win.show(); win.focus();
+  const go = () => send('ui:view', v);
+  if (win.webContents.isLoading()) win.webContents.once('did-finish-load', go); else go();
+}
+
+/** Raw-secret approval gate ("ask" mode): a native dialog; no answer within the timeout = deny. */
+const APPROVAL_TIMEOUT_MS = 60_000;
+async function approveSecretRequest(info) {
+  // Someone at a locked Mac must not be able to say yes.
+  const whileLocked = { approved: false, reason: 'InfinityKeys is locked. Unlock it and ask again.' };
+  if (locked) return { approved: false, reason: whileLocked.reason };
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(), APPROVAL_TIMEOUT_MS);
+  try {
+    app.focus({ steal: true });
+    let realKey = null;
+    try { realKey = (info.keyId || info.keyName) ? vault.getKey(info.keyId || info.keyName) : null; } catch {}
+    const txt = approvalText(info, realKey, APPROVAL_TIMEOUT_MS / 1000);
+    notify('InfinityKeys: approve agent request?', txt.notify.slice(0, 240));
+    const opts = {
+      type: 'warning', buttons: ['Deny', 'Allow once'], defaultId: 0, cancelId: 0, noLink: true, signal: ac.signal,
+      title: 'InfinityKeys', message: txt.message.slice(0, 400), detail: txt.detail
+    };
+    const r = win && !win.isDestroyed() ? await dialog.showMessageBox(win, opts) : await dialog.showMessageBox(opts);
+    if (ac.signal.aborted) return { approved: false, reason: 'timed out' };
+    if (locked) return whileLocked;   // it locked while the dialog was open
+    return r.response === 1 ? { approved: true, reason: 'approved in the app' } : { approved: false, reason: 'denied in the app' };
+  } catch {
+    return { approved: false, reason: ac.signal.aborted ? 'timed out' : 'dialog failed' };
+  } finally { clearTimeout(timer); }
+}
+
+function runReminders() {
+  const s = vault.getSettings();
+  const due = dueKeys(vault.read().keys, { leadDays: s.reminderLeadDays ?? 7 });
+  for (const r of takeUnnotified(due)) {
+    notify(`InfinityKeys: ${r.overdue ? 'overdue' : 'reminder'}`, `${reminderText(r)}. Click to open the key page and swap it.`, () => focusAndSwap(r.id));
+  }
+  return due;
+}
+
+async function startGateway() {
+  if (gateway?.running) await gateway.stop();
+  remoteUi = remoteUi || createRemoteUI({ vault, gatewayInfo: () => ({ port: gateway?.port, hosts: gateway?.hosts, stats: gateway?.stats }),
+    onChange: (what) => send('state:changed', { what }), isLocked: () => locked });
+  gateway = createGateway({ vault, ui: remoteUi });
+  gateway.onEvent(e => {
+    send('gateway:event', e);
+    if (e.type === 'honey_triggered') {
+      // A planted canary key was just used: someone found one of the honey tokens.
+      appendAudit({ event: 'honey_token_triggered', agent: 'honey', agentLabel: `Honey token: ${e.label}`, ok: false, status: 401, reason: 'planted canary presented', source: e.source });
+      notify('InfinityKeys: honey token used!', `"${e.label}" was just presented from ${e.source}. Someone may have found a planted key.`, () => openView('audit'));
+      send('state:changed', { what: 'honey' });
+    }
+    if (e.type === 'all_failed') { notify('InfinityKeys: every key failed', 'The universal key could not serve a request. Open InfinityKeys to fix the chain.'); alert({ event: 'all_failed', title: 'Every key in the fallback chain failed', message: `${(e.attempts || []).length} key(s) tried` }); }
+    if (e.type === 'cap_reached') alert({ event: 'cap_reached', title: 'Usage cap reached', message: `${e.label}: $${Number(e.spent).toFixed(2)} of $${Number(e.cap).toFixed(2)} (${e.period})` });
+    const money = (n) => `$${Number(n).toFixed(2)}`;
+    if (e.type === 'cap_warning') notify('InfinityKeys: usage warning', `${e.label}: ${money(e.spent)} of the ${money(e.cap)} ${e.period} cap used.`, () => openView('spend'));
+    if (e.type === 'cap_reached') notify('InfinityKeys: usage cap reached', `${e.label}: ${money(e.spent)} of ${money(e.cap)} (${e.period}). ${e.action === 'block' ? 'Paid requests are blocked.' : 'Only free-tier keys will be used.'}`, () => openView('spend'));
+    if (e.type === 'budget_warning' || e.type === 'budget_reached') notify(`InfinityKeys: agent budget ${e.type === 'budget_reached' ? 'used up' : 'warning'}`, `Unique key "${e.label}": ${money(e.spent)} of ${money(e.cap)} (${e.period}).`, () => openView('agentkeys'));
+    if (e.type === 'cap_reached' || e.type === 'cap_warning' || e.type === 'budget_reached') send('state:changed', { what: 'usage' });
+  });
+  gateway.setApprover(approveSecretRequest);
+  try { await gateway.start(vault.getSettings().gatewayPort, { extraHosts: networkHostsToBind() }); gatewayError = null; }
+  catch (e) { gatewayError = e.code === 'EADDRINUSE' ? `Port ${vault.getSettings().gatewayPort} is already in use` : e.message; }
+  send('state:changed', { what: 'gateway' });
+  updateTray();
+}
+
+/** Alert webhook (optional). Only names, providers and states are sent; never a secret. */
+function alert(a) {
+  const url = vault.getSettings().alerts?.webhookUrl;
+  if (url) sendAlert(url, a).then(r => { if (!r.sent && r.reason !== 'rate limited') log(`[alert] not sent: ${r.reason}`); }).catch(() => {});
+}
+
+async function runChecks(reason = 'scheduled') {
+  const before = new Map(vault.read().keys.map(k => [k.id, k.status?.state]));
+  const results = await checkAllKeys(vault, { onResult: r => send('keys:checked', r) });
+  const broke = results.filter(r => ['invalid', 'no_credits'].includes(r.state) && before.get(r.id) !== r.state);
+  if (broke.length) alert({ event: 'keys_broke', title: broke.length === 1 ? `${broke[0].name} stopped working` : `${broke.length} keys stopped working`,
+    message: broke.slice(0, 10).map(b => `${b.name} (${b.provider}): ${b.state}`).join(', ') });
+  if (broke.length && reason === 'scheduled') {
+    notify(broke.length === 1 ? `${broke[0].name} stopped working` : `${broke.length} keys stopped working`,
+      'Click to open the provider’s API-key page and swap it.', () => focusAndSwap(broke[0].id));
+  }
+  send('state:changed', { what: 'keys' });
+  updateTray();
+  return results;
+}
+
+async function doMonitor() {
+  if (monitorRunning) return { ok: false, output: 'A monitor run is already in progress.' };
+  monitorRunning = true; send('monitor:state', { running: true });
+  try {
+    const s = vault.getSettings();
+    const gw = gateway?.running ? { baseUrl: `http://127.0.0.1:${gateway.port}`, key: s.universalKey } : null;
+    const r = await runMonitor({ vault, choice: s.monitor, gateway: gw, onOutput: chunk => send('monitor:output', chunk) });
+    if (/CRITICAL|NEEDS ATTENTION/.test(r.output)) notify('InfinityKeys monitor', `${r.agent} flagged issues with your keys.`, () => openView('monitor'));
+    return r;
+  } finally { monitorRunning = false; send('monitor:state', { running: false }); send('state:changed', { what: 'reports' }); }
+}
+
+async function refreshProviders() {
+  const url = vault.getSettings().providersFeedUrl;
+  if (!url) return { updated: false, reason: 'No feed URL configured' };
+  const r = await updateProvidersFromFeed(url);
+  send('state:changed', { what: 'providers' });
+  return r;
+}
+
+function schedule() {
+  for (const t of Object.values(timers)) clearInterval(t);
+  const s = vault.getSettings();
+  if (s.checkIntervalMin > 0) timers.checks = setInterval(() => runChecks().catch(() => {}), s.checkIntervalMin * 60_000);
+  if (s.monitorIntervalMin > 0) timers.monitor = setInterval(() => doMonitor().catch(() => {}), s.monitorIntervalMin * 60_000);
+  timers.providers = setInterval(() => refreshProviders().catch(() => {}), 24 * 3600_000);
+  timers.updates = setInterval(() => checkForAppUpdates().catch(() => {}), 6 * 3600_000);
+  timers.reminders = setInterval(() => { try { runReminders(); } catch {} }, 6 * 3600_000);
+  timers.lock = setInterval(() => { try { autoLockTick(); } catch {} }, 20_000);
+}
+
+// ---- app auto-update (electron-updater; works for packaged, published builds) ----
+let updater = null;   // electron-updater's autoUpdater, wired up once
+async function getUpdater() {
+  if (updater) return updater;
+  const { default: mod } = await import('electron-updater');
+  const au = mod.autoUpdater;
+  au.autoDownload = true;
+  // Register listeners once; adding them on every check leaked a set per call.
+  au.on('update-available', i => Object.assign(updateState, { status: 'downloading', message: `Downloading ${i.version}` }));
+  au.on('update-not-available', () => Object.assign(updateState, { status: 'current', message: 'You are on the latest version.' }));
+  au.on('update-downloaded', i => { Object.assign(updateState, { status: 'ready', message: `Version ${i.version} installs on restart.` }); send('state:changed', { what: 'update' }); });
+  au.on('error', e => Object.assign(updateState, { status: 'error', message: String(e?.message || e).split('\n')[0] }));
+  updater = au;
+  return au;
+}
+
+/** Developer ID signed (not ad-hoc)? Unsigned builds never download or install updates. */
+let signedCache = null;
+function isDeveloperIdSigned() {
+  if (signedCache !== null) return signedCache;
+  try {
+    const bundle = path.resolve(process.execPath, '..', '..', '..');
+    const r = spawnSync('/usr/bin/codesign', ['-dv', '--verbose=2', bundle], { encoding: 'utf8', timeout: 5000 });
+    signedCache = /Authority=Developer ID Application/.test(String(r.stderr || ''));
+  } catch { signedCache = false; }
+  return signedCache;
+}
+
+async function checkForAppUpdates(manual = false) {
+  if (!app.isPackaged) { Object.assign(updateState, { status: 'dev', message: 'Auto-update runs in packaged builds only (you are running from source).' }); return updateState; }
+  if (!isDeveloperIdSigned()) { Object.assign(updateState, { status: 'unsigned', message: 'This build is not Developer ID signed, so it never updates itself. Install new versions by hand.' }); return updateState; }
+  if (!vault.getSettings().autoUpdate && !manual) return updateState;
+  if (updateState.status === 'checking' || updateState.status === 'downloading') return updateState;
+  try {
+    const au = await getUpdater();
+    Object.assign(updateState, { status: 'checking', message: 'Checking for updates…' });
+    await au.checkForUpdates();
+  } catch (e) { Object.assign(updateState, { status: 'error', message: String(e?.message || e).split('\n')[0] }); }
+  return updateState;
+}
+
+// ---- IPC ----
+function handle(channel, fn) {
+  ipcMain.handle(channel, async (_e, ...args) => {
+    try { await authorize(channel, args); return { ok: true, data: await fn(...args) }; } catch (e) { return { ok: false, error: e.message }; }
+  });
+}
+
+/** Every IPC call goes through here: refused while locked (except a few reads), and security-lowering changes need a fresh check. */
+async function authorize(channel, args) {
+  if (locked && !LOCKED_ALLOWED.has(channel)) throw new Error('InfinityKeys is locked. Unlock it first.');
+  if (sealed()) return;   // vault key not available yet; only LOCKED_ALLOWED channels get here and none lower security
+  const why = securityLowering(channel, args, vault.getSettings());
+  if (why) await forceAuth(why);
+}
+
+/** A passphrase-protected profile whose data key isn't unlocked yet: the vault can't be read at all. */
+function sealed() { try { return !keyAvailable() && keyProtection() === 'passphrase'; } catch { return false; } }   // cheap check first: an unlocked key means not sealed
+
+/** Touch ID when this Mac has it (whatever the Touch ID setting says), otherwise the app passcode. */
+async function forceAuth(reason) {
+  if (Date.now() < authOkUntil) return;
+  if (systemPreferences.canPromptTouchID?.()) { await systemPreferences.promptTouchID(reason); authOkUntil = Date.now() + 60_000; return; }
+  if (vault.getSettings().security?.appPass?.hash) throw new Error(PASSCODE_REQUIRED);
+  throw new Error(`To ${reason}, first set an app passcode in Settings → Security (this Mac can't use Touch ID).`);
+}
+
+function registerIpc() {
+  handle('state:get', () => {
+    const who = () => ({
+      version: app.getVersion(), update: updateState,
+      profile: { id: profileId(), name: getProfile(profileId())?.name || profileId() },
+      profiles: listProfiles().profiles.map(p => ({ id: p.id, name: p.name, hasPasscode: !!p.hasPasscode, keyCount: p.keyCount })),
+      touchIdAvailable: !!systemPreferences.canPromptTouchID?.(), signedBuild: app.isPackaged ? isDeveloperIdSigned() : false
+    });
+    // A sealed (passphrase-wrapped, not-yet-unlocked) profile can't read the vault at all.
+    if (sealed()) return { ...lockedState({ ...who(), unlockWith: 'passphrase', keyProtection: 'passphrase' }), sealed: true };
+    // Locked: only what the lock screen needs. No key names, health, paths or settings.
+    if (locked) return lockedState({ ...who(), unlockWith: unlockMethod(), keyProtection: keyProtection(), gateway: { running: !!gateway?.running, port: gateway?.port } });
+    const s = vault.getSettings();
+    return {
+      ...who(), locked: false, unlockWith: unlockMethod(), keyProtection: keyProtection(), home: home(),
+      keys: vault.listKeys(), chain: vault.getChain(), chainPruned,
+      settings: rendererSettings({ ...s, secretAccess: secretAccessMode(s) }),
+      health: healthReport(vault), checking: checkingIds(),
+      gateway: { running: !!gateway?.running, port: gateway?.port ?? s.gatewayPort, error: gatewayError, stats: gateway?.stats },
+      network: { enabled: !!s.network?.enabled, bound: gateway?.hosts || [] }
+    };
+  });
+  handle('keys:detect', secret => detectProvider(secret));
+  handle('keys:normalize', raw => { const n = normalizeSecret(raw); return { ...n, provider: detectProvider(n.value) }; });
+  handle('import:scan', async files => {
+    const candidates = await scanUploads(files, vault);
+    const scanId = crypto.randomUUID();
+    scans.set(scanId, candidates);
+    setTimeout(() => scans.delete(scanId), 30 * 60_000);
+    return { scanId, candidates: candidates.map(c => (c.skipped ? c : publicCandidate(c))) };
+  });
+  handle('import:commit', ({ scanId, items, addToChain }) => {
+    const candidates = scans.get(scanId);
+    if (!candidates) throw new Error('This scan expired. Drop the files again.');
+    const added = []; const errors = [];
+    for (const it of items) {
+      const c = candidates.find(x => x.id === it.id && !x.skipped);
+      if (!c) continue;
+      if (c.kind === 'cloud') {
+        try { vault.addCredential({ provider: c.provider, name: it.name || c.name, fields: c.cloud, notes: (it.notes != null && String(it.notes).trim()) ? String(it.notes).slice(0, 2000) : `Imported from ${c.source.file}` }); added.push({ cloud: true }); }
+        catch (e) { errors.push(`${it.name || c.name}: ${e.message}`); }
+        continue;
+      }
+      if (c.kind === 'oauth') {
+        try { vault.addOAuthToken({ provider: c.oauthProvider, name: it.name || c.name, fields: { [c.oauthField || 'accessToken']: c.value }, notes: (it.notes != null && String(it.notes).trim()) ? String(it.notes).slice(0, 2000) : `Imported from ${c.source.file}` }); added.push({ cloud: true, oauth: true }); }
+        catch (e) { errors.push(`${it.name || c.name}: ${e.message}`); }
+        continue;
+      }
+      try {
+        const k = vault.addKey({ name: it.name || c.name, provider: it.provider || c.provider, secret: c.value, tags: ['imported'],
+          notes: (it.notes != null && String(it.notes).trim()) ? String(it.notes).slice(0, 2000) : `Imported from ${c.source.file} (${typeof c.source.line === 'number' ? `line ${c.source.line}` : c.source.line})${c.fixes.length ? `; fixed: ${c.fixes.join(', ')}` : ''}` });
+        added.push(k);
+        if (addToChain && loadProviders().providers.find(p => p.id === k.provider)?.openaiBaseUrl) {
+          vault.setChain([...vault.read().chain, { keyId: k.id, model: '' }]);
+        }
+      } catch (e) { errors.push(`${it.name || c.name}: ${e.message}`); }
+    }
+    scans.delete(scanId);
+    Promise.all(added.filter(k => !k.cloud).map(k => checkOne(vault, k.id).then(r => send('keys:checked', r)).catch(() => {})))
+      .then(() => send('state:changed', { what: 'keys' }));
+    return { added: added.length, errors };
+  });
+  handle('keys:add', async ({ addToChain, model, ...input }) => {
+    input.secret = normalizeSecret(input.secret).value;
+    const k = vault.addKey(input);
+    if (addToChain) vault.setChain([...vault.read().chain, { keyId: k.id, model: model || '' }]);
+    checkOne(vault, k.id).then(r => { send('keys:checked', r); send('state:changed', { what: 'keys' }); }).catch(() => {});
+    return k;
+  });
+  handle('keys:update', (id, patch) => vault.updateKey(id, patch));
+  handle('keys:openKeyPage', id => openKeyPage(id));
+  handle('keys:replace', async (id, raw) => {
+    const n = normalizeSecret(raw);
+    if (n.placeholder || !n.value) throw new Error('That does not look like a real key.');
+    if (vault.getKey(id)?.secret === n.value) throw new Error('That is the same key that is already stored.');
+    vault.updateKey(id, { secret: n.value });
+    const status = await checkOne(vault, id);
+    send('state:changed', { what: 'keys' });
+    return { status, fixes: n.fixes };
+  });
+  // While the swap dialog is open: offer a freshly copied key from the clipboard.
+  handle('clipboard:peekKey', async id => {
+    const k = vault.getKey(id);
+    const n = normalizeSecret(String(await clipboard.readText() ?? '').slice(0, 4096));
+    if (!k || n.placeholder || n.value.length < 16 || n.value === k.secret || /\s/.test(n.value)) return null;
+    const provider = detectProvider(n.value);
+    if (provider && provider !== k.provider) return null;            // someone else's key
+    if (!provider && !(n.fixes.length === 0 && n.value.length >= 24)) return null;
+    return { value: n.value, fixes: n.fixes, masked: `${n.value.slice(0, 6)}…${n.value.slice(-4)}` };
+  });
+  handle('keys:remove', id => vault.removeKey(id));
+  handle('keys:copy', async id => {
+    const k = vault.getKey(id); if (!k) throw new Error('Key not found');
+    await requireUnlock(`copy ${k.name}`);
+    copyThenClear(k.secret);
+    return true;
+  });
+  handle('keys:reveal', async id => { const k = vault.getKey(id); if (!k) return null; await requireUnlock(`show ${k.name}`); return k.secret; });
+  handle('keys:history', id => vault.keyHistory(id));
+  handle('keys:clearHistory', async id => {
+    const k = vault.getKey(id); if (!k) throw new Error('Key not found');
+    await requireUnlock(`delete the earlier versions of ${k.name}`);
+    const removed = vault.clearKeyHistory(id);
+    appendAudit({ event: 'key_history_deleted', agent: 'app', agentLabel: 'InfinityKeys app', keyId: k.id, keyName: k.name, ok: true, count: removed });
+    return removed;
+  });
+  handle('keys:restore', async (id, at) => {
+    const k = vault.getKey(id); if (!k) throw new Error('Key not found');
+    await requireUnlock(`restore an earlier version of ${k.name}`);
+    return vault.restoreKeyVersion(id, at);
+  });
+  handle('keys:check', id => checkOne(vault, id));
+  handle('keys:checkAll', () => runChecks('manual'));
+  // The chain is built only from saved keys: pick a provider's key(s), reorder, set a model, remove.
+  handle('appearance:get', () => appearance());
+  handle('appearance:set', patch => {
+    const next = normalizeAppearance(patch || {}, vault.getSettings().appearance);
+    vault.updateSettings({ appearance: next });
+    applyAppearanceNative();
+    return next;
+  });
+  handle('chain:options', () => vault.chainOptions());
+  handle('chain:add', ({ keyIds, model } = {}) => { const n = vault.addToChain(Array.isArray(keyIds) ? keyIds.map(String) : [], model); updateTray(); return n; });
+  handle('chain:remove', keyId => vault.removeFromChain(String(keyId)));
+  handle('chain:move', ({ keyId, to } = {}) => vault.moveInChain(String(keyId), Number(to)));
+  handle('chain:model', ({ keyId, model } = {}) => vault.setChainModel(String(keyId), model));
+  handle('chain:dismissPruned', () => { chainPruned = 0; return true; });
+  handle('settings:update', async patch => {
+    const prev = vault.getSettings();
+    const allowed = ['gatewayPort', 'checkIntervalMin', 'monitorIntervalMin', 'providersFeedUrl', 'autoUpdate', 'secretAccess', 'reminderLeadDays', 'pricingOverrides'];
+    const clean = Object.fromEntries(Object.entries(patch).filter(([k]) => allowed.includes(k)));
+    if (clean.secretAccess !== undefined && !SECRET_ACCESS_MODES.includes(clean.secretAccess)) throw new Error('Unknown secret access mode');
+    if (clean.reminderLeadDays !== undefined) clean.reminderLeadDays = Math.max(0, Math.min(365, Number(clean.reminderLeadDays) || 0));
+    if (clean.pricingOverrides !== undefined) {
+      const po = clean.pricingOverrides;
+      if (!po || typeof po !== 'object' || Array.isArray(po)) throw new Error('Price overrides must be a JSON object');
+      for (const [k, v] of Object.entries(po)) if (!v || typeof v !== 'object' || !(Number(v.in) >= 0) || !(Number(v.out) >= 0)) throw new Error(`Price for "${k}" needs numeric "in" and "out"`);
+    }
+    const s = vault.updateSettings(clean);
+    if (s.gatewayPort !== prev.gatewayPort) await startGateway();
+    schedule();
+    return true;
+  });
+  handle('settings:rotateUniversal', () => vault.rotateUniversalKey());
+
+  // ---- spend & caps
+  handle('usage:summary', period => {
+    const d = vault.read();
+    return { summary: usageSummary(period || 'today'), caps: capStatus(d.settings.caps), capsConfig: d.settings.caps,
+      keyNames: Object.fromEntries(d.keys.map(k => [k.id, k.name])),
+      agentNames: { master: 'Universal key', ...Object.fromEntries(d.scopedKeys.map(x => [x.id, x.label])) } };
+  });
+  handle('caps:set', caps => {
+    const num = (v) => Math.max(0, Number(v) || 0);
+    const perKey = {};
+    for (const [id, c] of Object.entries(caps?.perKey || {})) { if (num(c?.dailyUsd) || num(c?.monthlyUsd)) perKey[id] = { dailyUsd: num(c.dailyUsd), monthlyUsd: num(c.monthlyUsd) }; }
+    const clean = { dailyUsd: num(caps?.dailyUsd), monthlyUsd: num(caps?.monthlyUsd), warnAtPct: Math.min(100, Math.max(1, Number(caps?.warnAtPct) || 80)),
+      action: caps?.action === 'block' ? 'block' : 'fallback', perKey };
+    vault.updateSettings({ caps: clean });
+    return clean;
+  });
+
+  // ---- scoped keys
+  handle('scoped:list', () => {
+    const now = Date.now();
+    return vault.listScopedKeys().map(x => {
+      const per = x.budgetPeriod === 'total' ? 'all' : x.budgetPeriod === 'daily' ? 'today' : 'month';
+      return { ...x, spentUsd: usageSummary(per).byAgent[x.id]?.cost || 0,
+        state: x.revokedAt ? 'revoked' : x.expiresAt && Date.parse(x.expiresAt) <= now ? 'expired' : 'active' };
+    });
+  });
+  handle('scoped:create', input => {
+    const r = vault.createScopedKey(input);
+    appendAudit({ event: 'scoped_key_created', agent: 'app', agentLabel: 'InfinityKeys app', scopedKeyId: r.scoped.id, label: r.scoped.label, ok: true });
+    return r;   // the plaintext key is shown once in the app, then forgotten
+  });
+  handle('scoped:revoke', id => {
+    const r = vault.revokeScopedKey(id);
+    appendAudit({ event: 'scoped_key_revoked', agent: 'app', agentLabel: 'InfinityKeys app', scopedKeyId: r.id, label: r.label, ok: true });
+    return r;
+  });
+  // Team members: unique keys with kind 'member' — one per person, used over Tailscale with the
+  // same budget/expiry/model enforcement as agent keys, and every request in the audit trail.
+  handle('team:list', () => {
+    const now = Date.now();
+    return vault.listScopedKeys().filter(x => x.kind === 'member').map(x => {
+      const per = x.budgetPeriod === 'total' ? 'all' : x.budgetPeriod === 'daily' ? 'today' : 'month';
+      return { ...x, spentUsd: usageSummary(per).byAgent[x.id]?.cost || 0,
+        state: x.revokedAt ? 'revoked' : x.expiresAt && Date.parse(x.expiresAt) <= now ? 'expired' : 'active' };
+    });
+  });
+  // Honey tokens: canary keys for catching leaks (Leak Scan tab manages them).
+  handle('honey:list', () => vault.listHoneyTokens());
+  handle('honey:add', input => {
+    const r = vault.addHoneyToken(input || {});
+    appendAudit({ event: 'honey_token_created', agent: 'app', agentLabel: 'InfinityKeys app', label: r.honey.label, ok: true });
+    return r;   // plaintext token shown once, then only the hash stays on disk
+  });
+  handle('honey:remove', id => {
+    const list = vault.listHoneyTokens();
+    const t = list.find(x => x.id === id);
+    vault.removeHoneyToken(id);
+    appendAudit({ event: 'honey_token_removed', agent: 'app', agentLabel: 'InfinityKeys app', label: t?.label || id, ok: true });
+    return true;
+  });
+
+  // ---- leak scanner (read-only; never edits files)
+  handle('leaks:defaults', () => ({ roots: defaultRoots(vault.getSettings().leakScan || {}), includeICloud: !!vault.getSettings().leakScan?.includeICloud }));
+  handle('leaks:scan', async ({ roots, includeGitHistory, maxCommits, includeICloud } = {}) => {
+    if (leakScanRunning) throw new Error('A scan is already running');
+    // Remember the folders you chose (beyond ~/Projects) as your own defaults.
+    const projects = path.join(os.homedir(), 'Projects');
+    const folders = (Array.isArray(roots) ? roots : []).filter(r => r?.path && path.resolve(String(r.path).replace(/^~(?=$|\/)/, os.homedir())) !== projects)
+      .slice(0, 50).map(r => ({ path: String(r.path).slice(0, 1000), ...(r.dotfilesOnly ? { dotfilesOnly: true } : {}) }));
+    vault.updateSettings({ leakScan: { folders, includeICloud: !!includeICloud } });
+    if (includeICloud && fs.existsSync(ICLOUD_OBSIDIAN())) roots = [...(roots || []), { path: ICLOUD_OBSIDIAN() }];
+    leakScanRunning = true;
+    try {
+      const r = await scanForLeaks({ roots, includeGitHistory: !!includeGitHistory, maxCommits: Number(maxCommits) || 300, vault });
+      const scanId = crypto.randomUUID();
+      leakScans.set(scanId, r.findings);
+      setTimeout(() => leakScans.delete(scanId), 30 * 60_000);
+      return { scanId, stats: r.stats, findings: r.findings.map(publicFinding) };
+    } finally { leakScanRunning = false; }
+  });
+  handle('leaks:import', ({ scanId, ids, addToChain }) => {
+    const findings = leakScans.get(scanId);
+    if (!findings) throw new Error('This scan expired. Run it again.');
+    const added = []; const errors = [];
+    for (const id of ids || []) {
+      const f = findings.find(x => x.id === id);
+      if (!f || f.vaultKey) continue;
+      try {
+        const provider = f.provider || 'custom';
+        const k = vault.addKey({ name: `${loadProviders().providers.find(p => p.id === provider)?.name || provider} · ${path.basename(f.file)}`, provider, secret: f.value,
+          tags: ['imported', 'leak-scan'], notes: `Found by leak scan in ${f.file} (${typeof f.line === 'number' ? `line ${f.line}` : f.line})` });
+        f.vaultKey = k.name;
+        added.push(k);
+        if (addToChain && loadProviders().providers.find(p => p.id === provider)?.openaiBaseUrl) vault.setChain([...vault.read().chain, { keyId: k.id, model: '' }]);
+      } catch (e) { errors.push(e.message); }
+    }
+    Promise.all(added.map(k => checkOne(vault, k.id).then(r => send('keys:checked', r)).catch(() => {}))).then(() => send('state:changed', { what: 'keys' }));
+    return { added: added.length, errors };
+  });
+  handle('leaks:reveal', file => { if (typeof file !== 'string' || !path.isAbsolute(file)) throw new Error('Bad path'); shell.showItemInFolder(file); return true; });
+
+  // ---- reminders, routing, cache, audit
+  handle('reminders:list', () => dueKeys(vault.read().keys, { leadDays: vault.getSettings().reminderLeadDays ?? 7 }));
+  handle('routes:get', () => { const d = vault.read(); return previewRoutes(d, d.settings.pricingOverrides); });
+  handle('routes:set', ({ alias, entries: picked } = {}) => {
+    if (!ALIASES.includes(alias)) throw new Error('Unknown alias');
+    const routes = { ...(vault.getSettings().routes || {}) };
+    const entries = cleanRouteEntries(picked, vault.read().keys);   // only providers that have saved keys
+    if (entries.length) routes[alias] = entries; else delete routes[alias];
+    vault.updateSettings({ routes });
+    const d = vault.read();
+    return previewRoutes(d, d.settings.pricingOverrides);
+  });
+  handle('cache:stats', () => ({ settings: vault.getSettings().cache, stats: cacheStats() }));
+  handle('cache:set', ({ enabled, ttlSeconds, maxMb }) => {
+    const next = { enabled: !!enabled, ttlSeconds: Math.min(30 * 86400, Math.max(10, Number(ttlSeconds) || 3600)), maxMb: Math.min(2048, Math.max(1, Number(maxMb) || 50)) };
+    vault.updateSettings({ cache: next });
+    return next;
+  });
+  handle('cache:clear', () => cacheClear({ resetStats: true }));
+  handle('audit:search', filters => searchAudit(filters || {}));
+  handle('universal:copy', async () => { await requireUnlock('copy the universal key'); copyThenClear(vault.getSettings().universalKey); return true; });
+  handle('diagnostics:get', () => {
+    const s = vault.getSettings();
+    const log = readGatewayLog(30).map(({ at, type, key, provider, status, path: p }) => ({ at, type, key, provider, status, path: p }));
+    return {
+      health: healthReport(vault),
+      gateway: { running: !!gateway?.running, port: s.gatewayPort, error: gatewayError },
+      keystore: keystoreMode(),
+      clipboardClearSec: s.security?.clipboardClearSec ?? 30,
+      webhook: s.alerts?.webhookUrl ? 'set' : '',
+      usage: usageSummary('today'),
+      log
+    };
+  });
+  handle('universal:reveal', async () => { await requireUnlock('show the universal key'); return vault.getSettings().universalKey; });
+  handle('providers:list', () => loadProviders());
+  handle('storage:list', () => loadStorage());
+  handle('providers:update', () => refreshProviders());
+  handle('gateway:log', limit => readGatewayLog(limit || 100));
+  handle('gateway:restart', () => startGateway());
+  handle('mcp:info', () => ({ snippets: mcpSnippets(), configPath: writeMcpConfig(), hermes: findHermes(), tools: MONITOR_TOOLS }));
+  handle('monitor:run', () => doMonitor());
+  handle('monitor:options', () => ({ ...monitorOptions(vault), choice: vault.getSettings().monitor || { agent: 'universal', model: '' }, gatewayRunning: !!gateway?.running }));
+  handle('monitor:set', choice => { const c = normalizeMonitorChoice(choice || {}, vault); vault.updateSettings({ monitor: c }); return c; });
+  handle('monitor:reports', () => vault.listReports());
+  handle('monitor:running', () => monitorRunning);
+  handle('update:check', () => checkForAppUpdates(true));
+  handle('update:install', async () => (await getUpdater()).quitAndInstall());
+  handle('open:external', url => { if (!/^https:\/\//.test(url)) throw new Error('Only https links can be opened'); return shell.openExternal(url); });
+  handle('open:home', () => shell.openPath(home()));
+  handle('clipboard:write', async text => { await clipboard.writeText(String(text).slice(0, 100_000)); return true; });
+  registerUpgradeIpc();
+}
+
+app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
+
+app.whenReady().then(async () => {
+  // Packaged builds get the icon from the bundle; when running from source, show it in the Dock too.
+  const devIcon = path.join(here, '..', '..', 'build', 'icon.png');
+  if (!app.isPackaged && app.dock && fs.existsSync(devIcon)) { try { app.dock.setIcon(devIcon); } catch {} }
+  // Profiles: the first run writes profiles.json with the existing data as "Default" (nothing is moved).
+  const idx = ensureIndex();
+  const envProfile = process.env.INFINITYKEYS_PROFILE;
+  setActiveProfile(envProfile && idx.profiles.some(p => p.id === envProfile) ? envProfile : idx.active);
+  vault = new Vault().init();
+  try { chainPruned = vault.pruneChain(); } catch { chainPruned = 0; }   // entries whose key was deleted are dropped and flagged once
+  noteFacts();
+  // Start locked when there's more than one profile (the lock screen is the picker) or the data key is sealed.
+  // Also whenever a lock is set up (passcode, Touch ID, auto-lock), so quit-and-reopen is not a way past it.
+  if (!SMOKE_DIR && lockAtLaunch({ profiles: idx.profiles.length, sealed: sealed(), security: sealed() ? {} : vault.getSettings().security })) locked = true;
+  registerIpc();
+  if (!sealed()) await startGateway();
+  createWindow();
+  if (!SMOKE_DIR) { setupTray(); setupClipboardWatch(); lockOnSleep(); }
+  if (SMOKE_DIR) { smokeShots().catch(e => { log(`[smoke] failed: ${e.message}`); app.exit(1); }); return; }
+  // A sealed profile runs no timers/checks until the passphrase unlocks it (see vault:unlock → startServices).
+  if (!sealed()) startBackgroundWork();
+  app.on('activate', () => { if (!win) createWindow(); });
+});
+
+/** Timers and startup checks. Deferred for a sealed profile until the passphrase unlocks it. */
+function startBackgroundWork() {
+  schedule();
+  // Dev only (scripts/make-screenshots.sh): a demo vault of fake keys must not be sent to real providers.
+  if (!process.env.INFINITYKEYS_NO_STARTUP_CHECK) setTimeout(() => runChecks('startup').catch(() => {}), 3000);
+  setTimeout(() => checkForAppUpdates().catch(() => {}), 10_000);
+  setTimeout(() => refreshProviders().catch(() => {}), 5000);
+  setTimeout(() => { try { runReminders(); } catch {} }, 8000);
+}
+
+/** After a passphrase unlock (the data key is now cached): prune the chain, start the gateway and background work. */
+async function startServices() {
+  try { chainPruned = vault.pruneChain(); } catch { chainPruned = 0; }
+  noteFacts();
+  await startGateway();
+  startBackgroundWork();
+}
+
+// Keep running in the background on macOS so the gateway keeps serving agents.
+app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
+app.on('before-quit', () => { gateway?.stop(); });
+
+// ======================= network, remote UI, cloud, security, tray, watcher =======================
+let tray = null;
+let locked = false;
+let authOkUntil = 0;   // a real Touch ID / passcode check happened in the last minute
+const passFails = new Map();   // profile id -> recent wrong-passcode times (kept across switches)
+
+/** Non-secret facts for the profile picker: key count and whether a passcode guards the profile. */
+function noteFacts() {
+  try { const d = vault.read(); noteProfileFacts(profileId(), { keyCount: d.keys.length, hasPasscode: !!d.settings.security?.appPass?.hash }); } catch {}
+}
+
+/** Profiles that share this Mac: Touch ID belongs to the Mac, so with several profiles a passcode wins. */
+function unlockMethod() {
+  try { if (!keyAvailable() && keyProtection() === 'passphrase') return 'passphrase'; } catch {}
+  const hasPass = !!vault.getSettings().security?.appPass?.hash;
+  const touch = !!systemPreferences.canPromptTouchID?.();
+  if (hasPass && (!touch || listProfiles().profiles.length > 1)) return 'passcode';
+  return touch ? 'touchid' : 'none';
+}
+
+/** Run fn with another profile's folder and Keychain item, then go back. Synchronous only. */
+function withProfile(id, fn) {
+  const cur = profileId();
+  setActiveProfile(id);
+  try { return fn(); } finally { setActiveProfile(cur); }
+}
+
+/**
+ * Switch the app to another profile. The current profile is locked first, scans holding secrets are
+ * dropped, the gateway and the remote dashboard restart on the new profile's vault and settings, and
+ * the new profile opens locked.
+ */
+async function switchToProfile(id) {
+  if (!getProfile(id)) throw new Error('Profile not found');
+  locked = true; authOkUntil = 0;
+  scans.clear(); leakScans.clear(); clipPending = null;
+  if (id === profileId()) { send('state:changed', { what: 'lock' }); updateTray(); return listProfiles(); }
+  const prev = profileId();
+  try { if (gateway?.running) await gateway.stop(); } catch {}
+  try { recordActiveProfile(id); resetKeyCache(); vault = new Vault().init(); }
+  catch (e) { recordActiveProfile(prev); resetKeyCache(); vault = new Vault().init(); remoteUi = null; await startGateway(); throw e; }
+  try { chainPruned = vault.pruneChain(); } catch { chainPruned = 0; }
+  remoteUi = null;   // dashboard sessions belong to the old profile
+  // A passphrase-wrapped target opens sealed: no gateway/timers until its passphrase unlocks it.
+  if (!sealed()) { await startGateway(); if (!SMOKE_DIR) schedule(); }
+  noteFacts();
+  send('state:changed', { what: 'profile' });
+  updateTray();
+  return listProfiles();
+}
+let remoteUi = null;
+let magicDnsCache = { name: '', at: 0 };
+let clipWatchTimer = null; let clipLast = ''; let clipPending = null;
+
+function detectedInterfaces() { return detectInterfaces(os.networkInterfaces()); }
+
+function networkHostsToBind() {
+  const n = vault.getSettings().network || {};
+  if (!n.enabled) return [];
+  const live = new Set(detectedInterfaces().map(i => i.address));
+  return (n.hosts || []).filter(h => live.has(h));
+}
+
+/** MagicDNS name from the Tailscale CLI (read-only `tailscale status --json`), cached for 10 minutes. */
+function tailscaleMagicDns() {
+  if (Date.now() - magicDnsCache.at < 600_000) return magicDnsCache.name;
+  magicDnsCache = { name: '', at: Date.now() };
+  const bins = ['/Applications/Tailscale.app/Contents/MacOS/Tailscale', '/opt/homebrew/bin/tailscale', '/usr/local/bin/tailscale'];
+  for (const b of bins) {
+    try {
+      if (!fs.existsSync(b)) continue;
+      const j = JSON.parse(execFileSync(b, ['status', '--json'], { encoding: 'utf8', timeout: 4000, stdio: ['ignore', 'pipe', 'ignore'] }));
+      const name = String(j?.Self?.DNSName || '').replace(/\.$/, '');
+      if (/^[a-z0-9.-]+\.ts\.net$/i.test(name)) { magicDnsCache.name = name; break; }
+    } catch {}
+  }
+  return magicDnsCache.name;
+}
+
+function baseUrls() {
+  const port = gateway?.port ?? vault.getSettings().gatewayPort;
+  const out = [{ label: 'This Mac', kind: 'loopback', url: `http://127.0.0.1:${port}` }];
+  for (const h of gateway?.hosts || []) {
+    if (h === '127.0.0.1') continue;
+    const i = detectedInterfaces().find(x => x.address === h);
+    out.push({ label: i?.kind === 'tailscale' ? `Tailscale (${i.name})` : `Local network (${i?.name || h})`, kind: i?.kind || 'lan', url: `http://${h}:${port}` });
+  }
+  const md = vault.getSettings().network?.enabled ? (vault.getSettings().network.magicDns || '') : '';
+  if (md && (gateway?.hosts || []).some(h => isTailscaleIp(h))) out.push({ label: 'Tailscale MagicDNS', kind: 'tailscale', url: `http://${md}:${port}` });
+  return out;
+}
+
+async function requireUnlock(reason) {
+  if (locked) throw new Error('InfinityKeys is locked. Unlock it first.');
+  const sec = vault.getSettings().security || {};
+  if (!revealNeedsAuth(sec) || Date.now() < authOkUntil) return;
+  if (systemPreferences.canPromptTouchID?.()) {
+    await systemPreferences.promptTouchID(reason);          // throws if cancelled
+    authOkUntil = Date.now() + 60_000; return;
+  }
+  if (sec.appPass?.hash) throw new Error(PASSCODE_REQUIRED);   // no Touch ID on this Mac: the app passcode stands in
+}
+
+function autoLockTick() {
+  const min = Number(vault.getSettings().security?.autoLockMin) || 0;
+  if (!min || locked) return;
+  if (powerMonitor.getSystemIdleTime() >= min * 60) { locked = true; authOkUntil = 0; send('state:changed', { what: 'lock' }); updateTray(); }
+}
+
+function lockOnSleep() {
+  const lock = () => { if ((Number(vault.getSettings().security?.autoLockMin) || 0) > 0 && !locked) { locked = true; authOkUntil = 0; send('state:changed', { what: 'lock' }); updateTray(); } };
+  try { powerMonitor.on('suspend', lock); powerMonitor.on('lock-screen', lock); } catch {}
+}
+
+function trayImage() {
+  const f = path.join(here, '..', '..', 'build', 'icon.png');
+  let img = fs.existsSync(f) ? nativeImage.createFromPath(f).resize({ width: 18, height: 18 }) : nativeImage.createEmpty();
+  return img;
+}
+
+function updateTray() {
+  if (!tray) return;
+  let broken = 0;
+  try { broken = healthReport(vault).brokenKeys.length; } catch {}
+  const on = !!gateway?.running;
+  tray.setToolTip(`InfinityKeys: gateway ${on ? `on :${gateway.port}` : 'off'}${broken ? `, ${broken} broken key(s)` : ''}`);
+  tray.setTitle(broken ? ` ${broken}` : '');
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: on ? `Gateway on · port ${gateway.port}` : `Gateway off${gatewayError ? ` (${gatewayError})` : ''}`, enabled: false },
+    ...(listProfiles().profiles.length > 1 ? [{ label: `Profile: ${getProfile(profileId())?.name || profileId()}`, enabled: false }] : []),
+    { label: broken ? `${broken} key(s) need swapping` : 'All keys OK', enabled: !!broken, click: () => openView('vault') },
+    ...(gateway?.hosts?.length > 1 ? [{ label: `Network: ${gateway.hosts.filter(h => h !== '127.0.0.1').join(', ')}`, enabled: false }] : []),
+    { type: 'separator' },
+    { label: 'Copy universal key', enabled: !locked, click: async () => { try { await requireUnlock('copy the universal key'); copyThenClear(vault.getSettings().universalKey); notify('InfinityKeys', 'Universal key copied.'); } catch (e) { if (e.message === PASSCODE_REQUIRED) { notify('InfinityKeys', 'Open InfinityKeys to copy the universal key: it needs your passcode.'); openView('universal'); } } } },
+    { label: locked ? 'Locked' : 'Lock now', enabled: !locked, click: () => { locked = true; authOkUntil = 0; send('state:changed', { what: 'lock' }); updateTray(); } },
+    { label: 'Open InfinityKeys', click: () => openView('vault') },
+    { label: 'Check all keys', click: () => runChecks('manual').catch(() => {}) },
+    { type: 'separator' },
+    { label: 'Quit InfinityKeys', role: 'quit' }
+  ]));
+}
+
+function setupTray() {
+  try { tray = new Tray(trayImage()); updateTray(); setInterval(updateTray, 30_000); } catch {}
+}
+
+/** Opt-in clipboard watcher: offers to save something that looks like a new API key. Never stores it unless you click Save. */
+function setupClipboardWatch() {
+  clearInterval(clipWatchTimer); clipWatchTimer = null;
+  if (!vault.getSettings().clipboardWatch) return;
+  clipLast = String(clipboard.readText() || '');
+  clipWatchTimer = setInterval(() => {
+    let t = '';
+    try { t = String(clipboard.readText() || ''); } catch { return; }
+    if (t === clipLast) return;
+    clipLast = t;
+    if (t.length > 512 || locked) return;
+    const n = normalizeSecret(t);
+    if (n.placeholder || n.value.length < 20 || /\s/.test(n.value)) return;
+    const provider = detectProvider(n.value);
+    if (!provider) return;
+    if (vault.read().keys.some(k => k.secret === n.value)) return;
+    if (n.value === vault.getSettings().universalKey) return;
+    clipPending = { value: n.value, provider, at: Date.now() };
+    const pname = loadProviders().providers.find(p => p.id === provider)?.name || provider;
+    notify('InfinityKeys: save the key you copied?', `Looks like a ${pname} key (${n.value.slice(0, 6)}…${n.value.slice(-4)}). Click to save it to the vault.`, () => {
+      if (!win) createWindow(); win.show(); win.focus();
+      const go = () => send('ui:clipKey', { provider, masked: `${n.value.slice(0, 6)}…${n.value.slice(-4)}` });
+      if (win.webContents.isLoading()) win.webContents.once('did-finish-load', go); else go();
+    });
+  }, 1500);
+}
+
+function registerUpgradeIpc() {
+  // The renderer never reads the clipboard itself: the main process reads it and returns only a masked scan.
+  handle('clipboard:scanPaste', async () => {
+    const text = String(clipboard.readText() ?? '').slice(0, 1024 * 1024);
+    if (!text.trim()) throw new Error('The clipboard is empty.');
+    const candidates = await scanUploads([{ name: 'Clipboard', text }], vault);
+    const scanId = crypto.randomUUID();
+    scans.set(scanId, candidates);
+    setTimeout(() => scans.delete(scanId), 30 * 60_000);
+    return { scanId, candidates: candidates.map(c => (c.skipped ? c : publicCandidate(c))) };
+  });
+
+  // ---- lock / Touch ID / app passcode
+  handle('lock:state', () => ({ locked, touchIdAvailable: !!systemPreferences.canPromptTouchID?.(), hasAppPasscode: !!vault.getSettings().security?.appPass?.hash }));
+  handle('lock:now', () => { locked = true; authOkUntil = 0; updateTray(); send('state:changed', { what: 'lock' }); return true; });
+  handle('lock:unlock', async () => {
+    const how = unlockMethod();
+    if (how === 'passcode') { if (Date.now() >= authOkUntil) throw new Error(PASSCODE_REQUIRED); }
+    else if (how === 'touchid') { await systemPreferences.promptTouchID(`unlock the InfinityKeys profile "${getProfile(profileId())?.name || profileId()}"`); authOkUntil = Date.now() + 60_000; }
+    // No Touch ID and no app passcode: nothing to check. Settings says so and offers to set a passcode.
+    locked = false; updateTray(); return true;
+  });
+  handle('auth:passcode', async pass => {
+    const t = Date.now(); const pid = profileId();
+    const fails = (passFails.get(pid) || []).filter(x => t - x < 5 * 60_000); passFails.set(pid, fails);
+    if (fails.length >= 5) throw new Error('Too many wrong passcodes. Try again in a few minutes.');
+    const stored = vault.getSettings().security?.appPass;
+    if (!stored?.hash) throw new Error('No app passcode is set.');
+    if (!verifyPasscode(String(pass || ''), stored)) { fails.push(t); throw new Error('Wrong passcode'); }
+    passFails.set(pid, []); authOkUntil = Date.now() + 60_000; return true;
+  });
+  // ---- vault passphrase (F-1 mitigation: wraps the data key so the Keychain holds only ciphertext)
+  handle('security:keyProtection', () => ({ protection: (() => { try { return keyProtection(); } catch { return 'keychain'; } })(), minPassphrase: MIN_VAULT_PASS, keystore: keystoreMode() }));
+  handle('vault:unlock', async passphrase => {
+    // Only for a vault that is actually sealed. For anything else the data key is already in memory, so a
+    // passphrase wouldn't be checked at all, and this call must never be a way around Touch ID / the app passcode.
+    if (!sealed()) throw new Error('The vault is not sealed. Use the normal unlock.');
+    const t = Date.now(); const pid = profileId();
+    const fails = (passFails.get(pid) || []).filter(x => t - x < 5 * 60_000); passFails.set(pid, fails);
+    if (fails.length >= 5) throw new Error('Too many wrong tries. Wait a few minutes.');
+    try { unlockWithPassphrase(String(passphrase || '')); }
+    catch (e) { if (e.message === WRONG_PASSPHRASE) { fails.push(t); throw new Error('Wrong passphrase'); } throw e; }
+    passFails.set(pid, []); locked = false; authOkUntil = Date.now() + 60_000;
+    await startServices(); updateTray(); send('state:changed', { what: 'profile' });
+    return true;
+  });
+  handle('security:enablePassphrase', async passphrase => {
+    if (locked) throw new Error('Unlock InfinityKeys first.');
+    const p = String(passphrase || '');
+    if (p.length < MIN_VAULT_PASS) throw new Error(`Use a passphrase of at least ${MIN_VAULT_PASS} characters`);
+    await forceAuth('turn on the vault passphrase');
+    enablePassphrase(p);
+    appendAudit({ event: 'passphrase_enabled', agent: 'app', agentLabel: 'InfinityKeys app', ok: true });
+    noteFacts(); send('state:changed', { what: 'security' }); return true;
+  });
+  handle('security:changePassphrase', async ({ oldPassphrase, newPassphrase } = {}) => {
+    if (locked) throw new Error('Unlock InfinityKeys first.');
+    const np = String(newPassphrase || '');
+    if (np.length < MIN_VAULT_PASS) throw new Error(`Use a passphrase of at least ${MIN_VAULT_PASS} characters`);
+    try { changePassphrase(String(oldPassphrase || ''), np); }
+    catch (e) { throw new Error(e.message === WRONG_PASSPHRASE ? 'The current passphrase is wrong' : e.message); }
+    appendAudit({ event: 'passphrase_changed', agent: 'app', agentLabel: 'InfinityKeys app', ok: true });
+    return true;
+  });
+  handle('security:disablePassphrase', async passphrase => {
+    if (locked) throw new Error('Unlock InfinityKeys first.');
+    await forceAuth('turn off the vault passphrase');
+    try { disablePassphrase(String(passphrase || '')); }
+    catch (e) { throw new Error(e.message === WRONG_PASSPHRASE ? 'The passphrase is wrong' : e.message); }
+    appendAudit({ event: 'passphrase_disabled', agent: 'app', agentLabel: 'InfinityKeys app', ok: true });
+    noteFacts(); send('state:changed', { what: 'security' }); return true;
+  });
+  handle('security:setAppPasscode', async pass => {
+    vault.updateSettings({ security: { appPass: hashPasscode(String(pass || '')) } });
+    authOkUntil = 0; noteFacts(); return true;
+  });
+  handle('security:clearAppPasscode', async () => { vault.updateSettings({ security: { appPass: null } }); noteFacts(); return true; });
+
+  // ---- profiles (one install, several people; each profile is its own vault, settings and lock)
+  handle('profiles:list', () => ({ ...listProfiles(), current: profileId() }));
+  handle('profiles:switch', id => switchToProfile(String(id || '')));
+  handle('profiles:create', async ({ name, switchTo } = {}) => {
+    const p = createProfile(name);
+    appendAudit({ event: 'profile_created', agent: 'app', agentLabel: 'InfinityKeys app', label: p.name, ok: true });
+    if (switchTo) await switchToProfile(p.id);
+    return p;
+  });
+  handle('profiles:rename', (id, name) => { const p = renameProfile(String(id || ''), name); send('state:changed', { what: 'profile' }); return p; });
+  handle('profiles:delete', async (id, confirmName, targetPass) => {
+    const p = getProfile(String(id || '')); if (!p) throw new Error('Profile not found');
+    if (String(confirmName ?? '') !== p.name) throw new Error(`Type the profile name "${p.name}" exactly to confirm.`);
+    // The profile's own passcode, if it has one, so nobody deletes someone else's profile.
+    const ap = withProfile(p.id, () => new Vault().getSettings().security?.appPass);
+    if (ap?.hash && !verifyPasscode(String(targetPass || ''), ap)) throw new Error(`Wrong passcode for the profile "${p.name}".`);
+    const r = deleteProfile(p.id, { active: profileId() });
+    appendAudit({ event: 'profile_deleted', agent: 'app', agentLabel: 'InfinityKeys app', label: p.name, ok: true });
+    send('state:changed', { what: 'profile' });
+    return { id: r.id, name: p.name };
+  });
+
+  // ---- cloud / storage credentials
+  handle('cloud:providers', () => ({ providers: CLOUD_PROVIDERS, fields: CLOUD_FIELDS }));
+  handle('cloud:list', () => vault.listCredentials().map(c => ({ ...c, snippets: cloudSnippets(maskedForSnippets(vault.getCredential(c.id))).map(s => ({ id: s.id, label: s.label, text: s.text })) })));
+  handle('cloud:get', id => { const c = vault.getCredential(id); if (!c) throw new Error('Credential not found'); return publicCredential(c); });
+  handle('cloud:add', input => vault.addCredential(input));
+  handle('cloud:update', (id, patch) => vault.updateCredential(id, patch));
+  handle('cloud:remove', id => vault.removeCredential(id));
+  handle('cloud:endpoint', ({ provider, accountId, region }) => endpointFor(provider, { accountId, region }));
+  handle('cloud:copyField', async (id, field) => {
+    const c = vault.getCredential(id); if (!c) throw new Error('Credential not found');
+    const f = CLOUD_FIELDS.find(x => x.id === field); if (!f) throw new Error('Unknown field');
+    const v = c.fields[field] || ''; if (!v) throw new Error('That field is empty');
+    if (f.secret || f.partial) { await requireUnlock(`copy ${f.label}`); copyThenClear(v); }
+    else clipboard.writeText(v);
+    appendAudit({ event: 'secret_access', agent: 'app', agentLabel: 'InfinityKeys app', keyId: c.id, keyName: c.name, provider: c.provider, ok: true, reason: `copied ${field}` });
+    return true;
+  });
+  handle('cloud:copySnippet', async (id, snippetId) => {
+    const c = vault.getCredential(id); if (!c) throw new Error('Credential not found');
+    const sn = cloudSnippets(c).find(s => s.id === snippetId); if (!sn) throw new Error('Unknown snippet');
+    await requireUnlock('copy a cloud credential');
+    copyThenClear(sn.text);
+    return true;
+  });
+
+  // ---- OAuth tokens: kept for the owner; secret fields only leave via the clipboard, after the unlock check
+  // Keys that are really tokens (OAuth, bot tokens): move them to the Tokens section in one vault write. The secret never leaves the vault process.
+  handle('keys:moveToTokens', ids => {
+    const r = vault.moveKeysToTokens(Array.isArray(ids) ? ids.map(String) : []);
+    send('state:changed', { what: 'keys' }); send('state:changed', { what: 'tokens' });
+    return r;
+  });
+  handle('oauth:providers', () => ({ providers: OAUTH_PROVIDERS, fields: OAUTH_FIELDS }));
+  handle('oauth:list', () => vault.listOAuthTokens());
+  handle('oauth:get', id => { const t = vault.getOAuthToken(id); if (!t) throw new Error('Token not found'); return publicOAuth(t); });
+  handle('oauth:add', input => vault.addOAuthToken(input));
+  handle('oauth:update', (id, patch) => vault.updateOAuthToken(id, patch));
+  handle('oauth:remove', id => vault.removeOAuthToken(id));
+  handle('oauth:copyField', async (id, field) => {
+    const t = vault.getOAuthToken(id); if (!t) throw new Error('Token not found');
+    const f = OAUTH_FIELDS.find(x => x.id === field); if (!f) throw new Error('Unknown field');
+    const v = t.fields[field] || ''; if (!v) throw new Error('That field is empty');
+    if (f.secret || f.partial) { await requireUnlock(`copy ${f.label}`); copyThenClear(v); }
+    else clipboard.writeText(v);
+    appendAudit({ event: 'secret_access', agent: 'app', agentLabel: 'InfinityKeys app', keyId: t.id, keyName: t.name, provider: t.provider, ok: true, reason: `copied ${field} (OAuth token)` });
+    return true;
+  });
+
+  // ---- agents: copy-ready setup with the real key filled in only on the clipboard
+  handle('agents:list', ({ baseUrl } = {}) => {
+    const urls = baseUrls();
+    const base = urls.find(u => u.url === baseUrl) || urls[0];
+    const s = vault.getSettings();
+    const key = base.kind === 'loopback' ? s.universalKey : (s.network?.accessKey || 'ik-network-key-not-set');
+    return { baseUrls: urls, baseUrl: base.url, keyKind: base.kind === 'loopback' ? 'universal key' : 'network access key',
+      agents: agentSnippets({ baseUrl: base.url, key, model: 'auto' }) };
+  });
+  handle('agents:copy', async ({ id, baseUrl }) => {
+    const urls = baseUrls();
+    const base = urls.find(u => u.url === baseUrl) || urls[0];
+    const s = vault.getSettings();
+    const key = base.kind === 'loopback' ? s.universalKey : s.network?.accessKey;
+    if (!key) throw new Error('Turn on network access first to get a network access key.');
+    await requireUnlock('copy agent setup');
+    copyThenClear(agentSnippet(id, { baseUrl: base.url, key, model: 'auto' }).text);
+    return true;
+  });
+
+  // ---- network / Tailscale / remote dashboard
+  handle('network:get', async () => {
+    const s = vault.getSettings(); const n = s.network || {};
+    const ifaces = detectedInterfaces();
+    const md = n.enabled ? tailscaleMagicDns() : '';
+    if (md && md !== n.magicDns) vault.updateSettings({ network: { ...vault.getSettings().network, magicDns: md } });
+    const urls = baseUrls();
+    const ts = urls.find(u => u.kind === 'tailscale');
+    const uiUrl = ts && n.remoteUi ? `${ts.url}/ui` : '';
+    return { enabled: !!n.enabled, remoteUi: !!n.remoteUi, hosts: n.hosts || [], magicDns: md || n.magicDns || '', allowLan: (n.hosts || []).some(h => !isTailscaleIp(h)),
+      accessKeyMasked: n.accessKey ? `${n.accessKey.slice(0, 5)}…${n.accessKey.slice(-4)}` : '', hasPasscode: !!n.uiPass?.hash,
+      interfaces: ifaces, bound: gateway?.hosts || [], listenErrors: gateway?.listenErrors || [], baseUrls: urls,
+      uiUrl, uiQr: uiUrl ? await QRCode.toDataURL(uiUrl, { margin: 1, width: 220 }) : '' };
+  });
+  handle('network:set', async ({ enabled, hosts, remoteUi: rui, allowLan = false }) => {
+    const cur = vault.getSettings().network || {};
+    const live = new Set(detectedInterfaces().filter(i => i.kind !== 'loopback').map(i => i.address));
+    const next = { ...cur, enabled: !!enabled, remoteUi: !!rui, hosts: (hosts || []).filter(h => live.has(h)) };
+    // Plain-LAN addresses send the bearer token and prompts unencrypted; Tailscale is the default and LAN needs allowLan.
+    const lan = next.hosts.filter(h => !isTailscaleIp(h));
+    if (lan.length && !allowLan) throw new Error('Local-network (non-Tailscale) addresses are unencrypted. Tick "Also allow plain local network" to use them.');
+    if (next.enabled && !next.accessKey) next.accessKey = newUniversalKey();
+    if (next.remoteUi && !next.uiPass?.hash) throw new Error('Set a remote passcode first.');
+    vault.updateSettings({ network: next });
+    await startGateway();
+    return true;
+  });
+  handle('network:rotateKey', () => { const n = vault.getSettings().network || {}; vault.updateSettings({ network: { ...n, accessKey: newUniversalKey() } }); return true; });
+  handle('network:copyKey', async () => {
+    const k = vault.getSettings().network?.accessKey; if (!k) throw new Error('No network access key yet');
+    await requireUnlock('copy the network access key'); copyThenClear(k); return true;
+  });
+  handle('network:setPasscode', pass => { const n = vault.getSettings().network || {}; vault.updateSettings({ network: { ...n, uiPass: hashPasscode(String(pass || '')) } }); remoteUi?.sessions.clear(); return true; });
+
+  // ---- backup / restore
+  handle('backup:create', async passphrase => {
+    if (!passphrase || String(passphrase).length < MIN_PASSPHRASE) throw new Error(`Use a passphrase of at least ${MIN_PASSPHRASE} characters`);
+    await requireUnlock('create a recovery backup');
+    const dir = defaultBackupDir();
+    const r = await dialog.showSaveDialog(win, { title: 'Save InfinityKeys recovery backup', defaultPath: path.join(dir, `InfinityKeys-${new Date().toISOString().slice(0, 10)}.ikbackup`),
+      filters: [{ name: 'InfinityKeys backup', extensions: ['ikbackup'] }] });
+    if (r.canceled || !r.filePath) return null;
+    const w = writeBackup(vault, r.filePath, passphrase);
+    appendAudit({ event: 'backup_created', agent: 'app', agentLabel: 'InfinityKeys app', ok: true, file: path.basename(w.file) });
+    return w;
+  });
+  handle('backup:restore', async ({ passphrase, mode }) => {
+    const r = await dialog.showOpenDialog(win, { title: 'Restore InfinityKeys backup', defaultPath: defaultBackupDir(), properties: ['openFile'], filters: [{ name: 'InfinityKeys backup', extensions: ['ikbackup', 'json'] }] });
+    if (r.canceled || !r.filePaths[0]) return null;
+    const out = restoreBackup(vault, fs.readFileSync(r.filePaths[0], 'utf8'), passphrase, { mode: mode === 'replace' ? 'replace' : 'merge' });
+    appendAudit({ event: 'backup_restored', agent: 'app', agentLabel: 'InfinityKeys app', ok: true, mode: out.mode });
+    await startGateway(); schedule();
+    return out;
+  });
+
+  // ---- export / import keys (encrypted .ikexport.json by default; plain JSON and .env only after an extra confirmation)
+  handle('export:keys', async ({ format = 'encrypted', password = '', confirm = '' } = {}) => {
+    if (!['encrypted', 'plain', 'env'].includes(format)) throw new Error('Unknown export format');
+    if (format === 'encrypted' && String(password).length < MIN_EXPORT_PASSWORD) throw new Error(`Use an export password of at least ${MIN_EXPORT_PASSWORD} characters`);
+    if (format !== 'encrypted') {
+      if (confirm !== 'EXPORT') throw new Error('Type EXPORT to confirm an unencrypted export');
+      if (locked) throw new Error('InfinityKeys is locked. Unlock it first.');
+      // Extra step for a plaintext file: Touch ID when this Mac has it, whatever the Touch ID setting says.
+      if (systemPreferences.canPromptTouchID?.()) { await systemPreferences.promptTouchID('export every key without encryption'); authOkUntil = Date.now() + 60_000; }
+    } else await requireUnlock('export your keys');
+    const day = new Date().toISOString().slice(0, 10);
+    const name = format === 'encrypted' ? `InfinityKeys-${day}.ikexport.json` : format === 'plain' ? `InfinityKeys-${day}-PLAINTEXT.json` : `InfinityKeys-${day}.env`;
+    const filters = format === 'env' ? [{ name: 'Environment file', extensions: ['env'] }] : [{ name: 'JSON', extensions: ['json'] }];
+    const r = await dialog.showSaveDialog(win, { title: format === 'encrypted' ? 'Save encrypted key export' : 'Save UNENCRYPTED key export', defaultPath: path.join(os.homedir(), 'Documents', name), filters });
+    if (r.canceled || !r.filePath) return null;
+    const payload = buildExport(vault.read(), { appVersion: app.getVersion() });
+    const text = format === 'encrypted' ? encryptExport(payload, password) : format === 'plain' ? JSON.stringify(payload, null, 2) + '\n' : toDotEnv(payload);
+    writePrivate(r.filePath, text);
+    appendAudit({ event: 'keys_exported', agent: 'app', agentLabel: 'InfinityKeys app', ok: true, format, keys: payload.keys.length, file: path.basename(r.filePath) });
+    return { file: r.filePath, format, keys: payload.keys.length, credentials: payload.credentials.length, oauthTokens: payload.oauthTokens.length };
+  });
+  // ---- Remove all data (Settings → Danger zone). Counts only to preview; the removal itself passes the
+  // Touch ID / app-passcode gate in authorize() (see policy.js), needs the typed phrase, and is audited.
+  handle('data:removePreview', () => ({ ...previewRemoveAll(vault), phrase: CONFIRM_PHRASE, profile: getProfile(profileId())?.name || profileId() }));
+  handle('data:removeAll', async (opts = {}) => {
+    const r = removeAllData(vault, { confirm: opts.confirm, keepSafetyCopy: opts.keepSafetyCopy !== false, scopedKeys: !!opts.scopedKeys, history: !!opts.history });
+    scans.clear(); leakScans.clear(); clipPending = null;   // import / leak scans can hold secrets
+    appendAudit({ event: 'remove_all', agent: 'app', agentLabel: 'InfinityKeys app', ok: true, keys: r.removed.keys, credentials: r.removed.credentials, oauthTokens: r.removed.oauthTokens,
+      scopedKeys: r.removed.scopedKeys, history: r.history, safetyCopy: r.safetyCopy ? path.basename(r.safetyCopy) : null });
+    chainPruned = 0; noteFacts(); updateTray(); send('state:changed', { what: 'keys' });
+    return { removed: r.removed, history: r.history, safetyCopy: r.safetyCopy ? path.basename(r.safetyCopy) : null };
+  });
+
+  // Key register: metadata-only Markdown (no secrets), same shape as a hand-kept "API Key Register" note.
+  handle('register:export', async () => {
+    await requireUnlock('export the key register');
+    vault.assignRegisterNumbers();
+    const profileName = getProfile(profileId())?.name || 'Default';
+    const md = buildRegister(vault.read(), { profileName, appVersion: app.getVersion() });
+    const day = new Date().toISOString().slice(0, 10);
+    const slug = profileName.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'Default';
+    const r = await dialog.showSaveDialog(win, { title: 'Save key register (no secrets)', defaultPath: path.join(os.homedir(), 'Documents', `InfinityKeys-Register-${slug}-${day}.md`),
+      filters: [{ name: 'Markdown', extensions: ['md'] }] });
+    if (r.canceled || !r.filePath) return null;
+    writePrivate(r.filePath, md);
+    const d = vault.read();
+    appendAudit({ event: 'register_exported', agent: 'app', agentLabel: 'InfinityKeys app', ok: true, keys: d.keys.length, file: path.basename(r.filePath) });
+    return { file: r.filePath, keys: d.keys.length };
+  });
+  handle('export:import', async ({ password = '' } = {}) => {
+    const r = await dialog.showOpenDialog(win, { title: 'Import an InfinityKeys export', defaultPath: path.join(os.homedir(), 'Documents'), properties: ['openFile'], filters: [{ name: 'InfinityKeys export', extensions: ['json'] }] });
+    if (r.canceled || !r.filePaths[0]) return null;
+    const payload = readExport(fs.readFileSync(r.filePaths[0], 'utf8'), password);
+    const out = importExport(vault, payload);
+    appendAudit({ event: 'keys_imported', agent: 'app', agentLabel: 'InfinityKeys app', ok: true, encrypted: !!payload.encrypted, added: out.added, skipped: out.skipped, file: path.basename(r.filePaths[0]) });
+    await startGateway();
+    send('state:changed', { what: 'keys' });
+    return { ...out, encrypted: !!payload.encrypted };
+  });
+
+  // ---- model picker
+  handle('models:list', async keyId => { const k = vault.getKey(keyId); if (!k) throw new Error('Key not found'); return listModels(k); });
+
+  // ---- git pre-commit hook
+  handle('hooks:install', async () => {
+    const r = await dialog.showOpenDialog(win, { title: 'Choose a git repository', properties: ['openDirectory'] });
+    if (r.canceled || !r.filePaths[0]) return null;
+    const cliPath = path.join(here, '..', 'cli', 'infinitykeys.js');
+    return installHook(r.filePaths[0], { nodeCmd: `ELECTRON_RUN_AS_NODE=1 "${process.execPath}"`, cliPath });
+  });
+
+  // ---- clipboard watcher save
+  handle('clipwatch:save', ({ name, addToChain }) => {
+    if (!clipPending || Date.now() - clipPending.at > 10 * 60_000) throw new Error('That copied key is no longer available. Copy it again.');
+    const { value, provider } = clipPending; clipPending = null;
+    const k = vault.addKey({ name: name || provider, provider, secret: value, tags: ['clipboard'] });
+    if (addToChain && loadProviders().providers.find(p => p.id === provider)?.openaiBaseUrl) vault.setChain([...vault.read().chain, { keyId: k.id, model: '' }]);
+    checkOne(vault, k.id).then(r => { send('keys:checked', r); send('state:changed', { what: 'keys' }); }).catch(() => {});
+    return k;
+  });
+  handle('clipwatch:dismiss', () => { clipPending = null; return true; });
+
+  // ---- extra settings
+  handle('settings:upgrade', async patch => {
+    const s = vault.getSettings();
+    const next = {};
+    if (patch.spreadLoad !== undefined) next.gateway = { ...(s.gateway || {}), spreadLoad: !!patch.spreadLoad };
+    if (patch.clipboardWatch !== undefined) next.clipboardWatch = !!patch.clipboardWatch;
+    if (patch.webhookUrl !== undefined) next.alerts = { ...(s.alerts || {}), webhookUrl: validWebhookUrl(String(patch.webhookUrl || '').slice(0, 500)) };
+    if (patch.autoLockMin !== undefined || patch.touchId !== undefined || patch.clipboardClearSec !== undefined) {
+      next.security = { ...(s.security || {}), ...(next.security || {}) };
+      if (patch.autoLockMin !== undefined) next.security.autoLockMin = Math.max(0, Math.min(240, Number(patch.autoLockMin) || 0));
+      if (patch.touchId !== undefined) next.security.touchId = !!patch.touchId;
+      if (patch.clipboardClearSec !== undefined) next.security.clipboardClearSec = Math.max(0, Math.min(600, Number(patch.clipboardClearSec) || 0));
+    }
+    if (patch.monitorUseGateway !== undefined) next.monitorUseGateway = !!patch.monitorUseGateway;
+    vault.updateSettings(next);
+    setupClipboardWatch();
+    return rendererSettings(vault.getSettings());
+  });
+}
+

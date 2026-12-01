@@ -1,0 +1,61 @@
+# dependencies and build output
+node_modules/
+dist/
+Backups/
+Backups*/
+Backups and Builds/
+*.dmg
+*.blockmap
+
+# never commit secrets or vault data
+.env
+.env.*
+*.enc
+*.ikbackup
+*.ikexport.json
+*-PLAINTEXT.json
+master.key
+
+# agent / local-only notes
+HANDOFF.md
+AGENT_SYNC.md
+Agent Exports/
+.claude-flow/
+.impeccable/
+.claude/
+
+# raw screenshot captures (curated ones are copied into docs/ and src/renderer/assets/)
+docs/themes/raw/
+smoke/
+
+# OS / editor noise
+.DS_Store
+*.log
+
+# --- merged from public-docs draft (public-release hygiene) ---
+# macOS app bundles and archives
+*.app
+*.zip
+# Local vault data root (never commit)
+.infinitykeys/
+# Extra backup/archive patterns
+*.bak
+# Env example is allowed; other .env files are ignored above
+!.env.example
+# Runtime artifacts that may be created locally
+gateway-log.jsonl
+audit.jsonl
+usage.json
+cache/
+cache-stats.json
+providers-cache.json
+reminders-state.json
+# macOS resource-fork junk
+._*
+# Test isolation leftovers
+/tmp-infinitykeys*/
+
+# Security reports stay local (they list unfixed weaknesses)
+Reports/
+# Local agent hand-off notes (contain local paths)
+20[0-9][0-9]-[0-9][0-9]-[0-9][0-9]-*-grok-bot-*.md

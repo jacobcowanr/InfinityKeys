@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>InfinityKeys</title>
+  <link rel="stylesheet" href="themes.css">
+  <link rel="stylesheet" href="styles.css">
+  <script src="theme-boot.js"></script>
+</head>
+<body>
+  <div class="space" aria-hidden="true"><div class="stars s1"></div><div class="stars s2"></div><div class="stars s3"></div><div class="nebula"></div></div>
+  <!-- InfinityKeys logo watermark (behind the content on every page). Gradient stops follow the theme's --a4 / --a1 / --a3. -->
+  <div class="ik-watermark" aria-hidden="true">
+    <svg viewBox="70 40 260 160" class="wm-logo" aria-hidden="true">
+          <defs><linearGradient id="ikwm" gradientUnits="userSpaceOnUse" x1="79" y1="0" x2="321" y2="0"><stop offset="0" class="ik-s1"/><stop offset=".5" class="ik-s2"/><stop offset="1" class="ik-s3"/></linearGradient></defs>
+          <g fill="none" stroke="url(#ikwm)" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"><path d="M164.6 145.4A50 50 0 1 1 164.6 74.6L262 172M244 154l-12 12M262 172l-12 12"/><path d="M235.4 145.4A50 50 0 1 0 235.4 74.6L138 172M156 154l12 12M138 172l12 12"/></g>
+        </svg>
+  </div>
+  <div class="app">
+    <aside class="sidebar">
+      <div class="brand">
+        <svg viewBox="70 40 260 160" class="logo" aria-hidden="true">
+          <defs><linearGradient id="ikg" gradientUnits="userSpaceOnUse" x1="79" y1="0" x2="321" y2="0"><stop offset="0" class="ik-s1"/><stop offset=".5" class="ik-s2"/><stop offset="1" class="ik-s3"/></linearGradient></defs>
+          <g fill="none" stroke="url(#ikg)" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"><path d="M164.6 145.4A50 50 0 1 1 164.6 74.6L262 172M244 154l-12 12M262 172l-12 12"/><path d="M235.4 145.4A50 50 0 1 0 235.4 74.6L138 172M156 154l12 12M138 172l12 12"/></g>
+        </svg>
+        <div><div class="brand-name">InfinityKeys</div><div class="brand-sub">vault · gateway · mcp</div></div>
+      </div>
+      <nav id="nav" aria-label="Sections">
+        <button data-view="vault" class="active" aria-current="page"><span class="ico" aria-hidden="true">◈</span>Vault</button>
+        <button data-view="universal"><span class="ico" aria-hidden="true">∞</span>Universal Key</button>
+        <button data-view="spend"><span class="ico" aria-hidden="true">◔</span>Usage</button>
+        <button data-view="agentkeys"><span class="ico" aria-hidden="true">⚷</span>Unique Keys</button>
+        <button data-view="team"><span class="ico" aria-hidden="true">⚇</span>Team Members</button>
+        <button data-view="audit"><span class="ico" aria-hidden="true">☰</span>Keys Audit</button>
+        <button data-view="providers"><span class="ico" aria-hidden="true">✦</span>Free Providers</button>
+        <button data-view="agents"><span class="ico" aria-hidden="true">⌬</span>Agents &amp; MCP</button>
+        <button data-view="monitor"><span class="ico" aria-hidden="true">◉</span>Agent Monitor</button>
+        <button data-view="diagnostics"><span class="ico" aria-hidden="true">⌁</span>Diagnostics</button>
+      </nav>
+      <!-- Settings gear, pinned to the bottom left of the sidebar. The profile switcher lives in Settings → Profiles; gateway status in Settings → General. -->
+      <div class="nav-bottom">
+        <button data-view="settings" class="nav-icon-btn" aria-label="Settings" title="Settings"><img src="assets/settings-gear.png" class="gear-ic" alt="" aria-hidden="true"></button>
+        <button type="button" id="navProfilePill" class="nav-profile-pill" hidden title="Active profile — click to manage"></button>
+        <button type="button" id="navPalBtn" class="nav-pal-btn" title="Jump to… (⌘K)" aria-label="Command palette (⌘K)">⌘K</button>
+      </div>
+    </aside>
+    <main id="main" tabindex="-1"></main>
+  </div>
+
+  <div class="drag-veil" aria-hidden="true"><div><svg viewBox="70 40 260 160" class="ik-mark ik-mark-lg" aria-hidden="true"><g fill="none" stroke="url(#ikg)" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"><path d="M164.6 145.4A50 50 0 1 1 164.6 74.6L262 172M244 154l-12 12M262 172l-12 12"/><path d="M235.4 145.4A50 50 0 1 0 235.4 74.6L138 172M156 154l12 12M138 172l12 12"/></g></svg><b>Drop to scan for API keys</b><span>PDF · Word · Excel · screenshots · .env · JSON · CSV · zip</span></div></div>
+  <dialog id="modal"><form method="dialog" id="modalForm"></form></dialog>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <div id="palette" hidden>
+    <input type="search" id="palQ" placeholder="Jump to…" autocomplete="off" aria-label="Command palette">
+    <div id="palList"></div>
+  </div>
+  <script src="app.js" type="module"></script>
+</body>
+</html>

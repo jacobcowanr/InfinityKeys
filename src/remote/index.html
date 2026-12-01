@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#05060d">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="InfinityKeys">
+  <link rel="manifest" href="/ui/manifest.webmanifest">
+  <link rel="icon" href="/ui/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/ui/icon.svg">
+  <link rel="stylesheet" href="/ui/themes.css">
+  <link rel="stylesheet" href="/ui/app.css">
+  <script src="/ui/theme-boot.js"></script>
+  <title>InfinityKeys</title>
+</head>
+<body>
+  <header><img src="/ui/icon.svg" alt="" width="28" height="28"><b>InfinityKeys</b><span id="gw" class="pill">…</span><button id="logout" class="ghost" hidden>Log out</button></header>
+  <main id="main"><p class="muted">Loading…</p></main>
+  <nav id="tabs" hidden>
+    <button data-tab="health" class="on">Health</button><button data-tab="chain">Chain</button>
+    <button data-tab="paste">Paste</button><button data-tab="agents">Agents</button><button data-tab="log">Log</button>
+  </nav>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <script src="/ui/app.js" type="module"></script>
+</body>
+</html>
