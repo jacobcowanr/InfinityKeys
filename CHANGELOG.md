@@ -4,6 +4,14 @@ User-facing changes, newest first.
 
 ### Unreleased (2026-11-18): public-repo cleanup and quieter surfaces
 
+- **Show what you typed before saving (2026-12-02).** The app passcode, vault passphrase, export, import, backup and remote-passcode fields in Settings each have a **Show** button. It switches the field to plain text (with spell-check off) and back to **Hide**; the field is hidden again whenever the page redraws, for example after saving.
+- **Importer fixes (2026-12-02).**
+  - Keys whose provider name merely contains host, model, port or base (`HOSTINGER_API_TOKEN`, `MODELGO_API_KEY`, `PORTKEY_API_KEY`, "Nous Portal API key") are imported again; those words only rule out a field when they are a whole part of the name.
+  - Fields that describe a key rather than hold one (`GITHUB_TOKEN_LABEL`, `*_NAME`, `*_DESCRIPTION`, `*_TYPE`, `*_SCOPES`, `*_EXPIRY`, `*_CREATED`) are no longer imported as keys.
+  - Discord bot tokens are recognised by their value shape (or a "Discord bot" name) and go to Tokens, whatever the variable is called.
+  - Cloudflare R2 keys are imported from CSV and table rows as well as `.env` lines, become their own R2 credential, and no longer pull a general `CLOUDFLARE_API_TOKEN` into it; they only borrow `CLOUDFLARE_ACCOUNT_ID` for the endpoint.
+- **Pro Terminal: the logo replaces the block cursor (2026-12-02).** Page titles end in the ∞ InfinityKeys logo, drawn in the theme's own gradient, instead of a block cursor.
+
 - **Security: fixes from a second, independent test (2026-11-27).**
   - The app opens locked whenever a passcode, Touch ID or auto-lock is set up, and a passcode is asked before reveal and copy. While locked the page gets nothing from the vault, agent approvals are denied, and the phone dashboard refuses login and reads. The alert webhook is no longer shown after saving (use **Remove webhook** or type a new one).
   - A unique key's budget now holds under parallel requests: with no `max_tokens` they run one at a time (429 + `Retry-After`). An abandoned stream still counts.

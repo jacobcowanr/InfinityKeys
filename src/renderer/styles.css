@@ -703,3 +703,6 @@ button.stat-filter:focus-visible { outline: 2px solid var(--violet); outline-off
 [data-theme="modern-galaxy"] .nav-profile-pill { color: #EDE9FE; border-color: rgba(167, 139, 250, .35); }
 [data-theme="modern-galaxy"] .nav-pal-btn { color: #C4B5FD; border-color: rgba(167, 139, 250, .3); }
 
+
+/* Show/Hide on password fields: fixed width so the Save button does not move when the label changes. */
+.btn.pw-show { min-width: 4.6em; justify-content: center; text-align: center; }

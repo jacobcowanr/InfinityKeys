@@ -124,6 +124,8 @@ const SEC_IC = {
   git: '<circle cx="6" cy="6" r="2"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="9" r="2"/><path d="M6 8v8M18 11c0 4-6 3-12 5"/>',
   danger: '<path d="M4 7h16"/><path d="M10 11v6M14 11v6"/><path d="M6 7l1 13h10l1-13"/><path d="M9 7V4h6v3"/>'
 };
+// Show/Hide button for a password field, so you can check what you typed before saving it. Handled by case 'togglePw'.
+const pwShow = (id) => `<button type="button" class="btn sm pw-show" data-act="togglePw" data-for="${id}" aria-pressed="false" aria-controls="${id}" title="Show what you typed">Show</button>`;
 const secH = (ico, title, extra = '') => `<h2 class="sec-h"><span class="sec-ic" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${SEC_IC[ico] || ''}</svg></span><span class="grow">${title}</span>${extra}</h2>`;
 let leak = { roots: null, includeGit: false, running: false, result: null, selected: new Set(), filter: 'new' };
 let honeyMinted = null;   // plaintext of a just-created honey token, shown once
@@ -590,18 +592,18 @@ const views = {
           .map(([v, l]) => `<option value="${v}" ${Number(s.security?.autoLockMin || 0) === v ? 'selected' : ''}>${l}</option>`).join('')}</select><span class="small muted">Hides keys until you unlock. The gateway keeps running.</span></div>
         <div class="muted small">Touch ID</div><div><label class="check" data-style="margin:0"><input type="checkbox" id="setTouch" ${s.security?.touchId ? 'checked' : ''}> Ask for Touch ID (or the app passcode) before showing or copying a secret</label>
           <div class="small muted">${state.touchIdAvailable ? 'Turning security down (Touch ID off, longer auto-lock, agent secret access on, network access) always asks for Touch ID.' : (s.security?.appPass ? 'This Mac has no Touch ID, so the app passcode is used instead.' : '⚠ This Mac has no Touch ID and no app passcode is set, so the lock and this setting check nothing. Set an app passcode below.')}</div></div>
-        <div class="muted small">App passcode</div><div class="row"><input type="password" id="appPass" placeholder="${s.security?.appPass ? 'Change app passcode' : 'Set an app passcode (8+ characters)'}" autocomplete="new-password" data-style="max-width:240px">
+        <div class="muted small">App passcode</div><div class="row"><input type="password" id="appPass" placeholder="${s.security?.appPass ? 'Change app passcode' : 'Set an app passcode (8+ characters)'}" autocomplete="new-password" data-style="max-width:240px">${pwShow('appPass')}
           <button class="btn sm" data-act="appPassSet">Save passcode</button>${s.security?.appPass ? '<button class="btn sm danger" data-act="appPassClear">Remove</button>' : ''}
           <span class="small muted">Used to unlock and to approve security changes when Touch ID isn't available.</span></div>
         <div class="muted small">Vault passphrase</div><div>
           ${state.keyProtection === 'passphrase'
             ? `<div class="small"><span class="badge life-active">On</span> The vault key in the Keychain is encrypted. You enter the passphrase once each time the app starts.</div>
-               <div class="row" data-style="margin-top:6px"><input type="password" id="vpOld" placeholder="Current passphrase" autocomplete="current-password" aria-label="Current vault passphrase" data-style="max-width:210px">
-                 <input type="password" id="vpNew" placeholder="New passphrase (10+ characters)" autocomplete="new-password" aria-label="New vault passphrase" data-style="max-width:230px">
+               <div class="row" data-style="margin-top:6px"><input type="password" id="vpOld" placeholder="Current passphrase" autocomplete="current-password" aria-label="Current vault passphrase" data-style="max-width:210px">${pwShow('vpOld')}
+                 <input type="password" id="vpNew" placeholder="New passphrase (10+ characters)" autocomplete="new-password" aria-label="New vault passphrase" data-style="max-width:230px">${pwShow('vpNew')}
                  <button class="btn sm" data-act="vpChange">Change</button><button class="btn sm danger" data-act="vpOff">Turn off</button></div>`
             : `<div class="small muted">Off. Right now any process running as you (a script, or an agent with a shell) can read the vault key from the Keychain and open the vault. A passphrase encrypts that key, so reading the Keychain alone gets only ciphertext. You'll enter it once each time the app starts. The CLI and MCP server need it too (<span class="mono">INFINITYKEYS_PASSPHRASE</span>). <b>If you forget it, only a recovery backup can restore your keys</b>, so make one first.</div>
-               <div class="row" data-style="margin-top:6px"><input type="password" id="vpNew" placeholder="Passphrase (10+ characters)" autocomplete="new-password" aria-label="New vault passphrase" data-style="max-width:230px">
-                 <input type="password" id="vpNew2" placeholder="Repeat passphrase" autocomplete="new-password" aria-label="Repeat vault passphrase" data-style="max-width:200px">
+               <div class="row" data-style="margin-top:6px"><input type="password" id="vpNew" placeholder="Passphrase (10+ characters)" autocomplete="new-password" aria-label="New vault passphrase" data-style="max-width:230px">${pwShow('vpNew')}
+                 <input type="password" id="vpNew2" placeholder="Repeat passphrase" autocomplete="new-password" aria-label="Repeat vault passphrase" data-style="max-width:200px">${pwShow('vpNew2')}
                  <button class="btn sm primary" data-act="vpOn">Turn on</button></div>`}
         </div>
         <div class="muted small">Clipboard auto-clear</div><div class="row"><input type="number" id="setClipClear" min="0" max="600" value="${esc(s.security?.clipboardClearSec ?? 30)}" data-style="width:90px"><span class="small muted">seconds after copying a secret (0 = keep). Covers Copy, the universal key, cloud secrets and agent snippets.</span></div>
@@ -612,8 +614,8 @@ const views = {
         <p class="small muted">Saves every key (provider, name, label, note, tags, env variable name, value, created date) plus your cloud credentials and OAuth tokens to one file. Files are saved with owner-only permissions (600) and every export is written to the audit log.</p>
         <h3 class="sub-h">Encrypted export <span class="tag">recommended</span></h3>
         <p class="small muted">A JSON file (<span class="mono">.ikexport.json</span>) with a readable header and the keys locked with a password you choose (scrypt + AES-256-GCM). Import it here on any Mac with the same password.</p>
-        <div class="row"><input type="password" id="exPass" placeholder="Export password (10+ characters)" autocomplete="new-password" data-style="max-width:240px">
-          <input type="password" id="exPass2" placeholder="Repeat password" autocomplete="new-password" data-style="max-width:200px">
+        <div class="row"><input type="password" id="exPass" placeholder="Export password (10+ characters)" autocomplete="new-password" data-style="max-width:240px">${pwShow('exPass')}
+          <input type="password" id="exPass2" placeholder="Repeat password" autocomplete="new-password" data-style="max-width:200px">${pwShow('exPass2')}
           <button class="btn primary" data-act="exportEnc">Export encrypted…</button></div>
         <h3 class="sub-h">Unencrypted export</h3>
         <div class="warnline small">⚠ Anyone who opens this file can use every key in it. Use it only to move keys into another tool, then delete the file.</div>
@@ -623,11 +625,11 @@ const views = {
         <p class="small muted">A Markdown table of every key in this profile, with purpose, environment, how agents reach it, dates, dashboard link, status and last health. It never contains a key value, not even a masked one, so it's safe to keep in your notes. Agents can get the same table through the MCP <span class="mono">key_register</span> tool.</p>
         <div class="row"><button class="btn" data-act="exportRegister">Export key register…</button></div>
         <h3 class="sub-h">Import an export</h3>
-        <div class="row"><input type="password" id="imPass" placeholder="Export password (blank for a plain file)" autocomplete="off" data-style="max-width:280px">
+        <div class="row"><input type="password" id="imPass" placeholder="Export password (blank for a plain file)" autocomplete="off" data-style="max-width:280px">${pwShow('imPass')}
           <button class="btn" data-act="importExport">Import export file…</button><span class="small muted">Keys you already have are skipped.</span></div></section>
       <section class="panel settings-sec">${secH('backup', 'Recovery Backup')}
         <p class="small muted">The vault's key lives in the macOS Keychain, so a new Mac or a Keychain reset makes the vault unreadable. A backup is the whole vault encrypted with a passphrase you choose (scrypt + AES-256-GCM). It is saved to iCloud Drive → InfinityKeys Backups by default. Without the passphrase nobody, including you, can open it.</p>
-        <div class="row"><input type="password" id="bkPass" placeholder="Backup passphrase (10+ characters)" autocomplete="new-password" data-style="max-width:300px">
+        <div class="row"><input type="password" id="bkPass" placeholder="Backup passphrase (10+ characters)" autocomplete="new-password" data-style="max-width:300px">${pwShow('bkPass')}
           <button class="btn primary" data-act="backupCreate">Create backup…</button>
           <select id="bkMode" data-style="width:auto"><option value="merge">Restore: merge into this vault</option><option value="replace">Restore: replace this vault</option></select>
           <button class="btn" data-act="backupRestore">Restore…</button></div></section>
@@ -1222,6 +1224,7 @@ document.addEventListener('click', async (e) => {
       agentBase = null; return refresh();
     }
     case 'lockNow': await call('lock:now'); return refresh();
+    case 'togglePw': { const f = document.getElementById(b.dataset.for); if (!f) return; const show = f.type === 'password'; f.spellcheck = false; f.type = show ? 'text' : 'password'; b.textContent = show ? 'Hide' : 'Show'; b.setAttribute('aria-pressed', String(show)); b.title = show ? 'Hide what you typed' : 'Show what you typed'; f.focus(); return; }
     case 'appPassSet': { const v = $('#appPass').value; await safely(() => call('security:setAppPasscode', v), 'App passcode saved').catch(() => {}); return refresh(); }
     case 'appPassClear': if (!confirm('Remove the app passcode?')) return; await safely(() => call('security:clearAppPasscode'), 'App passcode removed').catch(() => {}); return refresh();
     case 'unlock': await safely(() => call('lock:unlock')); return refresh();
@@ -1853,7 +1856,7 @@ async function loadNetwork() {
     </div>
     <h3 class="sub-h">Phone dashboard (Tailscale only)</h3>
     <p class="small muted">A mobile web page at <span class="mono">http://&lt;tailscale-ip&gt;:port/ui</span>: key health, broken keys, gateway log, agent setup, health checks, chain toggles and Paste keys. It needs its own passcode, shows secrets masked only, and is only served on Tailscale addresses.</p>
-    <div class="row"><input type="password" id="netPass" placeholder="${n.hasPasscode ? 'Change remote passcode' : 'Set a remote passcode (8+ characters)'}" autocomplete="new-password" data-style="max-width:280px"><button class="btn sm" data-act="netPass">Save passcode</button></div>
+    <div class="row"><input type="password" id="netPass" placeholder="${n.hasPasscode ? 'Change remote passcode' : 'Set a remote passcode (8+ characters)'}" autocomplete="new-password" data-style="max-width:280px">${pwShow('netPass')}<button class="btn sm" data-act="netPass">Save passcode</button></div>
     <label class="check"><input type="checkbox" id="netUi" ${n.remoteUi ? 'checked' : ''} ${n.hasPasscode ? '' : 'disabled'}> Serve the phone dashboard on Tailscale</label>
     <div class="row"><button class="btn primary" data-act="netSave">Apply network settings</button></div>
     ${n.uiUrl ? `<div class="qr-wrap"><img src="${esc(n.uiQr)}" alt="QR code for ${esc(n.uiUrl)}" width="180" height="180"><div><b>Scan with your iPhone</b>
