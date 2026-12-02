@@ -40,3 +40,10 @@ test('pickModels focuses by keyId, palette supports arrow keys, and sidebar surf
   assert.match(html, /id="navPalBtn"/);
   assert.match(js, /pill\.textContent = state\.profile\.name/);
 });
+
+test('a sidebar ::after overlay never re-covers the Settings gear with the window drag area', () => {
+  // ::after comes after the sidebar's buttons, so it would take the sidebar's drag area back over them (Pro Terminal bug, 2026-12-02).
+  const rules = css.match(/[^{}]*\.sidebar::after\s*\{[^}]*\}/g) || [];
+  for (const r of rules) if (/content:\s*""/.test(r)) assert.match(r, /-webkit-app-region:\s*no-drag/, r.trim().slice(0, 80));
+  assert.ok(rules.some(r => r.includes('pro-terminal')), 'Pro Terminal sidebar overlay rule found');
+});
