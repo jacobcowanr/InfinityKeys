@@ -6,7 +6,8 @@
 // What counts, in order:
 //   1. an OAuth token: a name with OAUTH and TOKEN/ACCESS/REFRESH (CLAUDE_CODE_OAUTH_TOKEN), a REFRESH_TOKEN, or an Anthropic
 //      sk-ant-oat… / sk-ant-ort… value;
-//   2. a plain token: a name that ends in TOKEN (DISCORD_BOT_TOKEN, SLACK_BOT_TOKEN, ..._TOKEN_PROD, botToken), when the value is NOT recognised as a
+//   2. a Discord bot token, by its value shape or a name saying "Discord bot";
+//   3. a plain token: a name that ends in TOKEN (DISCORD_BOT_TOKEN, SLACK_BOT_TOKEN, ..._TOKEN_PROD, botToken), when the value is NOT recognised as a
 //      key for a known API provider. GITHUB_TOKEN (ghp_…) and HF_TOKEN stay keys: GitHub Models and Hugging Face accept them
 //      as API keys and the app can health-check them.
 
@@ -16,6 +17,10 @@ const TOKEN_NAME = /(^|[_\-\s.])TOKEN([_\-](\d+|PROD|PRODUCTION|DEV|STAGING|STAG
 const CAMEL_TOKEN = /[a-z0-9]Token\d*$/;
 // Names of services whose "token" is really their API key (the app has a health check for them).
 const API_KEY_TOKENS = /GITHUB|(^|_)GH_|HUGGING|(^|_)HF(_|$)|REPLICATE/i;
+// A Discord bot token has its own shape (base64 bot id . timestamp . HMAC), so it is a token whatever it was called,
+// e.g. a spreadsheet row "Discord bot" under an "API key" column. A name saying "Discord bot" is one too.
+const DISCORD_BOT_VALUE = /^[MNO][A-Za-z0-9_-]{23,27}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,38}$/;
+const DISCORD_BOT_NAME = /DISCORD.*(^|[^A-Z])BOT([^A-Z]|$)|(^|[^A-Z])BOT([^A-Z]|$).*DISCORD/i;
 
 export const isOAuthToken = (name = '', value = '') =>
   (OAUTH_NAME.test(name) && OAUTH_TOKENISH.test(name)) || /REFRESH_TOKEN/i.test(name) || /^sk-ant-o(at|rt)\d*-/i.test(value);
@@ -44,6 +49,7 @@ export function tokenProviderFor(name = '', fallback = 'custom') {
 export function classifyToken(name = '', value = '', { providerKnown = false } = {}) {
   if (isOAuthToken(name, value)) return { kind: 'oauth', provider: tokenProviderFor(name), field: oauthTokenField(name, value) };
   const n = String(name).trim();
+  if (DISCORD_BOT_VALUE.test(String(value).trim()) || DISCORD_BOT_NAME.test(n)) return { kind: 'token', provider: 'discord', field: 'accessToken' };
   if ((TOKEN_NAME.test(n) || CAMEL_TOKEN.test(n)) && !providerKnown && !API_KEY_TOKENS.test(name))
     return { kind: 'token', provider: tokenProviderFor(name), field: 'accessToken' };
   return null;

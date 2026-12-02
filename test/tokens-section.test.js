@@ -66,3 +66,22 @@ test('wiring: Tokens tab, the stray-keys panel, the move action and IPC', () => 
   assert.match(app, /case 'moveTokens'/);
   assert.match(main, /handle\('keys:moveToTokens'/);
 });
+
+// Built at runtime so no Discord-token-shaped literal sits in the source (secret scanners would flag it). FAKE value.
+const FAKE_DISCORD_BOT = ['MT' + 'FAKE'.repeat(6), 'FAKE00', 'FAKE'.repeat(8)].join('.');
+
+test('a Discord bot token is a token by its value shape, whatever it was called (CSV "API key" column, free-text label)', async () => {
+  const tok = { kind: 'token', provider: 'discord', field: 'accessToken' };
+  assert.deepEqual(classifyToken('Discord bot API key', FAKE_DISCORD_BOT), tok);
+  assert.deepEqual(classifyToken('MY_SECRET', FAKE_DISCORD_BOT), tok);
+  assert.deepEqual(classifyToken('Discord bot', 'not-the-usual-shape-0000000000'), tok, 'a Discord bot named in free text is a token');
+  assert.equal(classifyToken('Mistral API key', 'a'.repeat(32)), null);
+  assert.equal(classifyToken('Discord API key', 'a'.repeat(32)), null, 'only a Discord *bot* name makes a token without the shape');
+  // The real upload path: CSV -> table rows -> candidates. A stub vault with nothing stored yet.
+  const csv = `name,API key,base_url\nDiscord bot,${FAKE_DISCORD_BOT},\nMistral,Xq7Lp2Rz9Vb4Nk8Tw3Hc6Jd1Fm5Gs0Ya,\n`;
+  const r = await importer.scanUploads([{ name: 'keys.csv', bytes: Buffer.from(csv) }], { read: () => ({ keys: [], credentials: [], oauthTokens: [] }) });
+  const d = r.find(x => /Discord/.test(x.name || ''));
+  assert.equal(d?.kind, 'oauth', 'Discord row goes to Tokens');
+  assert.equal(d.oauthProvider, 'discord');
+  assert.equal(r.find(x => /Mistral/.test(x.name || ''))?.kind, 'key', 'Mistral stays an API key');
+});
