@@ -11,6 +11,7 @@ User-facing changes, newest first.
   - Discord bot tokens are recognised by their value shape (or a "Discord bot" name) and go to Tokens, whatever the variable is called.
   - Cloudflare R2 keys are imported from CSV and table rows as well as `.env` lines, become their own R2 credential, and no longer pull a general `CLOUDFLARE_API_TOKEN` into it; they only borrow `CLOUDFLARE_ACCOUNT_ID` for the endpoint.
 - **Pro Terminal: the logo replaces the block cursor (2026-12-02).** Page titles end in the ∞ InfinityKeys logo, drawn in the theme's own gradient, instead of a block cursor.
+- **Pro Terminal: the Settings gear and ⌘K button work again (2026-12-02).** In the Pro Terminal theme, clicking the gear or ⌘K at the bottom of the sidebar did nothing. The theme's sidebar shine turned that strip back into part of the window's drag area, and macOS swallows clicks there. The shine no longer counts as a drag area, and a test checks every sidebar overlay. The ⌘K keyboard shortcut was never affected. The theme screenshot in `docs/themes/` now shows the current look.
 
 - **Security: fixes from a second, independent test (2026-11-27).**
   - The app opens locked whenever a passcode, Touch ID or auto-lock is set up, and a passcode is asked before reveal and copy. While locked the page gets nothing from the vault, agent approvals are denied, and the phone dashboard refuses login and reads. The alert webhook is no longer shown after saving (use **Remove webhook** or type a new one).
