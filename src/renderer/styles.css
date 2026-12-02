@@ -586,7 +586,10 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 [data-theme="pro-terminal"] nav button.active::before { box-shadow: none; }
 [data-theme="pro-terminal"] * { text-shadow: none !important; }
 [data-theme="pro-terminal"] input, [data-theme="pro-terminal"] textarea { caret-color: #a0a0a0; }
-[data-theme="pro-terminal"] .head h1::after { content: ""; display: inline-block; width: .55em; height: .95em; margin-left: .3em; vertical-align: -.1em; background: #9a9a9a; }
+/* Pro Terminal page titles end in the InfinityKeys logo (same gray gradient as the sidebar logo), not a block cursor. */
+[data-theme="pro-terminal"] .head h1::after { content: ""; display: inline-block; width: 1.1em; height: .68em; margin-left: .35em; vertical-align: .02em;
+  background: linear-gradient(90deg, rgb(var(--a4)), rgb(var(--a1)) 50%, rgb(var(--a3)));
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='70 40 260 160'%3E%3Cg fill='none' stroke='black' stroke-width='16' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M164.6 145.4A50 50 0 1 1 164.6 74.6L262 172M244 154l-12 12M262 172l-12 12'/%3E%3Cpath d='M235.4 145.4A50 50 0 1 0 235.4 74.6L138 172M156 154l12 12M138 172l12 12'/%3E%3C/g%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='70 40 260 160'%3E%3Cg fill='none' stroke='black' stroke-width='16' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M164.6 145.4A50 50 0 1 1 164.6 74.6L262 172M244 154l-12 12M262 172l-12 12'/%3E%3Cpath d='M235.4 145.4A50 50 0 1 0 235.4 74.6L138 172M156 154l12 12M138 172l12 12'/%3E%3C/g%3E%3C/svg%3E") center / contain no-repeat; }
 
 /* Pro Terminal sidebar: glossy black (deep black base, soft top sheen, faint right-edge highlight, slight reflection) */
 [data-theme="pro-terminal"] .sidebar { position: relative; overflow: hidden;
