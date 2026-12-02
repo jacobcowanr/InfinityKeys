@@ -186,6 +186,23 @@ export function ocr(buf, mode, ext) {
   });
 }
 
+// Cyrillic/Greek glyphs that Vision sometimes returns for Latin ones (seen on
+// macOS 26: "Px4" -> "Рх4", "6y" -> "бу"). API keys are ASCII, so inside a token
+// that already mixes ASCII letters/digits with these, map them back to Latin.
+const HOMOGLYPHS = {
+  А: 'A', В: 'B', Е: 'E', К: 'K', М: 'M', Н: 'H', О: 'O', Р: 'P', С: 'C', Т: 'T', У: 'Y', Х: 'X', Ѕ: 'S', І: 'I', Ј: 'J',
+  а: 'a', е: 'e', о: 'o', р: 'p', с: 'c', у: 'y', х: 'x', ѕ: 's', і: 'i', ј: 'j', ԁ: 'd', һ: 'h', к: 'k', б: '6',
+  Α: 'A', Β: 'B', Ε: 'E', Ζ: 'Z', Η: 'H', Ι: 'I', Κ: 'K', Μ: 'M', Ν: 'N', Ο: 'O', Ρ: 'P', Τ: 'T', Υ: 'Y', Χ: 'X',
+  ο: 'o', ν: 'v', ι: 'i',
+};
+const HOMOGLYPH_RE = new RegExp(`[${Object.keys(HOMOGLYPHS).join('')}]`, 'g');
+
+/** Map look-alike Cyrillic/Greek letters to Latin inside mixed-script tokens only. */
+export function fixOcrHomoglyphs(text) {
+  return text.replace(/\S+/g, tok => (/[A-Za-z0-9]/.test(tok) && /[^\x00-\x7F]/.test(tok))
+    ? tok.replace(HOMOGLYPH_RE, c => HOMOGLYPHS[c]) : tok);
+}
+
 /** Group Vision observations into reading-order lines (top→bottom, left→right). */
 export function observationsToText(obs) {
   const pages = new Map();
@@ -199,7 +216,7 @@ export function observationsToText(obs) {
       const line = lines.find(l => Math.abs(l.mid - mid) < Math.max(l.h, it.h) * 0.5);
       if (line) line.items.push(it); else lines.push({ mid, h: it.h, items: [it] });
     }
-    for (const l of lines) out.push(l.items.sort((a, b) => a.x - b.x).map(i => i.text).join(' '));
+    for (const l of lines) out.push(fixOcrHomoglyphs(l.items.sort((a, b) => a.x - b.x).map(i => i.text).join(' ')));
   }
   return out.join('\n');
 }

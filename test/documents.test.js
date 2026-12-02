@@ -98,3 +98,15 @@ test('observationsToText orders OCR fragments into lines', () => {
   ]);
   assert.equal(t, 'Title\nOpenRouter: sk-or-v1-abc');
 });
+
+test('OCR look-alike Cyrillic is mapped back to Latin inside keys only (macOS 26 Vision)', async () => {
+  // Exact misreads from the macos-26-arm64 CI runner.
+  const t = extract.observationsToText([
+    { page: 1, text: 'GROQ_API_KEY=gsk_FixtureGroqKey7Hq2Lm9Рх4Vb8Nd3', x: 0.1, y: 0.8, h: 0.05 },
+    { page: 1, text: 'Mistral API key: Fx7mistralFixtureKey9q2w3e4r5tбу', x: 0.1, y: 0.6, h: 0.05 },
+    { page: 1, text: 'Ключ API', x: 0.1, y: 0.4, h: 0.05 }
+  ]);
+  assert.equal(t, `GROQ_API_KEY=${K.groq}\nMistral API key: ${K.mistral}\nКлюч API`);
+  const r = await scanUploads([{ name: 'ocr.txt', bytes: Buffer.from(t) }], vault);
+  assert.deepEqual(values(r), { groq: K.groq, mistral: K.mistral });
+});
