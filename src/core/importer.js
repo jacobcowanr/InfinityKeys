@@ -23,7 +23,10 @@ const SHAPES = [
 ];
 
 const SECRET_NAME = /(api[_-]?key|apikey|token|secret|(^|_)pat($|_)|access[_-]?key|credential|auth[_-]?key|(^|_)key$)/i;
-const NOT_SECRET_NAME = /(url|uri|host|endpoint|base|model|region|org|project|user(name)?|email|port|path|version|timeout|_id$|^id$|client[_-]?(id|secret))/i;
+// Whole name segments only (split on _ - . and camelCase), so HOSTINGER_API_TOKEN, MODELGO_API_KEY, PORTKEY_API_KEY
+// and SUPABASE_SERVICE_ROLE_KEY are keys, while HOST_KEY, MODEL_NAME, BASE_URL and baseUrl are not.
+const NOT_SECRET_SEGMENT = /(?:^|[^a-z0-9])((base|api|token)?ur[li]s?|host(name)?s?|endpoints?|(api)?base|models?|regions?|org|project|user(name)?|e-?mail|ports?|path|version|timeout)(?:[^a-z0-9]|$)/i;
+const NOT_SECRET_NAME = { test: name => /_id$|^id$|client[_-]?(id|secret)/i.test(name) || NOT_SECRET_SEGMENT.test(String(name).replace(/([a-z0-9])([A-Z])/g, '$1_$2')) };
 // Tokens (OAuth access/refresh tokens, bot tokens) are not API keys: they go to the Tokens section, never the chain. See renderer/token-kind.js.
 const PLACEHOLDER = /^(your|insert|enter|replace|paste|add)[-_ ]|(_|-)?here$|^x{4,}$|^<.*>$|^\.{3}|changeme|example|dummy|placeholder|^sk-\.{3}|\*{3,}|•|…|^null$|^none$|^undefined$|^todo$/i;
 
@@ -103,7 +106,9 @@ function providerFromName(name = '') {
 // a password-manager export must never turn site passwords into "API keys".
 const HEADER_SECRET = /api.?key|apikey|token|secret|credential|access.?key|private.?key|^key$/i;
 const LABEL_SECRET = /api.?key|apikey|token|secret|credential|access.?key|\bkey\b|\bpat\b/i;
-const LABEL_NOT_SECRET = /url|uri|host|endpoint|model|region|e-?mail|user ?name|port|pass(word|phrase)?|\bid\b|org(anization)? id|project id|(^|[^a-z0-9])(ids?|number|project)([^a-z0-9]|$)/i;
+// Link/host/model words count only as whole words ("Hostinger", "ModelGo", "Nous Portal" are names); "pass…" and
+// "e-mail" still match anywhere, so password-manager columns stay out.
+const LABEL_NOT_SECRET = /(?:^|[^a-z0-9])((base|api|token)?ur[li]s?|host(name)?s?|endpoints?|models?|regions?|user ?names?|ports?)(?:[^a-z0-9]|$)|e-?mail|pass(word|phrase)?|\bid\b|org(anization)? id|project id|(^|[^a-z0-9])(ids?|number|project)([^a-z0-9]|$)/i;
 // Things that look like a value but are links or identifiers: a path or domain fragment, or a Google OAuth client id.
 const NOT_A_KEY_VALUE = /^\/|^[\w.-]+\.(com|org|net|io|ai|dev|app|co|us|uk)(\/|$)|\.apps\.googleusercontent\.com$/i;
 const LONG_TOKEN = /^\S{16,}$/;

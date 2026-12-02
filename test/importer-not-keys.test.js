@@ -50,3 +50,35 @@ test('the same ids in JSON and in a table are refused too', () => {
   const json = JSON.stringify({ GOOGLE_CLOUD_PROJECT_ID: 'my-project-123456', client_id: '366900000000-abcdefghijklmnopqrstuv.apps.googleusercontent.com', GROQ_API_KEY: 'gsk_FAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKE1234' });
   assert.deepEqual(names(json, 'cfg.json'), ['GROQ_API_KEY']);
 });
+
+test('vendor names that merely contain host/model/port/base are keys; whole-word link and model fields are not', () => {
+  const env = [
+    'HOSTINGER_API_TOKEN=hstFAKEFAKEFAKEFAKEFAKEFAKEFAKE42',
+    'MODELGO_API_KEY=mgo_live_FAKEFAKEFAKEFAKEFAKE42',
+    'PORTKEY_API_KEY=pkFAKEFAKEFAKEFAKEFAKEFAKE42',
+    'SUPABASE_SERVICE_ROLE_KEY=sbFAKEFAKEFAKEFAKEFAKEFAKE42',
+    'HOST_KEY=hkFAKEFAKEFAKEFAKEFAKEFAKE42',
+    'MODEL_NAME_KEY=mnFAKEFAKEFAKEFAKEFAKEFAKE42',
+    'TOKEN_URL=tuFAKEFAKEFAKEFAKEFAKEFAKE42',
+    'API_BASE_TOKEN=abFAKEFAKEFAKEFAKEFAKEFAKE42'
+  ].join('\n');
+  assert.deepEqual(names(env), ['HOSTINGER_API_TOKEN', 'MODELGO_API_KEY', 'PORTKEY_API_KEY', 'SUPABASE_SERVICE_ROLE_KEY']);
+  const json = JSON.stringify({ baseUrlToken: 'buFAKEFAKEFAKEFAKEFAKEFAKE42', modelApiKey: 'maFAKEFAKEFAKEFAKEFAKEFAKE42', hostingerApiKey: 'hiFAKEFAKEFAKEFAKEFAKEFAKE42' });
+  assert.deepEqual(names(json, 'cfg.json'), ['hostingerApiKey']);
+});
+
+test('labels and table headers: Hostinger/ModelGo/Portal names import; host, model, URL and password columns do not', () => {
+  const notes = [
+    'Hostinger API key: hstFAKEFAKEFAKEFAKEFAKEFAKEFAKE42',
+    'ModelGo API key: mgo_live_FAKEFAKEFAKEFAKEFAKE42',
+    'Nous Portal API key: npFAKEFAKEFAKEFAKEFAKEFAKE42',
+    'Host key: hkFAKEFAKEFAKEFAKEFAKEFAKE42',
+    'Model API key: mkFAKEFAKEFAKEFAKEFAKEFAKE42',
+    'Password key: pwFAKEFAKEFAKEFAKEFAKEFAKE42'
+  ].join('\n');
+  assert.deepEqual(names(notes, 'notes.txt'), ['Hostinger API key', 'ModelGo API key', 'Nous Portal API key']);
+  const tsv = 'name\tAPI key\tPassword\nHostinger\thstFAKEFAKEFAKEFAKEFAKEFAKEFAKE42\tpwFAKEFAKEFAKEFAKEFAKEFAKE42\nModelGo\tmgo_live_FAKEFAKEFAKEFAKEFAKE42\t\n';
+  const got = extractFromText(tsv, 'keys.tsv');
+  assert.deepEqual(got.map(c => c.nameHint).sort(), ['Hostinger API key', 'ModelGo API key']);
+  assert.ok(!got.some(c => c.value.startsWith('pwFAKE')), 'password column never imported');
+});
