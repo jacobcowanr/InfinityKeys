@@ -36,6 +36,7 @@ smoke/
 # macOS app bundles and archives
 *.app
 *.zip
+!test/fixtures/bundle.zip
 # Local vault data root (never commit)
 .infinitykeys/
 # Extra backup/archive patterns

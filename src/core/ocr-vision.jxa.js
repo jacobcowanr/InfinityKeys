@@ -12,6 +12,10 @@ function recognize(handler, page, out) {
   const req = $.VNRecognizeTextRequest.alloc.init;
   req.recognitionLevel = 0;            // VNRequestTextRecognitionLevelAccurate
   req.usesLanguageCorrection = false;
+  // Pin Latin script: without this, some macOS versions (seen on macOS 26)
+  // read look-alike glyphs as Cyrillic, e.g. "Px4" -> "Рх4".
+  req.recognitionLanguages = $(['en-US']);
+  if (req.respondsToSelector('setAutomaticallyDetectsLanguage:')) req.automaticallyDetectsLanguage = false;
   const err = Ref();
   if (!handler.performRequestsError($([req]), err)) return;
   const obs = req.results;
