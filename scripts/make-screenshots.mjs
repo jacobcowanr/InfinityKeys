@@ -12,7 +12,21 @@ const ev = async (expression) => (await send('Runtime.evaluate', { expression, a
 const wait = (ms) => new Promise(r => setTimeout(r, ms));
 await send('Emulation.setFocusEmulationEnabled', { enabled: true });   // hidden windows throttle otherwise
 await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 2, mobile: false });
+// Even the demo vault's universal key must not appear in a public screenshot, not even the app's masked
+// "ik-abcd…wxyz" form. Blank every ik- key on the page (text, inputs, code snippets), then refuse to save
+// if one is still visible.
+// Not preceded by a word or path character, so the temp folder name /tmp/ik-shots.* is not mistaken for a key.
+const IK = String.raw`(?<![A-Za-z0-9_\-/.])ik-[A-Za-z0-9_\-]{2,}[A-Za-z0-9_\-.…]*`;
+const hideUniversalKey = () => ev(`(() => {
+  const has = new RegExp(${JSON.stringify(IK)}), all = new RegExp(${JSON.stringify(IK)}, 'g'), dots = '•'.repeat(10);
+  const uk = document.querySelector('#ukey'); if (uk) uk.textContent = dots;
+  const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let n = w.nextNode(); n; n = w.nextNode()) if (has.test(n.nodeValue)) n.nodeValue = n.nodeValue.replace(all, dots);
+  for (const el of document.querySelectorAll('input, textarea')) if (has.test(el.value)) el.value = el.value.replace(all, dots);
+  return has.test(document.body.innerText) || [...document.querySelectorAll('input, textarea')].some(el => has.test(el.value)) ? 'KEY VISIBLE' : 'clean';
+})()`);
 const shot = async (name) => {
+  if (await hideUniversalKey() !== 'clean') { console.error(`ABORT: a universal key is still visible on ${name}`); process.exit(1); }
   const r = await send('Page.captureScreenshot', { format: 'png' });
   fs.writeFileSync(path.join(out, name), Buffer.from(r.result.data, 'base64')); console.log('saved', name);
 };
