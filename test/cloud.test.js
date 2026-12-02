@@ -74,3 +74,38 @@ test('importer groups AWS, S3 and Cloudflare variables into credentials', () => 
 test('a bucket name alone is not a credential', () => {
   assert.equal(cloud.groupCloudVars('CLOUDFLARE_R2_BUCKET=x\nAWS_REGION=us-east-1').length, 0);
 });
+
+test('R2 keys and a general Cloudflare API token in one file stay two credentials; the account ID reaches both', () => {
+  const text = [
+    'CLOUDFLARE_API_TOKEN=fakeCloudflareApiToken000000000000002', 'CLOUDFLARE_ACCOUNT_ID=0123456789abcdef0123456789abcdef',
+    'CLOUDFLARE_R2_ACCESS_KEY_ID=FAKER2ACCESSKEYID000000000000002', 'CLOUDFLARE_R2_SECRET_ACCESS_KEY=fakeR2SecretAccessKey0000000000000000000000000000000000000000002',
+    'CLOUDFLARE_R2_BUCKET=fake-r2-bucket'
+  ].join('\n');
+  const groups = cloud.groupCloudVars(text);
+  const r2 = groups.find(g => g.provider === 'cloudflare-r2');
+  const api = groups.find(g => g.provider === 'cloudflare-api');
+  assert.equal(groups.length, 2);
+  assert.equal(r2.fields.apiToken, undefined, 'the general API token is not part of the R2 credential');
+  assert.equal(r2.fields.bucket, 'fake-r2-bucket');
+  assert.equal(r2.fields.endpoint, 'https://0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com');
+  assert.equal(api.fields.apiToken, 'fakeCloudflareApiToken000000000000002');
+  assert.equal(api.fields.accountId, '0123456789abcdef0123456789abcdef');
+});
+
+test('a CSV with R2 rows (plain labels or variable names) imports one R2 credential; other rows stay keys', async () => {
+  const stub = { read: () => ({ keys: [], credentials: [], oauthTokens: [] }) };
+  for (const [id, secret, bucket] of [
+    ['Cloudflare R2 access key ID', 'Cloudflare R2 secret access key', 'Cloudflare R2 bucket'],
+    ['CLOUDFLARE_R2_ACCESS_KEY_ID', 'CLOUDFLARE_R2_SECRET_ACCESS_KEY', 'CLOUDFLARE_R2_BUCKET']
+  ]) {
+    const csv = ['name,API key,base_url', `${id},FAKER2ACCESSKEYID000000000000003,`,
+      `${secret},fakeR2SecretAccessKey0000000000000000000000000000000000000000003,`, `${bucket},fake-r2-bucket,`,
+      'Cloudflare,fakeCloudflareApiToken000000000000003,https://api.cloudflare.com/client/v4', 'Acme,acmeFAKEFAKEFAKEFAKEFAKEFAKEFAKE42,'].join('\n');
+    const out = await importer.scanUploads([{ name: 'keys.csv', bytes: Buffer.from(csv) }], stub);
+    const clouds = out.filter(c => c.kind === 'cloud');
+    assert.deepEqual(clouds.map(c => c.provider), ['cloudflare-r2'], id);
+    assert.equal(clouds[0].cloud.accessKeyId, 'FAKER2ACCESSKEYID000000000000003');
+    assert.equal(clouds[0].cloud.bucket, 'fake-r2-bucket');
+    assert.deepEqual(out.filter(c => c.kind === 'key').map(c => c.name).sort(), ['Acme API key', 'Cloudflare API key'], 'the R2 secret is not also a key');
+  }
+});

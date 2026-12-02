@@ -110,8 +110,10 @@ export function maskedForSnippets(c) {
 }
 
 // ---- importer grouping ---------------------------------------------------
+// R2's S3 keys are their own credential: a general CLOUDFLARE_API_TOKEN in the same file must not be folded into it.
 const FAMILIES = [
-  ['cloudflare', /CLOUDFLARE|(^|_)CF_|(^|_)R2_/],
+  ['cloudflare-r2', /(^|_)R2(_|$)/],
+  ['cloudflare', /CLOUDFLARE|(^|_)CF_/],
   ['backblaze-b2', /(^|_)B2_|BACKBLAZE/],
   ['do-spaces', /SPACES|(^|_)DO_/],
   ['wasabi', /WASABI/],
@@ -126,7 +128,7 @@ function fieldFor(name, family) {
   if (/(DEFAULT_)?REGION$/.test(n)) return 'region';
   if (/ENDPOINT(_URL)?(_S3)?$|S3_URL$/.test(n)) return 'endpoint';
   if (/ACCOUNT_ID$/.test(n)) return 'accountId';
-  if (family === 'cloudflare' && /(API_)?TOKEN$|API_KEY$/.test(n)) return 'apiToken';
+  if ((family === 'cloudflare' || family === 'cloudflare-r2') && /(API_)?TOKEN$|API_KEY$/.test(n)) return 'apiToken';
   return null;
 }
 
@@ -137,7 +139,15 @@ function fieldFor(name, family) {
 export function groupCloudVars(text = '', filename = 'pasted text') {
   const groups = new Map();
   String(text).split(/\r?\n/).forEach((raw, i) => {
-    const m = raw.replace(/^\s*(#|\/\/)\s*/, '').match(/^\s*(?:export\s+|set\s+|\$env:)?["']?([A-Za-z_][A-Za-z0-9_]*)["']?\s*(?:=|:=|:)\s*["'`]?(.*?)["'`]?\s*[,;]?\s*$/);
+    let m = raw.replace(/^\s*(#|\/\/)\s*/, '').match(/^\s*(?:export\s+|set\s+|\$env:)?["']?([A-Za-z_][A-Za-z0-9_]*)["']?\s*(?:=|:=|:)\s*["'`]?(.*?)["'`]?\s*[,;]?\s*$/);
+    // Table rows (CSV/TSV arrive tab-separated): the first cell names the field, either as a variable
+    // (CLOUDFLARE_R2_ACCESS_KEY_ID) or in words ("Cloudflare R2 access key ID"); the next filled cell is its value.
+    if (raw.includes('\t')) {
+      const [label, ...rest] = raw.split('\t').map(c => c.trim());
+      const value = rest.find(Boolean);
+      const name = label.length <= 60 ? label.toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_+|_+$/g, '') : '';
+      m = name && value ? [raw, name, value] : null;
+    }
     if (!m || !m[2]) return;
     const name = m[1]; const value = m[2].trim();
     const family = FAMILIES.find(([, re]) => re.test(name.toUpperCase()))?.[0];
@@ -160,11 +170,14 @@ export function groupCloudVars(text = '', filename = 'pasted text') {
       groups.delete('s3-compatible');
     }
   }
+  // A Cloudflare account ID recorded once (CLOUDFLARE_ACCOUNT_ID) also completes the R2 credential's endpoint.
+  const r2 = groups.get('cloudflare-r2'), cf = groups.get('cloudflare');
+  if (r2 && cf?.fields.accountId && !r2.fields.accountId) { r2.fields.accountId = cf.fields.accountId; r2.sources.accountId = cf.sources.accountId; }
   const out = [];
   for (const g of groups.values()) {
     const hasPair = g.fields.accessKeyId && g.fields.secretAccessKey;
     if (!hasPair && !g.fields.apiToken) continue;   // a bucket name alone is not a credential
-    const provider = g.family === 'cloudflare' ? (hasPair ? 'cloudflare-r2' : 'cloudflare-api') : g.family;
+    const provider = g.family === 'cloudflare' || g.family === 'cloudflare-r2' ? (hasPair ? 'cloudflare-r2' : 'cloudflare-api') : g.family;
     if (!g.fields.endpoint) g.fields.endpoint = endpointFor(provider, g.fields);
     // Cloudflare: the account ID is also the first label of an R2 endpoint.
     if (provider === 'cloudflare-r2' && !g.fields.accountId) { const em = g.fields.endpoint.match(/^https:\/\/([0-9a-f]{32})\.r2\./i); if (em) g.fields.accountId = em[1]; }
