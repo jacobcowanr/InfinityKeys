@@ -82,3 +82,25 @@ test('labels and table headers: Hostinger/ModelGo/Portal names import; host, mod
   assert.deepEqual(got.map(c => c.nameHint).sort(), ['Hostinger API key', 'ModelGo API key']);
   assert.ok(!got.some(c => c.value.startsWith('pwFAKE')), 'password column never imported');
 });
+
+test('a token or key name that ends in LABEL/NAME/DESCRIPTION/TYPE/SCOPES/EXPIRY describes the key; it is not one', () => {
+  const env = [
+    'GITHUB_TOKEN=ghFAKEFAKEFAKEFAKEFAKEFAKEFAKE42',
+    'GITHUB_TOKEN_LABEL=infinitykeys-laptop-2026',
+    'GITHUB_TOKEN_NAME=infinitykeys laptop token',
+    'OPENAI_API_KEY_DESCRIPTION=personal key for agents',
+    'SLACK_TOKEN_TYPE=bot-user-oauth-token',
+    'GITHUB_TOKEN_SCOPES=repo,workflow,read:org',
+    'GITHUB_TOKEN_EXPIRY=2027-01-01T00:00:00Z',
+    'GITHUB_TOKEN_CREATED=2026-12-01T00:00:00Z'
+  ].join('\n');
+  assert.deepEqual(names(env), ['GITHUB_TOKEN']);
+  const json = JSON.stringify({ apiKey: 'akFAKEFAKEFAKEFAKEFAKEFAKE42', apiKeyLabel: 'infinitykeys-laptop-2026', tokenScopes: 'repo,workflow,read:org' });
+  assert.deepEqual(names(json, 'cfg.json'), ['apiKey']);
+  const notes = [
+    'Token label: infinitykeys-laptop-2026',
+    'API key name: infinitykeys-laptop-2026',
+    'Labelbox API key: lbFAKEFAKEFAKEFAKEFAKEFAKE42'
+  ].join('\n');
+  assert.deepEqual(names(notes, 'notes.txt'), ['Labelbox API key']);
+});

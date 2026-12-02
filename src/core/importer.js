@@ -24,8 +24,9 @@ const SHAPES = [
 
 const SECRET_NAME = /(api[_-]?key|apikey|token|secret|(^|_)pat($|_)|access[_-]?key|credential|auth[_-]?key|(^|_)key$)/i;
 // Whole name segments only (split on _ - . and camelCase), so HOSTINGER_API_TOKEN, MODELGO_API_KEY, PORTKEY_API_KEY
-// and SUPABASE_SERVICE_ROLE_KEY are keys, while HOST_KEY, MODEL_NAME, BASE_URL and baseUrl are not.
-const NOT_SECRET_SEGMENT = /(?:^|[^a-z0-9])((base|api|token)?ur[li]s?|host(name)?s?|endpoints?|(api)?base|models?|regions?|org|project|user(name)?|e-?mail|ports?|path|version|timeout)(?:[^a-z0-9]|$)/i;
+// and SUPABASE_SERVICE_ROLE_KEY are keys, while HOST_KEY, MODEL_NAME, BASE_URL and baseUrl are not. Fields that describe a
+// key rather than hold it (GITHUB_TOKEN_LABEL, API_KEY_NAME, TOKEN_SCOPES, TOKEN_EXPIRY…) are not keys either.
+const NOT_SECRET_SEGMENT = /(?:^|[^a-z0-9])((base|api|token)?ur[li]s?|host(name)?s?|endpoints?|(api)?base|models?|regions?|org|project|user(name)?|e-?mail|ports?|path|version|timeout|labels?|names?|desc(ription)?s?|notes?|comments?|titles?|types?|kinds?|scopes?|expir(y|es|ation)|expires[_-]?at|created(_at)?|updated(_at)?)(?:[^a-z0-9]|$)/i;
 const NOT_SECRET_NAME = { test: name => /_id$|^id$|client[_-]?(id|secret)/i.test(name) || NOT_SECRET_SEGMENT.test(String(name).replace(/([a-z0-9])([A-Z])/g, '$1_$2')) };
 // Tokens (OAuth access/refresh tokens, bot tokens) are not API keys: they go to the Tokens section, never the chain. See renderer/token-kind.js.
 const PLACEHOLDER = /^(your|insert|enter|replace|paste|add)[-_ ]|(_|-)?here$|^x{4,}$|^<.*>$|^\.{3}|changeme|example|dummy|placeholder|^sk-\.{3}|\*{3,}|•|…|^null$|^none$|^undefined$|^todo$/i;
@@ -107,8 +108,8 @@ function providerFromName(name = '') {
 const HEADER_SECRET = /api.?key|apikey|token|secret|credential|access.?key|private.?key|^key$/i;
 const LABEL_SECRET = /api.?key|apikey|token|secret|credential|access.?key|\bkey\b|\bpat\b/i;
 // Link/host/model words count only as whole words ("Hostinger", "ModelGo", "Nous Portal" are names); "pass…" and
-// "e-mail" still match anywhere, so password-manager columns stay out.
-const LABEL_NOT_SECRET = /(?:^|[^a-z0-9])((base|api|token)?ur[li]s?|host(name)?s?|endpoints?|models?|regions?|user ?names?|ports?)(?:[^a-z0-9]|$)|e-?mail|pass(word|phrase)?|\bid\b|org(anization)? id|project id|(^|[^a-z0-9])(ids?|number|project)([^a-z0-9]|$)/i;
+// "e-mail" still match anywhere, so password-manager columns stay out. "Token label:", "API key name:" describe a key.
+const LABEL_NOT_SECRET = /(?:^|[^a-z0-9])((base|api|token)?ur[li]s?|host(name)?s?|endpoints?|models?|regions?|user ?names?|ports?|labels?|names?|descriptions?|notes?|comments?|titles?|types?|scopes?|expir(y|es|ation))(?:[^a-z0-9]|$)|e-?mail|pass(word|phrase)?|\bid\b|org(anization)? id|project id|(^|[^a-z0-9])(ids?|number|project)([^a-z0-9]|$)/i;
 // Things that look like a value but are links or identifiers: a path or domain fragment, or a Google OAuth client id.
 const NOT_A_KEY_VALUE = /^\/|^[\w.-]+\.(com|org|net|io|ai|dev|app|co|us|uk)(\/|$)|\.apps\.googleusercontent\.com$/i;
 const LONG_TOKEN = /^\S{16,}$/;
