@@ -10,6 +10,12 @@
 
 A local desktop vault for API keys, inspired by the "secrets for developers and agents" idea behind tools like Infisical, but built for one person and their AI agents.
 
+## Demo video
+
+<p align="center"><a href="docs/assets/infinitykeys-demo.mp4"><img src="docs/assets/demo-poster.jpg" alt="InfinityKeys demo video (1:48). Click to watch." width="100%"></a></p>
+
+<p align="center">A 1:48 tour of the Mac app and the web vault. Click the image to watch.</p>
+
 ## At a glance
 
 - **Encrypted local vault** for your API keys, with live health checks for every key.
