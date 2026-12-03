@@ -20,7 +20,7 @@ test('the Show button is a non-submitting button wired to togglePw', () => {
 });
 
 test('togglePw flips the field between password and text and updates the label', () => {
-  const m = js.match(/case 'togglePw': \{([^\n]*)\}\n/);
+  const m = js.match(/case 'togglePw': \{([^\r\n]*)\}\r?\n/);
   assert.ok(m, 'togglePw case exists');
   const body = m[1];
   const field = { type: 'password', spellcheck: true, focused: false, focus() { this.focused = true; } };

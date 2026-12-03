@@ -119,7 +119,7 @@ test('leak scan defaults: ~/Projects plus your folders; iCloud only if present a
   const { defaultRoots, ICLOUD_OBSIDIAN } = await import('../src/core/leakscan.js');
   const h = '/Users/someone';
   const d = defaultRoots({}, { home: h, exists: () => true });
-  assert.deepEqual(d, [{ path: `${h}/Projects` }]);
+  assert.deepEqual(d, [{ path: path.join(h, 'Projects') }]);
   assert.ok(!JSON.stringify(d).includes('dotfilesOnly'));
   assert.ok(!JSON.stringify(defaultRoots({ includeICloud: true }, { home: h, exists: () => false })).includes('Mobile Documents'));
   assert.ok(defaultRoots({ includeICloud: true }, { home: h, exists: () => true }).some(r => r.path === ICLOUD_OBSIDIAN(h)));

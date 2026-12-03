@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { tempHome } from './helpers.js';
+import { tempHome, assertMode } from './helpers.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 let V, W, C, home, vault;
@@ -85,7 +85,7 @@ test('the safety copy is a 0600, byte-identical copy, and restoring it brings th
   const original = fs.readFileSync(path.join(home, 'vault.enc'));
   const r = W.removeAllData(vault, { confirm: 'REMOVE ALL' });
   assert.ok(r.safetyCopy && path.basename(r.safetyCopy).startsWith('vault.enc.bak-pre-removeall-'));
-  assert.equal(fs.statSync(r.safetyCopy).mode & 0o777, 0o600);
+  assertMode(r.safetyCopy, 0o600);
   assert.deepEqual(fs.readFileSync(r.safetyCopy), original, 'byte-identical to the vault before removal');
   assert.ok(!fs.readFileSync(r.safetyCopy, 'utf8').includes(S.a), 'still encrypted');
   assert.equal(new V.Vault().listKeys().length, 0);
@@ -106,14 +106,26 @@ test('keepSafetyCopy:false makes no copy', () => {
 });
 
 test('if the safety copy cannot be made, NOTHING is removed', () => {
-  fs.chmodSync(home, 0o500);                       // read-only folder: the copy can't be written
+  // macOS/Linux: a read-only folder. chmod can't make a Windows folder read-only, so there a folder sits at the copy's path.
+  const now = new Date('2026-01-02T03:04:05Z');
+  const blocker = path.join(home, 'vault.enc.bak-pre-removeall-2026-01-02_03-04-05');
+  if (process.platform === 'win32') fs.mkdirSync(blocker); else fs.chmodSync(home, 0o500);
   try {
-    assert.throws(() => W.removeAllData(vault, { confirm: 'REMOVE ALL' }), /nothing was removed/);
-  } finally { fs.chmodSync(home, 0o700); }
+    assert.throws(() => W.removeAllData(vault, { confirm: 'REMOVE ALL', now }), /nothing was removed/);
+  } finally { if (process.platform === 'win32') fs.rmdirSync(blocker); else fs.chmodSync(home, 0o700); }
   assert.equal(vault.listKeys().length, 3, 'keys still there');
   assert.equal(vault.getChain().length, 2);
   assert.equal(vault.listCredentials().length, 1);
   assert.equal(bakFiles().length, 0, 'no half-written copy left behind');
+});
+
+test('an earlier safety copy with the same name is never deleted', () => {
+  const now = new Date('2026-01-02T03:04:05Z');
+  const earlier = path.join(home, 'vault.enc.bak-pre-removeall-2026-01-02_03-04-05');
+  fs.writeFileSync(earlier, 'earlier safety copy');
+  assert.throws(() => W.removeAllData(vault, { confirm: 'REMOVE ALL', now }), /nothing was removed \(EEXIST\)/);
+  assert.equal(fs.readFileSync(earlier, 'utf8'), 'earlier safety copy', 'the existing copy is untouched');
+  assert.equal(vault.listKeys().length, 3, 'keys still there');
 });
 
 test('unique keys: removed only when asked', () => {

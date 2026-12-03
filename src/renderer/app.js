@@ -4,6 +4,12 @@ const $ = (s, el = document) => el.querySelector(s);
 const main = $('#main');
 const modal = $('#modal');
 const modalForm = $('#modalForm');
+// Platform words for user-facing copy. state.platform comes from the main process; until it loads, assume macOS.
+const onMac = () => !state?.platform || state.platform === 'darwin';
+const thisMachine = () => (onMac() ? 'this Mac' : state.platform === 'win32' ? 'this PC' : 'this computer');
+const ThisMachine = () => thisMachine().replace(/^t/, 'T');
+const fileManager = () => (onMac() ? 'Finder' : state.platform === 'win32' ? 'File Explorer' : 'the file manager');
+const paletteKey = () => (onMac() ? '⌘K' : 'Ctrl K');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 // Calls that need the app passcode (Macs without Touch ID) fail with PASSCODE_REQUIRED: ask for it once, then retry.
 const call = async (...a) => {
@@ -193,8 +199,16 @@ async function refresh() {
   state = await call('state:get');
   checking = new Set(state.checking || []);
   renderProfileSwitch();
+  renderPaletteHint();
   const gw = $('#gwStatus'); if (gw) gw.innerHTML = gatewayStatusHTML(state.gateway);
   render();
+}
+
+// The sidebar's command-palette hint: ⌘K on macOS, Ctrl K elsewhere (the keydown handler takes either).
+function renderPaletteHint() {
+  const b = $('#navPalBtn'); if (!b) return;
+  const k = paletteKey();
+  b.textContent = k; b.title = `Jump to… (${k})`; b.setAttribute('aria-label', `Command palette (${k})`);
 }
 
 // Gateway status (dot + text), shown in Settings → General; the sidebar no longer carries it.
@@ -294,10 +308,10 @@ const views = {
         </div>`).join('')}</div>` : ''}
       ${state.health.issues.length ? `<div class="panel"><h2>Needs attention</h2><ul class="issues small">${state.health.issues.map(i => `<li>${esc(i)}</li>`).join('')}</ul></div>` : ''}
       ${tokenStrayPanel(state.keys.filter(k => k.token), true)}
-      ${state.keys.length ? `<div class="row" data-style="margin:0 0 10px"><input type="search" id="vaultQ" value="${esc(vaultQuery)}" placeholder="Search name, provider, purpose, tags, notes, K-001… (⌘K to jump)" data-style="max-width:390px" aria-label="Search vault">${vaultStateFilter !== 'all' ? `<button type="button" class="btn sm" data-vault-filter="all">Showing: ${esc(STATE_LABEL[vaultStateFilter] || vaultStateFilter)} ✕</button>` : ''}</div>` : ''}
+      ${state.keys.length ? `<div class="row" data-style="margin:0 0 10px"><input type="search" id="vaultQ" value="${esc(vaultQuery)}" placeholder="Search name, provider, purpose, tags, notes, K-001… (${paletteKey()} to jump)" data-style="max-width:390px" aria-label="Search vault">${vaultStateFilter !== 'all' ? `<button type="button" class="btn sm" data-vault-filter="all">Showing: ${esc(STATE_LABEL[vaultStateFilter] || vaultStateFilter)} ✕</button>` : ''}</div>` : ''}
       <div class="tablewrap">${statePool.length ? `<table><thead><tr><th>Key</th><th>Secret</th><th>Status</th><th>Checked</th><th></th></tr></thead><tbody>${rows}</tbody></table><div id="vaultEmptyFilter" class="empty"${shown.length ? ' hidden' : ''}><p>No keys match your filter.</p></div>`
         : state.keys.length ? `<div class="empty"><p>No ${esc((STATE_LABEL[vaultStateFilter] || vaultStateFilter).toLowerCase())} keys.</p><button type="button" class="btn sm" data-vault-filter="all">Show all keys</button></div>`
-        : `<div class="empty"><span class="eyebrow">Local vault</span><h2>Your vault is empty</h2><p>Keys you add are encrypted on this Mac. Drop a <span class="mono">.env</span>, JSON, PDF, spreadsheet or screenshot anywhere on this window and InfinityKeys finds the keys in it, or get a free key from a provider first.</p><button class="btn primary" data-act="import">Import files</button> <button class="btn" data-act="paste">Paste keys</button> <button class="btn" data-act="add">Add a key</button> <button class="btn" data-goto="providers">Browse free providers</button></div>`}</div>
+        : `<div class="empty"><span class="eyebrow">Local vault</span><h2>Your vault is empty</h2><p>Keys you add are encrypted on ${thisMachine()}. Drop a <span class="mono">.env</span>, JSON, PDF, spreadsheet or screenshot anywhere on this window and InfinityKeys finds the keys in it, or get a free key from a provider first.</p><button class="btn primary" data-act="import">Import files</button> <button class="btn" data-act="paste">Paste keys</button> <button class="btn" data-act="add">Add a key</button> <button class="btn" data-goto="providers">Browse free providers</button></div>`}</div>
       <div class="panel" id="cloudPanel"><div class="muted small">Loading cloud credentials…</div></div>`;
   },
 
@@ -400,7 +414,7 @@ const views = {
         <label for="secretMode">When an agent calls <span class="mono">get_secret</span></label>
         <select id="secretMode" data-style="width:auto">${[['ask', 'Ask me every time (recommended)'], ['off', 'Always refuse'], ['on', 'Always allow']]
           .map(([v, l]) => `<option value="${v}" ${state.settings.secretAccess === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
-        <p class="small muted"><b>Ask</b> shows an Allow / Deny dialog on this Mac for each request, and denies it if you don't answer within 60 seconds. It only works while InfinityKeys is open. Every request is written to the audit trail. Agents can usually use the universal key or a scoped key instead and never see a real key.</p>
+        <p class="small muted"><b>Ask</b> shows an Allow / Deny dialog on ${thisMachine()} for each request, and denies it if you don't answer within 60 seconds. It only works while InfinityKeys is open. Every request is written to the audit trail. Agents can usually use the universal key or a scoped key instead and never see a real key.</p>
       </div>
       <div class="panel" id="mcpPanel"><div class="muted">Loading MCP config…</div></div>`;
   },
@@ -408,11 +422,11 @@ const views = {
   monitor() {
     const s = state.settings;
     return `
-      <div class="head"><div><h1>Agent Monitor</h1><p class="sub">Pick which agent reviews your keys. InfinityKeys checks every key, then hands the agent a snapshot with no secrets in it (health, fallback chain, gateway failovers, usage, reminders) and the agent writes the report. Subscription agents use the login already on this Mac; InfinityKeys never touches their tokens.</p></div>
+      <div class="head"><div><h1>Agent Monitor</h1><p class="sub">Pick which agent reviews your keys. InfinityKeys checks every key, then hands the agent a snapshot with no secrets in it (health, fallback chain, gateway failovers, usage, reminders) and the agent writes the report. Subscription agents use the login already on ${thisMachine()}; InfinityKeys never touches their tokens.</p></div>
         <button class="btn primary" data-act="monitorRun" id="monBtn">Run now</button></div>
       <p class="small muted">Privacy: the snapshot (key names, providers, chain layout, error messages, usage totals) is sent to whichever model or company you pick below. It never contains a secret.</p>
       <div class="feature-grid">
-        <div class="feature"><span class="feature-ic" aria-hidden="true">◇</span><b>Secret-free snapshot</b><p>Only health, chain, usage and reminders leave this Mac. Your keys stay put.</p></div>
+        <div class="feature"><span class="feature-ic" aria-hidden="true">◇</span><b>Secret-free snapshot</b><p>Only health, chain, usage and reminders leave ${thisMachine()}. Your keys stay put.</p></div>
         <div class="feature"><span class="feature-ic" aria-hidden="true">↗</span><b>Your choice of agent</b><p>Use the universal key, a subscription already signed in here, or a key you saved.</p></div>
         <div class="feature"><span class="feature-ic" aria-hidden="true">◷</span><b>Nothing automatic</b><p>Runs when you press Run now, or on a schedule you switch on yourself.</p></div>
       </div>
@@ -445,15 +459,15 @@ const views = {
         <div class="onekey">${esc(mintedKey.key)}</div>
         <div class="row" data-style="margin-top:8px"><button class="btn primary" data-copy="${esc(mintedKey.key)}">Copy key</button><button class="btn" data-copy="${esc(mintedKey.baseUrl)}">Copy base URL</button><button class="btn" data-act="mintDone">I've sent it</button></div>
         <p class="small muted" data-style="margin-top:10px">Their gateway call looks like any OpenAI-compatible endpoint: base URL <span class="mono">${esc(mintedKey.baseUrl)}</span>, their key as <span class="mono">Authorization: Bearer …</span></p></div>` : ''}
-      <div class="head"><div><h1>Team Members</h1><p class="sub">Give each person their own <span class="mono">ik-</span> key to use this Mac's gateway from their own device — same limits as agent keys (providers, models, budget, expiry), revoke one person without touching anyone else, and every request lands in the audit trail. Only a hash is stored, so each key is shown once.</p></div></div>
+      <div class="head"><div><h1>Team Members</h1><p class="sub">Give each person their own <span class="mono">ik-</span> key to use ${thisMachine()}'s gateway from their own device — same limits as agent keys (providers, models, budget, expiry), revoke one person without touching anyone else, and every request lands in the audit trail. Only a hash is stored, so each key is shown once.</p></div></div>
       ${net.enabled ? `<div class="panel"><h2>Connection for members</h2>
         <div class="kv">
-          <div class="muted small">Base URL</div><div class="row"><span class="mono">${esc(baseUrl)}</span><button class="btn sm" data-copy="${esc(baseUrl)}">Copy</button>${remote ? '' : '<span class="small muted">— loopback: works only on this Mac</span>'}</div>
+          <div class="muted small">Base URL</div><div class="row"><span class="mono">${esc(baseUrl)}</span><button class="btn sm" data-copy="${esc(baseUrl)}">Copy</button>${remote ? '' : `<span class="small muted">— loopback: works only on ${thisMachine()}</span>`}</div>
           <div class="muted small">Each member's key</div><div class="small">Their own <span class="mono">ik-</span> key, shown once when you create it. They pass it as <span class="mono">Authorization: Bearer …</span></div>
         </div>
         <p class="small muted" data-style="margin:10px 0 0">Members reach the gateway over Tailscale. The universal key stays loopback-only, and this admin Mac keeps its own network access key — a member key can never read secrets or change the vault, only make model requests within its limits.</p></div>`
       : `<div class="panel swap-panel"><h2>Remote members need network access</h2>
-        <p class="small muted">Tailscale network access is off, so member keys only work on this Mac. Turn it on in Settings → Tailscale Settings, then member keys work from any device on your tailnet.</p>
+        <p class="small muted">Tailscale network access is off, so member keys only work on ${thisMachine()}. Turn it on in Settings → Tailscale Settings, then member keys work from any device on your tailnet.</p>
         <div class="row" data-style="margin-top:8px"><button class="btn" data-act="gotoNetwork">Open Tailscale settings</button></div></div>`}
       <div class="panel"><h2>Add a member</h2>
         <div class="formgrid">
@@ -503,7 +517,7 @@ const views = {
         <p class="small muted" data-style="margin-top:0">Looks for API keys sitting in plain files: known key formats, plus any value that matches a key in your vault (compared by hash). Values are always masked. It only reads files; it never edits, moves or deletes anything.</p>
         <label for="leakRoots">Folders to scan (one per line)</label>
         <textarea id="leakRoots" rows="3" class="mono small">${esc(roots.map(x => (x.dotfilesOnly ? `${x.path}  (dotfiles only)` : x.path)).join('\n'))}</textarea>
-        <label class="check" data-style="margin:8px 0 0"><input type="checkbox" id="leakICloud" ${leak.includeICloud ? 'checked' : ''}> Also scan my Obsidian iCloud vaults (if this Mac has any)</label>
+        <label class="check" data-style="margin:8px 0 0"><input type="checkbox" id="leakICloud" ${leak.includeICloud ? 'checked' : ''}> Also scan my Obsidian iCloud vaults (if ${thisMachine()} has any)</label>
         <div class="row" data-style="margin-top:10px">
           <label class="check grow" data-style="margin:0"><input type="checkbox" id="leakGit" ${leak.includeGit ? 'checked' : ''}> Also search git history (last 300 commits per repo; slower)</label>
           <button class="btn primary" data-act="leakScan" ${leak.running ? 'disabled' : ''}>${leak.running ? 'Scanning…' : 'Scan now'}</button></div>
@@ -526,7 +540,7 @@ const views = {
               <td class="mono small" data-style="max-width:420px">${esc(f.file)}</td><td class="small">${esc(f.line)}</td>
               <td class="small">${esc(f.provider ? provName(f.provider) : '—')}</td><td class="mono">${esc(f.masked)}</td>
               <td>${f.vaultKey ? `<span class="badge s-rate_limited">copy of ${esc(f.vaultKey)}</span>` : `<span class="badge s-invalid">not in vault</span>`}${f.inGitHistory ? ' <span class="tag">git history</span>' : ''}</td>
-              <td>${f.inGitHistory ? '' : `<button class="btn sm" data-act="leakReveal" data-file="${esc(f.file)}">Show in Finder</button>`}</td></tr>`).join('')}
+              <td>${f.inGitHistory ? '' : `<button class="btn sm" data-act="leakReveal" data-file="${esc(f.file)}">Show in ${fileManager()}</button>`}</td></tr>`).join('')}
           </tbody></table></div>` : '<div class="empty">Nothing in this view.</div>'}
           <p class="small muted">Importing copies the key into the vault. The file stays as it is; remove the key from it yourself once it's safe.</p>
         </div>` : ''}
@@ -591,7 +605,7 @@ const views = {
         <div class="muted small">Auto-lock</div><div class="row"><select id="setLock" data-style="width:auto">${[[0, 'Off'], [2, 'After 2 idle minutes'], [5, 'After 5 idle minutes'], [15, 'After 15 idle minutes'], [60, 'After 1 idle hour']]
           .map(([v, l]) => `<option value="${v}" ${Number(s.security?.autoLockMin || 0) === v ? 'selected' : ''}>${l}</option>`).join('')}</select><span class="small muted">Hides keys until you unlock. The gateway keeps running.</span></div>
         <div class="muted small">Touch ID</div><div><label class="check" data-style="margin:0"><input type="checkbox" id="setTouch" ${s.security?.touchId ? 'checked' : ''}> Ask for Touch ID (or the app passcode) before showing or copying a secret</label>
-          <div class="small muted">${state.touchIdAvailable ? 'Turning security down (Touch ID off, longer auto-lock, agent secret access on, network access) always asks for Touch ID.' : (s.security?.appPass ? 'This Mac has no Touch ID, so the app passcode is used instead.' : '⚠ This Mac has no Touch ID and no app passcode is set, so the lock and this setting check nothing. Set an app passcode below.')}</div></div>
+          <div class="small muted">${state.touchIdAvailable ? 'Turning security down (Touch ID off, longer auto-lock, agent secret access on, network access) always asks for Touch ID.' : (s.security?.appPass ? `${ThisMachine()} has no Touch ID, so the app passcode is used instead.` : `⚠ ${ThisMachine()} has no Touch ID and no app passcode is set, so the lock and this setting check nothing. Set an app passcode below.`)}</div></div>
         <div class="muted small">App passcode</div><div class="row"><input type="password" id="appPass" placeholder="${s.security?.appPass ? 'Change app passcode' : 'Set an app passcode (8+ characters)'}" autocomplete="new-password" data-style="max-width:240px">${pwShow('appPass')}
           <button class="btn sm" data-act="appPassSet">Save passcode</button>${s.security?.appPass ? '<button class="btn sm danger" data-act="appPassClear">Remove</button>' : ''}
           <span class="small muted">Used to unlock and to approve security changes when Touch ID isn't available.</span></div>
@@ -1592,7 +1606,7 @@ function profilesPanel() {
     <div class="row" data-style="margin-top:12px"><input type="text" id="profNew" maxlength="40" placeholder="New profile name" autocomplete="off" data-style="max-width:240px">
       <label class="check" data-style="margin:0"><input type="checkbox" id="profNewSwitch" checked> Switch to it</label>
       <button class="btn primary" data-act="profCreate">Create profile</button></div>
-    <p class="small muted">When several people share this Mac, set an app passcode in each profile (Security, below). Touch ID belongs to the Mac, so once there are several profiles a profile with a passcode unlocks only with that passcode. Agents and the CLI choose a profile with <span class="mono">--profile &lt;name&gt;</span> or <span class="mono">INFINITYKEYS_PROFILE</span>, otherwise the profile that was active when they started.</p>`;
+    <p class="small muted">When several people share ${thisMachine()}, set an app passcode in each profile (Security, below). Touch ID belongs to the computer, so once there are several profiles a profile with a passcode unlocks only with that passcode. Agents and the CLI choose a profile with <span class="mono">--profile &lt;name&gt;</span> or <span class="mono">INFINITYKEYS_PROFILE</span>, otherwise the profile that was active when they started.</p>`;
 }
 window.ik.on('ui:swap', async (id) => { view = 'vault'; await refresh(); if (modal.open) modal.close('cancel'); swapModal(id, { alreadyOpened: true }); });
 window.ik.on('keys:checking', ids => { checking = new Set(ids); if (['vault', 'universal'].includes(view) && !modal.open) { clearTimeout(refresh.c); refresh.c = setTimeout(render, 60); } });
@@ -1636,7 +1650,7 @@ function plainExportModal(format) {
     <div class="warnline">⚠ This writes every key in your vault, in readable form, to ${what}. Anyone or any app that can read the file can use your keys. Prefer the encrypted export unless another tool needs plain values.</div>
     <label for="exConfirm" data-style="margin-top:12px">Type <b class="mono">EXPORT</b> to continue</label>
     <input type="text" id="exConfirm" autocomplete="off" spellcheck="false" data-style="max-width:200px">
-    <p class="small muted">Next you'll confirm with Touch ID (if this Mac has it) and choose where to save. The file is saved with owner-only permissions (600).</p>
+    <p class="small muted">Next you'll confirm with Touch ID (if ${thisMachine()} has it) and choose where to save. The file is saved with owner-only permissions (600).</p>
     <div class="foot"><button class="btn" value="cancel" formnovalidate>Cancel</button><button class="btn danger" value="go" id="exGo" disabled>Export…</button></div>`;
   const inp = $('#exConfirm');
   inp.addEventListener('input', () => { $('#exGo').disabled = inp.value.trim() !== 'EXPORT'; });
@@ -1841,7 +1855,7 @@ async function loadNetwork() {
   const ifs = n.interfaces.filter(i => i.kind !== 'loopback');
   el.innerHTML = `${secH('tailscale', 'Tailscale Settings')}
     <h3 class="sub-h">Network access</h3>
-    <p class="small muted">Off by default: the gateway only listens on 127.0.0.1. Turn this on so Hermes on another machine (or your phone over Tailscale) can use it. Remote callers must use the <b>network access key</b> (or a unique key); the universal key keeps working only on this Mac. Browser pages and unknown host names are refused.</p>
+    <p class="small muted">Off by default: the gateway only listens on 127.0.0.1. Turn this on so Hermes on another machine (or your phone over Tailscale) can use it. Remote callers must use the <b>network access key</b> (or a unique key); the universal key keeps working only on ${thisMachine()}. Browser pages and unknown host names are refused.</p>
     <p class="small warnline">⚠ The network access key can use every key in your fallback chain, with no budget. Give other machines a unique key with a budget when you can. Tailscale traffic is encrypted; plain local-network (LAN) traffic is not, so the key and your prompts are readable by anyone on that network.</p>
     <label class="check"><input type="checkbox" id="netOn" ${n.enabled ? 'checked' : ''}> Allow network access</label>
     <h3 class="sub-h">Listen on</h3>

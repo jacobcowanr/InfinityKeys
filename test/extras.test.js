@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { tempHome } from './helpers.js';
+import { tempHome, assertMode } from './helpers.js';
 
 let Vault, backup, models, hooks, net, agents, createGateway;
 before(async () => {
@@ -48,7 +48,7 @@ test('restore merges into a fresh vault or replaces it', () => {
   assert.deepEqual(v.read().keys.map(k => k.name), ['a']);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ikb-'));
   const w = backup.writeBackup(v, path.join(dir, 'x.ikbackup'), 'correct horse battery', FAST);
-  assert.equal((fs.statSync(w.file).mode & 0o777), 0o600);
+  assertMode(w.file, 0o600);
   assert.ok(backup.defaultBackupDir());
 });
 
@@ -126,7 +126,7 @@ test('network mode: binds extra hosts; remote callers need the network key, not 
     if (!lan) return;
     assert.deepEqual(gw.hosts, ['127.0.0.1', lan.address]);
     const bad = await call(lan.address, uk);
-    assert.equal(bad.status, 401); assert.match((await bad.json()).error.message, /only works on this Mac/);
+    assert.equal(bad.status, 401); assert.match((await bad.json()).error.message, /only works on this (Mac|PC|computer)\./);
     assert.equal((await call(lan.address, nk)).status, 200, 'network key works over the LAN');
     assert.equal((await call(lan.address, nk, { Origin: `http://${lan.address}:${port}` })).status, 403, 'no browser requests over the network');
     const http = await import('node:http');

@@ -738,7 +738,7 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
       appendAudit({ event: 'blocked', agentLabel: principal.label || 'unauthenticated', ok: false, status: 401,
         reason: { missing: 'no_key', bad: 'bad_key' }[principal.error] || principal.error, path: p, source: src });
       if (coolingStarts) appendAudit({ event: 'blocked', agentLabel: 'unauthenticated', ok: false, status: 429, reason: 'auth_cooldown', path: p, source: src });
-      const msg = principal.error === 'local_only' ? 'The universal key only works on this Mac. From another machine use the network access key (InfinityKeys → Universal Key → Network access) or a scoped agent key.'
+      const msg = principal.error === 'local_only' ? `The universal key only works on this ${process.platform === 'darwin' ? 'Mac' : process.platform === 'win32' ? 'PC' : 'computer'}. From another machine use the network access key (InfinityKeys → Universal Key → Network access) or a scoped agent key.`
         : principal.error === 'revoked' ? `Unique key "${principal.label}" was revoked.`
         : principal.error === 'expired' ? `Unique key "${principal.label}" has expired.` : 'Use your InfinityKeys universal key or a unique key.';
       return json(res, 401, { error: { type: 'infinitykeys_auth', message: msg } });

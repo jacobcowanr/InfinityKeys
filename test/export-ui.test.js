@@ -5,11 +5,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { tempHome } from './helpers.js';
+import { fileURLToPath } from 'node:url';
+import { tempHome, assertMode } from './helpers.js';
 import { buildExport, encryptExport, readExport, toDotEnv, importExport, envVarFor, writePrivate, EXPORT_FORMAT } from '../src/core/exporter.js';
 
 const FAST = { kdf: { N: 2 ** 14, r: 8, p: 1, maxmem: 64 * 1024 * 1024 } };
-const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (p) => fs.readFileSync(path.join(root, p), 'utf8');
 
 async function fakeVault() {
@@ -64,7 +65,7 @@ test('import adds only missing keys (encrypted and plain), keeps notes; .env exp
   assert.match(env, /^GITHUB_TOKEN=ghp_FAKE/m); assert.match(env, /^GITHUB_TOKEN_2=/m); assert.match(env, /^# used for n8n$/m);
   const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ik-exp-')), 'out.ikexport.json');
   writePrivate(f, enc);
-  assert.equal(fs.statSync(f).mode & 0o777, 0o600);
+  assertMode(f, 0o600);
 });
 
 test('main wires export/import with a save dialog, confirmation for plain exports, and audit entries', () => {

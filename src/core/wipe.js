@@ -47,12 +47,15 @@ export function removeAllData(vault, { confirm, keepSafetyCopy = true, scopedKey
     const src = vaultFile();
     if (fs.existsSync(src)) {
       const dest = path.join(home(), `vault.enc.bak-pre-removeall-${stamp(now)}`);
+      let wrote = false;
       try {
         fs.copyFileSync(src, dest, fs.constants.COPYFILE_EXCL);
+        wrote = true;
         fs.chmodSync(dest, 0o600);
         if (fs.statSync(dest).size !== fs.statSync(src).size) throw new Error('size mismatch');
       } catch (e) {
-        try { fs.rmSync(dest, { force: true }); } catch {}
+        // Clean up only a copy this call wrote: with EEXIST the file at dest is an earlier safety copy.
+        if (wrote) try { fs.rmSync(dest, { force: true }); } catch {}
         throw new Error(`Could not make the safety copy, so nothing was removed (${e.code || e.message}).`);
       }
       safetyCopy = dest;

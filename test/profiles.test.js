@@ -9,7 +9,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { tempHome, mockServer } from './helpers.js';
+import { tempHome, mockServer, assertMode } from './helpers.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const sha = (f) => crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex');
@@ -48,7 +48,7 @@ test('migration: an existing single-vault install becomes "Default" with nothing
   assert.equal(sha(kf), before.key, 'data key untouched');
   assert.equal(fs.statSync(vf).ino, before.ino, 'same file, not moved');
   assert.deepEqual(fs.readdirSync(home).sort(), [...before.files, 'profiles.json'].sort(), 'only profiles.json was added');
-  assert.equal(fs.statSync(path.join(home, 'profiles.json')).mode & 0o777, 0o600);
+  assertMode(path.join(home, 'profiles.json'), 0o600);
   const raw = fs.readFileSync(path.join(home, 'profiles.json'), 'utf8');
   assert.ok(!/sk-fake|gsk_fake|ik-/.test(raw), 'index holds no secrets');
 
@@ -80,7 +80,7 @@ test('create / rename / delete validate input and never escape the data folder',
   const evil = P.createProfile('../../etc/passwd');
   assert.match(evil.id, paths.PROFILE_ID_RE);
   assert.ok(paths.profileDir(evil.id).startsWith(path.join(home, 'profiles') + path.sep));
-  assert.equal(fs.statSync(paths.profileDir(evil.id)).mode & 0o777, 0o700);
+  assertMode(paths.profileDir(evil.id), 0o700);
   const r = P.renameProfile(evil.id, 'Temp');
   assert.equal(r.name, 'Temp');
   assert.throws(() => P.renameProfile(evil.id, 'DEFAULT'), /already exists/);

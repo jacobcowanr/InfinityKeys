@@ -7,7 +7,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { tempHome, mockServer } from './helpers.js';
+import { tempHome, mockServer, assertMode } from './helpers.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 let V, vault, home;
@@ -173,7 +173,7 @@ test('CLI: `register` writes a 0600 file without secrets; `env` skips retired ke
   const out = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ik-reg-')), 'register.md');
   execFileSync(process.execPath, [path.join(root, 'src/cli/infinitykeys.js'), 'register', out], { env });
   const md = fs.readFileSync(out, 'utf8');
-  assert.equal(fs.statSync(out).mode & 0o777, 0o600);
+  assertMode(out, 0o600);
   for (const s of Object.values(SECRETS)) assert.ok(!md.includes(s));
   assert.match(md, /K-0\d\d \| Groq main/);
   const envFile = path.join(path.dirname(out), 'keys.env');

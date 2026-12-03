@@ -28,7 +28,7 @@ before(async () => {
   fs.symlinkSync(outside, path.join(userHome, 'Projects', 'link-out'));
   client = new Client({ name: 'test', version: '1.0.0' });
   await client.connect(new StdioClientTransport({ command: process.execPath, args: [serverPath],
-    env: { ...process.env, HOME: userHome, INFINITYKEYS_HOME: home, INFINITYKEYS_KEYSTORE: 'file' } }));
+    env: { ...process.env, HOME: userHome, USERPROFILE: userHome, INFINITYKEYS_HOME: home, INFINITYKEYS_KEYSTORE: 'file' } }));
 });
 after(async () => { await client?.close(); for (const d of [home, userHome, outside]) fs.rmSync(d, { recursive: true, force: true }); });
 

@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -14,7 +15,7 @@ test('Keychain service name can be overridden, and defaults to the main app\'s',
 });
 
 test('MCP launch config carries the instance pointers, so agents open the same vault as the app that wrote it', async () => {
-  const dir = fs.mkdtempSync(path.join(fs.realpathSync(process.env.TMPDIR || '/tmp'), 'ik-inst-'));
+  const dir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'ik-inst-'));
   process.env.INFINITYKEYS_HOME = dir; process.env.INFINITYKEYS_KEYSTORE = 'file';
   process.env.INFINITYKEYS_KEYCHAIN_SERVICE = 'InfinityKeys Vault (Testing)';
   const { mcpLaunch } = await import('../src/agent/monitor.js');
@@ -27,7 +28,7 @@ test('MCP launch config carries the instance pointers, so agents open the same v
 });
 
 test('first-run gateway port can come from INFINITYKEYS_GATEWAY_PORT', async () => {
-  const dir = fs.mkdtempSync(path.join(fs.realpathSync(process.env.TMPDIR || '/tmp'), 'ik-inst-'));
+  const dir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'ik-inst-'));
   process.env.INFINITYKEYS_HOME = dir; process.env.INFINITYKEYS_KEYSTORE = 'file'; process.env.INFINITYKEYS_GATEWAY_PORT = '18790';
   const { Vault } = await import('../src/core/vault.js');
   assert.equal(new Vault().init().getSettings().gatewayPort, 18790);
