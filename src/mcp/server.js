@@ -63,7 +63,7 @@ const notApproved = (d) => fail(`Not approved: ${d.reason}. Ask the person at th
 const ok = (data) => ({ content: [{ type: 'text', text: typeof data === 'string' ? data : JSON.stringify(data, null, 2) }] });
 const fail = (msg) => ({ content: [{ type: 'text', text: msg }], isError: true });
 const find = (ref) => vault.getKey(ref);
-const realFolder = (p) => { const abs = path.resolve(String(p).replace(/^~(?=$|\/)/, os.homedir())); try { return fs.realpathSync(abs); } catch { return abs; } };
+const realFolder = (p) => { const abs = path.resolve(String(p).replace(/^~(?=$|[\\/])/, os.homedir())); try { return fs.realpathSync(abs); } catch { return abs; } };
 const pub = (k) => { const d = vault.read(); return Vault.publicKey(k, d.chain); };
 
 server.registerTool('list_keys', {

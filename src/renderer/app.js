@@ -266,7 +266,7 @@ const views = {
       </tr>`;
     }).join('');
     return `
-      <div class="head vault-head"><div><h1>Vault</h1><p class="sub">Every key is encrypted on this Mac (AES-256-GCM, key held in the macOS Keychain) and health-checked against its provider.</p></div>
+      <div class="head vault-head"><div><h1>Vault</h1><p class="sub">${state.platform === 'darwin' || !state.platform ? 'Every key is encrypted on this Mac (AES-256-GCM, key held in the macOS Keychain)' : 'Every key is encrypted on this device (AES-256-GCM, key held in a local 0600 key file)'} and health-checked against its provider.</p></div>
         <div class="row head-actions"><button class="btn tone tone-ok" data-act="checkAll" ${checking.size ? 'disabled' : ''}><svg class="btn-ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span>${checking.size ? `Checking ${checking.size}…` : 'Check all'}</span></button><button class="btn tone tone-warn" data-act="import"><svg class="btn-ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/><path d="M12 18v-6"/><path d="m9 15 3 3 3-3"/></svg><span>Import files</span></button><button class="btn tone tone-info" data-act="paste"><svg class="btn-ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg><span>Paste keys</span></button><button class="btn primary" data-act="add"><svg class="btn-ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Add key</span></button><button class="btn tone tone-bad" data-act="lockNow" title="Lock now"><svg class="btn-ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><span>Lock</span></button></div></div>
       ${vaultTabs('vault')}
       ${vaultHealth(c)}
@@ -496,7 +496,7 @@ const views = {
     const r = leak.result;
     const shown = r ? r.findings.filter(f => leak.filter === 'all' || (leak.filter === 'new' ? !f.vaultKey : !!f.vaultKey)) : [];
     return `
-      <div class="head"><div><h1>Vault</h1><p class="sub">Every key is encrypted on this Mac (AES-256-GCM, key held in the macOS Keychain) and health-checked against its provider.</p></div></div>
+      <div class="head"><div><h1>Vault</h1><p class="sub">${state.platform === 'darwin' || !state.platform ? 'Every key is encrypted on this Mac (AES-256-GCM, key held in the macOS Keychain)' : 'Every key is encrypted on this device (AES-256-GCM, key held in a local 0600 key file)'} and health-checked against its provider.</p></div></div>
       ${vaultTabs('leaks')}
       <div class="panel">
         <h2>Leak Scan</h2>
@@ -628,7 +628,9 @@ const views = {
         <div class="row"><input type="password" id="imPass" placeholder="Export password (blank for a plain file)" autocomplete="off" data-style="max-width:280px">${pwShow('imPass')}
           <button class="btn" data-act="importExport">Import export file…</button><span class="small muted">Keys you already have are skipped.</span></div></section>
       <section class="panel settings-sec">${secH('backup', 'Recovery Backup')}
-        <p class="small muted">The vault's key lives in the macOS Keychain, so a new Mac or a Keychain reset makes the vault unreadable. A backup is the whole vault encrypted with a passphrase you choose (scrypt + AES-256-GCM). It is saved to iCloud Drive → InfinityKeys Backups by default. Without the passphrase nobody, including you, can open it.</p>
+        <p class="small muted">${state.platform === 'darwin' || !state.platform
+          ? 'The vault\'s key lives in the macOS Keychain, so a new Mac or a Keychain reset makes the vault unreadable. A backup is the whole vault encrypted with a passphrase you choose (scrypt + AES-256-GCM). It is saved to iCloud Drive → InfinityKeys Backups by default. Without the passphrase nobody, including you, can open it.'
+          : 'A backup is the whole vault encrypted with a passphrase you choose (scrypt + AES-256-GCM). It is saved to your Documents folder by default. Without the passphrase nobody, including you, can open it.'}</p>
         <div class="row"><input type="password" id="bkPass" placeholder="Backup passphrase (10+ characters)" autocomplete="new-password" data-style="max-width:300px">${pwShow('bkPass')}
           <button class="btn primary" data-act="backupCreate">Create backup…</button>
           <select id="bkMode" data-style="width:auto"><option value="merge">Restore: merge into this vault</option><option value="replace">Restore: replace this vault</option></select>
@@ -1972,9 +1974,9 @@ function renderMonPicker() {
 
 // ---- Appearance: themes with live preview cards, accent, text size, effects, roundness
 const THEME_INFO = [
-  ['system', 'System default', 'Follows macOS light or dark'], ['dark', 'Dark', 'Deep-space violet'], ['light', 'Light', 'Soft white and violet'],
+  ['system', 'System default', 'Follows system light or dark'], ['dark', 'Dark', 'Deep-space violet'], ['light', 'Light', 'Soft white and violet'],
   ['dark-red', 'Dark & Red', 'Black with crimson, red sidebar'], ['modern-galaxy', 'Modern Galaxy', 'Parchment pages, purple-galaxy nav'],
-  ['pro-terminal', 'Pro Terminal', 'macOS Terminal “Pro”: translucent gray, mono'], ['colorblind', 'Colorblind', 'Okabe-Ito colors + shapes'],
+  ['pro-terminal', 'Pro Terminal', 'Terminal “Pro” style: dark gray, mono'], ['colorblind', 'Colorblind', 'Okabe-Ito colors + shapes'],
   ['cotton-candy', 'Cotton Candy', 'Pink and lilac with royal blue and yellow'],
   ['lagoon', 'Lagoon', 'Deep teal with turquoise'],
   ['matcha', 'Matcha', 'Forest green, sage and ivory'],

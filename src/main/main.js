@@ -189,6 +189,7 @@ function createWindow() {
   win = new BrowserWindow({
     show: !SMOKE_DIR,
     width: 1280, height: 840, minWidth: 400, minHeight: 560, title: 'InfinityKeys',
+    icon: path.join(here, '..', '..', 'build', process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
     backgroundColor: windowBg(),
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
     visualEffectState: 'active',
@@ -388,13 +389,13 @@ async function forceAuth(reason) {
   if (Date.now() < authOkUntil) return;
   if (systemPreferences.canPromptTouchID?.()) { await systemPreferences.promptTouchID(reason); authOkUntil = Date.now() + 60_000; return; }
   if (vault.getSettings().security?.appPass?.hash) throw new Error(PASSCODE_REQUIRED);
-  throw new Error(`To ${reason}, first set an app passcode in Settings → Security (this Mac can't use Touch ID).`);
+  throw new Error(`To ${reason}, first set an app passcode in Settings → Security (Touch ID isn't available on this device).`);
 }
 
 function registerIpc() {
   handle('state:get', () => {
     const who = () => ({
-      version: app.getVersion(), update: updateState,
+      version: app.getVersion(), update: updateState, platform: process.platform,
       profile: { id: profileId(), name: getProfile(profileId())?.name || profileId() },
       profiles: listProfiles().profiles.map(p => ({ id: p.id, name: p.name, hasPasscode: !!p.hasPasscode, keyCount: p.keyCount })),
       touchIdAvailable: !!systemPreferences.canPromptTouchID?.(), signedBuild: app.isPackaged ? isDeveloperIdSigned() : false
@@ -603,7 +604,7 @@ function registerIpc() {
     if (leakScanRunning) throw new Error('A scan is already running');
     // Remember the folders you chose (beyond ~/Projects) as your own defaults.
     const projects = path.join(os.homedir(), 'Projects');
-    const folders = (Array.isArray(roots) ? roots : []).filter(r => r?.path && path.resolve(String(r.path).replace(/^~(?=$|\/)/, os.homedir())) !== projects)
+    const folders = (Array.isArray(roots) ? roots : []).filter(r => r?.path && path.resolve(String(r.path).replace(/^~(?=$|[\\/])/, os.homedir())) !== projects)
       .slice(0, 50).map(r => ({ path: String(r.path).slice(0, 1000), ...(r.dotfilesOnly ? { dotfilesOnly: true } : {}) }));
     vault.updateSettings({ leakScan: { folders, includeICloud: !!includeICloud } });
     if (includeICloud && fs.existsSync(ICLOUD_OBSIDIAN())) roots = [...(roots || []), { path: ICLOUD_OBSIDIAN() }];
@@ -806,10 +807,14 @@ function networkHostsToBind() {
 function tailscaleMagicDns() {
   if (Date.now() - magicDnsCache.at < 600_000) return magicDnsCache.name;
   magicDnsCache = { name: '', at: Date.now() };
-  const bins = ['/Applications/Tailscale.app/Contents/MacOS/Tailscale', '/opt/homebrew/bin/tailscale', '/usr/local/bin/tailscale'];
+  const bins = process.platform === 'win32'
+    ? ['C:\\Program Files\\Tailscale\\tailscale.exe', 'tailscale.exe']
+    : process.platform === 'linux'
+      ? ['/usr/bin/tailscale', '/usr/local/bin/tailscale', 'tailscale']
+      : ['/Applications/Tailscale.app/Contents/MacOS/Tailscale', '/opt/homebrew/bin/tailscale', '/usr/local/bin/tailscale'];
   for (const b of bins) {
     try {
-      if (!fs.existsSync(b)) continue;
+      if (path.isAbsolute(b) && !fs.existsSync(b)) continue;
       const j = JSON.parse(execFileSync(b, ['status', '--json'], { encoding: 'utf8', timeout: 4000, stdio: ['ignore', 'pipe', 'ignore'] }));
       const name = String(j?.Self?.DNSName || '').replace(/\.$/, '');
       if (/^[a-z0-9.-]+\.ts\.net$/i.test(name)) { magicDnsCache.name = name; break; }
@@ -820,7 +825,8 @@ function tailscaleMagicDns() {
 
 function baseUrls() {
   const port = gateway?.port ?? vault.getSettings().gatewayPort;
-  const out = [{ label: 'This Mac', kind: 'loopback', url: `http://127.0.0.1:${port}` }];
+  const selfLabel = process.platform === 'darwin' ? 'This Mac' : process.platform === 'win32' ? 'This PC' : 'This computer';
+  const out = [{ label: selfLabel, kind: 'loopback', url: `http://127.0.0.1:${port}` }];
   for (const h of gateway?.hosts || []) {
     if (h === '127.0.0.1') continue;
     const i = detectedInterfaces().find(x => x.address === h);
@@ -944,7 +950,7 @@ function registerUpgradeIpc() {
     passFails.set(pid, []); authOkUntil = Date.now() + 60_000; return true;
   });
   // ---- vault passphrase (F-1 mitigation: wraps the data key so the Keychain holds only ciphertext)
-  handle('security:keyProtection', () => ({ protection: (() => { try { return keyProtection(); } catch { return 'keychain'; } })(), minPassphrase: MIN_VAULT_PASS, keystore: keystoreMode() }));
+  handle('security:keyProtection', () => ({ protection: (() => { try { return keyProtection(); } catch { return keystoreMode() === 'keychain' ? 'keychain' : 'file'; } })(), minPassphrase: MIN_VAULT_PASS, keystore: keystoreMode() }));
   handle('vault:unlock', async passphrase => {
     // Only for a vault that is actually sealed. For anything else the data key is already in memory, so a
     // passphrase wouldn't be checked at all, and this call must never be a way around Touch ID / the app passcode.

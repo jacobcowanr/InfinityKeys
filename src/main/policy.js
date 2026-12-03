@@ -90,9 +90,9 @@ export function rendererSettings(s = {}) {
 }
 
 /** Everything the page gets while locked: enough to draw the lock screen and switch profile, nothing from the vault. */
-export function lockedState({ unlockWith, version, update, profile, profiles = [], gateway = {}, touchIdAvailable = false, signedBuild = false, keyProtection = 'keychain' } = {}) {
+export function lockedState({ unlockWith, version, update, platform, profile, profiles = [], gateway = {}, touchIdAvailable = false, signedBuild = false, keyProtection = 'keychain' } = {}) {
   return {
-    locked: true, unlockWith, version, update, profile, profiles, touchIdAvailable, signedBuild, keyProtection,
+    locked: true, unlockWith, version, update, platform, profile, profiles, touchIdAvailable, signedBuild, keyProtection,
     keys: [], chain: [], chainPruned: 0, settings: null, health: null, checking: [],
     gateway: { running: !!gateway.running, port: gateway.port ?? null, error: null, stats: null },
     network: { enabled: false, bound: [] }

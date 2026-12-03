@@ -11,7 +11,31 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS
+            os: macos-latest
+            flag: --mac
+            files: |
+              dist/*.dmg
+              dist/*.zip
+              dist/*.blockmap
+          - name: Windows
+            os: windows-latest
+            flag: --win --x64 --arm64
+            files: |
+              dist/*.exe
+              dist/*.zip
+              dist/*.blockmap
+          - name: Linux
+            os: ubuntu-latest
+            flag: --linux --x64 --arm64
+            files: |
+              dist/*.AppImage
+              dist/*.deb
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -27,17 +51,14 @@ jobs:
           INFINITYKEYS_KEYSTORE: file
         run: npm test
 
-      # Unsigned build: no Apple Developer certificate is used, so macOS will
-      # warn on first launch (right-click > Open). Signing and notarization are
-      # tracked as a follow-up; see SECURITY.md and the roadmap in README.md.
-      - name: Build DMG and ZIP
+      - name: Build ${{ matrix.name }} packages
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
           # No publish provider is configured. Empty values keep electron-builder
           # from inferring one from the CI token, which crashes the update-info step.
           GITHUB_TOKEN: ""
           GH_TOKEN: ""
-        run: npx electron-builder --mac --publish never
+        run: npx electron-builder ${{ matrix.flag }} --publish never
 
       - name: Upload to the GitHub Release
         if: startsWith(github.ref, 'refs/tags/')
@@ -45,17 +66,12 @@ jobs:
         with:
           draft: true
           generate_release_notes: true
-          files: |
-            dist/*.dmg
-            dist/*.zip
-            dist/*.blockmap
+          files: ${{ matrix.files }}
 
       - name: Keep the artifacts for manual download
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: InfinityKeys-macOS
-          path: |
-            dist/*.dmg
-            dist/*.zip
+          name: InfinityKeys-${{ matrix.name }}
+          path: ${{ matrix.files }}
           if-no-files-found: warn

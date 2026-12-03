@@ -2,7 +2,7 @@
   "name": "infinitykeys",
   "productName": "InfinityKeys",
   "version": "0.3.3",
-  "description": "Local, encrypted API key vault for macOS: health checks, one universal key with automatic provider failover through a local gateway, an MCP server for agents, encrypted export and backup, and an AI Agent Monitor.",
+  "description": "Local, encrypted API key vault for macOS, Windows, and Linux: health checks, one universal key with automatic provider failover through a local gateway, an MCP server for agents, encrypted export and backup, and an AI Agent Monitor.",
   "type": "module",
   "main": "src/main/main.js",
   "bin": {
@@ -16,6 +16,9 @@
     "gateway": "node src/cli/infinitykeys.js gateway",
     "providers:sync": "node scripts/sync-freellmapi.js",
     "dist": "electron-builder --mac",
+    "dist:win": "electron-builder --win --x64 --arm64",
+    "dist:linux": "electron-builder --linux --x64 --arm64",
+    "dist:all": "electron-builder -mwl",
     "dist:local": "electron-builder --mac -c.directories.output=Backups/dist",
     "test:ui": "node --test --test-concurrency=1 test/ui/*.test.mjs"
   },
@@ -35,6 +38,8 @@
   "keywords": [
     "electron",
     "macos",
+    "windows",
+    "linux",
     "api-keys",
     "vault",
     "secrets",
@@ -68,6 +73,26 @@
         "zip"
       ],
       "icon": "build/icon.icns"
+    },
+    "win": {
+      "target": [
+        "nsis",
+        "zip"
+      ],
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "icon": "build/icon.png",
+      "category": "Development",
+      "maintainer": "Jacob Cowan"
     },
     "directories": {
       "buildResources": "build",

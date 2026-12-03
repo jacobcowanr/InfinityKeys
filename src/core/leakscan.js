@@ -39,7 +39,7 @@ export function defaultRoots(opts = {}, { home = os.homedir(), exists = (p) => f
 }
 
 function normRoots(roots) {
-  return (roots?.length ? roots : defaultRoots()).map(r => (typeof r === 'string' ? { path: r.replace(/^~(?=$|\/)/, os.homedir()) } : r))
+  return (roots?.length ? roots : defaultRoots()).map(r => (typeof r === 'string' ? { path: r.replace(/^~(?=$|[\\/])/, os.homedir()) } : r))
     .filter(r => r?.path).map(r => ({ ...r, path: path.resolve(r.path) }));
 }
 
