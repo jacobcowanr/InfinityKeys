@@ -87,7 +87,7 @@ Screenshots of the demo vault (fake keys only, every key masked):
 | <img src="docs/screenshots/web/web-sign-in.png" alt="Web vault sign-in"><br>**Sign in**: email and password, or an email code | <img src="docs/screenshots/web/web-keys.png" alt="Web vault keys"><br>**Keys**: status for every key, reveal, copy, edit |
 | <img src="docs/screenshots/web/web-keys-audit.png" alt="Web vault keys audit"><br>**Keys Audit**: each key checked from your browser | <img src="docs/screenshots/web/web-free-providers.png" alt="Web vault free providers"><br>**Free Providers**: 81 free tiers, search and insert |
 | <img src="docs/screenshots/web/web-universal-key.png" alt="Web vault universal key"><br>**Universal Key**: the key, base URLs and fallback chain | <img src="docs/screenshots/web/web-embed-agent.png" alt="Web vault embed an agent"><br>**Embed an Agent**: snippets and the `get_secret` setting |
-| <img src="docs/screenshots/web/web-usage.png" alt="Web vault usage"><br>**Usage**: tokens, estimated cost and caps | <img src="docs/screenshots/web/web-agent-monitor.png" alt="Web vault agent monitor"><br>**Agent Monitor**: secret-free snapshot and reports |
+| <img src="docs/screenshots/web/web-usage.png" alt="Web vault usage"><br>**Usage**: tokens, estimated cost and caps | <img src="docs/screenshots/web/web-agent-review.png" alt="Web vault agent monitor"><br>**Agent Monitor**: secret-free snapshot and reports |
 
 ## Website
 

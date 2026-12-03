@@ -4,6 +4,7 @@ import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
+import path from 'node:path';
 import { tempHome } from './helpers.js';
 
 let Vault, monitor, vault;
@@ -108,7 +109,7 @@ test('a saved API key is called directly at its provider; errors are reported', 
 });
 
 test('picker options: only saved keys, masked; subscriptions show install / sign-in state', () => {
-  const homeFiles = new Set(['/h/.claude.json']);
+  const homeFiles = new Set([path.join('/h', '.claude.json')]);   // the app joins with the platform separator
   const o = monitor.monitorOptions(vault, { find: (n) => (n === 'claude' || n === 'codex' ? `/fake/${n}` : null), exists: (f) => homeFiles.has(f), home: '/h' });
   assert.equal(o.universal.id, 'universal');
   assert.deepEqual(o.keys.map(g => g.provider), ['groq']);

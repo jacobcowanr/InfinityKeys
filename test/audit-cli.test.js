@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { tempHome } from './helpers.js';
+import { tempHome, assertMode } from './helpers.js';
 
 let classifyFailure, Vault;
 const home = tempHome();
@@ -41,6 +41,6 @@ test('CLI list/export never print secrets; env writes a 600 file', () => {
   const wrote = spawnSync(process.execPath, [cli, 'env', dotenv], { encoding: 'utf8', env });
   assert.equal(wrote.status, 0);
   assert.ok(!wrote.stdout.includes(secret), 'env command must not print values');
-  assert.equal(fs.statSync(dotenv).mode & 0o777, 0o600);
+  assertMode(dotenv, 0o600);
   assert.ok(fs.readFileSync(dotenv, 'utf8').includes(secret));
 });

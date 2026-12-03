@@ -1,7 +1,27 @@
 import fs from 'node:fs';
+import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
+
+/**
+ * Assert POSIX permission bits (e.g. 0o600). Windows has no owner/group/other modes: fs.stat reports
+ * 0o666 or 0o444 whatever chmod was asked for, and privacy there comes from the user-profile ACLs.
+ * So the bits are checked on macOS and Linux only.
+ */
+export function assertMode(p, mode, msg) {
+  if (process.platform === 'win32') return;
+  assert.equal(fs.statSync(p).mode & 0o777, mode, msg);
+}
+
+/** A POSIX sh to run: /bin/sh, or Git for Windows' sh.exe on Windows. null when there is none. */
+export function posixShell() {
+  if (process.platform !== 'win32') return '/bin/sh';
+  const dirs = [...(process.env.PATH || '').split(path.delimiter),
+    ...['ProgramFiles', 'ProgramW6432', 'ProgramFiles(x86)'].flatMap(v => (process.env[v] ? [path.join(process.env[v], 'Git', 'bin'), path.join(process.env[v], 'Git', 'usr', 'bin')] : []))];
+  for (const d of dirs) { const f = d && path.join(d, 'sh.exe'); if (f && fs.existsSync(f)) return f; }
+  return null;
+}
 
 export function tempHome() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'infinitykeys-test-'));

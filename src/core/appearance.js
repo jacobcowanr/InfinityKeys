@@ -1,12 +1,12 @@
 // Appearance settings: theme + overrides. Validated here so the app, the phone dashboard and
 // tests agree on what's allowed. Colors themselves live in src/renderer/themes.css.
 export const THEMES = [
-  { id: 'system', name: 'System default', note: 'Follows macOS light or dark' },
+  { id: 'system', name: 'System default', note: 'Follows system light or dark' },
   { id: 'dark', name: 'Dark', note: 'Deep-space violet' },
   { id: 'light', name: 'Light', note: 'Soft white and violet' },
   { id: 'dark-red', name: 'Dark & Red', note: 'Black with crimson, red sidebar' },
   { id: 'modern-galaxy', name: 'Modern Galaxy', note: 'Parchment pages, purple-galaxy nav' },
-  { id: 'pro-terminal', name: 'Pro Terminal', note: 'macOS Terminal “Pro” profile' },
+  { id: 'pro-terminal', name: 'Pro Terminal', note: 'Terminal “Pro” style: dark gray, mono' },
   { id: 'colorblind', name: 'Colorblind', note: 'Okabe-Ito colors, shapes and patterns' },
   { id: 'cotton-candy', name: 'Cotton Candy', note: 'Pink and lilac with royal blue and yellow' },
   { id: 'lagoon', name: 'Lagoon', note: 'Deep teal with turquoise' },

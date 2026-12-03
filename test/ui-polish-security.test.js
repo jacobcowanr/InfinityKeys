@@ -39,6 +39,13 @@ test('pickModels focuses by keyId, palette supports arrow keys, and sidebar surf
   assert.match(html, /id="navProfilePill"/);
   assert.match(html, /id="navPalBtn"/);
   assert.match(js, /pill\.textContent = state\.profile\.name/);
+  // The palette hint follows the platform: ⌘K on macOS, Ctrl K on Windows and Linux.
+  assert.match(js, /const paletteKey = \(\) => \(onMac\(\) \? '⌘K' : 'Ctrl K'\)/);
+  assert.match(js, /renderProfileSwitch\(\);\s*renderPaletteHint\(\);/);
+  assert.match(js, /\(e\.metaKey \|\| e\.ctrlKey\) && e\.key\.toLowerCase\(\) === 'k'/);
+  // Mac-only copy found in the Windows VM goes through thisMachine() (this Mac / this PC / this computer).
+  assert.match(js, /Allow \/ Deny dialog on \$\{thisMachine\(\)\}/);
+  assert.match(js, /the universal key keeps working only on \$\{thisMachine\(\)\}/);
 });
 
 test('a sidebar ::after overlay never re-covers the Settings gear with the window drag area', () => {

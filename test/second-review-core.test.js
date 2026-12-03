@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import { execFileSync } from 'node:child_process';
-import { tempHome } from './helpers.js';
+import { tempHome, assertMode, posixShell } from './helpers.js';
 
 let home, Vault, v, checker, discover, models, providers, exporter, backup, cache;
 const read = (p) => fs.readFileSync(new URL(p, import.meta.url), 'utf8');
@@ -91,12 +91,13 @@ test('a token filed under an API provider is still a token', async () => {
 });
 
 // ---- .env export --------------------------------------------------------------
-test('a .env export cannot run commands when sourced, and values survive', () => {
+const SH = posixShell();
+test('a .env export cannot run commands when sourced, and values survive', { skip: !SH && 'no POSIX sh on this machine (install Git for Windows)' }, () => {
   const marker = path.join(home, 'ran');
   const values = [`a;touch ${marker}`, `$(touch ${marker})`, '`touch ' + marker + '`', `it's $HOME "q" \\n`, 'plain-Key_1.2:3/4+5', 'x&&y|z>w'];
   const text = exporter.toDotEnv({ exportedAt: 'now', keys: values.map((value, i) => ({ envVar: `K${i}`, value, note: i ? '' : `note $(touch ${marker})\nsecond` })) });
   const file = path.join(home, 'out.env'); fs.writeFileSync(file, text);
-  const out = execFileSync('/bin/sh', ['-c', `set -a; . "${file}"; for i in 0 1 2 3 4 5; do eval "printf '%s\\0' \\"\\$K$i\\""; done`], { encoding: 'utf8', env: { HOME: '/nowhere' } });
+  const out = execFileSync(SH, ['-c', `set -a; . "${file.replaceAll('\\', '/')}"; for i in 0 1 2 3 4 5; do eval "printf '%s\\0' \\"\\$K$i\\""; done`], { encoding: 'utf8', env: { HOME: '/nowhere' } });
   assert.deepEqual(out.split('\0').slice(0, 6), values);
   assert.equal(fs.existsSync(marker), false, 'nothing ran');
 });
@@ -105,10 +106,10 @@ test('a .env export cannot run commands when sourced, and values survive', () =>
 test('folders made for exports and backups are private', () => {
   const dir = path.join(home, 'new-export-dir', 'deeper');
   exporter.writePrivate(path.join(dir, 'x.json'), '{}');
-  assert.equal(fs.statSync(dir).mode & 0o777, 0o700);
+  assertMode(dir, 0o700);
   const bdir = path.join(home, 'new-backup-dir');
   backup.writeBackup(v, path.join(bdir, 'b.ikbackup'), 'a long fake passphrase');
-  assert.equal(fs.statSync(bdir).mode & 0o777, 0o700);
+  assertMode(bdir, 0o700);
 });
 
 test('cached responses are encrypted on disk and still readable by the app', async () => {
