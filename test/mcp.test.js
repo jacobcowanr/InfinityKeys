@@ -162,3 +162,23 @@ test('add_key with addToChain never puts a key that is not chain-ready into the 
     assert.match(out.chainNote, /not chain-ready/);
   } finally { new Vault().updateSettings({ secretAccess: 'ask' }); }
 });
+
+test('import_leaked_key takes one file: a folder is refused before anything under it is read', async () => {
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'infinitykeys-leak-'));   // outside the app home, which the leak scan skips
+  fs.mkdirSync(path.join(dir, 'sub'));
+  const file = path.join(dir, 'sub', 'notes.env');
+  fs.writeFileSync(file, 'MY_SERVICE_API_KEY=FAKEleakDirKey000000000000000001\n');
+  new Vault().updateSettings({ secretAccess: 'on' });   // no approver in tests: let the write through
+  try {
+    const before = new Vault().read().keys.length;
+    const r = await client.callTool({ name: 'import_leaked_key', arguments: { file: dir, line: 1 } });
+    assert.equal(r.isError, true, 'a folder is not a file');
+    assert.match(text(r), /not a file/);
+    assert.equal(new Vault().read().keys.length, before, 'nothing found under the folder was imported');
+    const ok = await client.callTool({ name: 'import_leaked_key', arguments: { file, line: 1 } });
+    assert.ok(!ok.isError, text(ok));
+    assert.ok(new Vault().read().keys.some(k => k.secret === 'FAKEleakDirKey000000000000000001'), 'the file itself still works');
+  } finally { new Vault().updateSettings({ secretAccess: 'ask' }); fs.rmSync(dir, { recursive: true, force: true }); }
+});

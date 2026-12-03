@@ -360,7 +360,10 @@ server.registerTool('import_leaked_key', {
   description: 'Import a key found by scan_for_leaks into the vault, by file path and line. Re-reads that file; does not modify it.',
   inputSchema: { file: z.string(), line: z.union([z.number(), z.string()]), name: z.string().optional(), addToChain: z.boolean().optional() }
 }, async ({ file, line, name, addToChain }) => {
-  const r = await scanForLeaks({ roots: [file], vault });
+  // One file only: a folder would be walked (before any approval) and the first new key on that line of ANY file under it imported.
+  let st; try { st = fs.statSync(realFolder(file)); } catch { return fail(`No file at ${file}`); }
+  if (!st.isFile()) return fail('That path is not a file. Pass the file path shown by scan_for_leaks.');
+  const r = await scanForLeaks({ roots: [realFolder(file)], vault });
   const f = r.findings.find(x => String(x.line) === String(line) && !x.vaultKey);
   if (!f) return fail('No new (not already stored) key found at that file and line.');
   const ap = await approveWrite('import_keys', { keyName: name || f.provider || 'key', provider: f.provider || '', summary: `Import a key found in ${file.split('/').pop()} (line ${line})` });
