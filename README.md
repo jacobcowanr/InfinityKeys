@@ -8,13 +8,15 @@
 
 <p align="center">Created and maintained by <a href="https://github.com/jacobcowanr"><b>Jacob Cowan</b></a> · MIT licensed · <b>macOS only</b></p>
 
+<p align="center"><a href="https://infinitykeys.app"><b>infinitykeys.app</b></a> · <a href="https://infinitykeys.app/vault">Web vault</a> · <a href="https://infinitykeys.app/download">Download for Mac</a></p>
+
 A local desktop vault for API keys, inspired by the "secrets for developers and agents" idea behind tools like Infisical, but built for one person and their AI agents.
 
 ## Demo video
 
-https://github.com/user-attachments/assets/daef6fa2-0da9-4aa4-9685-09111418458f
+https://github.com/user-attachments/assets/2906dd8a-f341-4116-94e8-2a9005f6865e
 
-<p align="center">A 1:48 tour of the Mac app and the web vault. <a href="docs/assets/infinitykeys-demo.mp4">Download the video</a>.</p>
+<p align="center">A 1:54 tour of the Mac app, all 13 themes and the web vault at infinitykeys.app. <a href="docs/assets/infinitykeys-demo.mp4">Download the video</a>.</p>
 
 ## At a glance
 
@@ -22,6 +24,7 @@ https://github.com/user-attachments/assets/daef6fa2-0da9-4aa4-9685-09111418458f
 - **One universal key** (`ik-…`) that fails over between providers inside the same request.
 - **A local gateway and an MCP server**, so agents use keys without you pasting them around.
 - **Unique per-agent keys** with budgets, expiry and revoke; a local audit trail; an approval prompt before an agent can read a raw secret.
+- **A web vault at [infinitykeys.app/vault](https://infinitykeys.app/vault)** for when you are away from the Mac. It is a separate vault, sealed in the browser with your passphrase (PBKDF2 and AES-256-GCM); the passphrase is never sent to the server. It can import a desktop export, and you can try it with fake keys at [infinitykeys.app/vault?demo=1](https://infinitykeys.app/vault?demo=1).
 - **Nothing leaves your Mac** except the requests you send to the providers you chose. See the [Security model](#security-model) for what this does and does not protect against.
 
 **Quick start:** clone, then `npm ci && npm start` (details under [Run](#run)). Builds are unsigned for now.
