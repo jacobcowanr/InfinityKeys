@@ -146,3 +146,19 @@ test('import_keys_from_text stores grouped cloud variables as one cloud credenti
     assert.equal(out.added[0].kind, 'cloud');
   } finally { new Vault().updateSettings({ secretAccess: 'ask' }); }
 });
+
+test('add_key with addToChain never puts a key that is not chain-ready into the fallback chain', async () => {
+  new Vault().updateSettings({ secretAccess: 'on' });   // no approver in tests: let the write through
+  try {
+    // A custom key with no base URL has no chat endpoint, so set_fallback_chain would refuse it; add_key must not slip it in.
+    const r = await client.callTool({ name: 'add_key', arguments: { secret: 'FAKEcustomNoBaseUrl00000000000001', name: 'FAKE plain custom', provider: 'custom', addToChain: true } });
+    assert.ok(!r.isError, text(r));
+    const out = JSON.parse(text(r));
+    const d = new Vault().read();
+    const k = d.keys.find(x => x.name === 'FAKE plain custom');
+    assert.ok(k, 'the key itself is still saved');
+    assert.ok(!d.chain.some(c => c.keyId === k.id), 'not in the chain');
+    assert.equal(out.inChain, false);
+    assert.match(out.chainNote, /not chain-ready/);
+  } finally { new Vault().updateSettings({ secretAccess: 'ask' }); }
+});

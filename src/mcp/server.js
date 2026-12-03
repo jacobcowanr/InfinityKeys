@@ -151,9 +151,12 @@ server.registerTool('add_key', {
     const d = await approveWrite('add_key', { keyName: name || p, provider: p, summary: `Add a ${p} key${addToChain ? ' and put it in the fallback chain' : ''}` });
     if (!d.approved) return notApproved(d);
     const k = vault.addKey({ secret: n.value, name, provider: p, tags: tags || [] });
-    if (addToChain) vault.setChain([...vault.read().chain, { keyId: k.id, model: model || '' }]);
+    // Same rule as set_fallback_chain: only a key whose provider has a chat /v1 endpoint can be in the chain.
+    const chainReady = Vault.chainable(vault.read().keys.find(x => x.id === k.id));
+    if (addToChain && chainReady) vault.setChain([...vault.read().chain, { keyId: k.id, model: model || '' }]);
     const status = await checkOne(vault, k.id);
-    return ok({ added: { id: k.id, name: k.name, provider: p, masked: k.masked }, corrections: n.fixes, warnings: n.warnings, status });
+    return ok({ added: { id: k.id, name: k.name, provider: p, masked: k.masked }, corrections: n.fixes, warnings: n.warnings, status,
+      ...(addToChain ? { inChain: chainReady, ...(chainReady ? {} : { chainNote: `Saved, but not added to the fallback chain: "${k.name}" is not chain-ready (its provider has no chat /v1 endpoint).` }) } : {}) });
   } catch (e) { return fail(e.message); }
 });
 
