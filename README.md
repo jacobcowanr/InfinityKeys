@@ -8,7 +8,7 @@
 
 <p align="center">Created and maintained by <a href="https://github.com/jacobcowanr"><b>Jacob Cowan</b></a> · MIT licensed · <b>macOS only</b></p>
 
-<p align="center"><a href="https://infinitykeys.app"><b>infinitykeys.app</b></a> · <a href="https://infinitykeys.app/vault">Web vault</a> · <a href="https://infinitykeys.app/download">Download for Mac</a></p>
+<p align="center"><a href="https://infinitykeys.app"><b>infinitykeys.app</b></a> · <a href="https://infinitykeys.app/how-it-works">How it works</a> · <a href="https://infinitykeys.app/features">Features</a> · <a href="https://infinitykeys.app/security">Security</a> · <a href="https://infinitykeys.app/vault">Web vault</a> · <a href="https://infinitykeys.app/download">Download for Mac</a></p>
 
 A local desktop vault for API keys, inspired by the "secrets for developers and agents" idea behind tools like Infisical, but built for one person and their AI agents.
 
@@ -22,7 +22,7 @@ https://github.com/user-attachments/assets/2906dd8a-f341-4116-94e8-2a9005f6865e
 
 https://github.com/user-attachments/assets/8c8f3964-a2ce-4b0d-bd94-8e690dba1e51
 
-<p align="center">A 1:12 recording, captioned step by step. OpenCode gets only the <code>ik-</code> key, and a revoked Groq key sits first in the fallback chain. The 401 never reaches OpenCode: the gateway serves the same request from the next real free-tier provider, marks the dead key Invalid, and the next request skips it. Every key is blanked. <a href="https://infinitykeys.app/#proof">Watch on infinitykeys.app</a>.</p>
+<p align="center">A 1:12 recording, captioned step by step. OpenCode gets only the <code>ik-</code> key, and a revoked Groq key sits first in the fallback chain. The 401 never reaches OpenCode: the gateway serves the same request from the next real free-tier provider, marks the dead key Invalid, and the next request skips it. Every key is blanked. <a href="https://infinitykeys.app/how-it-works#walkthrough">Watch it on infinitykeys.app</a>, with every step, message and failure rule taken apart beside it.</p>
 
 ## At a glance
 
@@ -48,6 +48,8 @@ When a key runs out of credits or gets rate-limited, the gateway moves to the ne
 Agents never need a real key, and a request for a raw secret has to get through several layers. These layers have limits, which are written down in [SECURITY.md](SECURITY.md).
 
 <p align="center"><img src="docs/diagrams/security-layers.svg" alt="Diagram: five security layers from agent keys down to the macOS Keychain" width="78%"></p>
+
+The website goes further: [How it works](https://infinitykeys.app/how-it-works) follows one recorded request through the gateway, [Features](https://infinitykeys.app/features) has a 3D diagram for each part (failover, the vault, Agent Monitor, MCP approvals, Tailscale access and the free-provider list), and [Security](https://infinitykeys.app/security) lists what is protected and what is not.
 
 ## Screenshots
 
@@ -94,7 +96,7 @@ Real screenshots of the app, taken on a throwaway demo vault with fake keys (`sc
   - An optional model per choice, with sensible defaults. The choice is saved; `infinitykeys monitor` uses it too.
 - **Appearance.** **Settings → Appearance** has clickable live previews of each theme: **System default** (follows macOS light/dark, live), Dark, Light, **Dark & Red**, **Modern Galaxy** (cream pages with a purple-galaxy sidebar), **Pro Terminal** (macOS Terminal's Pro profile: black, #F2F2F2 text, Terminal's ANSI green/cyan/red/yellow, a glossy black sidebar, and the ∞ logo after each page title in the theme's colors), **Colorblind** (Okabe-Ito colors; every status also gets a shape ✓ ✕ ◷ $ ○ and bad states a pattern), **Cotton Candy** (pink and lilac, royal-blue buttons and charts, yellow highlights), **Lagoon** (deep teal with turquoise), **Matcha** (sage and ivory with a forest-green sidebar), **Blue Hour** (white pages, midnight-navy sidebar and chart panel, warm-yellow controls), **Daybreak** (cream with brick red and mint charts) and **Graphite** (charcoal with a carbon-fiber weave and violet controls; solid charcoal with background effects off). On top of any theme: text size, corner roundness and a switch for background effects. Every theme uses the same fonts (monospace only for keys and code). Text in every theme meets WCAG AA (4.5:1), checked by the tests. The theme applies before the first paint and also on the phone dashboard. Screenshots: `docs/themes/`.
 - **Delete and Remove all.** Every key list has a **Delete** button (it also takes the key out of the fallback chain). **Settings → Danger zone → Remove all data…** clears every key, cloud credential and the chain from the current profile. It needs Touch ID or your app passcode and you must type `REMOVE ALL`. A 0600 copy of the encrypted vault is saved first, and nothing is removed if that copy fails. Settings, unique keys and history stay unless you tick them.
-- **Paste keys.** **Vault → Paste keys** takes a pasted `.env`, JSON, notes or a list. The box shows the formats it understands as ghost text. You review and name what it finds (keys, OAuth tokens and cloud credentials) before anything is saved. Fields that only describe a key (`GITHUB_TOKEN_LABEL`, `*_NAME`, `*_DESCRIPTION`, `*_SCOPES`, `*_EXPIRY`…) are never imported as keys, while names that merely contain host, model, port or base (`HOSTINGER_API_TOKEN`, `MODELGO_API_KEY`) are. Discord bot tokens go to Tokens by their value shape, whatever they are called.
+- **Paste keys.** **Vault → Paste keys** takes a pasted `.env`, JSON, notes or a list. The box shows the formats it understands as ghost text. You review and name what it finds (keys, OAuth tokens and cloud credentials) before anything is saved. Fields that only describe a key (`GITHUB_TOKEN_LABEL`, `*_NAME`, `*_DESCRIPTION`, `*_SCOPES`, `*_EXPIRY`…, and camelCase ones in notes such as `apiKeyLabel` or `tokenScopes`) are never imported as keys, while names that merely contain host, model, port or base (`HOSTINGER_API_TOKEN`, `MODELGO_API_KEY`) are. Discord bot tokens go to Tokens by their value shape, whatever they are called.
 - **Fallback chain from saved keys only.** **Universal Key → Fallback chain → Add from saved keys** lists only providers you already have keys for, grouped by provider with each key's name, masked value and health. Tick one key, several, or **Select all** for a provider. Reorder by dragging or with ↑ ↓, pick a model per entry, or remove. There is no manual key or base-URL entry; new keys come in through **Add key** / **Paste keys**. Chain entries whose key was deleted are dropped at startup and flagged once. Smart-routing overrides are picked the same way. Over MCP, `set_fallback_chain` only accepts saved key ids (or exact names) and `set_model_routes` only providers with a saved key.
 - **Automatic switching when a key runs out.** Out of credits, tokens or quota (402; 429 `insufficient_quota`; 403 billing errors; bodies like "credit balance is too low" or "Insufficient Balance", even on a 400) moves the same request to the next key in the chain, across providers. The empty key is marked **no credits** and parked for 10 minutes (or the provider's `retry-after`), so later requests go straight to the next key until it comes back.
 - **Universal-key fallback.** 401/402/403/429/5xx/network errors (and streams that fail or open with an error event before the first byte) fall through to the next key in the same request. Rate-limited keys cool down using `retry-after` / `x-ratelimit-reset*` and are retried after. Bad requests (400/404/405/422) don't bench the key, but the gateway still tries the next key; if every key fails, the client gets the last provider's error.
@@ -256,6 +258,10 @@ Tools (28, plus one opt-in):
 - **Audit:** `search_audit`.
 
 `get_secret` defaults to **ask**: each request needs your click in the InfinityKeys app, and no answer within 60 seconds is a deny. Set it to off or on in **Agents & MCP**. In ask and off modes, `add_key`, non-dry-run imports, `import_leaked_key`, `set_fallback_chain`, `set_model_routes` and `create_scoped_key` also need your click. `get_universal_endpoint` returns the URLs only, never the universal key: put the key in the agent's own config, or give it a unique key. Agents can't change the mode or the usage caps over MCP.
+
+- `add_key` with `addToChain` saves any key but only adds it to the fallback chain if it can serve chat requests (the same rule as `set_fallback_chain`); the reply says when it was left out and why.
+- `import_keys_from_text` and `import_keys_from_file` group cloud variables (Cloudflare R2, AWS S3 and similar) into one cloud credential, as an import in the app does.
+- `import_leaked_key` takes a single file and refuses a folder.
 
 **The honest boundary:** these controls hold for an agent that only uses the MCP tools and the gateway. An agent that can run shell commands as you can read the Keychain item and decrypt the vault directly (see [Security model](#security-model)).
 
