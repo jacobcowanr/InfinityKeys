@@ -8,7 +8,7 @@ export const THEMES = [
   { id: 'modern-galaxy', name: 'Modern Galaxy', note: 'Parchment pages, purple-galaxy nav' },
   { id: 'pro-terminal', name: 'Pro Terminal', note: 'macOS Terminal “Pro” profile' },
   { id: 'colorblind', name: 'Colorblind', note: 'Okabe-Ito colors, shapes and patterns' },
-  { id: 'cotton-candy', name: 'Cotton Candy', note: 'Pink and lilac with sky blue' },
+  { id: 'cotton-candy', name: 'Cotton Candy', note: 'Pink and lilac with royal blue and yellow' },
   { id: 'lagoon', name: 'Lagoon', note: 'Deep teal with turquoise' },
   { id: 'matcha', name: 'Matcha', note: 'Forest green, sage and ivory' },
   { id: 'blue-hour', name: 'Blue Hour', note: 'Midnight navy, white and warm yellow' },

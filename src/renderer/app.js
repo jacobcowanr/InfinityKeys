@@ -1975,7 +1975,7 @@ const THEME_INFO = [
   ['system', 'System default', 'Follows macOS light or dark'], ['dark', 'Dark', 'Deep-space violet'], ['light', 'Light', 'Soft white and violet'],
   ['dark-red', 'Dark & Red', 'Black with crimson, red sidebar'], ['modern-galaxy', 'Modern Galaxy', 'Parchment pages, purple-galaxy nav'],
   ['pro-terminal', 'Pro Terminal', 'macOS Terminal “Pro”: translucent gray, mono'], ['colorblind', 'Colorblind', 'Okabe-Ito colors + shapes'],
-  ['cotton-candy', 'Cotton Candy', 'Pink and lilac with sky blue'],
+  ['cotton-candy', 'Cotton Candy', 'Pink and lilac with royal blue and yellow'],
   ['lagoon', 'Lagoon', 'Deep teal with turquoise'],
   ['matcha', 'Matcha', 'Forest green, sage and ivory'],
   ['blue-hour', 'Blue Hour', 'Midnight navy, white and warm yellow'],

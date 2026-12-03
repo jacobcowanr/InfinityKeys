@@ -106,9 +106,9 @@
   --void: #fff8fc; --bg-base: linear-gradient(135deg, #fff1f8, #f6efff);
   --panel: #f3ebff; --panel-solid: #f3ebff; --panel-2: #f3ebff;
   --text: #30213e; --muted: #5a4868; --dim: #614f70; --hi: #1f1429;
-  --accent-text: #78315f; --accent-text-2: #78315f; --code-text: #78315f; --bad-text: #7f1d1d; --on-accent: #ffffff;
-  --a1: 120, 49, 95; --a2: 146, 43, 112; --a3: 29, 112, 171; --a4: 29, 112, 171;
-  --btn1: 146, 43, 112; --btn2: 146, 43, 112; --btn3: 146, 43, 112;
+  --accent-text: #2a45b8; --accent-text-2: #78315f; --code-text: #78315f; --bad-text: #7f1d1d; --on-accent: #ffffff;
+  --a1: 42, 69, 200; --a2: 146, 43, 112; --a3: 42, 69, 200; --a4: 29, 112, 171;
+  --btn1: 40, 68, 204; --btn2: 40, 68, 204; --btn3: 40, 68, 204;
   --s0: 243, 235, 255; --s1: 243, 235, 255; --s2: 255, 248, 252; --veil-rgb: 255, 248, 252; --hl-rgb: 255, 255, 255; --shadow-rgb: 70, 30, 80;
   --ok-rgb: 4, 120, 87; --bad-rgb: 153, 27, 27; --bad-fill-rgb: 153, 27, 27; --warn-rgb: 125, 73, 5; --nc-rgb: 125, 73, 5; --info-rgb: 67, 82, 160;
   --idle-rgb: 94, 80, 110; --total-rgb: 48, 33, 62; --bad-deep-rgb: 254, 202, 202;
