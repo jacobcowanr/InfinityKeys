@@ -18,6 +18,12 @@ https://github.com/user-attachments/assets/2906dd8a-f341-4116-94e8-2a9005f6865e
 
 <p align="center">A 1:54 tour of the Mac app, all 13 themes and the web vault at infinitykeys.app. <a href="docs/assets/infinitykeys-demo.mp4">Download the video</a>.</p>
 
+## Proof: one key, a real agent, a dead key
+
+https://github.com/user-attachments/assets/8c8f3964-a2ce-4b0d-bd94-8e690dba1e51
+
+<p align="center">A 1:12 recording, captioned step by step. OpenCode gets only the <code>ik-</code> key, and a revoked Groq key sits first in the fallback chain. The 401 never reaches OpenCode: the gateway serves the same request from the next real free-tier provider, marks the dead key Invalid, and the next request skips it. Every key is blanked. <a href="https://infinitykeys.app/#proof">Watch on infinitykeys.app</a>.</p>
+
 ## At a glance
 
 - **Encrypted local vault** for your API keys, with live health checks for every key.
