@@ -4,9 +4,9 @@
   <img src="docs/assets/banner-3d.jpg" alt="InfinityKeys — One vault. One key. Every AI provider." width="100%">
 </p>
 
-<p align="center"><b>One vault. One key. Every AI provider.</b><br>A local, encrypted API-key vault for macOS, with a built-in gateway and MCP server for your AI agents.</p>
+<p align="center"><b>One vault. One key. Every AI provider.</b><br>A local, encrypted API-key vault for macOS, Windows and Linux, with a built-in gateway and MCP server for your AI agents.</p>
 
-<p align="center">Created and maintained by <a href="https://github.com/jacobcowanr"><b>Jacob Cowan</b></a> · MIT licensed · <b>macOS only</b></p>
+<p align="center">Created and maintained by <a href="https://github.com/jacobcowanr"><b>Jacob Cowan</b></a> · MIT licensed · <b>macOS, Windows and Linux</b></p>
 
 <p align="center"><a href="https://infinitykeys.app"><b>infinitykeys.app</b></a> · <a href="https://infinitykeys.app/how-it-works">How it works</a> · <a href="https://infinitykeys.app/features">Features</a> · <a href="https://infinitykeys.app/security">Security</a> · <a href="https://infinitykeys.app/vault">Web vault</a> · <a href="https://infinitykeys.app/download">Download for Mac</a></p>
 
