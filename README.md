@@ -89,6 +89,22 @@ Screenshots of the demo vault (fake keys only, every key masked):
 | <img src="docs/screenshots/web/web-universal-key.png" alt="Web vault universal key"><br>**Universal Key**: the key, base URLs and fallback chain | <img src="docs/screenshots/web/web-embed-agent.png" alt="Web vault embed an agent"><br>**Embed an Agent**: snippets and the `get_secret` setting |
 | <img src="docs/screenshots/web/web-usage.png" alt="Web vault usage"><br>**Usage**: tokens, estimated cost and caps | <img src="docs/screenshots/web/web-agent-monitor.png" alt="Web vault agent monitor"><br>**Agent Monitor**: secret-free snapshot and reports |
 
+## Website
+
+**[infinitykeys.app](https://infinitykeys.app)** explains the app page by page. Screenshots of the live site:
+
+| | |
+|---|---|
+| <a href="https://infinitykeys.app"><img src="docs/screenshots/site/site-home.png" alt="infinitykeys.app home page"></a><br>**[Home](https://infinitykeys.app)**: what InfinityKeys is, in one screen | <a href="https://infinitykeys.app/how-it-works"><img src="docs/screenshots/site/site-how-it-works.png" alt="How it works page with the recorded test and step card"></a><br>**[How it works](https://infinitykeys.app/how-it-works)**: the recorded test, with a card for each step as the video plays |
+| <a href="https://infinitykeys.app/features"><img src="docs/screenshots/site/site-features.png" alt="Features page failover diagram"></a><br>**[Features](https://infinitykeys.app/features)**: a 3D diagram for each part, starting with failover | <a href="https://infinitykeys.app/tailscale-setup"><img src="docs/screenshots/site/site-tailscale-setup.png" alt="Tailscale setup page, steps 1 to 3"></a><br>**[Tailscale setup](https://infinitykeys.app/tailscale-setup)**: step by step, from install to the phone dashboard |
+| <a href="https://infinitykeys.app/security"><img src="docs/screenshots/site/site-security.png" alt="Security page"></a><br>**[Security](https://infinitykeys.app/security)**: what is protected, and what is not | |
+
+On a phone:
+
+| | | |
+|---|---|---|
+| <img src="docs/screenshots/site/phone-home.png" alt="Home page on a phone" width="240"><br>**Home** | <img src="docs/screenshots/site/phone-features-diagram.png" alt="Tailscale diagram on a phone" width="240"><br>**Diagrams** fit the screen | <img src="docs/screenshots/site/phone-menu.png" alt="Site menu open on a phone" width="240"><br>**Menu** |
+
 ## Features
 
 - **Encrypted vault.** Keys are stored with AES-256-GCM in `~/.infinitykeys/vault.enc`. The data key lives in the macOS Keychain (item "InfinityKeys Vault"), so a copied `vault.enc` is useless on its own. The Keychain item is **not** bound to the app: anything running as you can read it (see [Security model](#security-model)).
