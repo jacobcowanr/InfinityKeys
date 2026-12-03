@@ -120,3 +120,29 @@ test('universal endpoint, free providers, chain and health', async () => {
   assert.equal(h.counts.total, 1);
   assert.ok(h.issues.some(i => /fewer than 2/.test(i)));
 });
+
+test('import_keys_from_text stores grouped cloud variables as one cloud credential, not as a bogus API key', async () => {
+  const env = [
+    'CLOUDFLARE_ACCOUNT_ID=0123456789abcdef0123456789abcdef',
+    'CLOUDFLARE_R2_ACCESS_KEY_ID=FAKER2ACCESSKEYIDMCP0000000000003',
+    'CLOUDFLARE_R2_SECRET_ACCESS_KEY=fakeR2SecretAccessKeyMcp000000000000000000000000000000000000003',
+    'CLOUDFLARE_R2_BUCKET=fake-mcp-bucket'
+  ].join('\n');
+  const keysBefore = new Vault().read().keys.length;
+  new Vault().updateSettings({ secretAccess: 'on' });   // no approver in tests: let the write through
+  try {
+    const r = await client.callTool({ name: 'import_keys_from_text', arguments: { text: env, filename: '.env', dryRun: false } });
+    assert.ok(!r.isError, text(r));
+    assert.ok(!text(r).includes('fakeR2SecretAccessKeyMcp'), 'the secret access key is never echoed');
+    const d = new Vault().read();
+    assert.equal(d.keys.length, keysBefore, 'no API key was added');
+    assert.ok(!d.keys.some(k => String(k.secret).startsWith('cloud:')), 'no "cloud:…" pseudo-key');
+    const cred = d.credentials.find(c => c.provider === 'cloudflare-r2');
+    assert.ok(cred, 'an R2 credential was stored');
+    assert.equal(cred.fields.secretAccessKey, 'fakeR2SecretAccessKeyMcp000000000000000000000000000000000000003');
+    assert.equal(cred.fields.bucket, 'fake-mcp-bucket');
+    const out = JSON.parse(text(r));
+    assert.equal(out.added.length, 1);
+    assert.equal(out.added[0].kind, 'cloud');
+  } finally { new Vault().updateSettings({ secretAccess: 'ask' }); }
+});

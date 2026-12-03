@@ -191,6 +191,14 @@ async function importCandidates(all, dryRun, addToChain) {
   for (const c of cands) {
     if (c.kind === 'oauth') { skipped.push({ name: c.name, reason: 'OAuth token: add it in the InfinityKeys app (Vault → OAuth tokens). Agents cannot import these.' }); continue; }
     if (!c.selected) { skipped.push({ name: c.name, reason: c.placeholder ? 'placeholder' : `duplicate of ${c.duplicateOf}` }); continue; }
+    // Grouped cloud / storage variables are one credential (as in the app), never an API key made of the joined values.
+    if (c.kind === 'cloud') {
+      try {
+        const cred = vault.addCredential({ provider: c.provider, name: c.name, fields: c.cloud, notes: `Imported by an MCP agent from ${c.source.file}` });
+        added.push({ kind: 'cloud', id: cred.id, name: cred.name, provider: cred.provider });
+      } catch (e) { skipped.push({ name: c.name, reason: e.message }); }
+      continue;
+    }
     try {
       const k = vault.addKey({ name: c.name, provider: c.provider, secret: c.value, tags: ['imported'] });
       if (addToChain && c.chainable) vault.setChain([...vault.read().chain, { keyId: k.id, model: '' }]);
