@@ -7,10 +7,16 @@ export const THEMES = [
   { id: 'dark-red', name: 'Dark & Red', note: 'Black with crimson, red sidebar' },
   { id: 'modern-galaxy', name: 'Modern Galaxy', note: 'Parchment pages, purple-galaxy nav' },
   { id: 'pro-terminal', name: 'Pro Terminal', note: 'macOS Terminal “Pro” profile' },
-  { id: 'colorblind', name: 'Colorblind', note: 'Okabe-Ito colors, shapes and patterns' }
+  { id: 'colorblind', name: 'Colorblind', note: 'Okabe-Ito colors, shapes and patterns' },
+  { id: 'cotton-candy', name: 'Cotton Candy', note: 'Pink and lilac with sky blue' },
+  { id: 'lagoon', name: 'Lagoon', note: 'Deep teal with turquoise' },
+  { id: 'matcha', name: 'Matcha', note: 'Forest green, sage and ivory' },
+  { id: 'blue-hour', name: 'Blue Hour', note: 'Midnight navy, white and warm yellow' },
+  { id: 'daybreak', name: 'Daybreak', note: 'Cream with brick red and mint' },
+  { id: 'graphite', name: 'Graphite', note: 'Woven carbon fiber and violet' }
 ];
 export const THEME_IDS = THEMES.map(t => t.id);
-export const LIGHT_THEMES = ['light', 'modern-galaxy'];
+export const LIGHT_THEMES = ['light', 'modern-galaxy', 'cotton-candy', 'matcha', 'blue-hour', 'daybreak'];
 export const FONT_SIZES = { s: 0.9, m: 1, l: 1.12 };
 export const RADII = ['sharp', 'normal', 'round'];
 /** Old theme ids that were renamed; saved choices are mapped on read. */
@@ -35,4 +41,4 @@ export function normalizeAppearance(patch = {}, base = DEFAULT_APPEARANCE) {
 export const effectiveTheme = (a, systemDark) => ((a?.theme || 'system') === 'system' ? (systemDark ? 'dark' : 'light') : a.theme);
 
 /** Window background before the page paints (avoids a flash). */
-export const WINDOW_BG = { dark: '#04050b', light: '#f4f5fb', 'dark-red': '#000000', 'modern-galaxy': '#fffdf6', 'pro-terminal': '#1e1e1e', colorblind: '#05060a' };
+export const WINDOW_BG = { dark: '#04050b', light: '#f4f5fb', 'dark-red': '#000000', 'modern-galaxy': '#fffdf6', 'pro-terminal': '#1e1e1e', colorblind: '#05060a' , 'cotton-candy': '#fff8fc', 'lagoon': '#081c23', 'matcha': '#cbd7c1', 'blue-hour': '#f8f9fc', 'daybreak': '#fff6eb', 'graphite': '#111315' };

@@ -110,7 +110,7 @@ test('logo watermark sits behind every page, tilted in 3D, and takes its colors 
   assert.match(css, /\.wm-logo \{[^}]*rotateX\(/);
   assert.match(css, /\.wm-logo \{[^}]*drop-shadow\(0 1px 0/, 'stacked offset shadows extrude the strokes');
   assert.match(css, /html\[data-effects="off"\] \.wm-logo \{ filter: none;/);
-  for (const t of ['dark', 'light', 'dark-red', 'modern-galaxy', 'pro-terminal', 'colorblind']) {
+  for (const t of ['dark', 'light', 'dark-red', 'modern-galaxy', 'pro-terminal', 'colorblind', 'cotton-candy', 'lagoon', 'matcha', 'blue-hour', 'daybreak', 'graphite']) {
     const block = themes.split(`[data-theme="${t}"]`)[1] || '';
     for (const v of ['--a1', '--a3', '--a4']) assert.match(block.split('}')[0], new RegExp(`${v}:`), `${t} ${v}`);
   }
@@ -120,7 +120,7 @@ test('logo watermark sits behind every page, tilted in 3D, and takes its colors 
 test('theme previews are full-window screenshots bundled with the app', () => {
   const app = read('src/renderer/app.js');
   assert.match(app, /assets\/themes\/\$\{id\}\.jpg/);
-  for (const id of ['system-light', 'system-dark', 'dark', 'light', 'dark-red', 'modern-galaxy', 'pro-terminal', 'colorblind']) {
+  for (const id of ['system-light', 'system-dark', 'dark', 'light', 'dark-red', 'modern-galaxy', 'pro-terminal', 'colorblind', 'cotton-candy', 'lagoon', 'matcha', 'blue-hour', 'daybreak', 'graphite']) {
     assert.ok(fs.existsSync(path.join(root, 'src/renderer/assets/themes', `${id}.jpg`)), `missing preview ${id}.jpg`);
   }
 });

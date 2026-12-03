@@ -3,8 +3,8 @@
 // are cached in localStorage only so the very first frame already has the right colors.
 (function () {
   'use strict';
-  var THEMES = ['system', 'dark', 'light', 'dark-red', 'modern-galaxy', 'pro-terminal', 'colorblind'];
-  var LIGHT = { light: 1, 'modern-galaxy': 1 };
+  var THEMES = ['system', 'dark', 'light', 'dark-red', 'modern-galaxy', 'pro-terminal', 'colorblind', 'cotton-candy', 'lagoon', 'matcha', 'blue-hour', 'daybreak', 'graphite'];
+  var LIGHT = { light: 1, 'modern-galaxy': 1, 'cotton-candy': 1, matcha: 1, 'blue-hour': 1, daybreak: 1 };
   var RF = { sharp: 0.3, round: 1.6 };
   var mq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : { matches: true, addEventListener: function () {} };
   var current = { theme: 'system', fontSize: 'm', effects: true, radius: 'normal' };

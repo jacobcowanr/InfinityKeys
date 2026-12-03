@@ -708,3 +708,77 @@ button.stat-filter:focus-visible { outline: 2px solid var(--violet); outline-off
 
 /* Show/Hide on password fields: fixed width so the Save button does not move when the label changes. */
 .btn.pw-show { min-width: 4.6em; justify-content: center; text-align: center; }
+
+/* ---- Cotton Candy, Lagoon, Matcha, Blue Hour, Daybreak, Graphite ---- */
+[data-theme="cotton-candy"] .btn.tone, [data-theme="matcha"] .btn.tone, [data-theme="blue-hour"] .btn.tone,
+[data-theme="daybreak"] .btn.tone { background: rgba(var(--t), .10); }
+[data-theme="cotton-candy"], [data-theme="matcha"], [data-theme="blue-hour"], [data-theme="daybreak"] { --wm-a: .06; }
+:is([data-theme="cotton-candy"], [data-theme="matcha"], [data-theme="blue-hour"], [data-theme="daybreak"]) :is(.card, .panel, .tablewrap) {
+  box-shadow: inset 0 1px 0 rgba(var(--hl-rgb), .04), 0 1px 2px rgba(var(--shadow-rgb), .06);
+}
+
+/* Cotton Candy: pink-to-lilac sidebar, a restrained pink wash behind the workspace, plum labels */
+[data-theme="cotton-candy"] .space {
+  background: radial-gradient(ellipse 70% 45% at 85% 0%, rgba(255, 214, 236, .55), transparent 60%), var(--bg-base);
+}
+[data-theme="cotton-candy"] :is(.sidebar, .tp-side),
+html[data-effects="off"][data-theme="cotton-candy"] .sidebar { background: linear-gradient(155deg, #ffe2f1, #e9d7ff); }
+[data-theme="cotton-candy"] .sidebar nav button { color: #6b2a55; }
+[data-theme="cotton-candy"] .sidebar nav button:hover { color: #4a1b3b; background: rgba(146, 43, 112, .10); }
+[data-theme="cotton-candy"] .sidebar nav button.active { color: #4a1b3b; }
+[data-theme="cotton-candy"] .sidebar :is(.brand-sub, .ico) { color: #78315f; }
+
+/* Lagoon: turquoise focus highlights */
+[data-theme="lagoon"] :is(button, a, input, select, textarea, [tabindex]):focus-visible { outline-color: #5eead4; }
+
+/* Matcha and Blue Hour: a dark sidebar on a light theme */
+[data-theme="matcha"] { --theme-sidebar: #183b29; --nav-active: #557a39; --nav-active-text: #ffffff; --nav-text: #e3ecdc; --nav-dim: #b9cdb0; }
+[data-theme="blue-hour"] { --theme-sidebar: #10162c; --nav-active: #f7ce60; --nav-active-text: #10162c; --nav-text: #e6e9f5; --nav-dim: #aab2cf; }
+:is([data-theme="matcha"], [data-theme="blue-hour"]) :is(.sidebar, .tp-side),
+html[data-effects="off"]:is([data-theme="matcha"], [data-theme="blue-hour"]) .sidebar {
+  background: var(--theme-sidebar); color: var(--nav-text); border-right-color: rgba(255, 255, 255, .08);
+}
+:is([data-theme="matcha"], [data-theme="blue-hour"]) .sidebar nav button { color: var(--nav-text); }
+:is([data-theme="matcha"], [data-theme="blue-hour"]) .sidebar nav button:hover { color: #fff; background: rgba(255, 255, 255, .08); }
+:is([data-theme="matcha"], [data-theme="blue-hour"]) .sidebar nav button.active { background: var(--nav-active); color: var(--nav-active-text); box-shadow: none; }
+:is([data-theme="matcha"], [data-theme="blue-hour"]) .sidebar nav button.active .ico { color: var(--nav-active-text); text-shadow: none; }
+:is([data-theme="matcha"], [data-theme="blue-hour"]) .sidebar nav button:focus-visible { outline-color: var(--nav-active); }
+:is([data-theme="matcha"], [data-theme="blue-hour"]) .sidebar :is(.brand-sub, .ico) { color: var(--nav-dim); text-shadow: none; }
+:is([data-theme="matcha"], [data-theme="blue-hour"]) .sidebar :is(.profile-sel, .nav-profile-pill) { color: var(--nav-text); border-color: rgba(255, 255, 255, .22); }
+:is([data-theme="matcha"], [data-theme="blue-hour"]) .sidebar .nav-pal-btn { color: var(--nav-dim); border-color: rgba(255, 255, 255, .2); }
+:is([data-theme="matcha"], [data-theme="blue-hour"]) .sidebar .nav-bottom { border-top-color: rgba(255, 255, 255, .12); }
+
+/* Blue Hour: the key-health chart sits on a dark navy panel with light labels and sky-blue data */
+[data-theme="blue-hour"] .vh {
+  --ok-rgb: 52, 211, 153; --warn-rgb: 247, 206, 96; --nc-rgb: 247, 206, 96; --bad-fill-rgb: 255, 120, 120; --info-rgb: 121, 213, 255; --idle-rgb: 170, 178, 207;
+  background: #10162c; border-color: rgba(121, 213, 255, .28); color: #e6e9f5; box-shadow: none;
+}
+[data-theme="blue-hour"] .vh .vh-title { color: #ffffff; }
+[data-theme="blue-hour"] .vh :is(.muted, .vh-legend) { color: #c3c9de; }
+[data-theme="blue-hour"] .vh .vh-legend b { color: #ffffff; }
+[data-theme="blue-hour"] .meter { background: #10162c; }
+[data-theme="blue-hour"] .meter > span { background: #79d5ff; box-shadow: none; }
+
+/* Daybreak: mint chart fills */
+[data-theme="daybreak"] .meter { background: #bbf7d0; }
+[data-theme="daybreak"] .meter > span { background: #047857; box-shadow: none; }
+[data-theme="daybreak"] .vh-bar { background: #bbf7d0; }
+
+/* Graphite: diagonal carbon-fiber weave on the sidebar and page header, matte charcoal behind tables and charts */
+[data-theme="graphite"] {
+  --weave:
+    repeating-linear-gradient(135deg, rgba(0, 0, 0, .45) 0 2px, transparent 2px 5px),
+    conic-gradient(from 90deg, #27282c 25%, #141518 0 50%, #28292d 0 75%, #17181b 0);
+}
+[data-theme="graphite"] :is(.sidebar, .tp-side) { background-color: #17181b; background-image: var(--weave); background-size: auto, 8px 8px; }
+[data-theme="graphite"] main > .head {
+  margin: -44px -44px 30px; padding: 44px 44px 22px; background-color: #17181b; background-image: var(--weave); background-size: auto, 8px 8px;
+  border-bottom: 1px solid rgba(255, 255, 255, .06);
+}
+[data-theme="graphite"] :is(.tablewrap, .vh, .meter) { background: #1b1d20; }
+[data-theme="graphite"] .vh { box-shadow: none; }
+[data-theme="graphite"] :is(button, a, input, select, textarea, [tabindex]):focus-visible { outline-color: #a78bfa; }
+html[data-effects="off"][data-theme="graphite"] :is(.sidebar, main > .head) { background-image: none; background-color: #17181b; }
+[data-theme="matcha"] .sidebar .brand-name { background: linear-gradient(120deg, #f4f8ef, #b9d79a); -webkit-background-clip: text; background-clip: text; }
+[data-theme="blue-hour"] .sidebar .brand-name { background: linear-gradient(120deg, #ffffff, #f7ce60); -webkit-background-clip: text; background-clip: text; }
+:is([data-theme="matcha"], [data-theme="blue-hour"]) .sidebar .logo { filter: brightness(2.1) drop-shadow(0 0 6px rgba(255, 255, 255, .25)); }

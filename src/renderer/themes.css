@@ -99,3 +99,93 @@
   --idle-rgb: 187, 187, 187; --total-rgb: 255, 255, 255; --bad-deep-rgb: 90, 40, 0;
   --stars: 0; --line-a: .4; --line-strong-a: .8; --glow-a: 0; --rf: 1;
 }
+
+/* Cotton Candy: pink-to-lilac with plum labels and sky-blue charts */
+[data-theme="cotton-candy"] {
+  color-scheme: light;
+  --void: #fff8fc; --bg-base: linear-gradient(135deg, #fff1f8, #f6efff);
+  --panel: #f3ebff; --panel-solid: #f3ebff; --panel-2: #f3ebff;
+  --text: #30213e; --muted: #5a4868; --dim: #614f70; --hi: #1f1429;
+  --accent-text: #78315f; --accent-text-2: #78315f; --code-text: #78315f; --bad-text: #7f1d1d; --on-accent: #ffffff;
+  --a1: 120, 49, 95; --a2: 146, 43, 112; --a3: 29, 112, 171; --a4: 29, 112, 171;
+  --btn1: 146, 43, 112; --btn2: 146, 43, 112; --btn3: 146, 43, 112;
+  --s0: 243, 235, 255; --s1: 243, 235, 255; --s2: 255, 248, 252; --veil-rgb: 255, 248, 252; --hl-rgb: 255, 255, 255; --shadow-rgb: 70, 30, 80;
+  --ok-rgb: 4, 120, 87; --bad-rgb: 153, 27, 27; --bad-fill-rgb: 153, 27, 27; --warn-rgb: 125, 73, 5; --nc-rgb: 125, 73, 5; --info-rgb: 67, 82, 160;
+  --idle-rgb: 94, 80, 110; --total-rgb: 48, 33, 62; --bad-deep-rgb: 254, 202, 202;
+  --stars: 0; --line-a: .22; --line-strong-a: .45; --glow-a: 0; --rf: 1;
+}
+
+/* Lagoon: deep teal, turquoise accents, blue usage series */
+[data-theme="lagoon"] {
+  color-scheme: dark;
+  --void: #081c23; --bg-base: #081c23;
+  --panel: #102c35; --panel-solid: #102c35; --panel-2: #102c35;
+  --text: #e9f8fa; --muted: #a3c7cc; --dim: #8fb7bd; --hi: #f6fdfe;
+  --accent-text: #5eead4; --accent-text-2: #5eead4; --code-text: #5eead4; --bad-text: #fecaca; --on-accent: #ffffff;
+  --a1: 94, 234, 212; --a2: 17, 95, 93; --a3: 96, 165, 250; --a4: 96, 165, 250;
+  --btn1: 17, 95, 93; --btn2: 17, 95, 93; --btn3: 17, 95, 93;
+  --s0: 16, 44, 53; --s1: 16, 44, 53; --s2: 8, 28, 35; --veil-rgb: 8, 28, 35; --hl-rgb: 255, 255, 255; --shadow-rgb: 0, 0, 0;
+  --ok-rgb: 52, 211, 153; --bad-rgb: 255, 120, 120; --bad-fill-rgb: 200, 30, 30; --warn-rgb: 251, 191, 36; --nc-rgb: 251, 191, 36; --info-rgb: 147, 197, 253;
+  --idle-rgb: 150, 184, 190; --total-rgb: 233, 248, 250; --bad-deep-rgb: 127, 29, 29;
+  --stars: 0; --line-a: .16; --line-strong-a: .32; --glow-a: 0; --rf: 1;
+}
+
+/* Matcha: sage canvas, ivory cards, forest-green sidebar */
+[data-theme="matcha"] {
+  color-scheme: light;
+  --void: #cbd7c1; --bg-base: #cbd7c1;
+  --panel: #fcfdf7; --panel-solid: #fcfdf7; --panel-2: #fcfdf7;
+  --text: #18291d; --muted: #3b4d40; --dim: #3f5144; --hi: #0e1a12;
+  --accent-text: #204b32; --accent-text-2: #204b32; --code-text: #204b32; --bad-text: #7f1d1d; --on-accent: #ffffff;
+  --a1: 32, 75, 50; --a2: 36, 77, 48; --a3: 33, 76, 44; --a4: 33, 76, 44;
+  --btn1: 36, 77, 48; --btn2: 36, 77, 48; --btn3: 36, 77, 48;
+  --s0: 252, 253, 247; --s1: 252, 253, 247; --s2: 203, 215, 193; --veil-rgb: 203, 215, 193; --hl-rgb: 255, 255, 255; --shadow-rgb: 24, 41, 29;
+  --ok-rgb: 2, 89, 65; --bad-rgb: 153, 27, 27; --bad-fill-rgb: 153, 27, 27; --warn-rgb: 117, 70, 5; --nc-rgb: 117, 70, 5; --info-rgb: 48, 60, 117;
+  --idle-rgb: 59, 74, 62; --total-rgb: 24, 41, 29; --bad-deep-rgb: 254, 202, 202;
+  --stars: 0; --line-a: .22; --line-strong-a: .45; --glow-a: 0; --rf: 1;
+}
+
+/* Blue Hour: white workspace, midnight-navy navigation and chart panel, warm-yellow controls */
+[data-theme="blue-hour"] {
+  color-scheme: light;
+  --void: #f8f9fc; --bg-base: #f8f9fc;
+  --panel: #ffffff; --panel-solid: #ffffff; --panel-2: #ffffff;
+  --text: #10162c; --muted: #474e66; --dim: #545b74; --hi: #0a0f20;
+  --accent-text: #62450d; --accent-text-2: #62450d; --code-text: #62450d; --bad-text: #7f1d1d; --on-accent: #10162c;
+  --a1: 98, 69, 13; --a2: 247, 206, 96; --a3: 29, 112, 171; --a4: 29, 112, 171;
+  --btn1: 247, 206, 96; --btn2: 247, 206, 96; --btn3: 247, 206, 96;
+  --s0: 255, 255, 255; --s1: 255, 255, 255; --s2: 248, 249, 252; --veil-rgb: 248, 249, 252; --hl-rgb: 255, 255, 255; --shadow-rgb: 16, 22, 44;
+  --ok-rgb: 4, 120, 87; --bad-rgb: 153, 27, 27; --bad-fill-rgb: 153, 27, 27; --warn-rgb: 146, 88, 6; --nc-rgb: 146, 88, 6; --info-rgb: 67, 82, 160;
+  --idle-rgb: 84, 91, 116; --total-rgb: 16, 22, 44; --bad-deep-rgb: 254, 202, 202;
+  --stars: 0; --line-a: .22; --line-strong-a: .45; --glow-a: 0; --rf: 1;
+}
+
+/* Daybreak: cream surfaces, brick-red controls, mint charts */
+[data-theme="daybreak"] {
+  color-scheme: light;
+  --void: #fff6eb; --bg-base: #fff6eb;
+  --panel: #fffaf3; --panel-solid: #fffaf3; --panel-2: #fffaf3;
+  --text: #2b1717; --muted: #5c4444; --dim: #634a4a; --hi: #1c0e0e;
+  --accent-text: #982d35; --accent-text-2: #982d35; --code-text: #982d35; --bad-text: #7f1d1d; --on-accent: #ffffff;
+  --a1: 152, 45, 53; --a2: 152, 45, 53; --a3: 4, 120, 87; --a4: 4, 120, 87;
+  --btn1: 152, 45, 53; --btn2: 152, 45, 53; --btn3: 152, 45, 53;
+  --s0: 255, 250, 243; --s1: 255, 250, 243; --s2: 255, 246, 235; --veil-rgb: 255, 246, 235; --hl-rgb: 255, 255, 255; --shadow-rgb: 60, 30, 20;
+  --ok-rgb: 4, 120, 87; --bad-rgb: 153, 27, 27; --bad-fill-rgb: 153, 27, 27; --warn-rgb: 146, 88, 6; --nc-rgb: 146, 88, 6; --info-rgb: 67, 82, 160;
+  --idle-rgb: 99, 74, 74; --total-rgb: 43, 23, 23; --bad-deep-rgb: 254, 202, 202;
+  --stars: 0; --line-a: .22; --line-strong-a: .45; --glow-a: 0; --rf: 1;
+}
+
+/* Graphite: matte charcoal, woven carbon fiber, violet controls (no teal, cyan or cobalt) */
+[data-theme="graphite"] {
+  color-scheme: dark;
+  --void: #111315; --bg-base: #111315;
+  --panel: #1b1d20; --panel-solid: #1b1d20; --panel-2: #1b1d20;
+  --text: #f2f2f2; --muted: #b0b2b7; --dim: #9a9da3; --hi: #ffffff;
+  --accent-text: #c4a6ff; --accent-text-2: #c4a6ff; --code-text: #c4a6ff; --bad-text: #fecaca; --on-accent: #ffffff;
+  --a1: 196, 166, 255; --a2: 109, 40, 217; --a3: 167, 139, 250; --a4: 167, 139, 250;
+  --btn1: 109, 40, 217; --btn2: 109, 40, 217; --btn3: 109, 40, 217;
+  --s0: 27, 29, 32; --s1: 27, 29, 32; --s2: 17, 19, 21; --veil-rgb: 17, 19, 21; --hl-rgb: 255, 255, 255; --shadow-rgb: 0, 0, 0;
+  --ok-rgb: 52, 211, 153; --bad-rgb: 255, 120, 120; --bad-fill-rgb: 200, 30, 30; --warn-rgb: 251, 191, 36; --nc-rgb: 251, 191, 36; --info-rgb: 196, 181, 253;
+  --idle-rgb: 160, 162, 168; --total-rgb: 242, 242, 242; --bad-deep-rgb: 127, 29, 29;
+  --stars: 0; --line-a: .16; --line-strong-a: .32; --glow-a: 0; --rf: 1;
+}

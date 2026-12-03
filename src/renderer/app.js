@@ -1974,7 +1974,13 @@ function renderMonPicker() {
 const THEME_INFO = [
   ['system', 'System default', 'Follows macOS light or dark'], ['dark', 'Dark', 'Deep-space violet'], ['light', 'Light', 'Soft white and violet'],
   ['dark-red', 'Dark & Red', 'Black with crimson, red sidebar'], ['modern-galaxy', 'Modern Galaxy', 'Parchment pages, purple-galaxy nav'],
-  ['pro-terminal', 'Pro Terminal', 'macOS Terminal “Pro”: translucent gray, mono'], ['colorblind', 'Colorblind', 'Okabe-Ito colors + shapes']];
+  ['pro-terminal', 'Pro Terminal', 'macOS Terminal “Pro”: translucent gray, mono'], ['colorblind', 'Colorblind', 'Okabe-Ito colors + shapes'],
+  ['cotton-candy', 'Cotton Candy', 'Pink and lilac with sky blue'],
+  ['lagoon', 'Lagoon', 'Deep teal with turquoise'],
+  ['matcha', 'Matcha', 'Forest green, sage and ivory'],
+  ['blue-hour', 'Blue Hour', 'Midnight navy, white and warm yellow'],
+  ['daybreak', 'Daybreak', 'Cream with brick red and mint'],
+  ['graphite', 'Graphite', 'Woven carbon fiber and violet']];
 // Previews are real full-window screenshots of each theme (fake demo keys), bundled in assets/themes/.
 function themeShot(id) {
   if (id === 'system') return `<div class="tp-shot tp-shot-split"><img src="assets/themes/system-light.jpg" alt="" decoding="async"><img src="assets/themes/system-dark.jpg" alt="" decoding="async"></div>`;

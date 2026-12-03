@@ -125,7 +125,8 @@ async function smokeShots() {
     const [w, h] = String(process.env.INFINITYKEYS_SMOKE_SIZE || '1440x900').split('x').map(Number);
     win.setContentSize(w || 1440, h || 900); await wait(800);
     const runs = [['system-light', 'system', 'light'], ['system-dark', 'system', 'dark'], ['dark', 'dark'], ['light', 'light'], ['dark-red', 'dark-red'],
-      ['modern-galaxy', 'modern-galaxy'], ['pro-terminal', 'pro-terminal'], ['colorblind', 'colorblind']];
+      ['modern-galaxy', 'modern-galaxy'], ['pro-terminal', 'pro-terminal'], ['colorblind', 'colorblind'],
+      ['cotton-candy', 'cotton-candy'], ['lagoon', 'lagoon'], ['matcha', 'matcha'], ['blue-hour', 'blue-hour'], ['daybreak', 'daybreak'], ['graphite', 'graphite']];
     for (const [name, theme, os] of runs) {
       nativeTheme.themeSource = os || (LIGHT_THEMES.includes(theme) ? 'light' : 'dark');
       await js(`window.IKTheme.apply(${JSON.stringify({ theme })})`);
