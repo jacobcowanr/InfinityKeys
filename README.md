@@ -61,6 +61,34 @@ Real screenshots of the app, taken on a throwaway demo vault with fake keys (`sc
 | <img src="docs/screenshots/connect-agent.png" alt="Agents and MCP"><br>**Agents & MCP**: approval mode and ready-made snippets | <img src="docs/screenshots/free-providers.png" alt="Free providers"><br>**Free Providers**: signup links and one-click insert |
 | <img src="docs/screenshots/agent-review.png" alt="Agent Monitor"><br>**Agent Monitor**: a secret-free snapshot reviewed by the agent you pick | <img src="docs/screenshots/appearance.png" alt="Appearance"><br>**Appearance**: thirteen themes, including Colorblind, Pro Terminal and Graphite |
 
+## Web vault
+
+**[Open the web vault](https://infinitykeys.app/vault)** · **[Try the demo, no account needed](https://infinitykeys.app/vault?demo=1)**
+
+The web vault at infinitykeys.app is a second, separate vault that runs in your browser. Your passphrase encrypts it in the browser (PBKDF2-SHA-256 at 600,000 iterations, then AES-256-GCM) and is never sent to the server. **Every feature below is free right now.**
+
+| Section | What you can do |
+|---|---|
+| **Keys** | Add, reveal, copy, edit and delete keys. Import an encrypted desktop export (`.ikexport.json`). Change the passphrase. |
+| **Keys Audit** | Check every key against its provider's own auth endpoint, straight from your browser, with a check history. The plaintext key is never sent to InfinityKeys or Supabase. |
+| **Free Providers** | Browse the 81 providers with a free tier: search, filter by category, open the signup page, or insert one as a new key. |
+| **Universal Key** | Keep your universal key, plan the fallback chain and the model for each key, and set load spreading. Copy the gateway base URLs. |
+| **Embed an Agent** | Copy setup snippets for Claude Code, Claude Desktop, Cursor, Hermes and other agents, and choose what happens when an agent calls `get_secret`. |
+| **Usage** | Load `~/.infinitykeys/usage.json` from your Mac to see tokens and estimated cost by provider, key and agent. Save daily and monthly caps. |
+| **Agent Monitor** | Write the same secret-free snapshot the Mac app uses, and save your automatic-run interval. |
+| **Diagnostics** | Vault health and browser checks, with no secret in them. |
+
+Sign in with email and a password, or a 6-digit email code. Light and dark modes, and an auto-lock timer, are in the top bar. The gateway, failover, Touch ID, Keychain, MCP server and leak scan need the Mac app: the website stores your plan, it never forwards requests or provider keys.
+
+Screenshots of the demo vault (fake keys only, every key masked):
+
+| | |
+|---|---|
+| <img src="docs/screenshots/web/web-sign-in.png" alt="Web vault sign-in"><br>**Sign in**: email and password, or an email code | <img src="docs/screenshots/web/web-keys.png" alt="Web vault keys"><br>**Keys**: status for every key, reveal, copy, edit |
+| <img src="docs/screenshots/web/web-keys-audit.png" alt="Web vault keys audit"><br>**Keys Audit**: each key checked from your browser | <img src="docs/screenshots/web/web-free-providers.png" alt="Web vault free providers"><br>**Free Providers**: 81 free tiers, search and insert |
+| <img src="docs/screenshots/web/web-universal-key.png" alt="Web vault universal key"><br>**Universal Key**: the key, base URLs and fallback chain | <img src="docs/screenshots/web/web-embed-agent.png" alt="Web vault embed an agent"><br>**Embed an Agent**: snippets and the `get_secret` setting |
+| <img src="docs/screenshots/web/web-usage.png" alt="Web vault usage"><br>**Usage**: tokens, estimated cost and caps | <img src="docs/screenshots/web/web-agent-monitor.png" alt="Web vault agent monitor"><br>**Agent Monitor**: secret-free snapshot and reports |
+
 ## Features
 
 - **Encrypted vault.** Keys are stored with AES-256-GCM in `~/.infinitykeys/vault.enc`. The data key lives in the macOS Keychain (item "InfinityKeys Vault"), so a copied `vault.enc` is useless on its own. The Keychain item is **not** bound to the app: anything running as you can read it (see [Security model](#security-model)).
