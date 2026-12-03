@@ -12,6 +12,12 @@
 
 A local desktop vault for API keys, inspired by the "secrets for developers and agents" idea behind tools like Infisical, but built for one person and their AI agents.
 
+## Now on Windows and Linux
+
+https://github.com/user-attachments/assets/51a73109-e0da-4495-97c2-5a6f71c16b9e
+
+<p align="center">A 0:45 look at the Windows build, recorded on Windows 11 Arm64: the installer, the vault, the gateway answering from PowerShell, and Tailscale settings. Linux gets AppImage and .deb packages for x64 and Arm64. Every key shown is fake.</p>
+
 ## Demo video
 
 https://github.com/user-attachments/assets/2906dd8a-f341-4116-94e8-2a9005f6865e
