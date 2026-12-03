@@ -104,3 +104,26 @@ test('a token or key name that ends in LABEL/NAME/DESCRIPTION/TYPE/SCOPES/EXPIRY
   ].join('\n');
   assert.deepEqual(names(notes, 'notes.txt'), ['Labelbox API key']);
 });
+
+test('a camelCase name ending in Label/Name/Description/Type/Scopes/Expiry in a plain-text note describes a key; it is not one', () => {
+  const notes = [
+    'apiKeyLabel=infinitykeys-laptop-FAKE-2026',
+    'apiKeyLabel: Work-laptop-key-FAKE',
+    'tokenName = deploy-token-FAKE-2026',
+    'apiKeyDescription: personal-key-for-agents-FAKE',
+    'openaiKeyType: project-scoped-FAKE-key',
+    'tokenScopes: repo,workflow,read:org,FAKE',
+    'githubTokenExpiry: 2027-01-01T00:00:00Z',
+    'apiKeyCreatedAt: 2026-12-01T00:00:00Z',
+    'apiKeyNotes: rotate-every-90-days-FAKE',
+    // Real keys under camelCase names still import, including brand names that merely contain a descriptive word.
+    'apiKey: akFAKEFAKEFAKEFAKEFAKEFAKE42',
+    'openaiKey = okFAKEFAKEFAKEFAKEFAKEFAKE42',
+    'hostingerApiKey: hiFAKEFAKEFAKEFAKEFAKEFAKE42',
+    'labelboxApiKey: lbFAKEFAKEFAKEFAKEFAKEFAKE42'
+  ].join('\n');
+  assert.deepEqual(names(notes, 'notes.txt'), ['apiKey', 'hostingerApiKey', 'labelboxApiKey', 'openaiKey']);
+  // A known key shape is still found even when it sits under a descriptive name.
+  const shaped = extractFromText('apiKeyLabel: gsk_FAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKE1234', 'notes.txt');
+  assert.deepEqual(shaped.map(c => c.value), ['gsk_FAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKE1234']);
+});

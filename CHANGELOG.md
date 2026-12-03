@@ -4,6 +4,8 @@ User-facing changes, newest first.
 
 ### Unreleased (2026-11-18): public-repo cleanup and quieter surfaces
 
+- **Importer: camelCase description fields in plain-text notes are no longer keys (2026-12-03).** A note line such as `apiKeyLabel=work-laptop`, `tokenName: deploy`, `tokenScopes: repo,workflow` or `githubTokenExpiry: 2027-01-01` was imported as a key. camelCase names are now split into parts the same way as `GITHUB_TOKEN_LABEL`, so these lines are skipped. Real keys under camelCase names (`apiKey`, `openaiKey`, `hostingerApiKey`) and known key shapes still import.
+
 - **Six new themes (2026-12-02).** **Settings → Appearance** adds **Cotton Candy**, **Lagoon**, **Matcha**, **Blue Hour**, **Daybreak** and **Graphite**, each with a full-window preview. Every one passes the same WCAG AA text check as the existing themes, applies before the first paint and on the phone dashboard, and keeps the status colors distinct. Graphite's carbon-fiber weave turns to solid charcoal when background effects are off. Screenshots: `docs/themes/`.
 - **Show what you typed before saving (2026-12-02).** The app passcode, vault passphrase, export, import, backup and remote-passcode fields in Settings each have a **Show** button. It switches the field to plain text (with spell-check off) and back to **Hide**; the field is hidden again whenever the page redraws, for example after saving.
 - **Importer fixes (2026-12-02).**
