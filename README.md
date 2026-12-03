@@ -12,11 +12,9 @@ A local desktop vault for API keys, inspired by the "secrets for developers and 
 
 ## Demo video
 
-[<p align="center"><a href="docs/assets/infinitykeys-demo.mp4"><img src="docs/assets/demo-poster.jpg" alt="InfinityKeys demo video (1:48). Click to watch." width="100%"></a></p>
+<p align="center"><a href="docs/assets/infinitykeys-demo.mp4"><img src="docs/assets/demo-poster.jpg" alt="InfinityKeys demo video (1:48). Click to download." width="100%"></a></p>
 
-<p align="center">A 1:48 tour of the Mac app and the web vault. Click the image to watch.</p>](https://github.com/user-attachments/assets/a5c25509-96cf-41f2-a422-ef11f3bb0c88
-
-<p align="center">A 1:48 tour of the Mac app and the web vault. <a href="docs/assets/infinitykeys-demo.mp4">Download the video</a>.</p>)
+<p align="center">A 1:48 tour of the Mac app and the web vault. <a href="docs/assets/infinitykeys-demo.mp4">Download the video</a>.</p>
 
 ## At a glance
 
