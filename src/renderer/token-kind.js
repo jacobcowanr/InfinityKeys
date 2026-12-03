@@ -7,7 +7,8 @@
 //   1. an OAuth token: a name with OAUTH and TOKEN/ACCESS/REFRESH (CLAUDE_CODE_OAUTH_TOKEN), a REFRESH_TOKEN, or an Anthropic
 //      sk-ant-oat… / sk-ant-ort… value;
 //   2. a Discord bot token, by its value shape or a name saying "Discord bot";
-//   3. a plain token: a name that ends in TOKEN (DISCORD_BOT_TOKEN, SLACK_BOT_TOKEN, ..._TOKEN_PROD, botToken), when the value is NOT recognised as a
+//   3. a Google Cloud setting (GOOGLE_CLOUD_PROJECT_ID, GCP_PROJECT…) whose value is not a Google API key;
+//   4. a plain token: a name that ends in TOKEN (DISCORD_BOT_TOKEN, SLACK_BOT_TOKEN, ..._TOKEN_PROD, botToken), when the value is NOT recognised as a
 //      key for a known API provider. GITHUB_TOKEN (ghp_…) and HF_TOKEN stay keys: GitHub Models and Hugging Face accept them
 //      as API keys and the app can health-check them.
 
@@ -21,6 +22,9 @@ const API_KEY_TOKENS = /GITHUB|(^|_)GH_|HUGGING|(^|_)HF(_|$)|REPLICATE/i;
 // e.g. a spreadsheet row "Discord bot" under an "API key" column. A name saying "Discord bot" is one too.
 const DISCORD_BOT_VALUE = /^[MNO][A-Za-z0-9_-]{23,27}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,38}$/;
 const DISCORD_BOT_NAME = /DISCORD.*(^|[^A-Z])BOT([^A-Z]|$)|(^|[^A-Z])BOT([^A-Z]|$).*DISCORD/i;
+// Google Cloud settings (GOOGLE_CLOUD_PROJECT_ID, GOOGLE_CLOUD_PROJECT_NUMBER, GCP_PROJECT, GCLOUD_REGION) are cloud-service
+// values, not AI Studio API keys: a key check only marks them "invalid". A Google API key (AIza…) under such a name stays a key.
+const GOOGLE_CLOUD_NAME = /(^|[_\-\s.])(GOOGLE[_\-\s.]?CLOUD|GCLOUD|GCP)([_\-\s.]|$)|GOOGLE[_\-\s.]?PROJECT/i;
 
 export const isOAuthToken = (name = '', value = '') =>
   (OAUTH_NAME.test(name) && OAUTH_TOKENISH.test(name)) || /REFRESH_TOKEN/i.test(name) || /^sk-ant-o(at|rt)\d*-/i.test(value);
@@ -50,6 +54,7 @@ export function classifyToken(name = '', value = '', { providerKnown = false } =
   if (isOAuthToken(name, value)) return { kind: 'oauth', provider: tokenProviderFor(name), field: oauthTokenField(name, value) };
   const n = String(name).trim();
   if (DISCORD_BOT_VALUE.test(String(value).trim()) || DISCORD_BOT_NAME.test(n)) return { kind: 'token', provider: 'discord', field: 'accessToken' };
+  if (GOOGLE_CLOUD_NAME.test(n) && !API_KEY_VALUE.test(String(value).trim())) return { kind: 'token', provider: 'google', field: 'accessToken' };
   if ((TOKEN_NAME.test(n) || CAMEL_TOKEN.test(n)) && !providerKnown && !API_KEY_TOKENS.test(name))
     return { kind: 'token', provider: tokenProviderFor(name), field: 'accessToken' };
   return null;

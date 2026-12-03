@@ -3,7 +3,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { tempHome } from './helpers.js';
-import { classifyToken } from '../src/renderer/token-kind.js';
+import { classifyToken, classifyKey } from '../src/renderer/token-kind.js';
 
 let home, Vault, checker, importer;
 before(async () => { home = tempHome(); ({ Vault } = await import('../src/core/vault.js')); checker = await import('../src/core/checker.js'); importer = await import('../src/core/importer.js'); });
@@ -15,8 +15,13 @@ test('what is a token and what stays an API key', () => {
   assert.equal(classifyToken('SOMETHING', 'sk-ant-ort01-' + 'a'.repeat(30))?.field, 'refreshToken');
   assert.deepEqual(classifyToken('DISCORD_BOT_TOKEN', 'MTfake.fake.fake0000'), { kind: 'token', provider: 'discord', field: 'accessToken' });
   assert.equal(classifyToken('SLACK_BOT_TOKEN', 'xoxb-fake-0000')?.provider, 'slack');
-  for (const keep of [['OPENAI_API_KEY', 'sk-proj-x'], ['GITHUB_TOKEN', 'ghp_x'], ['HF_TOKEN', 'hf_x'], ['GROQ_API_KEY', 'gsk_x'], ['TOKEN_LIMIT', '1000'], ['GOOGLE_CLOUD_PROJECT_ID', 'proj']])
+  for (const keep of [['OPENAI_API_KEY', 'sk-proj-x'], ['GITHUB_TOKEN', 'ghp_x'], ['HF_TOKEN', 'hf_x'], ['GROQ_API_KEY', 'gsk_x'], ['TOKEN_LIMIT', '1000'], ['GOOGLE_API_KEY', 'AIzaFAKE'], ['GEMINI_API_KEY', 'AIzaFAKE'], ['GOOGLE_CLOUD_API_KEY', 'AIzaFAKE']])
     assert.equal(classifyToken(keep[0], keep[1]), null, keep[0]);
+  // Google Cloud settings are cloud-service values, not AI Studio keys.
+  for (const name of ['GOOGLE_CLOUD_PROJECT_ID', 'GOOGLE_CLOUD_PROJECT_NUMBER', 'GCP_PROJECT', 'GCLOUD_REGION', 'GOOGLE_PROJECT_ID'])
+    assert.deepEqual(classifyToken(name, 'demo-project-123'), { kind: 'token', provider: 'google', field: 'accessToken' }, name);
+  assert.ok(classifyKey({ name: 'GOOGLE_CLOUD_PROJECT_NUMBER', provider: 'google', secret: '123456789012' }), 'a stored one filed under Google AI Studio is flagged too');
+  assert.equal(classifyKey({ name: 'GOOGLE_CLOUD_API_KEY', provider: 'google', secret: 'AIza' + 'x'.repeat(35) }), null);
   assert.equal(classifyToken('MY_SERVICE_TOKEN', 'fake-0000', { providerKnown: true }), null, 'a value recognised as a provider key stays a key');
 });
 
