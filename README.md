@@ -12,23 +12,11 @@
 
 A local desktop vault for API keys, inspired by the "secrets for developers and agents" idea behind tools like Infisical, but built for one person and their AI agents.
 
-## Now on Windows and Linux
-
-https://github.com/user-attachments/assets/51a73109-e0da-4495-97c2-5a6f71c16b9e
-
-<p align="center">A 0:45 look at the Windows build, recorded on Windows 11 Arm64: the installer, the vault, the gateway answering from PowerShell, and Tailscale settings. Linux gets AppImage and .deb packages for x64 and Arm64. Every key shown is fake.</p>
-
 ## Demo video
 
 https://github.com/user-attachments/assets/2906dd8a-f341-4116-94e8-2a9005f6865e
 
-<p align="center">A 1:54 tour of the Mac app, all 13 themes and the web vault at infinitykeys.app. <a href="docs/assets/infinitykeys-demo.mp4">Download the video</a>.</p>
-
-## Proof: one key, a real agent, a dead key
-
-https://github.com/user-attachments/assets/8c8f3964-a2ce-4b0d-bd94-8e690dba1e51
-
-<p align="center">A 1:12 recording, captioned step by step. OpenCode gets only the <code>ik-</code> key, and a revoked Groq key sits first in the fallback chain. The 401 never reaches OpenCode: the gateway serves the same request from the next real free-tier provider, marks the dead key Invalid, and the next request skips it. Every key is blanked. <a href="https://infinitykeys.app/how-it-works#walkthrough">Watch it on infinitykeys.app</a>, with every step, message and failure rule taken apart beside it.</p>
+<p align="center">A 1:54 tour of the desktop app, all 13 themes and the web vault at infinitykeys.app. <a href="docs/assets/infinitykeys-demo.mp4">Download the video</a>.</p>
 
 ## At a glance
 
@@ -188,6 +176,12 @@ Run the tests with `npm test` (fake keys only; a temp home and file keystore, ne
 
 A second, fully separate copy ("InfinityKeys (Testing)": own data folder, Keychain item, port and app state) can run beside the main app for trying things out. `scripts/make-testing-app.sh` builds it from a local build; it is driven by the environment variables `INFINITYKEYS_HOME`, `INFINITYKEYS_KEYCHAIN_SERVICE`, `INFINITYKEYS_GATEWAY_PORT` and `INFINITYKEYS_USER_DATA`.
 
+### Now on Windows and Linux
+
+https://github.com/user-attachments/assets/51a73109-e0da-4495-97c2-5a6f71c16b9e
+
+<p align="center">A 0:45 look at the Windows build, recorded on Windows 11 Arm64: the installer, the vault, the gateway answering from PowerShell, and Tailscale settings. Linux gets AppImage and .deb packages for x64 and Arm64. Every key shown is fake.</p>
+
 ## Universal key
 
 | Client | Settings |
@@ -202,6 +196,12 @@ A second, fully separate copy ("InfinityKeys (Testing)": own data folder, Keycha
 - The `/v1` route uses the chain order and each entry's model. Any `/v1/*` POST (chat, embeddings, and so on) is forwarded.
 - Every response carries `x-infinitykeys-key`, `x-infinitykeys-provider` and `x-infinitykeys-attempts` headers, so you can see which key served it.
 - With the app closed, run the gateway headless: `node src/cli/infinitykeys.js gateway`. The headless gateway has no approval dialog, so `get_secret` in ask mode is denied while only the CLI gateway runs.
+
+### Proof: one key, a real agent, a dead key
+
+https://github.com/user-attachments/assets/8c8f3964-a2ce-4b0d-bd94-8e690dba1e51
+
+<p align="center">A 1:12 recording, captioned step by step. OpenCode gets only the <code>ik-</code> key, and a revoked Groq key sits first in the fallback chain. The 401 never reaches OpenCode: the gateway serves the same request from the next real free-tier provider, marks the dead key Invalid, and the next request skips it. Every key is blanked. <a href="https://infinitykeys.app/how-it-works#walkthrough">Watch it on infinitykeys.app</a>, with every step, message and failure rule taken apart beside it.</p>
 
 ## Usage, caps and unique keys
 
