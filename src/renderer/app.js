@@ -604,18 +604,18 @@ const views = {
       <section class="panel settings-sec">${secH('security', 'Security')}<div class="kv">
         <div class="muted small">Auto-lock</div><div class="row"><select id="setLock" data-style="width:auto">${[[0, 'Off'], [2, 'After 2 idle minutes'], [5, 'After 5 idle minutes'], [15, 'After 15 idle minutes'], [60, 'After 1 idle hour']]
           .map(([v, l]) => `<option value="${v}" ${Number(s.security?.autoLockMin || 0) === v ? 'selected' : ''}>${l}</option>`).join('')}</select><span class="small muted">Hides keys until you unlock. The gateway keeps running.</span></div>
-        <div class="muted small">Touch ID</div><div><label class="check" data-style="margin:0"><input type="checkbox" id="setTouch" ${s.security?.touchId ? 'checked' : ''}> Ask for Touch ID (or the app passcode) before showing or copying a secret</label>
-          <div class="small muted">${state.touchIdAvailable ? 'Turning security down (Touch ID off, longer auto-lock, agent secret access on, network access) always asks for Touch ID.' : (s.security?.appPass ? `${ThisMachine()} has no Touch ID, so the app passcode is used instead.` : `⚠ ${ThisMachine()} has no Touch ID and no app passcode is set, so the lock and this setting check nothing. Set an app passcode below.`)}</div></div>
+        ${onMac() ? `<div class="muted small">Touch ID</div><div><label class="check" data-style="margin:0"><input type="checkbox" id="setTouch" ${s.security?.touchId ? 'checked' : ''}> Ask for Touch ID (or the app passcode) before showing or copying a secret</label>
+          <div class="small muted">${state.touchIdAvailable ? 'Turning security down (Touch ID off, longer auto-lock, agent secret access on, network access) always asks for Touch ID.' : (s.security?.appPass ? `${ThisMachine()} has no Touch ID, so the app passcode is used instead.` : `⚠ ${ThisMachine()} has no Touch ID and no app passcode is set, so the lock and this setting check nothing. Set an app passcode below.`)}</div></div>` : ''}
         <div class="muted small">App passcode</div><div class="row"><input type="password" id="appPass" placeholder="${s.security?.appPass ? 'Change app passcode' : 'Set an app passcode (8+ characters)'}" autocomplete="new-password" data-style="max-width:240px">${pwShow('appPass')}
           <button class="btn sm" data-act="appPassSet">Save passcode</button>${s.security?.appPass ? '<button class="btn sm danger" data-act="appPassClear">Remove</button>' : ''}
-          <span class="small muted">Used to unlock and to approve security changes when Touch ID isn't available.</span></div>
+          <span class="small muted">Used to unlock and to approve security changes${onMac() ? ' when Touch ID isn\'t available' : ''}.</span></div>
         <div class="muted small">Vault passphrase</div><div>
           ${state.keyProtection === 'passphrase'
-            ? `<div class="small"><span class="badge life-active">On</span> The vault key in the Keychain is encrypted. You enter the passphrase once each time the app starts.</div>
+            ? `<div class="small"><span class="badge life-active">On</span> The vault key in ${onMac() ? 'the Keychain' : 'the local key file'} is encrypted. You enter the passphrase once each time the app starts.</div>
                <div class="row" data-style="margin-top:6px"><input type="password" id="vpOld" placeholder="Current passphrase" autocomplete="current-password" aria-label="Current vault passphrase" data-style="max-width:210px">${pwShow('vpOld')}
                  <input type="password" id="vpNew" placeholder="New passphrase (10+ characters)" autocomplete="new-password" aria-label="New vault passphrase" data-style="max-width:230px">${pwShow('vpNew')}
                  <button class="btn sm" data-act="vpChange">Change</button><button class="btn sm danger" data-act="vpOff">Turn off</button></div>`
-            : `<div class="small muted">Off. Right now any process running as you (a script, or an agent with a shell) can read the vault key from the Keychain and open the vault. A passphrase encrypts that key, so reading the Keychain alone gets only ciphertext. You'll enter it once each time the app starts. The CLI and MCP server need it too (<span class="mono">INFINITYKEYS_PASSPHRASE</span>). <b>If you forget it, only a recovery backup can restore your keys</b>, so make one first.</div>
+            : `<div class="small muted">Off. Right now any process running as you (a script, or an agent with a shell) can read the vault key from ${onMac() ? 'the Keychain' : 'the local key file'} and open the vault. A passphrase encrypts that key, so reading ${onMac() ? 'the Keychain' : 'the key file'} alone gets only ciphertext. You'll enter it once each time the app starts. The CLI and MCP server need it too (<span class="mono">INFINITYKEYS_PASSPHRASE</span>). <b>If you forget it, only a recovery backup can restore your keys</b>, so make one first.</div>
                <div class="row" data-style="margin-top:6px"><input type="password" id="vpNew" placeholder="Passphrase (10+ characters)" autocomplete="new-password" aria-label="New vault passphrase" data-style="max-width:230px">${pwShow('vpNew')}
                  <input type="password" id="vpNew2" placeholder="Repeat passphrase" autocomplete="new-password" aria-label="Repeat vault passphrase" data-style="max-width:200px">${pwShow('vpNew2')}
                  <button class="btn sm primary" data-act="vpOn">Turn on</button></div>`}
@@ -653,7 +653,7 @@ const views = {
         <p class="small muted">Blocks a commit when the staged files contain an API key, using the same detector as Leak Scan. Bypass once with <span class="mono">git commit --no-verify</span>. Existing hooks you wrote are never overwritten.</p>
         <button class="btn" data-act="hookInstall">Install in a repository…</button></section>
       <section class="panel settings-sec danger-zone" id="dangerPanel">${secH('danger', 'Danger zone')}
-        <p class="small muted">Remove every API key, cloud credential and OAuth token you've inserted into the <b>${esc(state.profile?.name || 'current')}</b> profile. Your settings, passcodes and the universal key stay. You'll see exactly what goes first, then confirm with Touch ID (or your app passcode) and by typing a phrase. By default an encrypted safety copy is kept so you can undo it. <b>That copy still holds the removed secrets</b> (as do older backups), so removing is not erasing: revoke keys at the provider if they must stop working.</p>
+        <p class="small muted">Remove every API key, cloud credential and OAuth token you've inserted into the <b>${esc(state.profile?.name || 'current')}</b> profile. Your settings, passcodes and the universal key stay. You'll see exactly what goes first, then confirm with ${onMac() ? 'Touch ID (or your app passcode)' : 'your app passcode (if set)'} and by typing a phrase. By default an encrypted safety copy is kept so you can undo it. <b>That copy still holds the removed secrets</b> (as do older backups), so removing is not erasing: revoke keys at the provider if they must stop working.</p>
         <button class="btn danger" data-act="removeAll">Remove all data…</button></section>`;
   }
 };
@@ -1266,7 +1266,7 @@ document.addEventListener('click', async (e) => {
     }
     case 'vpOff': {
       const o = $('#vpOld').value; if (!o) return toast('Enter the current passphrase to turn it off');
-      if (!confirm('Turn off the vault passphrase? The vault key goes back into the Keychain unencrypted, readable by any process running as you.')) return;
+      if (!confirm(`Turn off the vault passphrase? The vault key goes back into ${onMac() ? 'the Keychain' : 'the local key file'} unencrypted, readable by any process running as you.`)) return;
       await safely(() => call('security:disablePassphrase', o), 'Vault passphrase is off').catch(() => {});
       return refresh();
     }
@@ -1594,7 +1594,7 @@ async function deleteProfileFlow(id) {
 function profilesPanel() {
   const cur = state.profile.id;
   return `${secH('profiles', 'Profiles')}
-    <p class="small muted">Each profile is its own vault: keys, notes, settings, theme, universal key, unique keys, audit log, Keychain item and lock. The gateway, the phone dashboard and the Agent Monitor serve the active profile. Switching locks the profile you leave, and the next one opens locked.</p>
+    <p class="small muted">Each profile is its own vault: keys, notes, settings, theme, universal key, unique keys, audit log, ${onMac() ? 'Keychain item' : 'key file'} and lock. The gateway, the phone dashboard and the Agent Monitor serve the active profile. Switching locks the profile you leave, and the next one opens locked.</p>
     <div class="row profile-active"><label class="grow" for="profileSel" data-style="margin:0">Active profile</label>
       <select id="profileSel" class="profile-sel" title="Switching locks the current profile" data-style="max-width:260px">${profileOptions(true)}</select></div>
     <div class="profile-list">${state.profiles.map(p => `<div class="row profile-row">
@@ -1606,7 +1606,7 @@ function profilesPanel() {
     <div class="row" data-style="margin-top:12px"><input type="text" id="profNew" maxlength="40" placeholder="New profile name" autocomplete="off" data-style="max-width:240px">
       <label class="check" data-style="margin:0"><input type="checkbox" id="profNewSwitch" checked> Switch to it</label>
       <button class="btn primary" data-act="profCreate">Create profile</button></div>
-    <p class="small muted">When several people share ${thisMachine()}, set an app passcode in each profile (Security, below). Touch ID belongs to the computer, so once there are several profiles a profile with a passcode unlocks only with that passcode. Agents and the CLI choose a profile with <span class="mono">--profile &lt;name&gt;</span> or <span class="mono">INFINITYKEYS_PROFILE</span>, otherwise the profile that was active when they started.</p>`;
+    <p class="small muted">When several people share ${thisMachine()}, set an app passcode in each profile (Security, below). ${onMac() ? 'Touch ID belongs to the computer, so once there are several profiles a profile with a passcode unlocks only with that passcode. ' : ''}Agents and the CLI choose a profile with <span class="mono">--profile &lt;name&gt;</span> or <span class="mono">INFINITYKEYS_PROFILE</span>, otherwise the profile that was active when they started.</p>`;
 }
 window.ik.on('ui:swap', async (id) => { view = 'vault'; await refresh(); if (modal.open) modal.close('cancel'); swapModal(id, { alreadyOpened: true }); });
 window.ik.on('keys:checking', ids => { checking = new Set(ids); if (['vault', 'universal'].includes(view) && !modal.open) { clearTimeout(refresh.c); refresh.c = setTimeout(render, 60); } });
@@ -1650,7 +1650,7 @@ function plainExportModal(format) {
     <div class="warnline">⚠ This writes every key in your vault, in readable form, to ${what}. Anyone or any app that can read the file can use your keys. Prefer the encrypted export unless another tool needs plain values.</div>
     <label for="exConfirm" data-style="margin-top:12px">Type <b class="mono">EXPORT</b> to continue</label>
     <input type="text" id="exConfirm" autocomplete="off" spellcheck="false" data-style="max-width:200px">
-    <p class="small muted">Next you'll confirm with Touch ID (if ${thisMachine()} has it) and choose where to save. The file is saved with owner-only permissions (600).</p>
+    <p class="small muted">Next you'll ${onMac() ? `confirm with Touch ID (if ${thisMachine()} has it) and ` : ''}choose where to save. The file is saved with owner-only permissions (600).</p>
     <div class="foot"><button class="btn" value="cancel" formnovalidate>Cancel</button><button class="btn danger" value="go" id="exGo" disabled>Export…</button></div>`;
   const inp = $('#exConfirm');
   inp.addEventListener('input', () => { $('#exGo').disabled = inp.value.trim() !== 'EXPORT'; });
