@@ -8,9 +8,21 @@
 
 <p align="center">Created and maintained by <a href="https://github.com/jacobcowanr"><b>Jacob Cowan</b></a> · MIT licensed · <b>macOS, Windows and Linux</b></p>
 
-<p align="center"><a href="https://infinitykeys.app"><b>infinitykeys.app</b></a> · <a href="https://infinitykeys.app/how-it-works">How it works</a> · <a href="https://infinitykeys.app/features">Features</a> · <a href="https://infinitykeys.app/security">Security</a> · <a href="https://infinitykeys.app/vault">Web vault</a> · <a href="https://infinitykeys.app/download">Download for Mac</a></p>
+<p align="center"><a href="https://infinitykeys.app"><b>infinitykeys.app</b></a> · <a href="https://infinitykeys.app/how-it-works">How it works</a> · <a href="https://infinitykeys.app/features">Features</a> · <a href="https://infinitykeys.app/security">Security</a> · <a href="https://infinitykeys.app/vault">Web vault</a> · <a href="https://infinitykeys.app/download">Download</a> · <a href="https://github.com/jacobcowanr/InfinityKeys/releases/latest">Releases</a></p>
 
 A local desktop vault for API keys, inspired by the "secrets for developers and agents" idea behind tools like Infisical, but built for one person and their AI agents.
+
+## Download
+
+The latest build is **[InfinityKeys 0.3.3 on GitHub Releases](https://github.com/jacobcowanr/InfinityKeys/releases/tag/v0.3.3)**, also on [infinitykeys.app/download](https://infinitykeys.app/download).
+
+| Platform | Files |
+| --- | --- |
+| macOS (Apple Silicon) | `.dmg`, `.zip` |
+| Windows (x64 and Arm64) | Setup `.exe` installer, portable `.zip` |
+| Linux (x64 and Arm64) | `.AppImage`, `.deb` |
+
+The builds aren't code-signed yet, so your OS warns on first launch. The [release notes](https://github.com/jacobcowanr/InfinityKeys/releases/tag/v0.3.3) have the steps for each platform, and GitHub lists a SHA-256 for every file.
 
 ## Demo video
 
@@ -180,7 +192,7 @@ A second, fully separate copy ("InfinityKeys (Testing)": own data folder, Keycha
 
 https://github.com/user-attachments/assets/51a73109-e0da-4495-97c2-5a6f71c16b9e
 
-<p align="center">A 0:45 look at the Windows build, recorded on Windows 11 Arm64: the installer, the vault, the gateway answering from PowerShell, and Tailscale settings. Linux gets AppImage and .deb packages for x64 and Arm64. Every key shown is fake.</p>
+<p align="center">A 0:45 look at the Windows build, recorded on Windows 11 Arm64: the installer, the vault, the gateway answering from PowerShell, and Tailscale settings. Linux gets AppImage and .deb packages for x64 and Arm64. Every key shown is fake. <a href="https://github.com/jacobcowanr/InfinityKeys/releases/tag/v0.3.3">Download them from the v0.3.3 release</a>.</p>
 
 ## Universal key
 
