@@ -2,265 +2,94 @@
 
 <img src="docs/assets/logo-3d.jpg" alt="InfinityKeys logo" width="72" />
 
-# InfinityKeys
+# InfinityKeys for Omarchy
 
-**One vault. One key. Every AI provider.**
+**Your AI API keys in one encrypted local vault, styled by your Omarchy theme.**
 
-A local, encrypted API-key vault for **macOS, Windows, and Linux**, with automatic provider failover, a local gateway, and an MCP server for your AI agents.
+This is the `omarchy` branch: an Arch package and the Omarchy integration for [InfinityKeys](https://github.com/jacobcowanr/InfinityKeys). It is offered for Omarchy to include if its maintainers want it; Omarchy does not ship it today.
 
-[![Release](https://img.shields.io/github/v/release/jacobcowanr/InfinityKeys?style=flat-square&color=111827)](https://github.com/jacobcowanr/InfinityKeys/releases/latest)
-[![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux-2563eb?style=flat-square)](https://infinitykeys.app/download)
+[![Arch package](https://github.com/jacobcowanr/InfinityKeys/actions/workflows/arch-package.yml/badge.svg?branch=omarchy)](https://github.com/jacobcowanr/InfinityKeys/actions/workflows/arch-package.yml?query=branch%3Aomarchy)
 [![License](https://img.shields.io/badge/license-MIT-16a34a?style=flat-square)](LICENSE)
-[![Website](https://img.shields.io/badge/web-infinitykeys.app-7c3aed?style=flat-square)](https://infinitykeys.app)
 
-[Website](https://infinitykeys.app) · [Download](https://infinitykeys.app/download) · [How it works](https://infinitykeys.app/how-it-works) · [Features](https://infinitykeys.app/features) · [Security](https://infinitykeys.app/security) · [Web Vault](https://infinitykeys.app/vault) · [Releases](https://github.com/jacobcowanr/InfinityKeys/releases/latest)
-
-<br />
-
-<img src="docs/assets/banner-3d.jpg" alt="InfinityKeys — One vault. One key. Every AI provider." width="100%" />
+[Install](#install) · [What it adds on Omarchy](#what-it-adds-on-omarchy) · [Screenshots](#screenshots) · [Packaging notes](packaging/arch/README.md) · [Main README](https://github.com/jacobcowanr/InfinityKeys#readme)
 
 </div>
 
 ---
 
-InfinityKeys is a local desktop vault for API keys—inspired by developer secret managers like Infisical, but built for one person and their AI coding agents.
-
-## At a glance
-
-- **Encrypted local vault** (`AES-256-GCM`) with live health checks (`valid`, `invalid`, `rate_limited`, `no_credits`, `error`).
-- **One universal key (`ik-…`)** that automatically fails over across providers **inside the same request** when a key hits a rate limit, runs out of credits, or fails.
-- **Local gateway & MCP server** for Claude Code, Codex CLI, Cursor, Hermes, OpenCode, and any `/v1` or Anthropic client—without pasting raw provider keys into agent configs.
-- **Unique per-agent keys** with provider/model scopes, dollar budgets, expiry, revoke, an append-only audit trail, and an approval prompt before an agent can read a raw secret.
-- **Web vault at [infinitykeys.app/vault](https://infinitykeys.app/vault)** for when you are away from your computer—sealed in the browser (`PBKDF2` + `AES-256-GCM`) so your passphrase never leaves your device. ([Try the demo](https://infinitykeys.app/vault?demo=1) with fake keys.)
-- **Local-first by design:** nothing leaves your computer except requests to the AI providers you chose. See the [Security model](#security-model) and [SECURITY.md](SECURITY.md).
-
-### Watch the overview (1:53)
-
-https://github.com/user-attachments/assets/1ed8156a-4256-47b0-8fc3-f0db053adf33
-
-<p align="center"><sub>The vault, failover caught on a real OpenCode recording, agents and MCP, Tailscale, the web vault, and the new Windows and Linux downloads. Want every theme and the full web vault tour? <a href="docs/assets/infinitykeys-demo.mp4">Download the 1:54 tour</a>.</sub></p>
-
----
-
-## Download
-
-Grab the latest release (**[v0.3.3](https://github.com/jacobcowanr/InfinityKeys/releases/tag/v0.3.3)**) from GitHub Releases or [infinitykeys.app/download](https://infinitykeys.app/download):
-
-| Platform | Architecture | Packages |
-|---|---|---|
-| **macOS** | Apple Silicon (`arm64`) | `.dmg`, `.zip` |
-| **Windows** | `x64`, `arm64` | Setup `.exe` installer, portable `.zip` |
-| **Linux** | `x64`, `arm64` | `.AppImage`, `.deb` |
-
-> [!NOTE]
-> Builds are currently unsigned, so your OS will show a first-launch warning. Each release includes SHA-256 checksums and platform-specific first-launch instructions in the [v0.3.3 release notes](https://github.com/jacobcowanr/InfinityKeys/releases/tag/v0.3.3).
-
----
-
-## How it works
-
-Agents talk to one local gateway (`127.0.0.1:8790`) using a single `ik-…` key. The gateway injects the real provider key from your encrypted vault (unlocked via the **macOS Keychain** or a **0600 local key file** on Windows/Linux).
-
 <p align="center">
-  <img src="docs/diagrams/architecture.svg" alt="Architecture: agents connect to a local gateway, which reads the encrypted vault and forwards requests to AI providers" width="100%" />
+  <a href="docs/omarchy/infinitykeys-omarchy-concept.mp4"><img src="docs/omarchy/omarchy-themes.gif" alt="Switching Omarchy themes with omarchy-theme-set; the InfinityKeys window repaints in each new theme" width="100%" /></a>
 </p>
 
-When a key runs out of credits or gets rate-limited, the gateway retries the next healthy key in your fallback chain **within the same request**, so your agent session never drops.
+<p align="center"><sub><b>Concept video (0:56).</b> <a href="docs/omarchy/infinitykeys-omarchy-concept.mp4">Watch the full MP4</a>: install with <code>omarchy-pkg-add</code>, seven theme switches, the gateway answering with one <code>ik-</code> key, and the screen-share rule. The desktop around the app is a mock-up, and the install scene shows the package as it would look in Omarchy's repository, which it is not in. The app windows are real captures made on macOS with Omarchy's own theme files and a fake demo vault.</sub></p>
 
-<p align="center">
-  <img src="docs/diagrams/failover.svg" alt="Failover: a request fails over from key 1 to key 2 to key 3 and returns 200 OK" width="100%" />
-</p>
+## What it is
 
-Agents never need raw keys, and `get_secret` requests pass through multiple approval and policy layers ([SECURITY.md](SECURITY.md)).
+InfinityKeys keeps your AI provider API keys (OpenAI, Anthropic, Groq, OpenRouter and many more) in an encrypted local vault and checks that each one still works. Your agents get one local `ik-` key instead of your real ones: the built-in gateway sends each request to the first working key in your fallback chain, and moves to the next one inside the same request when a key is rate-limited, out of credits or revoked. Claude Code, Codex, OpenCode, Cursor and any OpenAI-compatible or Anthropic client can use it, and agents can manage keys through its MCP server.
 
-<p align="center">
-  <img src="docs/diagrams/security-layers.svg" alt="Security layers from agent keys down to the keystore" width="78%" />
-</p>
+Everything stays on your machine except the requests to the providers you chose. The full feature list, security model and CLI are in the [main README](https://github.com/jacobcowanr/InfinityKeys#readme) and [SECURITY.md](SECURITY.md).
 
----
+## What it adds on Omarchy
+
+Both features switch on only when Omarchy is found, and change nothing on other systems.
+
+- **It follows your Omarchy theme.** InfinityKeys reads the active theme's `colors.toml` (Omarchy 4.x: `~/.local/state/omarchy/current/theme`, 3.x: `~/.config/omarchy/current/theme`) and repaints the moment you run `omarchy-theme-set`. A fresh install starts on the Omarchy theme; pick another theme in **Settings → Appearance** and your choice wins. All 24 themes Omarchy ships pass a WCAG AA text-contrast test ([`test/omarchy.test.js`](test/omarchy.test.js)).
+- **Hide from screen sharing in one click.** **Settings → Appearance → Hide from screen sharing** adds Hyprland's `no_screen_share` rule for the InfinityKeys window, the same rule Omarchy uses for 1Password and Bitwarden. It writes two marked lines to `~/.config/hypr/hyprland.lua` (4.x) or `hyprland.conf` (3.x), touches nothing else, and you delete those lines to undo it.
+- **A proper Arch package.** `pacman` installs it to `/opt/InfinityKeys` with a launcher entry, so the app launcher finds it and Hyprland window rules can match its window class, `infinitykeys`. The app never updates itself on Linux, so `pacman` stays in charge of updates.
+
+## Install
+
+On Omarchy or any Arch Linux (x86_64):
+
+```bash
+git clone -b omarchy https://github.com/jacobcowanr/InfinityKeys.git
+cd InfinityKeys/packaging/arch
+makepkg -si
+```
+
+`makepkg` downloads the pinned source and Electron, builds the app, runs the test suite and hands the package to `pacman`. If Omarchy ever adds InfinityKeys to its repository, this becomes `omarchy-pkg-add infinitykeys`.
+
+You get three commands:
+
+| Command | What it does |
+|---|---|
+| `infinitykeys` | The desktop app (also in your launcher) |
+| `infinitykeys-mcp` | The MCP server for agents, over stdio. Example: `claude mcp add infinitykeys -- infinitykeys-mcp` |
+| `infinitykeys-cli` | The headless CLI: `gateway`, `check`, `health`, `usage`, `scan`, `reminders`, `monitor`, `mcp-config` |
+
+Point an agent at the gateway with the universal key from the **Universal Key** page:
+
+```bash
+OPENAI_BASE_URL=http://127.0.0.1:8790/v1 OPENAI_API_KEY=<universal key>          # any /v1 client, model "auto"
+ANTHROPIC_BASE_URL=http://127.0.0.1:8790/anthropic ANTHROPIC_AUTH_TOKEN=<universal key> claude
+```
+
+To remove it: `sudo pacman -Rns infinitykeys`. Your vault in `~/.infinitykeys` stays until you delete it.
 
 ## Screenshots
 
-Real screenshots from a throwaway demo vault using fake keys (`scripts/make-screenshots.sh`):
+Captured with Omarchy's theme files and a fake demo vault; every key shown is fake or hidden.
+
+<p align="center">
+  <img src="docs/omarchy/omarchy-theme-grid.png" alt="The InfinityKeys vault in six Omarchy themes: Tokyo Night, Catppuccin Latte, Gruvbox, Rose Pine, Everforest and Nord" width="100%" />
+</p>
+<p align="center"><sub>The same vault in Tokyo Night, Catppuccin Latte, Gruvbox (top), Rose Pine, Everforest and Nord (bottom).</sub></p>
 
 | | |
 |---|---|
-| <img src="docs/screenshots/vault.png" alt="Vault"><br>**Vault** — health at a glance, keys to swap, import, paste, lock | <img src="docs/screenshots/universal-key.png" alt="Universal key"><br>**Universal Key** — gateway endpoints and fallback chain |
-| <img src="docs/screenshots/connect-agent.png" alt="Agents and MCP"><br>**Agents & MCP** — approval mode and ready-made snippets | <img src="docs/screenshots/free-providers.png" alt="Free providers"><br>**Free Providers** — 85+ free-tier signup links and one-click insert |
-| <img src="docs/screenshots/agent-review.png" alt="Agent Monitor"><br>**Agent Monitor** — secret-free snapshot reviewed by your chosen agent | <img src="docs/screenshots/appearance.png" alt="Appearance"><br>**Appearance** — 13 themes including Colorblind, Pro Terminal, and Graphite |
+| <img src="docs/omarchy/vault.jpg" alt="Vault page in Gruvbox"><br>**Vault** (Gruvbox): key health at a glance, and which keys to swap | <img src="docs/omarchy/universal-key.jpg" alt="Universal Key page in Kanagawa"><br>**Universal Key** (Kanagawa): one `ik-` key, gateway URLs and the fallback chain |
+| <img src="docs/omarchy/settings-screen-share.jpg" alt="Appearance settings in Tokyo Night with the Omarchy theme selected and the screen-share rule added"><br>**Settings → Appearance** (Tokyo Night): the Omarchy theme, and the screen-share rule just added | <img src="docs/omarchy/agent-monitor.jpg" alt="Agent Monitor page in Catppuccin Latte"><br>**Agent Monitor** (Catppuccin Latte): an agent of your choice reviews a secret-free snapshot of your keys |
 
-<details>
-<summary><b>Web Vault screenshots</b> — zero-knowledge browser vault at infinitykeys.app/vault</summary>
+## Tested
 
-<br />
+The [`arch-package`](.github/workflows/arch-package.yml) workflow runs on every packaging change, in an `archlinux:latest` container. It checks `.SRCINFO`, lints with `namcap`, builds with `makepkg` and runs the tests, installs with `pacman -U`, checks every linked library, starts the app headless with the Catppuccin Latte theme and confirms it painted that theme, and confirms `infinitykeys-mcp` answers an MCP `initialize`.
 
-The web vault at **[infinitykeys.app/vault](https://infinitykeys.app/vault)** ([demo](https://infinitykeys.app/vault?demo=1)) encrypts your data in-browser with `PBKDF2-SHA-256` (600,000 iterations) + `AES-256-GCM`. Your passphrase is never sent to the server.
+Not yet tested: a real Omarchy desktop (no Omarchy machine was available), and `aarch64`, which is declared but not built in CI. Reports from Omarchy users are welcome in [Issues](https://github.com/jacobcowanr/InfinityKeys/issues).
 
-| | |
-|---|---|
-| <img src="docs/screenshots/web/web-sign-in.png" alt="Web vault sign-in"><br>**Sign in** — email/password or 6-digit email code | <img src="docs/screenshots/web/web-keys.png" alt="Web vault keys"><br>**Keys** — status, reveal, copy, edit, import `.ikexport.json` |
-| <img src="docs/screenshots/web/web-keys-audit.png" alt="Web vault keys audit"><br>**Keys Audit** — check keys directly from your browser | <img src="docs/screenshots/web/web-free-providers.png" alt="Web vault free providers"><br>**Free Providers** — 81 free tiers, search & insert |
-| <img src="docs/screenshots/web/web-universal-key.png" alt="Web vault universal key"><br>**Universal Key** — key, base URLs, and fallback chain | <img src="docs/screenshots/web/web-embed-agent.png" alt="Web vault embed an agent"><br>**Embed an Agent** — snippets and `get_secret` setting |
-| <img src="docs/screenshots/web/web-usage.png" alt="Web vault usage"><br>**Usage** — tokens, estimated cost, and caps | <img src="docs/screenshots/web/web-agent-review.png" alt="Web vault agent monitor"><br>**Agent Monitor** — secret-free snapshot and reports |
+## For Omarchy maintainers
 
-</details>
+[`packaging/arch/`](packaging/arch) holds the PKGBUILD, `.SRCINFO`, launcher entry and wrapper scripts. [Its README](packaging/arch/README.md) covers the installed layout, why Electron 45 is bundled rather than taken from Arch (Arch's newest is `electron44`), the `chrome-sandbox` handling, and how to update the package.
 
-<details>
-<summary><b>Website screenshots</b> — infinitykeys.app on desktop and mobile</summary>
+## License
 
-<br />
-
-| | |
-|---|---|
-| <a href="https://infinitykeys.app"><img src="docs/screenshots/site/site-home.png" alt="infinitykeys.app home page"></a><br>**[Home](https://infinitykeys.app)** | <a href="https://infinitykeys.app/how-it-works"><img src="docs/screenshots/site/site-how-it-works.png" alt="How it works page"></a><br>**[How it works](https://infinitykeys.app/how-it-works)** |
-| <a href="https://infinitykeys.app/features"><img src="docs/screenshots/site/site-features.png" alt="Features page"></a><br>**[Features](https://infinitykeys.app/features)** | <a href="https://infinitykeys.app/tailscale-setup"><img src="docs/screenshots/site/site-tailscale-setup.png" alt="Tailscale setup page"></a><br>**[Tailscale setup](https://infinitykeys.app/tailscale-setup)** |
-| <a href="https://infinitykeys.app/security"><img src="docs/screenshots/site/site-security.png" alt="Security page"></a><br>**[Security](https://infinitykeys.app/security)** | |
-
-| | | |
-|---|---|---|
-| <img src="docs/screenshots/site/phone-home.png" alt="Home on mobile" width="220"><br>**Home** | <img src="docs/screenshots/site/phone-features-diagram.png" alt="Diagrams on mobile" width="220"><br>**Diagrams** | <img src="docs/screenshots/site/phone-menu.png" alt="Menu on mobile" width="220"><br>**Menu** |
-
-</details>
-
----
-
-## Run from source
-
-```bash
-git clone https://github.com/jacobcowanr/InfinityKeys.git
-cd InfinityKeys
-npm ci
-npm start
-```
-
-- **Tests:** `npm test` (uses fake keys, a temp home directory, and the file keystore—never touches your live vault).
-- **Package locally:** `npm run dist` (outputs to `dist/`). On macOS, if moving an unsigned build to `/Applications`, right-click → **Open** once or run `xattr -dr com.apple.quarantine /Applications/InfinityKeys.app`.
-- **Testing side-by-side:** `scripts/make-testing-app.sh` builds an isolated `"InfinityKeys (Testing)"` copy using `INFINITYKEYS_HOME`, `INFINITYKEYS_KEYCHAIN_SERVICE`, `INFINITYKEYS_GATEWAY_PORT`, and `INFINITYKEYS_USER_DATA`.
-
-### Now on Windows and Linux (0:45)
-
-https://github.com/user-attachments/assets/51a73109-e0da-4495-97c2-5a6f71c16b9e
-
-<p align="center"><sub>A 0:45 look at the Windows build on Windows 11 Arm64: installer, vault, gateway answering from PowerShell, and Tailscale settings. Linux ships as <code>.AppImage</code> and <code>.deb</code> for x64 and Arm64. <a href="https://github.com/jacobcowanr/InfinityKeys/releases/tag/v0.3.3">Download v0.3.3</a></sub></p>
-
----
-
-## Universal key & gateway
-
-Point any OpenAI-compatible (`/v1`) or Anthropic client at `http://127.0.0.1:8790`:
-
-| Client | Configuration |
-|---|---|
-| **Any `/v1` SDK or agent** | `OPENAI_BASE_URL=http://127.0.0.1:8790/v1` · `OPENAI_API_KEY=<universal key>` · model `auto` |
-| **Claude Code** | `ANTHROPIC_BASE_URL=http://127.0.0.1:8790/anthropic ANTHROPIC_AUTH_TOKEN=<universal key> claude` |
-| **Hermes Agent** | `hermes chat --provider custom --base-url http://127.0.0.1:8790/v1 --api-key <universal key> -m auto` |
-| **Remote machine / VM** | Enable network access in **Settings → Tailscale Settings**, use `http://<lan-or-tailscale-ip>:8790/v1` with the **network access key** |
-| **Scoped agent** | Mint a **unique key** with provider/model limits and a dollar budget under **Unique Keys** |
-
-Every gateway response includes `x-infinitykeys-key`, `x-infinitykeys-provider`, and `x-infinitykeys-attempts` headers. You can also run the gateway headless with `node src/cli/infinitykeys.js gateway`.
-
-### Proof: one key, a real agent, a dead key (1:12)
-
-https://github.com/user-attachments/assets/8c8f3964-a2ce-4b0d-bd94-8e690dba1e51
-
-<p align="center"><sub>OpenCode receives only an <code>ik-…</code> key while a revoked Groq key sits first in the fallback chain. The 401 never reaches OpenCode: the gateway serves the request from the next live provider, marks the dead key invalid, and skips it on subsequent requests. <a href="https://infinitykeys.app/how-it-works#walkthrough">Step-by-step breakdown on infinitykeys.app</a></sub></p>
-
-### Smart routing aliases
-
-| Alias | Behaviour |
-|---|---|
-| `ik:free` | Only keys whose provider or model costs $0 |
-| `ik:cheap` | Lowest estimated price first (free tiers first) |
-| `ik:fast` | Free tiers first, then low-latency providers (Groq, Cerebras, SambaNova, Gemini…) |
-| `ik:best` | Strong-model heuristic first (Opus, GPT-5, o3, Gemini 2.5 Pro, Sonnet…); free tiers win ties |
-
-Override any alias in **Universal Key → Smart routing** or via MCP `set_model_routes`.
-
----
-
-## Features & architecture details
-
-- **Smart Import & Key Repair:** Drag-and-drop `.env`, JSON, YAML, CSV/TSV, shell scripts, PDFs, Word/PowerPoint/ODF, Excel, zip archives, or screenshots (on-device OCR on macOS). Automatically strips quotes, `Bearer `, `export `, line wraps, and zero-width characters.
-- **One-Click Key Swap:** Broken or out-of-credit keys link directly to the provider's key page and watch your clipboard (only while the Replace box is open) to save and re-verify the new key.
-- **85+ Free Providers & 17 Cloud Storage Services:** Browse, search, and one-click insert free-tier providers (`data/providers.json`) and cloud storage credentials (R2, B2, S3, GCS, Supabase, etc. in `data/storage.json`).
-- **Agent Monitor:** Hands a secret-free snapshot (health, chain, gateway log, usage, reminders) to the universal key, a saved API key, or a local CLI subscription (`claude -p`, `codex exec`, `hermes`, `grok`).
-- **Network & Phone Dashboard:** Optional Tailscale/LAN binding (`Settings → Tailscale Settings`) serves a mobile dashboard at `http://<tailscale-ip>:8790/ui` with QR pairing.
-- **13 WCAG-AA Themes:** Includes System default, Light, Dark, Dark & Red, Modern Galaxy, Pro Terminal, Colorblind (Okabe-Ito + shape/pattern cues), Cotton Candy, Lagoon, Matcha, Blue Hour, Daybreak, and Graphite.
-
-<details>
-<summary><b>Deep dive:</b> Failover rules, Usage & Caps, Response Cache, Leak Scanner, Key Register, Profiles & Backups</summary>
-
-<br />
-
-- **Failover & Cooling:** `401`/`402`/`403`/`429`/`5xx`/network errors and failed streams retry the next key in the same request. Out-of-credit keys (`402`, `429 insufficient_quota`, billing errors) are parked for 10 minutes (or `retry-after`). Rate-limited keys respect `retry-after` / `x-ratelimit-reset*`. Opt-in load spreading prefers keys with the highest remaining rate-limit headroom.
-- **Usage, Caps & Unique Keys:** Tracks tokens (including streaming chunks) and estimates USD spend via `data/pricing.json` (with custom price overrides). Set daily/monthly caps (with **Use free-tier keys only** or **Block requests** on cap). Unique `ik-…` keys store only a SHA-256 hash and enforce provider/model allowlists, budgets, and expiry.
-- **Response Cache (opt-in):** Caches identical non-streaming POST responses encrypted on disk (`~/.infinitykeys/cache/`), respecting `Cache-Control: no-store` and `x-infinitykeys-cache: off`.
-- **Leak Scanner & Pre-Commit Hook:** Scans `~/Projects`, added folders, optional Obsidian vaults, and git history (last 300 commits) for known key formats or SHA-256 matches against your vault. Install a git pre-commit hook from **Settings → Git pre-commit hook** (`infinitykeys precommit`).
-- **Key Register:** Assigns stable `K-001` numbers, purpose, environment, issue date, lifecycle (`active` / `superseded` / `revoked`), and `replacedBy`. Exports a **metadata-only** Markdown register (mode `600`).
-- **Encrypted Backups & Exports:** Recovery backups (`scrypt` + `AES-256-GCM`) and portable `.ikexport.json` exports (`scrypt N=2^17` + `AES-256-GCM` with header AAD).
-- **Profiles:** Multiple isolated vaults under `~/.infinitykeys/profiles/<id>/`, each with its own keystore entry, theme, gateway state, and lock.
-- **Audit Trail:** Append-only `~/.infinitykeys/audit.jsonl` (mode `600`, rotates at 5 MB) with secret redaction.
-
-</details>
-
----
-
-## MCP server
-
-Works even when the desktop window is closed:
-
-```bash
-claude mcp add infinitykeys --scope user -- node /path/to/InfinityKeys/src/mcp/server.js
-# Or target a specific profile:
-claude mcp add infinitykeys-work --scope user -- node /path/to/InfinityKeys/src/mcp/server.js --profile Work
-```
-
-`get_secret` and vault writes default to **ask** mode (a 60-second Allow / Deny prompt in the desktop app).
-
-<details>
-<summary><b>All 28+1 MCP tools</b></summary>
-
-<br />
-
-- **Keys:** `list_keys`, `key_register`, `add_key`, `check_key`, `check_all_keys`, `import_keys_from_text`, `get_secret`, `list_cloud_credentials`, `get_cloud_credential`, plus `import_keys_from_file` (opt-in via `INFINITYKEYS_MCP_FILE_IMPORT=1`)
-- **Universal key & routing:** `get_universal_endpoint`, `get_fallback_chain`, `set_fallback_chain`, `get_model_routes`, `set_model_routes`
-- **Health & activity:** `health_report`, `gateway_activity`, `list_free_providers`
-- **Usage & cache:** `usage_summary`, `cache_stats`, `configure_cache`
-- **Unique keys:** `list_scoped_keys`, `create_scoped_key`, `revoke_scoped_key`
-- **Leaks, rotation & audit:** `scan_for_leaks`, `import_leaked_key`, `key_reminders`, `set_key_rotation`, `search_audit`
-
-</details>
-
----
-
-## CLI
-
-```bash
-node src/cli/infinitykeys.js check                              # Health-check every key
-node src/cli/infinitykeys.js health                             # JSON health report
-node src/cli/infinitykeys.js usage month                        # Token & spend summary (today | month | all)
-node src/cli/infinitykeys.js scan --git                         # Leak scan across default folders + git history
-node src/cli/infinitykeys.js reminders                          # Keys due to expire or rotate
-node src/cli/infinitykeys.js monitor                            # Run Agent Monitor once
-node src/cli/infinitykeys.js precommit                          # Scan staged git changes for keys
-node src/cli/infinitykeys.js mcp-config                         # Print MCP setup snippets
-node src/cli/infinitykeys.js profiles                           # List profiles
-node src/cli/infinitykeys.js list                               # K-number, health, lifecycle & purpose
-node src/cli/infinitykeys.js register ~/Documents/register.md   # Metadata-only key register (mode 600)
-node src/cli/infinitykeys.js env ~/secure/ik.env                # Export active keys as NAME=value (mode 600)
-```
-
----
-
-## Security model
-
-- **Protected:** `vault.enc` is encrypted with `AES-256-GCM`; the data key lives in the macOS Keychain or a `0600` key file on Windows/Linux. The renderer, phone dashboard, network callers, and MCP-only agents cannot read raw secrets without your approval. Vault writes by agents require your click in **ask** mode, and security settings cannot be lowered without Touch ID or your app passcode.
-- **Honest boundary:** Without the optional **Vault passphrase** (`Settings → Security → Vault passphrase`), any process running under your OS user (including an AI agent with shell access) can read your keystore entry and decrypt `vault.enc`. Enabling the vault passphrase encrypts the stored data key with `scrypt` + `AES-256-GCM` at rest. Plain-LAN network mode uses unencrypted HTTP—prefer Tailscale.
-
-Full threat model: **[SECURITY.md](SECURITY.md)** · Release history: **[CHANGELOG.md](CHANGELOG.md)**
-
----
-
-## Author & license
-
-Created and maintained by **[Jacob Cowan](https://github.com/jacobcowanr)**. Released under the **[MIT License](LICENSE)**. Contributions are welcome—see **[CONTRIBUTING.md](CONTRIBUTING.md)**.
+Created by **[Jacob Cowan](https://github.com/jacobcowanr)**. [MIT License](LICENSE). Omarchy theme palettes in `test/fixtures/omarchy` come from [basecamp/omarchy](https://github.com/basecamp/omarchy) (MIT).
