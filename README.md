@@ -34,6 +34,12 @@ InfinityKeys is a local desktop vault for API keys—inspired by developer secre
 - **Web vault at [infinitykeys.app/vault](https://infinitykeys.app/vault)** for when you are away from your computer—sealed in the browser (`PBKDF2` + `AES-256-GCM`) so your passphrase never leaves your device. ([Try the demo](https://infinitykeys.app/vault?demo=1) with fake keys.)
 - **Local-first by design:** nothing leaves your computer except requests to the AI providers you chose. See the [Security model](#security-model) and [SECURITY.md](SECURITY.md).
 
+### Watch the overview (1:53)
+
+https://github.com/user-attachments/assets/1ed8156a-4256-47b0-8fc3-f0db053adf33
+
+<p align="center"><sub>The vault, failover caught on a real OpenCode recording, agents and MCP, Tailscale, the web vault, and the new Windows and Linux downloads. Want every theme and the full web vault tour? <a href="docs/assets/infinitykeys-demo.mp4">Download the 1:54 tour</a>.</sub></p>
+
 ---
 
 ## Download
@@ -48,12 +54,6 @@ Grab the latest release (**[v0.3.3](https://github.com/jacobcowanr/InfinityKeys/
 
 > [!NOTE]
 > Builds are currently unsigned, so your OS will show a first-launch warning. Each release includes SHA-256 checksums and platform-specific first-launch instructions in the [v0.3.3 release notes](https://github.com/jacobcowanr/InfinityKeys/releases/tag/v0.3.3).
-
-### Desktop & Web Vault Tour (1:54)
-
-https://github.com/user-attachments/assets/2906dd8a-f341-4116-94e8-2a9005f6865e
-
-<p align="center"><sub>A 1:54 tour of the desktop app, all 13 themes, and the web vault at infinitykeys.app. <a href="docs/assets/infinitykeys-demo.mp4">Download video</a></sub></p>
 
 ---
 
