@@ -13,8 +13,7 @@ export const THEMES = [
   { id: 'matcha', name: 'Matcha', note: 'Forest green, sage and ivory' },
   { id: 'blue-hour', name: 'Blue Hour', note: 'Midnight navy, white and warm yellow' },
   { id: 'daybreak', name: 'Daybreak', note: 'Cream with brick red and mint' },
-  { id: 'graphite', name: 'Graphite', note: 'Woven carbon fiber and violet' },
-  { id: 'omarchy', name: 'Omarchy', note: 'Follows your current Omarchy theme' }
+  { id: 'graphite', name: 'Graphite', note: 'Woven carbon fiber and violet' }
 ];
 export const THEME_IDS = THEMES.map(t => t.id);
 export const LIGHT_THEMES = ['light', 'modern-galaxy', 'cotton-candy', 'matcha', 'blue-hour', 'daybreak'];
@@ -42,6 +41,4 @@ export function normalizeAppearance(patch = {}, base = DEFAULT_APPEARANCE) {
 export const effectiveTheme = (a, systemDark) => ((a?.theme || 'system') === 'system' ? (systemDark ? 'dark' : 'light') : a.theme);
 
 /** Window background before the page paints (avoids a flash). */
-export const WINDOW_BG = { dark: '#04050b', light: '#f4f5fb', 'dark-red': '#000000', 'modern-galaxy': '#fffdf6', 'pro-terminal': '#1e1e1e', colorblind: '#05060a' , 'cotton-candy': '#fff8fc', 'lagoon': '#081c23', 'matcha': '#cbd7c1', 'blue-hour': '#f8f9fc', 'daybreak': '#fff6eb', 'graphite': '#111315', omarchy: '#1a1b26' };
-/** Themes whose colors come from the desktop at runtime (shown only where that desktop is found). */
-export const DYNAMIC_THEMES = ['omarchy'];
+export const WINDOW_BG = { dark: '#04050b', light: '#f4f5fb', 'dark-red': '#000000', 'modern-galaxy': '#fffdf6', 'pro-terminal': '#1e1e1e', colorblind: '#05060a' , 'cotton-candy': '#fff8fc', 'lagoon': '#081c23', 'matcha': '#cbd7c1', 'blue-hour': '#f8f9fc', 'daybreak': '#fff6eb', 'graphite': '#111315' };

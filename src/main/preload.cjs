@@ -9,7 +9,7 @@ const call = async (channel, ...args) => {
 contextBridge.exposeInMainWorld('ik', {
   call,
   on: (channel, fn) => {
-    const allowed = ['state:changed', 'keys:checked', 'keys:checking', 'gateway:event', 'monitor:output', 'monitor:state', 'ui:swap', 'ui:view', 'ui:clipKey', 'omarchy:tokens'];
+    const allowed = ['state:changed', 'keys:checked', 'keys:checking', 'gateway:event', 'monitor:output', 'monitor:state', 'ui:swap', 'ui:view', 'ui:clipKey'];
     if (!allowed.includes(channel)) throw new Error(`Unknown channel ${channel}`);
     const h = (_e, payload) => fn(payload);
     ipcRenderer.on(channel, h);

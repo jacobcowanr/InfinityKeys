@@ -3,22 +3,7 @@
 // are cached in localStorage only so the very first frame already has the right colors.
 (function () {
   'use strict';
-  var THEMES = ['system', 'dark', 'light', 'dark-red', 'modern-galaxy', 'pro-terminal', 'colorblind', 'cotton-candy', 'lagoon', 'matcha', 'blue-hour', 'daybreak', 'graphite', 'omarchy'];
-  // Omarchy: tokens computed in the main process from the active Omarchy theme, cached so the first
-  // frame already matches. Without them the [data-theme="omarchy"] block in themes.css is the fallback.
-  var OMA_KEY = 'ik-omarchy-tokens';
-  var omarchy = null;
-  try { omarchy = JSON.parse(localStorage.getItem(OMA_KEY) || 'null'); } catch (e) {}
-  var inlined = [];
-  function inlineTokens(eff) {
-    inlined.forEach(function (k) { html.style.removeProperty(k); });
-    inlined = [];
-    if (eff !== 'omarchy' || !omarchy) return;
-    Object.keys(omarchy).forEach(function (k) {
-      if (!/^(--[a-z0-9-]+|color-scheme)$/.test(k) || typeof omarchy[k] !== 'string') return;
-      html.style.setProperty(k, omarchy[k]); inlined.push(k);
-    });
-  }
+  var THEMES = ['system', 'dark', 'light', 'dark-red', 'modern-galaxy', 'pro-terminal', 'colorblind', 'cotton-candy', 'lagoon', 'matcha', 'blue-hour', 'daybreak', 'graphite'];
   var LIGHT = { light: 1, 'modern-galaxy': 1, 'cotton-candy': 1, matcha: 1, 'blue-hour': 1, daybreak: 1 };
   var RF = { sharp: 0.3, round: 1.6 };
   var mq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : { matches: true, addEventListener: function () {} };
@@ -53,7 +38,6 @@
     html.setAttribute('data-theme-pref', current.theme);
     html.setAttribute('data-effects', current.effects ? 'on' : 'off');
     html.setAttribute('data-font', current.fontSize);
-    inlineTokens(eff);
     decorate(html, eff, current);
     try { localStorage.setItem('ik-appearance', JSON.stringify(current)); } catch (e) {}
     listeners.forEach(function (fn) { try { fn(current, eff); } catch (e) {} });
@@ -66,15 +50,7 @@
 
   window.IKTheme = {
     THEMES: THEMES, apply: apply, decorate: decorate, resolve: resolve,
-    current: function () { return current; },
-    isLight: function (t) { return t === 'omarchy' ? !!(omarchy && omarchy['color-scheme'] === 'light') : !!LIGHT[t]; },
-    /** New Omarchy tokens (or null when Omarchy isn't found): cache them and repaint if that theme is on. */
-    setOmarchy: function (tokens) {
-      omarchy = tokens && typeof tokens === 'object' ? tokens : null;
-      try { if (omarchy) localStorage.setItem(OMA_KEY, JSON.stringify(omarchy)); else localStorage.removeItem(OMA_KEY); } catch (e) {}
-      apply(current);
-    },
-    omarchyTokens: function () { return omarchy; },
+    current: function () { return current; }, isLight: function (t) { return !!LIGHT[t]; },
     onChange: function (fn) { listeners.push(fn); }, contrast: function (a, b) { return contrast(hexRgb(a), hexRgb(b)); }
   };
 })();
