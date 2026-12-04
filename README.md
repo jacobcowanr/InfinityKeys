@@ -166,6 +166,19 @@ https://github.com/user-attachments/assets/8c8f3964-a2ce-4b0d-bd94-8e690dba1e51
 
 <p align="center"><sub>OpenCode receives only an <code>ik-…</code> key while a revoked Groq key sits first in the fallback chain. The 401 never reaches OpenCode: the gateway serves the request from the next live provider, marks the dead key invalid, and skips it on subsequent requests. <a href="https://infinitykeys.app/how-it-works#walkthrough">Step-by-step breakdown on infinitykeys.app</a></sub></p>
 
+### Hermes Agent on the universal key (1:51)
+
+https://github.com/user-attachments/assets/ff400a47-d9c5-452e-ac9a-182ffef4a9bd
+
+<p align="center"><sub>Real footage of the InfinityKeys app beside Hermes Agent, recorded in a Docker container with a fake demo vault. The universal key is copied in the app and pasted into Hermes, then the app's live activity shows each request Hermes makes: the Groq key is rejected (401) and the same request fails over to a local model on Ollama. Every <code>ik-</code> key is blanked.</sub></p>
+
+```bash
+hermes config set model.provider custom
+hermes config set model.base_url http://127.0.0.1:8790/v1
+hermes config set model.default auto
+hermes config set model.api_key "<universal key>"   # copy it under Universal Key in the app
+```
+
 ### Smart routing aliases
 
 | Alias | Behaviour |
