@@ -1,7 +1,7 @@
 {
   "name": "infinitykeys",
   "productName": "InfinityKeys",
-  "version": "0.3.3",
+  "version": "0.3.4",
   "description": "Local, encrypted API key vault for macOS, Windows, and Linux: health checks, one universal key with automatic provider failover through a local gateway, an MCP server for agents, encrypted export and backup, and an AI Agent Monitor.",
   "desktopName": "infinitykeys.desktop",
   "type": "module",

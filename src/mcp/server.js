@@ -37,7 +37,7 @@ if (unlockState === 'needs-passphrase' || unlockState === 'wrong') {
 }
 const sealedMessage = 'This profile\'s vault is passphrase-protected and sealed for this MCP server. Set INFINITYKEYS_PASSPHRASE in the server\'s environment (note: that puts the passphrase where this agent can read it), or use the InfinityKeys app.';
 const vault = new Vault().init();
-const MCP_VERSION = '0.3.3';
+const MCP_VERSION = '0.3.4';
 const server = new McpServer({ name: 'infinitykeys', version: MCP_VERSION });
 // Every tool: a sealed vault becomes a clear message, not a stack trace.
 const _register = server.registerTool.bind(server);
