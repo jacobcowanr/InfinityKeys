@@ -47,10 +47,11 @@ function allPrefixes() {
 const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const canon = s => s.toLowerCase().replace(/_/g, '-');
 
-/** Repairs a single pasted/extracted value. Returns { value, fixes, warnings, placeholder }. */
+/** Repairs a single pasted/extracted value. Returns { value, fixes, warnings, placeholder, varName }. */
 export function normalizeSecret(raw) {
   const fixes = [];
   let v = String(raw ?? '');
+  let varName = '';   // the NAME of a pasted "NAME=value" line, so the caller can use it as the key's name
   const step = (re, rep, label) => { const n = v.replace(re, rep); if (n !== v) { v = n; if (!fixes.includes(label)) fixes.push(label); } };
 
   step(/[​-‍⁠﻿­]/g, '', 'removed invisible characters');
@@ -63,7 +64,7 @@ export function normalizeSecret(raw) {
   const assign = v.match(/^([A-Za-z_][A-Za-z0-9_.-]*)\s*(=|:=|:)\s*(?!=)(\S{8,}.*)$/s);
   if (assign && (assign[1].includes('_') || assign[1] === assign[1].toUpperCase()) && /[A-Za-z]/.test(assign[1])
       && !/^(https?|sk|gsk|csk|xai|hf|ghp|github_pat|nvapi|tvly|fc|r8|fw)$/i.test(assign[1])) {
-    v = assign[3]; fixes.push('removed variable name');
+    v = assign[3]; fixes.push('removed variable name'); varName = assign[1];
   }
   const looksPlaceholder = PLACEHOLDER.test(v);
   step(/^(authorization|x-api-key|api-key|x-goog-api-key)\s*:\s*/i, '', 'removed header name');
@@ -100,7 +101,7 @@ export function normalizeSecret(raw) {
     if (/[^A-Za-z0-9_\-.:+/=~]/.test(v)) warnings.push('Contains unusual characters');
     for (const s of SHAPES) if (v.startsWith(s.prefix) && !s.re.test(v)) warnings.push(`${s.hint}; this one is ${v.length}`);
   }
-  return { value: v, fixes, warnings, placeholder };
+  return { value: v, fixes, warnings, placeholder, varName };
 }
 
 function providerFromName(name = '') {

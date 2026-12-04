@@ -76,7 +76,7 @@ function namesProvider(name, provider) {
  * the value must look like one, or the name must name that provider.
  */
 export function classifyKey(k) {
-  if (!k) return null;
+  if (!k || k.isApiKey) return null;   // the user said it is an API key when adding it
   const providerKnown = !!k.provider && k.provider !== 'custom' && !NEVER_A_KEY.test(k.name || '')
     && (API_KEY_VALUE.test(k.secret || '') || namesProvider(k.name, k.provider));
   return classifyToken(k.name, k.secret, { providerKnown });

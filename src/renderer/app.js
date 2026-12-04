@@ -164,6 +164,9 @@ const ago = (iso) => {
   if (s < 86400) return `${Math.round(s / 3600)}h ago`; return `${Math.round(s / 86400)}d ago`;
 };
 const provName = (id) => providers.providers.find(p => p.id === id)?.name || id;
+// Provider dropdowns list A to Z by name, with "Custom / other" last.
+const providersAZ = () => [...providers.providers].sort((a, b) => (a.id === 'custom') - (b.id === 'custom')
+  || a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }));
 const provShort = (id) => shortProviderName(provName(id));
 // What sits under a key's name: short provider only when the name does not already say it, then environment, user tags, chain position.
 const keyMeta = (name, providerId, { environment = '', tags = [], inChain = false, chainPosition = null } = {}) => {
@@ -933,7 +936,7 @@ async function loadReports() {
 
 // ---------------------------------------------------------------- modal
 function keyModal({ key = null, provider = '' } = {}) {
-  const opts = providers.providers.map(p => `<option value="${esc(p.id)}" ${p.id === (key?.provider || provider) ? 'selected' : ''}>${esc(p.name)}</option>`).join('');
+  const opts = providersAZ().map(p => `<option value="${esc(p.id)}" ${p.id === (key?.provider || provider) ? 'selected' : ''}>${esc(p.name)}</option>`).join('');
   const prov = providers.providers.find(p => p.id === (key?.provider || provider));
   modalForm.innerHTML = `
     <h2>${key ? 'Edit key' : 'Add key'}</h2>
@@ -980,14 +983,41 @@ function keyModal({ key = null, provider = '' } = {}) {
     <div class="foot"><button class="btn" value="cancel" formnovalidate>Cancel</button><button class="btn primary" value="save" id="fSave">${key ? 'Save' : 'Add & check'}</button></div>`;
   const secretEl = $('#fSecret');
   let corrected = '';
-  secretEl.addEventListener('input', async () => {
-    const n = await call('keys:normalize', secretEl.value);
+  // Adding: is it an API key or a token? Re-checked when the key, its name or the provider changes. A token is saved under
+  // Tokens (never health-checked or chained) unless "It is an API key" is ticked.
+  let token = null, asKey = false, seq = 0, wasTok = false, chainWas = false;
+  const chainEl = $('#fChain');
+  const showKind = () => {
+    if (key) return;
+    const tok = !!token && !asKey;
+    if (chainEl && tok !== wasTok) {   // only when the verdict flips, so the user's own tick is kept
+      if (tok) chainWas = chainEl.checked;
+      chainEl.disabled = tok; chainEl.checked = tok ? false : chainWas; $('#fModel').disabled = tok;
+    }
+    wasTok = tok;
+    $('#fSave').textContent = tok ? 'Add to Tokens' : 'Add & check';
+  };
+  const recheck = async ({ fillName = false } = {}) => {
+    const mine = ++seq;
+    const n = await call('keys:normalize', { secret: secretEl.value, name: $('#fName').value, provider: $('#fProvider').value });
+    if (mine !== seq) return;   // a newer keystroke already answered
     corrected = n.value;
-    if (n.provider) { $('#fProvider').value = n.provider; if (!$('#fName').value) $('#fName').value = provShort(n.provider); }
+    if (n.provider && n.provider !== $('#fProvider').value) $('#fProvider').value = n.provider;
+    if (fillName && !$('#fName').value && (n.varName || n.provider)) $('#fName').value = n.varName || provShort(n.provider);
+    token = key ? null : n.token;
     $('#fFix').innerHTML = !secretEl.value ? ''
       : `${n.fixes.length ? `<div class="fixline">✦ Will fix: ${n.fixes.map(esc).join(' · ')} → <span class="mono">${esc(n.value.slice(0, 6))}…${esc(n.value.slice(-4))}</span></div>` : ''}${
-        n.warnings.map(w => `<div class="warnline">⚠ ${esc(w)}</div>`).join('')}`;
-  });
+        n.warnings.map(w => `<div class="warnline">⚠ ${esc(w)}</div>`).join('')}${
+        token ? `<div class="fixline">✦ This ${token.provider === 'custom' ? 'looks like a token' : `is ${/^[AEIOU]/i.test(token.providerName) ? 'an' : 'a'} <b>${esc(token.providerName)}</b> token`}, not an API key. It will be saved under Tokens, where it is never health-checked or added to the fallback chain.</div>
+          <label class="check"><input type="checkbox" id="fAsKey" ${asKey ? 'checked' : ''}> It is an API key: save it as a key</label>` : ''}`;
+    showKind();
+  };
+  secretEl.addEventListener('input', () => recheck({ fillName: true }));
+  if (!key) {
+    $('#fName').addEventListener('input', () => { if (secretEl.value) recheck(); });
+    $('#fProvider').addEventListener('change', () => { if (secretEl.value) recheck(); });
+    $('#fFix').addEventListener('change', e => { if (e.target.id === 'fAsKey') { asKey = e.target.checked; showKind(); } });
+  }
   modal.classList.remove('wide');
   modal.showModal();
   modal.onclose = async () => {
@@ -1011,7 +1041,8 @@ function keyModal({ key = null, provider = '' } = {}) {
       payload.replacedBy = life === 'active' ? null : ($('#fReplaced').value || null);
       await safely(() => call('keys:update', key.id, payload), 'Key updated');
     } else {
-      await safely(() => call('keys:add', { ...payload, secret, addToChain: $('#fChain').checked, model: $('#fModel').value.trim() }), 'Key added — checking…');
+      const r = await safely(() => call('keys:add', { ...payload, secret, asKey, addToChain: $('#fChain').checked, model: $('#fModel').value.trim() }));
+      toast(r?.savedAsToken ? `Saved under Tokens: ${r.name}` : 'Key added — checking…');
     }
     refresh();
   };
@@ -1143,7 +1174,7 @@ function renderImport() {
   const rows = imp.candidates.filter(c => !c.skipped);
   const skipped = imp.candidates.filter(c => c.skipped);
   if (!rows.length) { out.innerHTML = `<div class="empty">No API keys found in those files.${skipped.map(s => `<div class="small">${esc(s.file)}: ${esc(s.reason)}</div>`).join('')}</div>`; return; }
-  const opts = (sel) => providers.providers.map(p => `<option value="${esc(p.id)}" ${p.id === sel ? 'selected' : ''}>${esc(p.name)}</option>`).join('');
+  const opts = (sel) => providersAZ().map(p => `<option value="${esc(p.id)}" ${p.id === sel ? 'selected' : ''}>${esc(p.name)}</option>`).join('');
   const nSel = rows.filter(r => r.selected).length;
   const clouds = rows.filter(r => r.kind === 'cloud');
   const oauths = rows.filter(r => r.kind === 'oauth');

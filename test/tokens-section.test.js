@@ -90,3 +90,51 @@ test('a Discord bot token is a token by its value shape, whatever it was called 
   assert.equal(d.oauthProvider, 'discord');
   assert.equal(r.find(x => /Acme/.test(x.name || ''))?.kind, 'key', 'Acme stays an API key');
 });
+
+test('Add key form: a token is told apart from an API key as you type, and saved under Tokens', async () => {
+  const { normalizeSecret } = importer;
+  // A pasted "NAME=value" line keeps its name, so the name can decide (DISCORD_BOT_TOKEN, CLAUDE_CODE_OAUTH_TOKEN).
+  const n = normalizeSecret('SLACK_BOT_TOKEN=xoxb-FAKE-0000-0000-FAKEFAKE');
+  assert.equal(n.varName, 'SLACK_BOT_TOKEN'); assert.equal(n.value, 'xoxb-FAKE-0000-0000-FAKEFAKE');
+  assert.equal(normalizeSecret('gsk_' + 'a'.repeat(40)).varName, '');
+  // What the form asks: the picked provider alone never makes a token an API key...
+  assert.equal(classifyKey({ name: n.varName, provider: 'groq', secret: n.value })?.provider, 'slack');
+  assert.equal(classifyKey({ name: 'Work bot', provider: 'groq', secret: FAKE_DISCORD_BOT })?.provider, 'discord');
+  // ...and an API key stays a key whatever it is called.
+  assert.equal(classifyKey({ name: 'Groq token', provider: 'groq', secret: 'gsk_' + 'a'.repeat(40) }), null);
+  assert.equal(classifyKey({ name: 'Together API token', provider: 'together', secret: 'f'.repeat(40) }), null);
+  assert.equal(classifyKey({ name: 'Groq personal', provider: 'groq', secret: 'x'.repeat(40) }), null);
+
+  const rd = (p) => fs.readFileSync(new URL(p, import.meta.url), 'utf8');
+  const app = rd('../src/renderer/app.js'), main = rd('../src/main/main.js');
+  // main: the form's check uses the stored-key rules; keys:add routes a token to Tokens unless the user says it is a key
+  assert.match(main, /handle\('keys:normalize', input =>[\s\S]{0,600}classifyKey\(/);
+  assert.match(main, /handle\('keys:add', async \(\{ addToChain, model, asKey = false[\s\S]{0,400}addOAuthToken\([\s\S]{0,200}savedAsToken: true/);
+  // renderer: re-checks on key, name and provider; the override; save button and chain follow the verdict
+  assert.match(app, /call\('keys:normalize', \{ secret: secretEl\.value, name: \$\('#fName'\)\.value, provider: \$\('#fProvider'\)\.value \}\)/);
+  assert.match(app, /id="fAsKey"/); assert.match(app, /'Add to Tokens'/); assert.match(app, /savedAsToken/);
+});
+
+test('provider dropdowns are A to Z by name, with Custom / other last', () => {
+  const app = fs.readFileSync(new URL('../src/renderer/app.js', import.meta.url), 'utf8');
+  assert.match(app, /const providersAZ = \(\) => \[\.\.\.providers\.providers\]\.sort\(/);
+  assert.ok(!/providers\.providers\.map\(p => `<option/.test(app), 'every provider <select> uses providersAZ()');
+  const body = app.match(/const providersAZ = \(\) => ([\s\S]*?\}\)\);)/)[1];
+  const providers = { providers: JSON.parse(fs.readFileSync(new URL('../data/providers.json', import.meta.url), 'utf8')).providers };
+  const sorted = new Function('providers', `return (${body.replace(/;$/, '')})`)(providers);
+  assert.equal(sorted.at(-1).id, 'custom');
+  const names = sorted.slice(0, -1).map(p => p.name);
+  assert.deepEqual(names, [...names].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true })));
+});
+
+test('"It is an API key" sticks: the key is never treated as a token afterwards', () => {
+  const v = new Vault();
+  const k = v.addKey({ name: 'Test override', provider: 'custom', secret: FAKE_DISCORD_BOT, isApiKey: true });
+  assert.equal(classifyKey(v.getKey(k.id)), null);
+  assert.ok(!v.listKeys().find(x => x.id === k.id).token, 'not flagged for the stray-tokens panel');
+  assert.deepEqual(v.moveKeysToTokens([k.id]).skipped.map(s => s.why), ['is an API key']);
+  const plain = v.addKey({ name: 'No override', provider: 'custom', secret: FAKE_DISCORD_BOT + 'x' });
+  assert.ok(v.listKeys().find(x => x.id === plain.id).token, 'without the override it is still flagged');
+  const main = fs.readFileSync(new URL('../src/main/main.js', import.meta.url), 'utf8');
+  assert.match(main, /if \(asKey\) input\.isApiKey = true;/);
+});

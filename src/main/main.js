@@ -24,7 +24,8 @@ import { refusedLaunchSwitch } from './launch-guard.js';
 import { sendAlert, validWebhookUrl } from '../core/alerts.js';
 import { CLOUD_PROVIDERS, CLOUD_FIELDS, cloudSnippets, maskedForSnippets, publicCredential, endpointFor } from '../core/cloud.js';
 import { agentSnippets, agentSnippet } from '../core/agents.js';
-import { OAUTH_PROVIDERS, OAUTH_FIELDS, publicOAuth } from '../core/oauth.js';
+import { OAUTH_PROVIDERS, OAUTH_FIELDS, publicOAuth, oauthProvider } from '../core/oauth.js';
+import { classifyKey } from '../renderer/token-kind.js';
 import { writeBackup, restoreBackup, defaultBackupDir, MIN_PASSPHRASE } from '../core/backup.js';
 import { listModels } from '../core/models.js';
 import { buildExport, encryptExport, readExport, toDotEnv, importExport, writePrivate, MIN_EXPORT_PASSWORD } from '../core/exporter.js';
@@ -415,7 +416,15 @@ function registerIpc() {
     };
   });
   handle('keys:detect', secret => detectProvider(secret));
-  handle('keys:normalize', raw => { const n = normalizeSecret(raw); return { ...n, provider: detectProvider(n.value) }; });
+  // The Add key form calls this as you type. With the name and the picked provider it also says whether the value is a
+  // TOKEN (OAuth, bot, cloud setting) rather than an API key, by the same rules as a stored key.
+  handle('keys:normalize', input => {
+    const { secret, name = '', provider: picked = '' } = typeof input === 'object' && input ? input : { secret: input };
+    const n = normalizeSecret(secret);
+    const provider = detectProvider(n.value);
+    const tok = n.value ? classifyKey({ name: String(name).trim() || n.varName, provider: provider || picked || 'custom', secret: n.value }) : null;
+    return { ...n, provider, token: tok ? { provider: tok.provider, providerName: oauthProvider(tok.provider).name, field: tok.field } : null };
+  });
   handle('import:scan', async files => {
     const candidates = await scanUploads(files, vault);
     const scanId = crypto.randomUUID();
@@ -454,8 +463,12 @@ function registerIpc() {
       .then(() => send('state:changed', { what: 'keys' }));
     return { added: added.length, errors };
   });
-  handle('keys:add', async ({ addToChain, model, ...input }) => {
+  handle('keys:add', async ({ addToChain, model, asKey = false, ...input }) => {
     input.secret = normalizeSecret(input.secret).value;
+    // A token is never an API key: it goes to the Tokens section, unchecked and unchained, unless the user says it is a key.
+    const tok = asKey ? null : classifyKey({ name: input.name, provider: input.provider || 'custom', secret: input.secret });
+    if (asKey) input.isApiKey = true;
+    if (tok) return { ...vault.addOAuthToken({ provider: tok.provider, name: input.name, fields: { [tok.field]: input.secret }, notes: input.notes || '' }), savedAsToken: true };
     const k = vault.addKey(input);
     if (addToChain) vault.setChain([...vault.read().chain, { keyId: k.id, model: model || '' }]);
     checkOne(vault, k.id).then(r => { send('keys:checked', r); send('state:changed', { what: 'keys' }); }).catch(() => {});

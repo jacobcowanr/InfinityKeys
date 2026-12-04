@@ -183,7 +183,7 @@ export class Vault {
   }
 
   addKey({ name, provider = 'custom', secret, tags = [], notes = '', baseUrl = '', check = null, keyPageUrl = '', expiresAt = null, rotateEveryDays = 0,
-    purpose = '', environment = '', issuedAt = null, lifecycle = 'active' }) {
+    purpose = '', environment = '', issuedAt = null, lifecycle = 'active', isApiKey = false }) {
     if (!secret || typeof secret !== 'string') throw new Error('secret is required');
     if (!LIFECYCLES.includes(lifecycle)) throw new Error(`Status must be one of: ${LIFECYCLES.join(', ')}`);
     secret = secret.trim();
@@ -194,6 +194,7 @@ export class Vault {
       purpose: cleanText(purpose, 200), environment: cleanText(environment, 40), issuedAt: cleanDay(issuedAt, 'Issued date'),
       lifecycle, lifecycleAt: lifecycle === 'active' ? null : now, replacedBy: null,
       createdAt: now, updatedAt: now, rotatedAt: now,
+      ...(isApiKey ? { isApiKey: true } : {}),   // the user said it is an API key: never treat it as a token
       status: { state: 'unchecked', checkedAt: null, httpStatus: null, message: 'Not checked yet', latencyMs: null }
     };
     return this.mutate(d => {
