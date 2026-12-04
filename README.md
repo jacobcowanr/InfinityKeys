@@ -18,16 +18,10 @@ This is the `omarchy` branch: an Arch package and the Omarchy integration for [I
 ---
 
 <p align="center">
-  <a href="https://github.com/jacobcowanr/InfinityKeys/raw/omarchy/docs/omarchy/infinitykeys-omarchy-concept.mp4"><img src="docs/omarchy/omarchy-themes.gif" alt="Switching Omarchy themes with omarchy-theme-set; the InfinityKeys window repaints in each new theme" width="100%" /></a>
-</p>
-
-<p align="center"><sub><b>Concept video (0:56).</b> <a href="https://github.com/jacobcowanr/InfinityKeys/raw/omarchy/docs/omarchy/infinitykeys-omarchy-concept.mp4">Download the full MP4</a> (7 MB): install with <code>omarchy-pkg-add</code>, seven theme switches, the gateway answering with one <code>ik-</code> key, and the screen-share rule. The desktop around the app is a mock-up, and the install scene shows the package as it would look in Omarchy's repository, which it is not in. The app windows are real captures made on macOS with Omarchy's own theme files and a fake demo vault.</sub></p>
-
-<p align="center">
   <a href="https://github.com/jacobcowanr/InfinityKeys/raw/omarchy/docs/omarchy/infinitykeys-on-omarchy-real-vm.mp4"><img src="docs/omarchy/omarchy-real-theme-switch.png" alt="InfinityKeys running natively on Omarchy 4 (Tokyo Night and Catppuccin Latte) with real theme switching" width="100%" /></a>
 </p>
 
-<p align="center"><sub><b>Real Omarchy 4 capture (2:02, 1080p).</b> <a href="https://github.com/jacobcowanr/InfinityKeys/raw/omarchy/docs/omarchy/infinitykeys-on-omarchy-real-vm.mp4">Download the VM recording</a> (14.2 MB): native pacman install on Omarchy 4 (<code>aarch64</code>), live theme switching, Hermes Agent calling the gateway with one <code>ik-</code> key (failing over from a dead Groq key to local Ollama) and MCP tools, plus the Hyprland <code>no_screen_share</code> blackout rule. Fake demo keys only.</sub></p>
+<p align="center"><sub><b>Demo (2:02, 1080p) — on real Omarchy 4.</b> <a href="https://github.com/jacobcowanr/InfinityKeys/raw/omarchy/docs/omarchy/infinitykeys-on-omarchy-real-vm.mp4">Watch or download the MP4</a> (14.2 MB): native <code>pacman</code> install on Omarchy 4 (<code>aarch64</code>), live theme switching, and the keys working — Hermes Agent calls the gateway with one <code>ik-</code> key, falls over from a dead Groq key to a local Ollama model inside the same request, and manages keys through the 28-tool MCP server — plus the Hyprland <code>no_screen_share</code> blackout rule. Fake demo keys only.</sub></p>
 
 ## What it is
 
