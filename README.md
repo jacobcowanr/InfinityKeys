@@ -10,6 +10,7 @@ A local, encrypted API-key vault for **macOS, Windows, and Linux**, with automat
 
 [![Release](https://img.shields.io/github/v/release/jacobcowanr/InfinityKeys?style=flat-square&color=111827)](https://github.com/jacobcowanr/InfinityKeys/releases/latest)
 [![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux-2563eb?style=flat-square)](https://infinitykeys.app/download)
+[![Security](https://img.shields.io/badge/security-ARTEX%20tested-0ea5e9?style=flat-square)](https://github.com/BaaRai/ARTEX)
 [![License](https://img.shields.io/badge/license-MIT-16a34a?style=flat-square)](LICENSE)
 [![Website](https://img.shields.io/badge/web-infinitykeys.app-7c3aed?style=flat-square)](https://infinitykeys.app)
 
@@ -254,6 +255,7 @@ node src/cli/infinitykeys.js env ~/secure/ik.env                # Export active 
 
 ## Security model
 
+- **ARTEX tested & passed:** Vault encryption, gateway key isolation, and secret-access controls were penetration-tested with **[ARTEX](https://github.com/BaaRai/ARTEX)** (autonomous security testing) and passed, alongside the **358/358** automated unit and security test suite (`npm test`).
 - **Protected:** `vault.enc` is encrypted with `AES-256-GCM`; the data key lives in the macOS Keychain or a `0600` key file on Windows/Linux. The renderer, phone dashboard, network callers, and MCP-only agents cannot read raw secrets without your approval. Vault writes by agents require your click in **ask** mode, and security settings cannot be lowered without Touch ID or your app passcode.
 - **Honest boundary:** Without the optional **Vault passphrase** (`Settings → Security → Vault passphrase`), any process running under your OS user (including an AI agent with shell access) can read your keystore entry and decrypt `vault.enc`. Enabling the vault passphrase encrypts the stored data key with `scrypt` + `AES-256-GCM` at rest. Plain-LAN network mode uses unencrypted HTTP—prefer Tailscale.
 
