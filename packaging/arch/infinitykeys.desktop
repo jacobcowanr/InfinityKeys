@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=InfinityKeys
+GenericName=API Key Vault
+Comment=Encrypted API key vault with a universal key gateway and an MCP server for AI agents
+Exec=infinitykeys
+Icon=infinitykeys
+Terminal=false
+StartupWMClass=infinitykeys
+Categories=Development;Security;Utility;
+Keywords=api;keys;vault;secrets;llm;mcp;gateway;

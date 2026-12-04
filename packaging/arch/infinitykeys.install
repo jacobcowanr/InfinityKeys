@@ -1,0 +1,19 @@
+# Chromium's setuid sandbox helper is only needed where unprivileged user namespaces are off.
+# Arch's stock kernel has them on, so chrome-sandbox stays an ordinary 0755 file there.
+_sandbox() {
+  local f=/opt/InfinityKeys/chrome-sandbox
+  if [ "$(cat /proc/sys/kernel/unprivileged_userns_clone 2>/dev/null || echo 1)" = 0 ] \
+     || [ "$(cat /proc/sys/user/max_user_namespaces 2>/dev/null || echo 1)" = 0 ]; then
+    chown root:root "$f" && chmod 4755 "$f"
+  else
+    chmod 0755 "$f"
+  fi
+}
+
+post_install() {
+  _sandbox
+}
+
+post_upgrade() {
+  _sandbox
+}

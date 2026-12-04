@@ -1,0 +1,94 @@
+# Maintainer: Jacob Cowan <294742648+jacobcowanr@users.noreply.github.com>
+
+pkgname=infinitykeys
+pkgver=0.3.3
+pkgrel=1
+_commit=4c12e73765995eecddad8749ffdf7d96bf3b1d89   # branch omarchy
+_electron=45.3.4                                    # must match package-lock.json
+pkgdesc='Local encrypted API key vault with a universal key gateway and an MCP server for AI agents'
+arch=('x86_64' 'aarch64')
+url='https://github.com/jacobcowanr/InfinityKeys'
+license=('MIT')
+# Every shared library the app links against (checked with ldd on Arch in CI).
+depends=('alsa-lib' 'at-spi2-core' 'dbus' 'expat' 'gtk3' 'libcups' 'libnotify' 'libxcb'
+         'libxkbcommon' 'libxss' 'libxtst' 'mesa' 'nss' 'systemd-libs' 'util-linux-libs' 'xdg-utils')
+makedepends=('nodejs' 'npm')
+optdepends=('hyprland: "Hide from screen sharing" adds a no_screen_share window rule'
+            'tailscale: reach the gateway from other devices on your tailnet')
+options=('!strip' '!debug')
+install=infinitykeys.install
+source=("InfinityKeys-${_commit}.tar.gz::${url}/archive/${_commit}.tar.gz"
+        'infinitykeys.desktop'
+        'infinitykeys-mcp'
+        'infinitykeys-cli')
+source_x86_64=("electron-v${_electron}-linux-x64.zip::https://github.com/electron/electron/releases/download/v${_electron}/electron-v${_electron}-linux-x64.zip")
+source_aarch64=("electron-v${_electron}-linux-arm64.zip::https://github.com/electron/electron/releases/download/v${_electron}/electron-v${_electron}-linux-arm64.zip")
+noextract=("electron-v${_electron}-linux-x64.zip" "electron-v${_electron}-linux-arm64.zip")
+sha256sums=('c177679256e7360155042abc6810b51c204d45ab2e47845afe65cec1e8515a96'
+            '46e8b2a221b92ba2c6e23078ccbaf5e9ebc7282c38953fa64c9c6abcdd6382b8'
+            '5f69bfea6b05f310ebf126b71c3275730398803e63497ba0810c455d7689e1b7'
+            'd617d4381063c46f897dbc7cd67772d9860becc8cdee72d491baae3ebf538b3d')
+sha256sums_x86_64=('696689916f56fc12dd3085527351751ff0845c37eda45df420fc0d7aecc841f3')
+sha256sums_aarch64=('619d0431bc7653acb10af4f803538322b8665926daf0938b87e6139ffb004b9d')
+
+_src() { echo "${srcdir}/InfinityKeys-${_commit}"; }
+
+prepare() {
+  cd "$(_src)"
+  local _locked
+  _locked=$(node -p "require('./package-lock.json').packages['node_modules/electron'].version")
+  if [[ $_locked != "$_electron" ]]; then
+    echo "package-lock.json pins Electron ${_locked}; set _electron=${_locked} and update the checksums." >&2
+    return 1
+  fi
+
+  # Electron from the checksummed zip above, unpacked for electron-builder's electronDist.
+  local _a=x64; [[ $CARCH == aarch64 ]] && _a=arm64
+  rm -rf "${srcdir}/electron-dist"
+  mkdir -p "${srcdir}/electron-dist"
+  bsdtar -xf "${srcdir}/electron-v${_electron}-linux-${_a}.zip" -C "${srcdir}/electron-dist"
+
+  # The only network step: the npm dependencies, exactly as package-lock.json pins them.
+  # ELECTRON_SKIP_BINARY_DOWNLOAD: the Electron binary comes from the zip, not from npm.
+  export npm_config_cache="${srcdir}/npm-cache"
+  ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci --no-audit --no-fund
+}
+
+build() {
+  cd "$(_src)"
+  export npm_config_cache="${srcdir}/npm-cache"
+  local _a=--x64; [[ $CARCH == aarch64 ]] && _a=--arm64
+  # An unpacked app (no AppImage/deb/pacman wrapping); package() lays it out the Arch way.
+  # electron-builder still flips the Electron fuses set in package.json.
+  npx electron-builder --linux dir "$_a" --publish never \
+    -c.electronDist="${srcdir}/electron-dist" -c.electronVersion="${_electron}"
+}
+
+check() {
+  cd "$(_src)"
+  # Skipped: the public-repo housekeeping test treats the account running the tests as a personal
+  # string, and a build user such as "builder" also appears in "electron-builder" in package.json.
+  INFINITYKEYS_KEYSTORE=file INFINITYKEYS_HOME="${srcdir}/test-home" \
+    node --test --test-skip-pattern='public-repo housekeeping' test/*.test.js
+}
+
+package() {
+  cd "$(_src)"
+  local _out
+  _out=$(find dist -maxdepth 1 -type d -name 'linux*unpacked' | head -n1)
+  [[ -n $_out ]] || { echo 'electron-builder output not found' >&2; return 1; }
+
+  install -d "${pkgdir}/opt/InfinityKeys"
+  cp -a "${_out}/." "${pkgdir}/opt/InfinityKeys/"
+  # chrome-sandbox is only needed where unprivileged user namespaces are off; the install script decides.
+  chmod 0755 "${pkgdir}/opt/InfinityKeys/chrome-sandbox"
+
+  install -d "${pkgdir}/usr/bin"
+  ln -s /opt/InfinityKeys/infinitykeys "${pkgdir}/usr/bin/infinitykeys"
+  install -Dm755 "${srcdir}/infinitykeys-mcp" "${pkgdir}/usr/bin/infinitykeys-mcp"
+  install -Dm755 "${srcdir}/infinitykeys-cli" "${pkgdir}/usr/bin/infinitykeys-cli"
+
+  install -Dm644 "${srcdir}/infinitykeys.desktop" "${pkgdir}/usr/share/applications/infinitykeys.desktop"
+  install -Dm644 build/icon.png "${pkgdir}/usr/share/icons/hicolor/1024x1024/apps/infinitykeys.png"
+  install -Dm644 LICENSE "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+}
