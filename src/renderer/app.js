@@ -1363,6 +1363,12 @@ document.addEventListener('click', async (e) => {
     }
     case 'chainPick': return chainPickModal();
     case 'appTheme': return setAppearance({ theme: b.dataset.themeId });
+    case 'omarchyHideShare': {
+      const r = await safely(() => call('omarchy:hideFromScreenShare')); if (!r) return;
+      await refreshOmarchy();
+      const el = $('#appearancePanel'); if (el) { el.innerHTML = appearancePanel(); decoratePreviews(); }
+      return toast(r.added ? 'InfinityKeys is now hidden from screen sharing' : 'The rule was already there');
+    }
     case 'appSet': return setAppearance({ [b.dataset.key]: b.dataset.val });
     case 'chainPickAll': { modalForm.querySelectorAll(`[data-pick-prov="${CSS.escape(b.dataset.prov)}"]:not(:disabled)`).forEach(x => { x.checked = true; }); return updatePickCount(); }
     case 'chainPickGoAdd': if (modal.open) modal.close('cancel'); return keyModal();
@@ -1608,6 +1614,11 @@ function profilesPanel() {
       <button class="btn primary" data-act="profCreate">Create profile</button></div>
     <p class="small muted">When several people share ${thisMachine()}, set an app passcode in each profile (Security, below). ${onMac() ? 'Touch ID belongs to the computer, so once there are several profiles a profile with a passcode unlocks only with that passcode. ' : ''}Agents and the CLI choose a profile with <span class="mono">--profile &lt;name&gt;</span> or <span class="mono">INFINITYKEYS_PROFILE</span>, otherwise the profile that was active when they started.</p>`;
 }
+window.ik.on('omarchy:tokens', (tokens) => {
+  omarchyState = { ...omarchyState, detected: !!tokens, tokens };
+  window.IKTheme.setOmarchy(tokens);
+  const el = $('#appearancePanel'); if (el) { el.innerHTML = appearancePanel(); decoratePreviews(); }
+});
 window.ik.on('ui:swap', async (id) => { view = 'vault'; await refresh(); if (modal.open) modal.close('cancel'); swapModal(id, { alreadyOpened: true }); });
 window.ik.on('keys:checking', ids => { checking = new Set(ids); if (['vault', 'universal'].includes(view) && !modal.open) { clearTimeout(refresh.c); refresh.c = setTimeout(render, 60); } });
 window.ik.on('keys:checked', () => { clearTimeout(refresh.t); refresh.t = setTimeout(refresh, 300); });
@@ -1996,9 +2007,15 @@ const THEME_INFO = [
   ['matcha', 'Matcha', 'Forest green, sage and ivory'],
   ['blue-hour', 'Blue Hour', 'Midnight navy, white and warm yellow'],
   ['daybreak', 'Daybreak', 'Cream with brick red and mint'],
-  ['graphite', 'Graphite', 'Woven carbon fiber and violet']];
+  ['graphite', 'Graphite', 'Woven carbon fiber and violet'],
+  ['omarchy', 'Omarchy', 'Follows your current Omarchy theme']];
+// Omarchy (Arch + Hyprland): its theme card and screen-sharing rule only appear where Omarchy is found.
+let omarchyState = { detected: false, tokens: null, hypr: { available: false, installed: false, file: null } };
+const OMA_SWATCH = ['--a1', '--a2', '--a3', '--ok-rgb', '--warn-rgb', '--bad-rgb'];
 // Previews are real full-window screenshots of each theme (fake demo keys), bundled in assets/themes/.
 function themeShot(id) {
+  // Omarchy has no screenshot: its colors are whatever Omarchy theme is active, painted in decoratePreviews().
+  if (id === 'omarchy') return `<div class="tp-shot tp-oma" data-oma="--void"><i class="tp-oma-side" data-oma="--panel-solid"></i><span class="tp-oma-text" data-oma-fg="--text">Aa</span><span class="tp-oma-chips">${OMA_SWATCH.map(k => `<b data-oma="${k}"></b>`).join('')}</span></div>`;
   if (id === 'system') return `<div class="tp-shot tp-shot-split"><img src="assets/themes/system-light.jpg" alt="" decoding="async"><img src="assets/themes/system-dark.jpg" alt="" decoding="async"></div>`;
   return `<div class="tp-shot"><img src="assets/themes/${id}.jpg" alt="" decoding="async"></div>`;
 }
@@ -2018,7 +2035,7 @@ function appearancePanel() {
   const seg = (key, opts) => `<div class="seg" role="group">${opts.map(([v, l]) => `<button type="button" data-act="appSet" data-key="${key}" data-val="${v}" aria-pressed="${String(a[key]) === v}">${l}</button>`).join('')}</div>`;
   return `${secH('appearance', 'Appearance')}
     <p class="small muted">Pick a theme. Each preview is a full-window screenshot of the app in that theme. Text size and corners below apply on top of any theme. Use the arrow keys to move between themes.</p>
-    <div class="theme-grid" role="radiogroup" aria-label="Theme">${THEME_INFO.map(([id, name, note]) => `
+    <div class="theme-grid" role="radiogroup" aria-label="Theme">${THEME_INFO.filter(([id]) => id !== 'omarchy' || omarchyState.detected || a.theme === 'omarchy').map(([id, name, note]) => `
       <button type="button" class="theme-card" role="radio" aria-checked="${a.theme === id}" tabindex="${a.theme === id ? 0 : -1}" data-act="appTheme" data-theme-id="${id}" aria-label="${esc(name)} theme">
         ${themeShot(id)}
         <div class="theme-name">${esc(name)}</div><div class="theme-note">${esc(note)}</div></button>`).join('')}</div>
@@ -2026,11 +2043,32 @@ function appearancePanel() {
       <div class="muted small">Text size</div><div>${seg('fontSize', [['s', 'Small'], ['m', 'Medium'], ['l', 'Large']])}</div>
       <div class="muted small">Corners</div><div>${seg('radius', [['sharp', 'Sharp'], ['normal', 'Normal'], ['round', 'Round']])}</div>
       <div class="muted small">Background effects</div><div><label class="check" data-style="margin:0"><input type="checkbox" id="appEffects" ${a.effects ? 'checked' : ''}> Starfield, glows and blur (turn off for a calmer, faster look)</label></div>
-    </div>`;
+    </div>${omarchyBlock()}`;
+}
+/** Omarchy users: the theme follows Omarchy live; offer Omarchy's own "hide from screen sharing" window rule. */
+function omarchyBlock() {
+  const h = omarchyState.hypr || {};
+  if (!omarchyState.detected && !h.available) return '';
+  const rule = !h.available ? '' : h.installed
+    ? `<p class="small"><span class="s-valid">✓</span> Hidden from screen sharing and recording (rule in <span class="mono">${esc(h.file || '')}</span>).</p>`
+    : `<p class="small muted">Keep InfinityKeys out of screen shares and recordings, the same Hyprland rule Omarchy uses for 1Password and Bitwarden. It adds two lines to <span class="mono">${esc(h.file || '')}</span>; delete them to undo.</p>
+      <div class="row"><button type="button" class="btn" data-act="omarchyHideShare">Hide from screen sharing</button></div>`;
+  return `<h3 class="sub-h">Omarchy</h3>
+    ${omarchyState.detected ? `<p class="small muted">The Omarchy theme above uses the colors of your current Omarchy theme and changes when you switch themes in Omarchy.</p>` : ''}
+    ${rule}`;
+}
+async function refreshOmarchy() {
+  try { omarchyState = await call('omarchy:get'); } catch { return; }
+  window.IKTheme.setOmarchy(omarchyState.tokens);
 }
 function decoratePreviews() {
   const a = window.IKTheme.current();
   document.querySelectorAll('[data-tp]').forEach(el => window.IKTheme.decorate(el, el.dataset.tp, a));
+  // Paint the Omarchy preview from its tokens (hex or "r, g, b") through the CSSOM, which the CSP allows.
+  const t = window.IKTheme.omarchyTokens?.() || {};
+  const css = (v) => (/^\d+, \d+, \d+$/.test(v || '') ? `rgb(${v})` : (/^#[0-9a-f]{6}$/i.test(v || '') ? v : ''));
+  document.querySelectorAll('[data-oma]').forEach(el => { const c = css(t[el.dataset.oma]); if (c) el.style.backgroundColor = c; });
+  document.querySelectorAll('[data-oma-fg]').forEach(el => { const c = css(t[el.dataset.omaFg]); if (c) el.style.color = c; });
 }
 async function setAppearance(patch) {
   const next = await safely(() => call('appearance:set', patch)); if (!next) return;
@@ -2068,6 +2106,7 @@ window.IKTheme.onChange(() => decoratePreviews());
 (async () => {
   providers = await call('providers:list');
   try { storageList = await call('storage:list'); } catch {}
+  await refreshOmarchy();
   try { window.IKTheme.apply(await call('appearance:get')); } catch {}
   await refresh();
 })();

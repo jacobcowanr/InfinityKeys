@@ -35,6 +35,7 @@ jobs:
             files: |
               dist/*.AppImage
               dist/*.deb
+              dist/*.pkg.tar.xz
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -50,6 +51,11 @@ jobs:
         env:
           INFINITYKEYS_KEYSTORE: file
         run: npm test
+
+      # The Arch (pacman) package is built by fpm, which needs bsdtar.
+      - name: Linux build tools
+        if: matrix.name == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libarchive-tools
 
       - name: Build ${{ matrix.name }} packages
         env:
@@ -74,4 +80,53 @@ jobs:
         with:
           name: InfinityKeys-${{ matrix.name }}
           path: ${{ matrix.files }}
+          if-no-files-found: warn
+
+  # Omarchy (Arch + Hyprland): install the real Arch package with pacman on Arch, then start the app
+  # headless with an Omarchy theme in place and check it painted that theme's colors.
+  omarchy-check:
+    name: Arch package on Omarchy
+    needs: build
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      # git first, so checkout can do a sparse checkout (the Arch image doesn't ship it).
+      - name: Prepare Arch
+        run: pacman -Syu --noconfirm --needed git xorg-server-xvfb xorg-xauth
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: test/fixtures/omarchy
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: InfinityKeys-Linux
+          path: pkgs
+
+      - name: Install with pacman
+        run: |
+          pacman -U --noconfirm pkgs/*-x64.pkg.tar.xz
+          pacman -Qi infinitykeys
+          test -x /usr/bin/infinitykeys
+          grep -q '^StartupWMClass=infinitykeys$' /usr/share/applications/infinitykeys.desktop
+
+      - name: Start it with an Omarchy theme (Catppuccin Latte)
+        run: |
+          useradd -m tester
+          theme=/home/tester/.local/state/omarchy/current/theme
+          install -d -o tester "$theme" /tmp/shots
+          install -o tester test/fixtures/omarchy/catppuccin-latte.toml "$theme/colors.toml"
+          chown tester /tmp/shots
+          # --no-sandbox: the container blocks the user namespaces Chromium's sandbox needs.
+          runuser -u tester -- env HOME=/home/tester INFINITYKEYS_KEYSTORE=file INFINITYKEYS_SMOKE_DIR=/tmp/shots \
+            timeout 180 xvfb-run -a /opt/InfinityKeys/infinitykeys --no-sandbox 2>&1 | tee /tmp/run.log
+          grep -q '\[smoke\] theme omarchy #eff1f5' /tmp/run.log
+          ls /tmp/shots/vault.png /tmp/shots/settings.png
+
+      - name: Keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: InfinityKeys-Omarchy-screenshots
+          path: /tmp/shots/*.png
           if-no-files-found: warn

@@ -32,6 +32,7 @@ import { buildRegister } from '../core/register.js';
 import { approvalText } from '../core/approval-text.js';
 import { previewRemoveAll, removeAllData, CONFIRM_PHRASE } from '../core/wipe.js';
 import { installHook } from '../core/hooks.js';
+import { readOmarchyPalette, omarchyTokens, omarchyThemeDirs, hyprConfigTarget, hyprRuleInstalled, addHyprRule } from '../core/omarchy.js';
 import { execFileSync, spawnSync } from 'node:child_process';
 import os from 'node:os';
 import QRCode from 'qrcode';
@@ -119,6 +120,8 @@ async function smokeShots() {
     if (level === 'error' || level === 'warning' || level >= 2) log(`[renderer ${level}] ${msg}`);
   });
   await wait(2500);
+  // Which theme painted and its page color, so CI can confirm the Omarchy palette was applied.
+  try { log(`[smoke] theme ${await win.webContents.executeJavaScript(`document.documentElement.dataset.theme + ' ' + getComputedStyle(document.documentElement).getPropertyValue('--void').trim()`)}`); } catch {}
   if (process.env.INFINITYKEYS_SMOKE_THEMES) {   // dev only: a full-window screenshot of the whole app per theme, for docs/themes/
     const js = (code) => win.webContents.executeJavaScript(code);
     const snap = async (name) => { const img = await win.webContents.capturePage(); fs.writeFileSync(path.join(SMOKE_DIR, `${name}.png`), img.toPNG()); log(`[smoke] ${name} ${img.getSize().width}x${img.getSize().height}`); };
@@ -171,11 +174,20 @@ async function smokeShots() {
 }
 
 // ---- appearance: native light/dark, window background (no flash) and text size
-function appearance() { try { return normalizeAppearance({}, vault?.getSettings().appearance); } catch { return normalizeAppearance({}); } }
-function windowBg() { return WINDOW_BG[effectiveTheme(appearance(), nativeTheme.shouldUseDarkColors)] || '#04050b'; }
+// On Omarchy a fresh install follows the Omarchy theme; a theme the user picked always wins.
+function appearance() {
+  let saved; try { saved = vault?.getSettings().appearance; } catch {}
+  try { return normalizeAppearance({}, saved || (omarchyPalette ? { theme: 'omarchy' } : undefined)); } catch { return normalizeAppearance({}); }
+}
+function windowBg() {
+  const eff = effectiveTheme(appearance(), nativeTheme.shouldUseDarkColors);
+  if (eff === 'omarchy' && omarchyPalette) return omarchyPalette.background;
+  return WINDOW_BG[eff] || '#04050b';
+}
 function applyAppearanceNative() {
   const a = appearance();
-  nativeTheme.themeSource = a.theme === 'system' ? 'system' : (LIGHT_THEMES.includes(a.theme) ? 'light' : 'dark');
+  const light = a.theme === 'omarchy' ? omarchyPalette?.mode === 'light' : LIGHT_THEMES.includes(a.theme);
+  nativeTheme.themeSource = a.theme === 'system' ? 'system' : (light ? 'light' : 'dark');
   if (!win || win.isDestroyed()) return;
   // Pro Terminal is translucent like Terminal's Pro profile: macOS vibrancy behind a see-through page. Solid #1e1e1e elsewhere or with effects off.
   const vibrant = process.platform === 'darwin' && !SMOKE_DIR && a.effects !== false && effectiveTheme(a, nativeTheme.shouldUseDarkColors) === 'pro-terminal';
@@ -207,6 +219,28 @@ function openView(v) {
   win.show(); win.focus();
   const go = () => send('ui:view', v);
   if (win.webContents.isLoading()) win.webContents.once('did-finish-load', go); else go();
+}
+
+// ---- Omarchy: follow the active Omarchy theme live. Omarchy replaces its current/theme folder on every
+// theme change, so watch the folder above it and re-read colors.toml when anything there changes.
+let omarchyPalette = process.platform === 'linux' ? readOmarchyPalette(os.homedir()) : null;
+const omarchyPayload = () => (omarchyPalette ? omarchyTokens(omarchyPalette) : null);
+function watchOmarchy() {
+  if (process.platform !== 'linux') return;
+  let timer = null;
+  const reread = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      const next = readOmarchyPalette(os.homedir());
+      if (JSON.stringify(next) === JSON.stringify(omarchyPalette)) return;
+      omarchyPalette = next;
+      send('omarchy:tokens', omarchyPayload());
+      try { applyAppearanceNative(); } catch {}
+    }, 250);
+  };
+  for (const dir of omarchyThemeDirs(os.homedir()).map(d => path.dirname(d))) {
+    try { fs.watch(dir, { persistent: false }, reread); } catch { /* this Omarchy layout isn't here */ }
+  }
 }
 
 /** Raw-secret approval gate ("ask" mode): a native dialog; no answer within the timeout = deny. */
@@ -507,6 +541,16 @@ function registerIpc() {
   handle('keys:checkAll', () => runChecks('manual'));
   // The chain is built only from saved keys: pick a provider's key(s), reorder, set a model, remove.
   handle('appearance:get', () => appearance());
+  handle('omarchy:get', () => {
+    const t = process.platform === 'linux' ? hyprConfigTarget(os.homedir()) : null;
+    return { detected: !!omarchyPalette, tokens: omarchyPayload(), hypr: { available: !!t, file: t ? t.file.replace(os.homedir(), '~') : null, installed: t ? hyprRuleInstalled(os.homedir()) : false } };
+  });
+  handle('omarchy:hideFromScreenShare', () => {
+    if (process.platform !== 'linux') throw new Error('Only on Linux with Hyprland');
+    const r = addHyprRule(os.homedir());
+    try { execFileSync('hyprctl', ['reload'], { timeout: 5000, stdio: 'ignore' }); } catch { /* applies at next login */ }
+    return { added: r.added, file: r.file.replace(os.homedir(), '~') };
+  });
   handle('appearance:set', patch => {
     const next = normalizeAppearance(patch || {}, vault.getSettings().appearance);
     vault.updateSettings({ appearance: next });
@@ -710,6 +754,7 @@ app.whenReady().then(async () => {
   if (!SMOKE_DIR && lockAtLaunch({ profiles: idx.profiles.length, sealed: sealed(), security: sealed() ? {} : vault.getSettings().security })) locked = true;
   registerIpc();
   if (!sealed()) await startGateway();
+  watchOmarchy();
   createWindow();
   if (!SMOKE_DIR) { setupTray(); setupClipboardWatch(); lockOnSleep(); }
   if (SMOKE_DIR) { smokeShots().catch(e => { log(`[smoke] failed: ${e.message}`); app.exit(1); }); return; }

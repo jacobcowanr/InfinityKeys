@@ -278,7 +278,8 @@ test('public-repo housekeeping: LICENSE, CHANGELOG, no personal strings, public 
   const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap(e => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
   for (const f of walk(path.join(root, 'src')).filter(f => /\.(js|cjs|html|css)$/.test(f))) {
     const s = fs.readFileSync(f, 'utf8');
-    for (const bad of ['Omarchy', 'Grok upgrade', 'com~apple~CloudDocs/Active', ...localIdentity]) assert.ok(!s.includes(bad), `${path.relative(root, f)} contains a personal or stale string`);
+    // "Omarchy" used to be listed here as a stale personal reference; it is now a supported desktop (src/core/omarchy.js).
+    for (const bad of ['Grok upgrade', 'com~apple~CloudDocs/Active', ...localIdentity]) assert.ok(!s.includes(bad), `${path.relative(root, f)} contains a personal or stale string`);
   }
   const readme = read('README.md');
   assert.ok(!readme.includes('~/Projects/InfinityKeys'), 'README uses no stale project path');

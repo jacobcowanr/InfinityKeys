@@ -3,6 +3,7 @@
   "productName": "InfinityKeys",
   "version": "0.3.3",
   "description": "Local, encrypted API key vault for macOS, Windows, and Linux: health checks, one universal key with automatic provider failover through a local gateway, an MCP server for agents, encrypted export and backup, and an AI Agent Monitor.",
+  "desktopName": "infinitykeys.desktop",
   "type": "module",
   "main": "src/main/main.js",
   "bin": {
@@ -88,11 +89,26 @@
     "linux": {
       "target": [
         "AppImage",
-        "deb"
+        "deb",
+        "pacman"
       ],
       "icon": "build/icon.png",
       "category": "Development",
-      "maintainer": "Jacob Cowan"
+      "maintainer": "Jacob Cowan",
+      "syncDesktopName": true
+    },
+    "pacman": {
+      "depends": [
+        "gtk3",
+        "nss",
+        "libnotify",
+        "libxss",
+        "libxtst",
+        "xdg-utils",
+        "at-spi2-core",
+        "util-linux-libs"
+      ],
+      "artifactName": "${productName}-${version}-${arch}.pkg.tar.xz"
     },
     "directories": {
       "buildResources": "build",

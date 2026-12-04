@@ -6,7 +6,7 @@
 export const LOCKED_ALLOWED = new Set([
   'state:get', 'lock:state', 'lock:now', 'lock:unlock', 'auth:passcode',
   'vault:unlock', 'security:keyProtection',   // unseal a passphrase-wrapped profile
-  'appearance:get', 'appearance:set', 'providers:list', 'open:external',
+  'appearance:get', 'appearance:set', 'omarchy:get', 'providers:list', 'open:external',
   'profiles:list', 'profiles:switch'   // switching opens the other profile locked
 ]);
 
