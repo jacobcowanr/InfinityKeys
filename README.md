@@ -18,10 +18,10 @@ This is the `omarchy` branch: an Arch package and the Omarchy integration for [I
 ---
 
 <p align="center">
-  <a href="docs/omarchy/infinitykeys-omarchy-concept.mp4"><img src="docs/omarchy/omarchy-themes.gif" alt="Switching Omarchy themes with omarchy-theme-set; the InfinityKeys window repaints in each new theme" width="100%" /></a>
+  <a href="https://github.com/jacobcowanr/InfinityKeys/raw/omarchy/docs/omarchy/infinitykeys-omarchy-concept.mp4"><img src="docs/omarchy/omarchy-themes.gif" alt="Switching Omarchy themes with omarchy-theme-set; the InfinityKeys window repaints in each new theme" width="100%" /></a>
 </p>
 
-<p align="center"><sub><b>Concept video (0:56).</b> <a href="docs/omarchy/infinitykeys-omarchy-concept.mp4">Watch the full MP4</a>: install with <code>omarchy-pkg-add</code>, seven theme switches, the gateway answering with one <code>ik-</code> key, and the screen-share rule. The desktop around the app is a mock-up, and the install scene shows the package as it would look in Omarchy's repository, which it is not in. The app windows are real captures made on macOS with Omarchy's own theme files and a fake demo vault.</sub></p>
+<p align="center"><sub><b>Concept video (0:56).</b> <a href="https://github.com/jacobcowanr/InfinityKeys/raw/omarchy/docs/omarchy/infinitykeys-omarchy-concept.mp4">Download the full MP4</a> (7 MB): install with <code>omarchy-pkg-add</code>, seven theme switches, the gateway answering with one <code>ik-</code> key, and the screen-share rule. The desktop around the app is a mock-up, and the install scene shows the package as it would look in Omarchy's repository, which it is not in. The app windows are real captures made on macOS with Omarchy's own theme files and a fake demo vault.</sub></p>
 
 ## What it is
 
