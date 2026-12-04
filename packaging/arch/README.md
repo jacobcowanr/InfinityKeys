@@ -39,7 +39,7 @@ The `omarchy` branch adds these, and they switch on only when Omarchy is found:
 ## Packaging choices
 
 - **Electron is bundled, not Arch's `electron`.** The app is built and tested against Electron 45, and Arch's newest is `electron44`. The Electron zip is a checksummed source (`_electron`), and `prepare()` stops if `package-lock.json` pins a different version. Bundling also keeps the Electron fuses the project sets (no `NODE_OPTIONS`, no `--inspect`).
-- **The only network step is `npm ci` in `prepare()`,** with the versions in `package-lock.json`. `build()`, `check()` and `package()` run offline. The app has no native Node modules.
+- **The only network step is `npm ci` in `prepare()`,** with the versions in `package-lock.json`. `build()`, `check()` and `package()` run offline. Nothing is compiled: the one native Node module, `@napi-rs/canvas` (an optional dependency of `pdfjs-dist`), comes as a prebuilt binary for both x86_64 and aarch64.
 - **No self-update.** The app updates itself only when it is a Developer ID-signed macOS build. On Linux it never downloads updates, so pacman stays in charge.
 - **chrome-sandbox** is installed 0755. `infinitykeys.install` makes it setuid root only where unprivileged user namespaces are turned off; Arch's stock kernel has them on.
 - **`options=(!strip !debug)`:** Electron ships stripped binaries already, and stripping them again can break them.
