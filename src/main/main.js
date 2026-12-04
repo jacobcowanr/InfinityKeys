@@ -1273,7 +1273,12 @@ function registerUpgradeIpc() {
   handle('settings:upgrade', async patch => {
     const s = vault.getSettings();
     const next = {};
-    if (patch.spreadLoad !== undefined) next.gateway = { ...(s.gateway || {}), spreadLoad: !!patch.spreadLoad };
+    if (patch.spreadLoad !== undefined || patch.firstByteTimeoutSec !== undefined) {
+      const g = { ...(s.gateway || {}) };
+      if (patch.spreadLoad !== undefined) g.spreadLoad = !!patch.spreadLoad;
+      if (patch.firstByteTimeoutSec !== undefined) g.firstByteTimeoutSec = Math.max(0, Math.min(600, Math.round(Number(patch.firstByteTimeoutSec) || 0)));
+      next.gateway = g;
+    }
     if (patch.clipboardWatch !== undefined) next.clipboardWatch = !!patch.clipboardWatch;
     if (patch.webhookUrl !== undefined) next.alerts = { ...(s.alerts || {}), webhookUrl: validWebhookUrl(String(patch.webhookUrl || '').slice(0, 500)) };
     if (patch.autoLockMin !== undefined || patch.touchId !== undefined || patch.clipboardClearSec !== undefined) {

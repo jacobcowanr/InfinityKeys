@@ -11,7 +11,7 @@ import crypto from 'node:crypto';
 import { Readable, Transform } from 'node:stream';
 import { getProvider } from './providers.js';
 import { gatewayLogFile, profileId } from './paths.js';
-import { secretSafeUrl, allowedGatewayHost, allowedHostFor, isLoopbackAddress } from './net.js';
+import { secretSafeUrl, allowedGatewayHost, allowedHostFor, isLoopbackAddress, isLocalHost, isTailscaleIp } from './net.js';
 import { usageFromJson, SseUsage, promptChars, estimateTokens, recordUsage, capStatus, spent } from './usage.js';
 import { estimateCost, isFree, priceFor } from './pricing.js';
 import { isAlias, resolveAlias, anthropicModelFor, ALIASES } from './routing.js';
@@ -44,6 +44,13 @@ export function classifyFailure(status, text = '') {
   if (status === 401 || status === 403) return 'auth';
   if (REQUEST_ERRORS.has(status)) return 'request';
   return 'server';
+}
+
+const FAILURE_RANK = { config: 0, request: 1, rate_limited: 2, auth: 3, no_credits: 4, server: 5 };
+export function failureRank(kind) { return FAILURE_RANK[kind] ?? FAILURE_RANK.server; }
+export function pickMoreUsefulFailure(current, candidate) {
+  if (!current) return candidate;
+  return candidate.rank >= current.rank ? candidate : current;
 }
 const LOW_ROOM = 0.05;                                   // under 5% of the rate limit left = "nearly out"
 
@@ -119,9 +126,35 @@ export function modelAllowed(models = [], model = '') {
 }
 
 // Upstream timeouts: a dead or hung provider must not stall failover. Until the provider sends response
-// headers (and, for streams, the first chunk) the wait is short; once bytes flow the long limit applies.
+// headers (and, for streams, the first chunk) the wait is short for remote providers; local/LAN models
+// need longer prompt-prefill time before emitting their first token.
 export const FIRST_BYTE_MS = { stream: 15_000, plain: 60_000 };
+export const LOCAL_FIRST_BYTE_MS = { stream: 120_000, plain: 120_000 };
 export const TOTAL_MS = 600_000;
+
+function isLocalUpstream(url = '') {
+  try {
+    const { hostname } = new URL(url);
+    return isLocalHost(hostname) || isTailscaleIp(hostname);
+  } catch { return false; }
+}
+
+/** First-byte wait (ms) for one upstream attempt: explicit arg > vault setting > env > local/remote default. */
+export function resolveFirstByteMs({ explicit = null, settings = null, env = process.env, url = '', stream = false } = {}) {
+  const clamp = (ms) => Math.max(1, Math.min(TOTAL_MS, Math.round(ms)));
+  if (explicit != null) {
+    const raw = typeof explicit === 'number' ? explicit : (stream ? explicit.stream : explicit.plain);
+    if (Number.isFinite(raw) && raw > 0) return clamp(raw);
+  }
+  const sec = Number(settings?.gateway?.firstByteTimeoutSec);
+  if (Number.isFinite(sec) && sec > 0) return clamp(sec * 1000);
+  const envSec = Number(env?.INFINITYKEYS_FIRST_BYTE_SEC);
+  if (Number.isFinite(envSec) && envSec > 0) return clamp(envSec * 1000);
+  const envMs = Number(env?.INFINITYKEYS_FIRST_BYTE_MS);
+  if (Number.isFinite(envMs) && envMs > 0) return clamp(envMs);
+  const d = isLocalUpstream(url) ? LOCAL_FIRST_BYTE_MS : FIRST_BYTE_MS;
+  return stream ? d.stream : d.plain;
+}
 
 /** Approval-dialog limiter: one dialog at a time, a cap per window, and a cool-off after a denial. */
 export function createApprovalLimiter({ now = () => Date.now(), max = 10, windowMs = 10 * 60_000, deniedCooloffMs = 30_000 } = {}) {
@@ -179,7 +212,7 @@ function safeErrorCode(text, secrets = []) {
   return c;
 }
 
-export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now(), approver = null, approvalTimeoutMs = 60_000, ui = null, firstByteMs = FIRST_BYTE_MS, approvalLimiter = null }) {
+export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now(), approver = null, approvalTimeoutMs = 60_000, ui = null, firstByteMs = null, approvalLimiter = null }) {
   const limiter = approvalLimiter || createApprovalLimiter({ now });
   const cooldown = new Map();               // keyId -> until (ms)
   // Per-source bad-auth cool-off (defense in depth, F-2). Keyed by remote address.
@@ -498,9 +531,10 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
       } else if (parsed && route === 'anthropic' && anthropicModel) {
         body = Buffer.from(JSON.stringify({ ...parsed, model: anthropicModel }));
       }
-      // Short wait for the first byte, long wait after that (see FIRST_BYTE_MS).
+      // Short wait for the first byte on remote providers, longer for local models / user override.
       const firstByte = new AbortController();
-      const fbTimer = setTimeout(() => firstByte.abort(new DOMException('first byte timeout', 'TimeoutError')), parsed?.stream ? firstByteMs.stream : firstByteMs.plain);
+      const fbWaitMs = resolveFirstByteMs({ explicit: firstByteMs, settings, url: up.url, stream: !!parsed?.stream });
+      const fbTimer = setTimeout(() => firstByte.abort(new DOMException('first byte timeout', 'TimeoutError')), fbWaitMs);
       fbTimer.unref?.();
       try {
         const upRes = await fetchImpl(up.url, { method: req.method, headers: up.headers, body: body && body.length ? body : undefined,
@@ -520,8 +554,11 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
             clearTimeout(fbTimer);
             if (abort.signal.aborted) return;
             penalize(cand, 0);
-            attempts.push({ key: cand.key.name, provider: cand.key.provider, error: `stream failed before the first byte (${e.cause?.code || e.message})` });
-            last = { status: 502, text: JSON.stringify({ error: { type: 'infinitykeys_stream', message: 'The provider stream failed before sending anything.' } }), type: 'application/json', cand };
+            const timedOut = e.name === 'TimeoutError' || firstByte.signal.aborted;
+            attempts.push({ key: cand.key.name, provider: cand.key.provider, error: timedOut ? 'timeout' : `stream failed before the first byte (${e.cause?.code || e.message})` });
+            last = pickMoreUsefulFailure(last, timedOut
+              ? { status: 504, text: JSON.stringify({ error: { type: 'infinitykeys_timeout', message: `Upstream provider (${cand.key.provider}) timed out before sending a stream chunk.`, attempts } }), type: 'application/json', cand, rank: failureRank('server') }
+              : { status: 502, text: JSON.stringify({ error: { type: 'infinitykeys_stream', message: 'The provider stream failed before sending anything.' } }), type: 'application/json', cand, rank: failureRank('server') });
             continue;
           }
           const firstText = first.value ? Buffer.from(first.value).toString('utf8') : '';
@@ -529,7 +566,7 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
             reader.cancel().catch(() => {});
             penalize(cand, 503);
             attempts.push({ key: cand.key.name, provider: cand.key.provider, error: 'stream opened with an error event' });
-            last = { status: 502, text: JSON.stringify({ error: { type: 'infinitykeys_stream', message: `The provider stream opened with an error: ${firstText.slice(0, 300)}` } }), type: 'application/json', cand };
+            last = pickMoreUsefulFailure(last, { status: 502, text: JSON.stringify({ error: { type: 'infinitykeys_stream', message: `The provider stream opened with an error: ${firstText.slice(0, 300)}` } }), type: 'application/json', cand, rank: failureRank('server') });
             continue;
           }
         }
@@ -582,14 +619,20 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
         }
         const text = await upRes.text().catch(() => '');
         penalize(cand, upRes.status, upRes.headers.get('retry-after'), text);
-        attempts.push({ key: cand.key.name, provider: cand.key.provider, status: upRes.status, ...(classifyFailure(upRes.status, text) === 'no_credits' ? { reason: 'out_of_credits' } : {}) });
-        last = { status: upRes.status, text, type: upRes.headers.get('content-type') || 'application/json', cand };
+        const kind = classifyFailure(upRes.status, text);
+        attempts.push({ key: cand.key.name, provider: cand.key.provider, status: upRes.status, ...(kind === 'no_credits' ? { reason: 'out_of_credits' } : {}) });
+        last = pickMoreUsefulFailure(last, { status: upRes.status, text, type: upRes.headers.get('content-type') || 'application/json', cand, rank: failureRank(kind) });
       } catch (e) {
         clearTimeout(fbTimer);
         if (abort.signal.aborted) return;   // client went away
         penalize(cand, 0);
         const timedOut = e.name === 'TimeoutError' || firstByte.signal.aborted;
-        attempts.push({ key: cand.key.name, provider: cand.key.provider, error: timedOut ? 'timeout' : /redirect/i.test(String(e.cause?.message || e.message)) ? 'redirect refused' : (e.cause?.code || e.message) });
+        const redirected = /redirect/i.test(String(e.cause?.message || e.message));
+        attempts.push({ key: cand.key.name, provider: cand.key.provider, error: timedOut ? 'timeout' : redirected ? 'redirect refused' : (e.cause?.code || e.message) });
+        const errPayload = timedOut
+          ? { status: 504, text: JSON.stringify({ error: { type: 'infinitykeys_timeout', message: `Upstream provider (${cand.key.provider}) timed out after ${Math.round(fbWaitMs / 1000)}s.`, attempts } }) }
+          : { status: 502, text: JSON.stringify({ error: { type: 'infinitykeys_upstream_error', message: redirected ? 'Upstream provider redirected (refused).' : `Could not reach ${cand.key.provider} (${e.cause?.code || e.message}).` } }) };
+        last = pickMoreUsefulFailure(last, { ...errPayload, type: 'application/json', cand, rank: failureRank('server') });
       }
     }
     stats.failed++;
@@ -764,6 +807,12 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
       return json(res, 200, { object: 'list', data: [{ id: 'auto', object: 'model', owned_by: 'infinitykeys' },
         ...ALIASES.map(a => ({ id: a, object: 'model', owned_by: 'infinitykeys' })),
         ...chain.map(c => ({ id: c.model || 'auto', object: 'model', owned_by: c.key.provider, ...(master ? { infinitykeys_key: c.key.name } : {}) }))] });
+    }
+    // Client capability probes (e.g. Hermes / llama.cpp checking GET /v1/props) are not chat requests:
+    // answer 404 directly instead of walking the fallback chain and triggering false "all_failed" alerts.
+    if (p === '/v1/props' && (req.method === 'GET' || req.method === 'HEAD')) {
+      if (req.method === 'HEAD') { res.writeHead(404, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); return res.end(); }
+      return json(res, 404, { error: { type: 'infinitykeys_unsupported', message: 'Endpoint /v1/props is not supported by the InfinityKeys gateway.' } });
     }
     if (p.startsWith('/anthropic/')) return forward(req, res, 'anthropic', p.slice('/anthropic'.length) + url.search, principal, data);
     if (p.startsWith('/v1/')) return forward(req, res, 'openai', p.slice('/v1'.length) + url.search, principal, data);

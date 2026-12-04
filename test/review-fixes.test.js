@@ -200,6 +200,111 @@ test('gateway: hung provider fails over after the short first-byte timeout; redi
   v.removeKey(hang.id); v.removeKey(good.id);
 });
 
+test('gateway: first-byte timeout defaults longer for local models and honors settings/env/explicit overrides', async () => {
+  const { createGateway, resolveFirstByteMs, FIRST_BYTE_MS, LOCAL_FIRST_BYTE_MS, TOTAL_MS } = await import('../src/core/gateway.js');
+  assert.equal(resolveFirstByteMs({ url: 'https://api.groq.com/openai/v1/chat/completions', stream: true, env: {} }), FIRST_BYTE_MS.stream);
+  assert.equal(resolveFirstByteMs({ url: 'https://api.groq.com/openai/v1/chat/completions', stream: false, env: {} }), FIRST_BYTE_MS.plain);
+  for (const localUrl of [
+    'http://127.0.0.1:11434/v1/chat/completions',
+    'http://localhost:11434/v1/chat/completions',
+    'http://10.0.2.2:11434/v1/chat/completions',
+    'http://100.64.1.2:11434/v1/chat/completions'
+  ]) {
+    assert.equal(resolveFirstByteMs({ url: localUrl, stream: true, env: {} }), LOCAL_FIRST_BYTE_MS.stream);
+    assert.equal(resolveFirstByteMs({ url: localUrl, stream: false, env: {} }), LOCAL_FIRST_BYTE_MS.plain);
+  }
+  assert.equal(resolveFirstByteMs({ url: 'https://api.groq.com/v1', stream: true, settings: { gateway: { firstByteTimeoutSec: 90 } }, env: {} }), 90_000);
+  assert.equal(resolveFirstByteMs({ url: 'https://api.groq.com/v1', stream: true, settings: { gateway: { firstByteTimeoutSec: 9999 } }, env: {} }), TOTAL_MS);
+  assert.equal(resolveFirstByteMs({ url: 'https://api.groq.com/v1', stream: true, env: { INFINITYKEYS_FIRST_BYTE_SEC: '45' } }), 45_000);
+  assert.equal(resolveFirstByteMs({ url: 'https://api.groq.com/v1', stream: true, env: { INFINITYKEYS_FIRST_BYTE_MS: '33000' } }), 33_000);
+  assert.equal(resolveFirstByteMs({ explicit: { stream: 50, plain: 80 }, url: 'http://10.0.2.2:11434/v1', stream: true, settings: { gateway: { firstByteTimeoutSec: 90 } } }), 50);
+
+  const v = new Vault();
+  v.updateSettings({ gateway: { firstByteTimeoutSec: 0.05 } });
+  const hang = v.addKey({ name: 'hang-cfg', provider: 'custom', secret: 'fake-hangcfg-0000000000', baseUrl: 'https://hang.example/v1' });
+  const good = v.addKey({ name: 'good-cfg', provider: 'custom', secret: 'fake-goodcfg-0000000000', baseUrl: 'https://good.example/v1' });
+  v.setChain([{ keyId: hang.id, model: 'm' }, { keyId: good.id, model: 'm' }]);
+  const fetchImpl = (url, init) => {
+    if (url.startsWith('https://hang.example')) return new Promise((_, rej) => init.signal.addEventListener('abort', () => rej(init.signal.reason || new DOMException('x', 'AbortError'))));
+    return Promise.resolve(new Response('{"ok":true}', { status: 200, headers: { 'content-type': 'application/json' } }));
+  };
+  const gw = createGateway({ vault: v, fetchImpl });
+  const port = await gw.start(0);
+  const t0 = Date.now();
+  const r = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, { method: 'POST', headers: { Authorization: `Bearer ${v.getSettings().universalKey}`, 'Content-Type': 'application/json' }, body: '{"stream":true,"messages":[]}' });
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get('x-infinitykeys-key'), 'good-cfg');
+  assert.ok(Date.now() - t0 < 5000, 'honored settings.gateway.firstByteTimeoutSec without restart');
+  await gw.stop();
+  v.removeKey(hang.id); v.removeKey(good.id);
+  v.updateSettings({ gateway: { firstByteTimeoutSec: 0 } });
+});
+
+test('gateway: all_failed relays timeout/useful error over earlier or stale 401, and ignores GET /v1/props probes', async () => {
+  const { createGateway } = await import('../src/core/gateway.js');
+  const v = new Vault();
+  const dead = v.addKey({ name: 'groq-dead', provider: 'groq', secret: 'gsk_dead00000000000000000000', baseUrl: 'https://dead.example/v1' });
+  const slow = v.addKey({ name: 'ollama-slow', provider: 'custom', secret: 'ollama-local-000000000000', baseUrl: 'https://slow.example/v1' });
+  v.setChain([{ keyId: dead.id, model: 'm' }, { keyId: slow.id, model: 'm' }]);
+
+  const upstreamHits = [];
+  const fetchImpl = (url, init) => {
+    upstreamHits.push(url);
+    if (url.startsWith('https://dead.example')) {
+      return Promise.resolve(new Response('{"error":{"message":"Invalid API key"}}', { status: 401, headers: { 'content-type': 'application/json' } }));
+    }
+    return new Promise((_, rej) => init.signal.addEventListener('abort', () => rej(init.signal.reason || new DOMException('timeout', 'TimeoutError'))));
+  };
+
+  const events = [];
+  const gw = createGateway({ vault: v, fetchImpl, firstByteMs: { stream: 30, plain: 30 } });
+  gw.onEvent(e => events.push(e));
+  const port = await gw.start(0);
+  const uk = v.getSettings().universalKey;
+
+  // 1. GET /v1/props and HEAD /v1/props probes return 404 directly without touching upstreams or emitting all_failed.
+  const unauthProbe = await fetch(`http://127.0.0.1:${port}/v1/props`);
+  assert.equal(unauthProbe.status, 401);
+  const probe = await fetch(`http://127.0.0.1:${port}/v1/props`, { headers: { Authorization: `Bearer ${uk}` } });
+  assert.equal(probe.status, 404);
+  assert.equal((await probe.json()).error.type, 'infinitykeys_unsupported');
+  const headProbe = await fetch(`http://127.0.0.1:${port}/v1/props`, { method: 'HEAD', headers: { Authorization: `Bearer ${uk}` } });
+  assert.equal(headProbe.status, 404);
+  assert.equal(upstreamHits.length, 0, '/v1/props never forwards to upstream keys');
+  assert.equal(events.filter(e => e.type === 'all_failed').length, 0, '/v1/props never triggers all_failed');
+  assert.equal(gw.stats.failed, 0);
+
+  // 2. Groq 401 first -> Ollama timeout last -> relays 504 timeout (not Groq 401).
+  const r1 = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
+    method: 'POST', headers: { Authorization: `Bearer ${uk}`, 'Content-Type': 'application/json' }, body: '{"messages":[]}'
+  });
+  assert.equal(r1.status, 504);
+  assert.equal(r1.headers.get('x-infinitykeys-attempts'), '2');
+  assert.equal((await r1.json()).error.type, 'infinitykeys_timeout');
+
+  // 3. On the next request, groq-dead is marked invalid so ollama-slow runs first and groq-dead runs last:
+  //    timeout still wins over the stale 401.
+  const r2 = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
+    method: 'POST', headers: { Authorization: `Bearer ${uk}`, 'Content-Type': 'application/json' }, body: '{"messages":[]}'
+  });
+  assert.equal(r2.status, 504);
+  const j2 = await r2.json();
+  assert.equal(j2.error.type, 'infinitykeys_timeout');
+
+  // 4. Scoped key still gets sanitized status 504 without leaking key names.
+  const { key: sk } = v.createScopedKey({ label: 'hermes-test' });
+  const r3 = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
+    method: 'POST', headers: { Authorization: `Bearer ${sk}`, 'Content-Type': 'application/json' }, body: '{"model":"auto","messages":[]}'
+  });
+  assert.equal(r3.status, 504);
+  const j3 = await r3.json();
+  assert.equal(j3.error.type, 'infinitykeys_upstream');
+  assert.ok(!JSON.stringify(j3).includes('groq-dead'));
+
+  await gw.stop();
+  v.removeKey(dead.id); v.removeKey(slow.id);
+});
+
 test('approval dialogs are rate-limited: one at a time, a cap per window, cool-off after a denial', async () => {
   const { createApprovalLimiter } = await import('../src/core/gateway.js');
   let t = 0;

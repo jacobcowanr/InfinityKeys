@@ -55,15 +55,15 @@ The source is GitHub's tarball of a fixed commit. If GitHub ever regenerates tha
 
 ## Tested
 
-The workflow `.github/workflows/arch-package.yml` runs on every change here. In an `archlinux:latest` container it:
+- **Real Omarchy 4 (`aarch64`):** Verified end-to-end on Omarchy 4 (`aarch64`, Try Omarchy VM) — `makepkg` builds and passes tests, `pacman` installs cleanly, the launcher entry and icon appear, live Omarchy theme sync and `no_screen_share` blackout work under Hyprland, and both the CLI and `infinitykeys-mcp` (28 tools) work.
+- **CI (`x86_64`):** The workflow `.github/workflows/arch-package.yml` runs on every change here. In an `archlinux:latest` container it:
+  - checks that `.SRCINFO` matches the PKGBUILD;
+  - runs `namcap` on the PKGBUILD and the package, and `makepkg` with tests;
+  - installs the package with `pacman -U` and checks every linked library with `ldd`;
+  - starts the app headless with an Omarchy theme in place and confirms it painted that theme;
+  - confirms `infinitykeys-mcp` answers an MCP `initialize`.
 
-- checks that `.SRCINFO` matches the PKGBUILD;
-- runs `namcap` on the PKGBUILD and the package, and `makepkg` with tests;
-- installs the package with `pacman -U` and checks every linked library with `ldd`;
-- starts the app headless with an Omarchy theme in place and confirms it painted that theme;
-- confirms `infinitykeys-mcp` answers an MCP `initialize`.
-
-`aarch64` is declared but only `x86_64` is built in CI, because the official Arch image is x86_64 only.
+Only `x86_64` is built in CI because the official Arch container image is `x86_64`-only; `aarch64` is verified on real Omarchy 4.
 
 ## License
 

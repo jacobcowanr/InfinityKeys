@@ -77,7 +77,9 @@ function promptHidden(question) {
 const vault = new Vault().init();
 
 if (cmd === 'gateway') {
-  const gw = createGateway({ vault });
+  const arg = (flag) => { const i = process.argv.indexOf(flag); return i >= 0 ? process.argv[i + 1] : ''; };
+  const fbSec = Number(arg('--first-byte-sec'));
+  const gw = createGateway({ vault, ...(Number.isFinite(fbSec) && fbSec > 0 ? { firstByteMs: { stream: fbSec * 1000, plain: fbSec * 1000 } } : {}) });
   const n = vault.getSettings().network || {};
   const live = new Set(detectInterfaces(os.networkInterfaces()).map(i => i.address));
   const extra = n.enabled ? (n.hosts || []).filter(h => live.has(h)) : [];
@@ -151,7 +153,7 @@ if (cmd === 'gateway') {
   const s = mcpSnippets();
   console.log(`Hermes Agent:\n${s.hermesYaml}\n\nClaude Code:\n  ${s.claudeCode}\n\nJSON (Claude Desktop, Cursor, etc.):\n${s.json}`);
 } else {
-  console.log('usage: infinitykeys <gateway|check|health|usage [today|month|all]|scan [paths…] [--git]|reminders [days]|monitor|mcp-config|precommit|profiles|list|register [file]|add --name --provider [--notes]|delete <id or name>|export [file]|env <file>>   [--profile <id or name>]');
+  console.log('usage: infinitykeys <gateway [--first-byte-sec <n>]|check|health|usage [today|month|all]|scan [paths…] [--git]|reminders [days]|monitor|mcp-config|precommit|profiles|list|register [file]|add --name --provider [--notes]|delete <id or name>|export [file]|env <file>>   [--profile <id or name>]');
 }
 
 /** Nearest ancestor folder (including dir itself) that contains .git, or null. */

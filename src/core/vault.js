@@ -57,7 +57,7 @@ function defaults() {
       routes: {},                // alias -> [{ provider, model }]; empty = automatic
       pricingOverrides: {},      // model prefix -> { in, out } USD per 1M tokens
       reminderLeadDays: 7,
-      gateway: { spreadLoad: false },                         // order healthy keys by rate-limit room left
+      gateway: { spreadLoad: false, firstByteTimeoutSec: 0 }, // 0 = auto (15s/60s remote; 120s local)
       appearance: { theme: 'system', fontSize: 'm', effects: true, radius: 'normal' },
       monitor: { agent: 'universal', model: '' },     // monitor agent: universal / key:<id> / cli:<claude|codex|hermes|grok>
       network: { enabled: false, hosts: [], accessKey: '' },  // opt-in LAN / Tailscale access
