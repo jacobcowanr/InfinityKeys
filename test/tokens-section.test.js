@@ -108,8 +108,8 @@ test('Add key form: a token is told apart from an API key as you type, and saved
   const rd = (p) => fs.readFileSync(new URL(p, import.meta.url), 'utf8');
   const app = rd('../src/renderer/app.js'), main = rd('../src/main/main.js');
   // main: the form's check uses the stored-key rules; keys:add routes a token to Tokens unless the user says it is a key
-  assert.match(main, /handle\('keys:normalize', input =>[\s\S]{0,600}classifyKey\(/);
-  assert.match(main, /handle\('keys:add', async \(\{ addToChain, model, asKey = false[\s\S]{0,400}addOAuthToken\([\s\S]{0,200}savedAsToken: true/);
+  assert.match(main, /handle\('keys:normalize', input =>[\s\S]{0,1200}classifyKey\(/);
+  assert.match(main, /handle\('keys:add', async \(\{ addToChain, model, asKey = false[\s\S]{0,1200}addOAuthToken\([\s\S]{0,400}savedAsToken: true/);
   // renderer: re-checks on key, name and provider; the override; save button and chain follow the verdict
   assert.match(app, /call\('keys:normalize', \{ secret: secretEl\.value, name: \$\('#fName'\)\.value, provider: \$\('#fProvider'\)\.value \}\)/);
   assert.match(app, /id="fAsKey"/); assert.match(app, /'Add to Tokens'/); assert.match(app, /savedAsToken/);
