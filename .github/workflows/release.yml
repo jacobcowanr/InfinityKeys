@@ -108,6 +108,8 @@ jobs:
           pacman -U --noconfirm pkgs/*-x64.pkg.tar.xz
           pacman -Qi infinitykeys
           test -x /usr/bin/infinitykeys
+          # Every library the app links against must come from a declared dependency.
+          if ldd /opt/InfinityKeys/infinitykeys | grep 'not found'; then exit 1; fi
           grep -q '^StartupWMClass=infinitykeys$' /usr/share/applications/infinitykeys.desktop
 
       - name: Start it with an Omarchy theme (Catppuccin Latte)
