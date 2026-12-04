@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { parseColorsToml, omarchyTokens, contrast, readOmarchyPalette, omarchyThemeDirs, hyprConfigTarget, hyprRuleText, addHyprRule, hyprRuleInstalled, HYPR_APP_MATCH } from '../src/core/omarchy.js';
+import { parseColorsToml, omarchyTokens, contrast, readOmarchyPalette, omarchyThemeDirs, hyprConfigTarget, hyprRuleText, addHyprRule, hyprRuleInstalled, HYPR_APP_MATCH, startupAppearance } from '../src/core/omarchy.js';
 import { THEME_IDS, normalizeAppearance, DYNAMIC_THEMES } from '../src/core/appearance.js';
 
 const FIX = path.join(import.meta.dirname, 'fixtures', 'omarchy');
@@ -86,4 +86,14 @@ test('Hyprland rule: Omarchy 3.x hyprland.conf', () => {
 test('omarchy is a saved theme like any other', () => {
   assert.ok(THEME_IDS.includes('omarchy') && DYNAMIC_THEMES.includes('omarchy'));
   assert.equal(normalizeAppearance({ theme: 'omarchy' }).theme, 'omarchy');
+});
+
+test('Omarchy is the default until the user picks a theme', () => {
+  const fresh = { appearance: { theme: 'system', fontSize: 'm', effects: true, radius: 'normal' } };
+  assert.equal(startupAppearance(fresh, true).theme, 'omarchy', 'new vault on Omarchy follows Omarchy');
+  assert.equal(startupAppearance(fresh, true).fontSize, 'm', 'other appearance settings kept');
+  assert.equal(startupAppearance(undefined, true).theme, 'omarchy', 'locked or missing vault');
+  assert.equal(startupAppearance(fresh, false).theme, 'system', 'not on Omarchy');
+  assert.equal(startupAppearance({ ...fresh, themePicked: true }, true).theme, 'system', 'a picked theme wins, even System');
+  assert.equal(startupAppearance({ appearance: { theme: 'dark' } }, true).theme, 'dark');
 });

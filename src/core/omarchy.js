@@ -109,6 +109,16 @@ export function omarchyTokens(p) {
   };
 }
 
+/**
+ * The appearance to start with. On Omarchy, until the user picks a theme themselves, follow the
+ * Omarchy theme (a new vault already stores theme 'system', so "nothing saved" can't be the test).
+ */
+export function startupAppearance(settings, omarchyDetected) {
+  const saved = settings?.appearance;
+  if (omarchyDetected && !settings?.themePicked && (!saved || saved.theme === 'system')) return { ...(saved || {}), theme: 'omarchy' };
+  return saved;
+}
+
 /** The window background to show before the page paints. */
 export const omarchyWindowBg = (p) => (p?.background || '#04050b');
 

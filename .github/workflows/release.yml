@@ -118,7 +118,8 @@ jobs:
           theme=/home/tester/.local/state/omarchy/current/theme
           install -d -o tester "$theme" /tmp/shots
           install -o tester test/fixtures/omarchy/catppuccin-latte.toml "$theme/colors.toml"
-          chown tester /tmp/shots
+          # install -d makes the parent folders as root; the app needs to write under ~/.local.
+          chown -R tester /home/tester/.local /tmp/shots
           # --no-sandbox: the container blocks the user namespaces Chromium's sandbox needs.
           runuser -u tester -- env HOME=/home/tester INFINITYKEYS_KEYSTORE=file INFINITYKEYS_SMOKE_DIR=/tmp/shots \
             timeout 180 xvfb-run -a /opt/InfinityKeys/infinitykeys --no-sandbox 2>&1 | tee /tmp/run.log

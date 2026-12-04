@@ -32,7 +32,7 @@ import { buildRegister } from '../core/register.js';
 import { approvalText } from '../core/approval-text.js';
 import { previewRemoveAll, removeAllData, CONFIRM_PHRASE } from '../core/wipe.js';
 import { installHook } from '../core/hooks.js';
-import { readOmarchyPalette, omarchyTokens, omarchyThemeDirs, hyprConfigTarget, hyprRuleInstalled, addHyprRule } from '../core/omarchy.js';
+import { readOmarchyPalette, omarchyTokens, omarchyThemeDirs, hyprConfigTarget, hyprRuleInstalled, addHyprRule, startupAppearance } from '../core/omarchy.js';
 import { execFileSync, spawnSync } from 'node:child_process';
 import os from 'node:os';
 import QRCode from 'qrcode';
@@ -176,8 +176,8 @@ async function smokeShots() {
 // ---- appearance: native light/dark, window background (no flash) and text size
 // On Omarchy a fresh install follows the Omarchy theme; a theme the user picked always wins.
 function appearance() {
-  let saved; try { saved = vault?.getSettings().appearance; } catch {}
-  try { return normalizeAppearance({}, saved || (omarchyPalette ? { theme: 'omarchy' } : undefined)); } catch { return normalizeAppearance({}); }
+  let settings; try { settings = vault?.getSettings(); } catch {}
+  try { return normalizeAppearance({}, startupAppearance(settings, !!omarchyPalette)); } catch { return normalizeAppearance({}); }
 }
 function windowBg() {
   const eff = effectiveTheme(appearance(), nativeTheme.shouldUseDarkColors);
@@ -552,8 +552,9 @@ function registerIpc() {
     return { added: r.added, file: r.file.replace(os.homedir(), '~') };
   });
   handle('appearance:set', patch => {
-    const next = normalizeAppearance(patch || {}, vault.getSettings().appearance);
-    vault.updateSettings({ appearance: next });
+    const next = normalizeAppearance(patch || {}, appearance());
+    // Remember that the theme was chosen by hand, so the Omarchy default never overrides it.
+    vault.updateSettings({ appearance: next, ...(patch && 'theme' in patch ? { themePicked: true } : {}) });
     applyAppearanceNative();
     return next;
   });
