@@ -44,16 +44,17 @@ https://github.com/user-attachments/assets/1ed8156a-4256-47b0-8fc3-f0db053adf33
 
 ## Download
 
-Grab the latest release (**[v0.3.3](https://github.com/jacobcowanr/InfinityKeys/releases/tag/v0.3.3)**) from GitHub Releases or [infinitykeys.app/download](https://infinitykeys.app/download):
+Grab the latest release (**[v0.3.4](https://github.com/jacobcowanr/InfinityKeys/releases/tag/v0.3.4)**) from GitHub Releases or [infinitykeys.app/download](https://infinitykeys.app/download):
 
 | Platform | Architecture | Packages |
 |---|---|---|
 | **macOS** | Apple Silicon (`arm64`) | `.dmg`, `.zip` |
 | **Windows** | `x64`, `arm64` | Setup `.exe` installer, portable `.zip` |
 | **Linux** | `x64`, `arm64` | `.AppImage`, `.deb` |
+| **Arch Linux, Omarchy** | `x64`, `aarch64` | `.pkg.tar.xz` (`sudo pacman -U`), follows your Omarchy theme |
 
 > [!NOTE]
-> Builds are currently unsigned, so your OS will show a first-launch warning. Each release includes SHA-256 checksums and platform-specific first-launch instructions in the [v0.3.3 release notes](https://github.com/jacobcowanr/InfinityKeys/releases/tag/v0.3.3).
+> Builds are currently unsigned, so your OS will show a first-launch warning. Each release includes SHA-256 checksums and platform-specific first-launch instructions in the [v0.3.4 release notes](https://github.com/jacobcowanr/InfinityKeys/releases/tag/v0.3.4).
 
 ---
 
@@ -141,7 +142,7 @@ npm start
 
 https://github.com/user-attachments/assets/51a73109-e0da-4495-97c2-5a6f71c16b9e
 
-<p align="center"><sub>A 0:45 look at the Windows build on Windows 11 Arm64: installer, vault, gateway answering from PowerShell, and Tailscale settings. Linux ships as <code>.AppImage</code> and <code>.deb</code> for x64 and Arm64. <a href="https://github.com/jacobcowanr/InfinityKeys/releases/tag/v0.3.3">Download v0.3.3</a></sub></p>
+<p align="center"><sub>A 0:45 look at the Windows build on Windows 11 Arm64: installer, vault, gateway answering from PowerShell, and Tailscale settings. Linux ships as <code>.AppImage</code>, <code>.deb</code> and an Arch <code>.pkg.tar.xz</code> for x64 and Arm64. <a href="https://github.com/jacobcowanr/InfinityKeys/releases/tag/v0.3.4">Download v0.3.4</a></sub></p>
 
 ---
 
