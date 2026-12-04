@@ -1871,13 +1871,17 @@ async function loadNetwork() {
       <div class="muted small">URLs</div><div>${n.baseUrls.map(u => `<div class="mono small">${esc(u.url)}/v1 <span class="muted">(${esc(u.label)})</span></div>`).join('')}</div>
     </div>
     <h3 class="sub-h">Phone dashboard (Tailscale only)</h3>
+    <div class="phone-dash">
+    <div class="phone-dash-controls">
     <p class="small muted">A mobile web page at <span class="mono">http://&lt;tailscale-ip&gt;:port/ui</span>: key health, broken keys, gateway log, agent setup, health checks, chain toggles and Paste keys. It needs its own passcode, shows secrets masked only, and is only served on Tailscale addresses.</p>
     <div class="row"><input type="password" id="netPass" placeholder="${n.hasPasscode ? 'Change remote passcode' : 'Set a remote passcode (8+ characters)'}" autocomplete="new-password" data-style="max-width:280px">${pwShow('netPass')}<button class="btn sm" data-act="netPass">Save passcode</button></div>
     <label class="check"><input type="checkbox" id="netUi" ${n.remoteUi ? 'checked' : ''} ${n.hasPasscode ? '' : 'disabled'}> Serve the phone dashboard on Tailscale</label>
     <div class="row"><button class="btn primary" data-act="netSave">Apply network settings</button></div>
-    ${n.uiUrl ? `<div class="qr-wrap"><img src="${esc(n.uiQr)}" alt="QR code for ${esc(n.uiUrl)}" width="180" height="180"><div><b>Scan with your iPhone</b>
+    </div>
+    ${n.uiUrl ? `<aside class="qr-card" aria-label="Phone dashboard QR code"><b>Scan with your iPhone</b><img src="${esc(n.uiQr)}" alt="QR code for ${esc(n.uiUrl)}" width="180" height="180">
       <div class="mono small">${esc(n.uiUrl)}</div><div class="small muted">Your phone must be on the same tailnet. In Safari, Share → Add to Home Screen for an app icon.</div>
-      <button class="btn sm" data-copy="${esc(n.uiUrl)}">Copy link</button></div></div>` : ''}`;
+      <button class="btn sm" data-copy="${esc(n.uiUrl)}">Copy link</button></aside>` : ''}
+    </div>`;
 }
 
 // ---- model picker
