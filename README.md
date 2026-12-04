@@ -21,7 +21,7 @@ This is the `omarchy` branch: an Arch package and the Omarchy integration for [I
   <a href="https://github.com/jacobcowanr/InfinityKeys/raw/omarchy/docs/omarchy/infinitykeys-on-omarchy-real-vm.mp4"><img src="docs/omarchy/omarchy-real-theme-switch.png" alt="InfinityKeys running natively on Omarchy 4 (Tokyo Night and Catppuccin Latte) with real theme switching" width="100%" /></a>
 </p>
 
-<p align="center"><sub><b>Demo (2:02, 1080p) — on real Omarchy 4.</b> <a href="https://github.com/jacobcowanr/InfinityKeys/raw/omarchy/docs/omarchy/infinitykeys-on-omarchy-real-vm.mp4">Watch or download the MP4</a> (14.2 MB): native <code>pacman</code> install on Omarchy 4 (<code>aarch64</code>), live theme switching, and the keys working — Hermes Agent calls the gateway with one <code>ik-</code> key, falls over from a dead Groq key to a local Ollama model inside the same request, and manages keys through the 28-tool MCP server — plus the Hyprland <code>no_screen_share</code> blackout rule. Fake demo keys only.</sub></p>
+<p align="center"><sub><b>Demo (2:02, 1080p) — on real Omarchy 4.</b> <a href="https://github.com/jacobcowanr/InfinityKeys/raw/omarchy/docs/omarchy/infinitykeys-on-omarchy-real-vm.mp4">Watch or download the MP4</a> (15.3 MB): native <code>pacman</code> install on Omarchy 4 (<code>aarch64</code>), live theme switching, and the keys working — Hermes Agent calls the gateway with one <code>ik-</code> key, falls over from a dead Groq key to a local Ollama model inside the same request, and manages keys through the 28-tool MCP server — plus the Hyprland <code>no_screen_share</code> blackout rule. Fake demo keys only.</sub></p>
 
 ## What it is
 
