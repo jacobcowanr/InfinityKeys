@@ -115,7 +115,7 @@ test('Add key form: a token is told apart from an API key as you type, and saved
   assert.match(app, /id="fAsKey"/); assert.match(app, /'Add to Tokens'/); assert.match(app, /savedAsToken/);
 });
 
-test('provider dropdowns are A to Z by name, with Custom / other last', () => {
+test('provider dropdowns are A to Z by name, with Custom API key last', () => {
   const app = fs.readFileSync(new URL('../src/renderer/app.js', import.meta.url), 'utf8');
   assert.match(app, /const providersAZ = \(\) => \[\.\.\.providers\.providers\]\.sort\(/);
   assert.ok(!/providers\.providers\.map\(p => `<option/.test(app), 'every provider <select> uses providersAZ()');

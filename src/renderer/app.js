@@ -164,7 +164,7 @@ const ago = (iso) => {
   if (s < 86400) return `${Math.round(s / 3600)}h ago`; return `${Math.round(s / 86400)}d ago`;
 };
 const provName = (id) => providers.providers.find(p => p.id === id)?.name || id;
-// Provider dropdowns list A to Z by name, with "Custom / other" last.
+// Provider dropdowns list A to Z by name, with "Custom API key" last.
 const providersAZ = () => [...providers.providers].sort((a, b) => (a.id === 'custom') - (b.id === 'custom')
   || a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }));
 const provShort = (id) => shortProviderName(provName(id));
@@ -944,6 +944,12 @@ async function loadReports() {
 }
 
 // ---------------------------------------------------------------- modal
+// Custom keys and self-hosted gateways (OmniRoute) need to know where they are served, so the base URL sits up front for them.
+const needsBase = (prov, key) => !!key?.baseUrl || !prov || prov.id === 'custom' || !!prov.selfHosted;
+const baseHint = (prov) => prov?.selfHosted
+  ? `Where your ${prov.name} runs. Blank uses ${prov.baseUrlHint || prov.openaiBaseUrl}, the address on this computer.`
+  : 'Optional. With it the key can be health-checked and used in the universal-key fallback chain.';
+
 function keyModal({ key = null, provider = '' } = {}) {
   const opts = providersAZ().map(p => `<option value="${esc(p.id)}" ${p.id === (key?.provider || provider) ? 'selected' : ''}>${esc(p.name)}</option>`).join('');
   const prov = providers.providers.find(p => p.id === (key?.provider || provider));
@@ -954,6 +960,11 @@ function keyModal({ key = null, provider = '' } = {}) {
     <input type="password" id="fSecret" autocomplete="off" spellcheck="false" ${key ? '' : 'required'} placeholder="Paste the key; formatting is fixed and provider detected automatically">
     <div id="fFix" class="small"></div>
     <label for="fProvider">Provider</label><select id="fProvider">${opts}</select>
+    <div class="small muted" data-style="margin-top:4px">Not listed? Pick <b>Custom API key</b> at the bottom of the list.</div>
+    <div id="fBaseWrap" ${needsBase(prov, key) ? '' : 'hidden'}>
+      <label for="fBase">Base URL (the provider's OpenAI-compatible /v1 address)</label><input type="url" id="fBase" value="${esc(key?.baseUrl || '')}" placeholder="${esc(prov?.baseUrlHint || 'https://api.example.com/v1')}">
+      <div class="small muted" id="fBaseHint" data-style="margin-top:4px">${esc(baseHint(prov))}</div>
+    </div>
     <label for="fName">Name</label><input type="text" id="fName" value="${esc(key?.name || '')}" placeholder="e.g. Groq personal">
     <label for="fTags">Tags (comma separated)</label><input type="text" id="fTags" value="${esc((key?.tags || []).join(', '))}">
     ${key ? '' : `<label class="check" data-style="margin-top:14px"><input type="checkbox" id="fChain" ${prov?.openaiBaseUrl ? 'checked' : ''}> Add to universal-key fallback chain</label>
@@ -979,7 +990,6 @@ function keyModal({ key = null, provider = '' } = {}) {
       </div>` : ''}
     </details>
     <details><summary>Advanced</summary>
-      <label for="fBase">Custom base URL (chat /v1 endpoint)</label><input type="url" id="fBase" value="${esc(key?.baseUrl || '')}" placeholder="${esc(prov?.baseUrlHint || 'https://api.example.com/v1')}">
       <label for="fKeyPage">API key page URL (used by Swap)</label><input type="url" id="fKeyPage" value="${esc(key?.keyPageUrl || '')}" placeholder="${esc(prov?.signupUrl || 'https://provider.example/api-keys')}">
       <label for="fCheck">Custom health-check URL</label><input type="url" id="fCheck" value="${esc(key?.check?.url || '')}" placeholder="GET request; key sent as Bearer token">
       <label for="fNotes">Notes</label><textarea id="fNotes" rows="2">${esc(key?.notes || '')}</textarea>
@@ -991,6 +1001,14 @@ function keyModal({ key = null, provider = '' } = {}) {
     </details>` : ''}
     <div class="foot"><button class="btn" value="cancel" formnovalidate>Cancel</button><button class="btn primary" value="save" id="fSave">${key ? 'Save' : 'Add & check'}</button></div>`;
   const secretEl = $('#fSecret');
+  const syncBase = () => {
+    const p = providers.providers.find(x => x.id === $('#fProvider').value);
+    $('#fBaseWrap').hidden = !needsBase(p, key) && !$('#fBase').value;
+    $('#fBase').placeholder = p?.baseUrlHint || 'https://api.example.com/v1';
+    $('#fBaseHint').textContent = baseHint(p);
+  };
+  $('#fProvider').addEventListener('change', syncBase);
+  syncBase();
   let corrected = '';
   // Adding: is it an API key or a token? Re-checked when the key, its name or the provider changes. A token is saved under
   // Tokens (never health-checked or chained) unless "It is an API key" is ticked.
@@ -1006,12 +1024,13 @@ function keyModal({ key = null, provider = '' } = {}) {
     wasTok = tok;
     $('#fSave').textContent = tok ? 'Add to Tokens' : 'Add & check';
   };
-  const recheck = async ({ fillName = false } = {}) => {
+  // fromPaste: the key itself changed, so a recognised shape may pick the provider. A provider you choose yourself is kept.
+  const recheck = async ({ fillName = false, fromPaste = false } = {}) => {
     const mine = ++seq;
     const n = await call('keys:normalize', { secret: secretEl.value, name: $('#fName').value, provider: $('#fProvider').value });
     if (mine !== seq) return;   // a newer keystroke already answered
     corrected = n.value;
-    if (n.provider && n.provider !== $('#fProvider').value) $('#fProvider').value = n.provider;
+    if (fromPaste && n.provider && n.provider !== $('#fProvider').value) { $('#fProvider').value = n.provider; syncBase(); }
     if (fillName && !$('#fName').value && (n.varName || n.provider)) $('#fName').value = n.varName || provShort(n.provider);
     token = key ? null : n.token;
     $('#fFix').innerHTML = !secretEl.value ? ''
@@ -1021,7 +1040,7 @@ function keyModal({ key = null, provider = '' } = {}) {
           <label class="check"><input type="checkbox" id="fAsKey" ${asKey ? 'checked' : ''}> It is an API key: save it as a key</label>` : ''}`;
     showKind();
   };
-  secretEl.addEventListener('input', () => recheck({ fillName: true }));
+  secretEl.addEventListener('input', () => recheck({ fillName: true, fromPaste: true }));
   if (!key) {
     $('#fName').addEventListener('input', () => { if (secretEl.value) recheck(); });
     $('#fProvider').addEventListener('change', () => { if (secretEl.value) recheck(); });

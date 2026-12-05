@@ -12,7 +12,7 @@ function valid(feed) {
 // Fields that decide where a secret is sent or how a key is recognised. A remote
 // feed may describe providers (name, free tier, signup link) but must never be
 // able to redirect a key that is already trusted to a different host.
-export const SENSITIVE_FIELDS = ['check', 'openaiBaseUrl', 'anthropic', 'keyPrefixes', 'defaultModel'];
+export const SENSITIVE_FIELDS = ['check', 'openaiBaseUrl', 'anthropic', 'keyPrefixes', 'defaultModel', 'selfHosted'];
 
 const isHttps = (u) => { try { return new URL(u).protocol === 'https:'; } catch { return false; } };
 
@@ -77,6 +77,8 @@ export function keyPageFor(key) {
  */
 export function detectProvider(secret = '') {
   if (/^sk-[A-Za-z0-9_-]*T3BlbkFJ/.test(secret)) return 'openai';
+  // OmniRoute's client keys: sk-{16-char machine id}-{6 hex key id}-{8 hex check}.
+  if (/^sk-[A-Za-z0-9]{16}-[0-9a-f]{6}-[0-9a-f]{8}$/.test(secret)) return 'omniroute';
   let best = null;
   for (const p of loadProviders().providers) {
     for (const prefix of p.keyPrefixes || []) {

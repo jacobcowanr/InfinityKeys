@@ -1,5 +1,5 @@
 {
- "version": "2026-11-18",
+ "version": "2026-12-05",
  "note": "Free tiers change often. Verify terms on each provider site before relying on them.",
  "providers": [
   {
@@ -492,8 +492,27 @@
    }
   },
   {
+   "id": "omniroute",
+   "name": "OmniRoute",
+   "category": "llm",
+   "free": true,
+   "freeTier": "Free, open-source gateway you run yourself; it routes to the providers you connect in its dashboard",
+   "signupUrl": "https://omniroute.online",
+   "docsUrl": "https://github.com/cheaper-inference/OmniRoute",
+   "openaiBaseUrl": "http://localhost:20128/v1",
+   "baseUrlHint": "http://localhost:20128/v1",
+   "selfHosted": true,
+   "defaultModel": "",
+   "keyPrefixes": [],
+   "check": {
+    "method": "GET",
+    "url": "http://localhost:20128/v1/models",
+    "auth": "bearer"
+   }
+  },
+  {
    "id": "custom",
-   "name": "Custom / other",
+   "name": "Custom API key (any other provider)",
    "category": "other",
    "free": false,
    "freeTier": "",

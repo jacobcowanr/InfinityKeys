@@ -42,10 +42,12 @@ const MESSAGES = {
 /** key = full vault record (with secret). Returns a status object. */
 export async function checkKey(key, { fetchImpl = fetch, timeoutMs = 15000 } = {}) {
   const provider = getProvider(key.provider);
+  // A self-hosted provider (OmniRoute) runs wherever you put it, so your own base URL beats its default check address.
+  const baseCheck = key.baseUrl ? { method: 'GET', url: `${key.baseUrl.replace(/\/$/, '')}/models`, auth: 'bearer' } : null;
   const check = key.check?.url ? key.check
+    : provider?.selfHosted && baseCheck ? baseCheck
     : provider?.check ? provider.check
-    : key.baseUrl ? { method: 'GET', url: `${key.baseUrl.replace(/\/$/, '')}/models`, auth: 'bearer' }
-    : null;
+    : baseCheck;
   const checkedAt = new Date().toISOString();
   if (!check) return { state: 'unchecked', checkedAt, httpStatus: null, latencyMs: null, noCheck: true, message: 'No health check defined for this provider. Add a custom check URL to enable it.' };
 
