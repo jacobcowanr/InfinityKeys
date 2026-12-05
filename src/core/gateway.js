@@ -13,7 +13,7 @@ import { getProvider } from './providers.js';
 import { gatewayLogFile, profileId } from './paths.js';
 import { secretSafeUrl, allowedGatewayHost, allowedHostFor, isLoopbackAddress, isLocalHost } from './net.js';
 import { usageFromJson, SseUsage, promptChars, estimateTokens, recordUsage, capStatus, spent } from './usage.js';
-import { estimateCost, isFree, priceFor } from './pricing.js';
+import { estimateCost, isFree, priceFor, listPriceCost } from './pricing.js';
 import { isAlias, resolveAlias, anthropicModelFor, ALIASES } from './routing.js';
 import { findCombo, comboCandidates, createComboState } from './combos.js';
 import { createResilience, modelUnavailable } from './breaker.js';
@@ -428,11 +428,16 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
     } catch {}
   }
 
-  function meter({ principal, cand, route, subPath, status, ok, usage, model, cached = false, attempts = [], latencyMs, settings }) {
+  function meter({ principal, cand, route, subPath, status, ok, usage, model, cached = false, attempts = [], latencyMs, settings, timing, cachedProvider }) {
     const tokensIn = usage?.tokensIn || 0; const tokensOut = usage?.tokensOut || 0;
-    const cost = cached ? 0 : (ok && cand ? estimateCost({ provider: cand.key.provider, model, tokensIn, tokensOut }, settings.pricingOverrides) : 0);
-    const entry = { keyId: cand?.key.id || null, keyName: cand?.key.name || null, provider: cand?.key.provider || null, model: model || null,
-      agent: principal.agent, tokensIn, tokensOut, cost: cost == null ? null : cost, ok, cached };
+    const provider = cand?.key.provider || cachedProvider || null;
+    const cost = cached ? 0 : (ok && cand ? estimateCost({ provider, model, tokensIn, tokensOut }, settings.pricingOverrides) : 0);
+    // Savings: a cache hit saves what the provider would have charged; a free-tier answer saves the model's list price.
+    const savedCache = cached && ok && provider ? estimateCost({ provider, model, tokensIn, tokensOut }, settings.pricingOverrides) || 0 : 0;
+    const savedFree = !cached && ok && cost === 0 && provider && tokensIn + tokensOut ? listPriceCost({ model, tokensIn, tokensOut }) || 0 : 0;
+    const entry = { keyId: cand?.key.id || null, keyName: cand?.key.name || null, provider, model: model || null,
+      agent: principal.agent, tokensIn, tokensOut, cost: cost == null ? null : cost, ok, cached, savedCache, savedFree,
+      ...(timing ? { firstByteMs: timing.firstByteMs, totalMs: timing.totalMs } : {}) };
     try { recordUsage(entry); } catch {}
     appendAudit({ event: 'request', agent: principal.agent, agentLabel: principal.agentLabel, keyId: entry.keyId, keyName: entry.keyName,
       provider: entry.provider, model: entry.model, route, path: subPath.split('?')[0], status, ok, tokensIn, tokensOut,
@@ -552,7 +557,7 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
         res.writeHead(hit.status, { ...(shared ? sharedHeaders(hit.headers) : hit.headers), 'x-infinitykeys-cache': 'hit' });
         res.end(hit.body);
         const cand = list.find(c => c.key.id === hit.meta?.keyId) || null;
-        meter({ principal, cand, route, subPath, status: hit.status, ok: true, usage: hit.meta?.usage, model: hit.meta?.model, cached: true, latencyMs: now() - t0, settings });
+        meter({ principal, cand, route, subPath, status: hit.status, ok: true, usage: hit.meta?.usage, model: hit.meta?.model, cached: true, latencyMs: now() - t0, settings, cachedProvider: hit.meta?.provider });
         log({ type: 'cache_hit', route, path: subPath, key: hit.meta?.keyName, provider: hit.meta?.provider });
         return;
       }
@@ -633,9 +638,11 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
       const tAttempt = now();
       const note = (ok) => { if (combo) comboState.record(combo, cand, ok, now() - tAttempt); };
       try {
+        let tFirst = 0;
         const upRes = await fetchImpl(up.url, { method: req.method, headers: up.headers, body: body && body.length ? body : undefined,
           redirect: 'error',   // never replay a prompt to wherever a 3xx points
           signal: AbortSignal.any([abort.signal, firstByte.signal, AbortSignal.timeout(TOTAL_MS)]) });
+        const tHead = now();   // response headers in: the first byte for answers that aren't streamed
         const isSseResp = upRes.ok && /text\/event-stream/i.test(upRes.headers.get('content-type') || '');
         if (!isSseResp) clearTimeout(fbTimer);   // headers arrived; streams also wait for their first chunk below
         const rl = readRateLimit(upRes.headers, now());
@@ -646,7 +653,7 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
           // Nothing has been sent to the client yet, so a stream that dies (or opens with an error
           // event) before its first byte can still fall over to the next key.
           reader = upRes.body.getReader();
-          try { first = await reader.read(); clearTimeout(fbTimer); } catch (e) {
+          try { first = await reader.read(); clearTimeout(fbTimer); tFirst = now(); } catch (e) {
             clearTimeout(fbTimer);
             if (abort.signal.aborted) return;
             penalize(cand, 0); note(false);
@@ -684,7 +691,8 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
           }
           log({ type: attempts.length ? 'failover_served' : 'served', route, path: subPath, key: cand.key.name, provider: cand.key.provider, attempts,
             ...(principal.scoped ? { agent: principal.agentLabel } : {}) });
-          const done = (usage) => meter({ principal, cand, route, subPath, status: upRes.status, ok: true, usage,
+          const firstByteMs = (tFirst || tHead) - tAttempt;
+          const done = (usage) => meter({ principal, cand, route, subPath, status: upRes.status, ok: true, usage, timing: { firstByteMs, totalMs: now() - tAttempt },
             model: usage?.model || model, attempts, latencyMs: now() - t0, settings });
           if (reader) {
             const sse = new SseUsage();

@@ -782,6 +782,18 @@ function capMeter(label, st, period) {
   return `<div class="small"><div class="row"><span class="grow">${esc(label)} · ${period}</span><span class="num">${money(sp)} / ${money(cap)}</span></div><div class="meter ${cls}"><span data-style="width:${pct.toFixed(1)}%"></span></div></div>`;
 }
 
+const ms = (v) => (v == null ? '—' : v < 1000 ? `${v} ms` : `${(v / 1000).toFixed(v < 10000 ? 1 : 0)} s`);
+
+/** Response times per provider: median and p95, until the first byte and for the whole answer. */
+function speedPanel(speed = [], names = {}) {
+  return `<div class="panel" id="speedPanel"><h2>Response times</h2>
+    ${speed.length ? `<table class="mini"><thead><tr><th>Provider</th><th class="num">Answers timed</th><th class="num">First byte, median</th><th class="num">First byte, p95</th><th class="num">Whole answer, median</th><th class="num">Whole answer, p95</th></tr></thead><tbody>
+      ${speed.map(r => `<tr><td>${esc(names[r.provider] || r.provider)}</td><td class="num">${fmtInt(r.measured)}</td><td class="num">${ms(r.firstByteMs.p50)}</td><td class="num">${ms(r.firstByteMs.p95)}</td><td class="num">${ms(r.totalMs.p50)}</td><td class="num">${ms(r.totalMs.p95)}</td></tr>`).join('')}
+    </tbody></table>
+    <p class="small muted">p95: 95% of answers came at least this fast. First byte is how long until the provider starts answering; whole answer includes streaming the reply. Successful, uncached gateway requests only.</p>`
+    : '<div class="small muted">No timed gateway requests in this period yet.</div>'}</div>`;
+}
+
 async function loadSpend() {
   const [u, c] = await Promise.all([call('usage:summary', spendPeriod), call('cache:stats')]);
   const el = $('#spendBody'); if (!el || view !== 'spend') return;
@@ -789,12 +801,13 @@ async function loadSpend() {
   state._warnAt = caps.warnAtPct;
   const hit = c.stats.hits + c.stats.misses ? `${Math.round(c.stats.hitRate * 100)}%` : '—';
   el.innerHTML = `
-    <div class="cards">
+    <div class="cards cards-spend">
       <div class="card stat"><div class="n">${money(s.total.cost)}</div><div class="l">Est. cost</div></div>
       <div class="card stat"><div class="n">${fmtInt(s.total.requests)}</div><div class="l">Requests</div></div>
       <div class="card stat"><div class="n">${fmtInt(s.total.tokensIn + s.total.tokensOut)}</div><div class="l">Tokens</div></div>
       <div class="card stat"><div class="n ${s.total.errors ? 's-invalid' : ''}">${fmtInt(s.total.errors)}</div><div class="l">Failed</div></div>
       <div class="card stat"><div class="n">${hit}</div><div class="l">Cache hit rate</div></div>
+      <div class="card stat" title="Cache: what cache hits would have cost. Free tiers: what free answers would have cost at the same model's list price, where one is known."><div class="n">${money(s.saved?.total || 0)}</div><div class="l">Saved</div><div class="small muted">cache ${money(s.saved?.cache || 0)} · free tiers ${money(s.saved?.freeTier || 0)}</div></div>
     </div>
     <div class="panel"><div class="row" data-style="margin-bottom:8px"><h2 class="grow" data-style="margin:0">Usage caps</h2>
       ${caps.global.state === 'over' ? `<span class="badge s-invalid">cap reached · ${caps.action === 'block' ? 'paid requests blocked' : 'free keys only'}</span>` : caps.global.state === 'warn' ? '<span class="badge s-rate_limited">near cap</span>' : ''}</div>
@@ -814,6 +827,7 @@ async function loadSpend() {
       <div class="row" data-style="margin-top:14px"><button class="btn primary" data-act="saveCaps">Save caps</button><span class="small muted">You get a Mac notification at the warning level and again when a cap is reached.</span></div>
     </div>
     <div class="split">${breakdown('By provider', s.byProvider, Object.fromEntries(providers.providers.map(p => [p.id, p.name])))}${breakdown('By model', s.byModel)}</div>
+    ${speedPanel(s.speed, Object.fromEntries(providers.providers.map(p => [p.id, p.name])))}
     <div class="split">${breakdown('By key', s.byKey, u.keyNames)}${breakdown('By agent', s.byAgent, u.agentNames)}</div>
     <div class="panel"><h2>Response cache</h2>
       <div class="formgrid">

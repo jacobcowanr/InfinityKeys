@@ -80,13 +80,54 @@ export class SseUsage {
 }
 
 // ---------------------------------------------------------------- ledger
-function emptyBucket() { return { requests: 0, tokensIn: 0, tokensOut: 0, cost: 0, unpriced: 0, cached: 0, errors: 0 }; }
+// savedCache: what cache hits would have cost. savedFree: what free-tier answers would have cost at the same
+// model's list price (only when that price is known).
+function emptyBucket() { return { requests: 0, tokensIn: 0, tokensOut: 0, cost: 0, unpriced: 0, cached: 0, errors: 0, savedCache: 0, savedFree: 0 }; }
 function addTo(map, id, e) {
   if (!id) return;
   const b = map[id] || (map[id] = emptyBucket());
   b.requests++; b.tokensIn += e.tokensIn || 0; b.tokensOut += e.tokensOut || 0;
   b.cost += e.cost || 0; if (e.cost == null && !e.cached && e.ok) b.unpriced++;
   if (e.cached) b.cached++; if (!e.ok) b.errors++;
+  b.savedCache = (b.savedCache || 0) + (e.savedCache || 0); b.savedFree = (b.savedFree || 0) + (e.savedFree || 0);
+}
+
+// ---------------------------------------------------------------- response times
+// Per provider and day, a histogram of response times (ms) with these upper bounds; the last slot is "slower".
+// Histograms add up across days, so a month's p95 is exact to the bucket, unlike averaging daily p95s.
+export const LATENCY_BOUNDS = [100, 200, 300, 500, 750, 1000, 1500, 2000, 3000, 5000, 7500, 10000, 15000, 20000, 30000, 60000, 120000];
+
+function addLatency(map, id, ms) {
+  if (!id || !Number.isFinite(ms) || ms < 0) return;
+  const h = map[id] || (map[id] = new Array(LATENCY_BOUNDS.length + 1).fill(0));
+  const i = LATENCY_BOUNDS.findIndex(b => ms <= b);
+  h[i < 0 ? LATENCY_BOUNDS.length : i]++;
+}
+
+/** The p-th percentile (0..1) of a histogram, interpolated inside its bucket; null when empty. */
+export function percentile(h = [], p) {
+  const n = h.reduce((a, b) => a + (b || 0), 0);
+  if (!n) return null;
+  const target = p * n; let seen = 0;
+  for (let i = 0; i < h.length; i++) {
+    const c = h[i] || 0;
+    if (c && seen + c >= target) {
+      const lo = i ? LATENCY_BOUNDS[i - 1] : 0;
+      if (i >= LATENCY_BOUNDS.length) return lo;   // the open-ended slot: "at least this slow"
+      const hi = LATENCY_BOUNDS[i];
+      return Math.round(lo + (hi - lo) * Math.max(0, Math.min(1, (target - seen) / c)));
+    }
+    seen += c;
+  }
+  return LATENCY_BOUNDS.at(-1);
+}
+
+function mergeHist(into, from) {
+  for (const [id, h] of Object.entries(from || {})) {
+    const t = into[id] || (into[id] = new Array(LATENCY_BOUNDS.length + 1).fill(0));
+    h.forEach((c, i) => { if (i < t.length) t[i] += c || 0; });
+  }
+  return into;
 }
 
 export function readLedger() {
@@ -113,6 +154,11 @@ export function recordUsage(e) {
   addTo(b, 'total', e);   // b.total
   addTo(b.byKey, e.keyId, e); addTo(b.byProvider, e.provider, e);
   addTo(b.byModel, e.model ? `${e.provider}/${e.model}` : null, e); addTo(b.byAgent, e.agent || 'master', e);
+  if (e.ok && !e.cached && e.provider) {
+    // firstByte: until the provider started answering (what you wait before text appears). total: the whole answer.
+    const lat = b.latency || (b.latency = { firstByte: {}, total: {} });
+    addLatency(lat.firstByte, e.provider, e.firstByteMs); addLatency(lat.total, e.provider, e.totalMs);
+  }
   d.totals.byAgent = d.totals.byAgent || {};
   addTo(d.totals.byAgent, e.agent || 'master', e);
   const days = Object.keys(d.days).sort();
@@ -133,12 +179,21 @@ function merge(into, from) {
 export function usageSummary(period = 'today', { ledger = readLedger(), now = Date.now() } = {}) {
   const want = period === 'today' ? localDay(now) : period === 'month' ? localMonth(now) : period === 'all' ? '' : String(period);
   const out = { period, total: emptyBucket(), byKey: {}, byProvider: {}, byModel: {}, byAgent: {}, days: [] };
+  const fb = {}; const tot = {};
   for (const [day, b] of Object.entries(ledger.days).sort()) {
     if (want && !day.startsWith(want)) continue;
     merge(out, { total: b.total }); merge(out.byKey, b.byKey); merge(out.byProvider, b.byProvider);
     merge(out.byModel, b.byModel); merge(out.byAgent, b.byAgent);
+    mergeHist(fb, b.latency?.firstByte); mergeHist(tot, b.latency?.total);
     out.days.push({ day, ...b.total });
   }
+  // Response times per provider, busiest first. "measured" counts the answers that were timed.
+  out.speed = [...new Set([...Object.keys(fb), ...Object.keys(tot)])].map(provider => ({
+    provider, measured: (tot[provider] || fb[provider] || []).reduce((a, c) => a + c, 0),
+    firstByteMs: { p50: percentile(fb[provider], 0.5), p95: percentile(fb[provider], 0.95) },
+    totalMs: { p50: percentile(tot[provider], 0.5), p95: percentile(tot[provider], 0.95) }
+  })).sort((a, b) => b.measured - a.measured || a.provider.localeCompare(b.provider));
+  out.saved = { cache: out.total.savedCache, freeTier: out.total.savedFree, total: out.total.savedCache + out.total.savedFree };
   return out;
 }
 

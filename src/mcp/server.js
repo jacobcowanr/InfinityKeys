@@ -278,7 +278,7 @@ const round = (b) => ({ ...b, cost: Number((b.cost || 0).toFixed(4)) });
 const roundMap = (m, names) => Object.fromEntries(Object.entries(m).map(([id, b]) => [names?.get(id) || id, round(b)]));
 
 server.registerTool('usage_summary', {
-  description: 'Token usage and estimated spend from gateway traffic, broken down by key, provider, model and agent (unique key), plus spend-cap status. Costs are estimates from approximate list prices; free-tier providers count as $0.',
+  description: 'Token usage and estimated spend from gateway traffic, broken down by key, provider, model and agent (unique key), plus spend-cap status, money saved (response cache, free tiers) and response times per provider (median and p95, first byte and whole answer). Costs are estimates from approximate list prices; free-tier providers count as $0.',
   inputSchema: { period: z.string().optional().describe('today (default), month, all, YYYY-MM-DD or YYYY-MM') }
 }, async ({ period = 'today' }) => {
   const d = vault.read();
@@ -287,7 +287,8 @@ server.registerTool('usage_summary', {
   const agents = new Map([['master', 'Universal key'], ...scopedLabel()]);
   return ok({ period, total: round(u.total), byProvider: roundMap(u.byProvider), byModel: roundMap(u.byModel),
     byKey: roundMap(u.byKey, keyNames), byAgent: roundMap(u.byAgent, agents), caps: capStatus(d.settings.caps),
-    note: 'Estimated from approximate list prices. Unpriced models are counted in "unpriced" and add $0.' });
+    saved: Object.fromEntries(Object.entries(u.saved).map(([k, v]) => [k, Number(v.toFixed(4))])), speed: u.speed,
+    note: 'Estimated from approximate list prices. Unpriced models are counted in "unpriced" and add $0. Free-tier savings use the same model\'s list price and are left out when none is known. speed times are in ms.' });
 });
 
 server.registerTool('list_scoped_keys', {

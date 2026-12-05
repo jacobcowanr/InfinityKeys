@@ -57,3 +57,16 @@ export function isFree(provider, model, overrides) {
   const p = priceFor(provider, model, overrides);
   return !!p && p.in === 0 && p.out === 0;
 }
+
+/**
+ * What these tokens would cost at the model's list price, ignoring free tiers and overrides: the saving a free
+ * tier gave. null when the model has no list price (most free-only models), so nothing is claimed for them.
+ */
+export function listPriceCost({ model, tokensIn = 0, tokensOut = 0 }) {
+  const m = norm(model).replace(/:free$/, '');
+  if (!m || m === 'openrouter/free' || m === 'auto') return null;
+  const bare = m.includes('/') ? m.slice(m.lastIndexOf('/') + 1) : m;
+  const b = longestPrefix(bundledPricing().models, bare) || longestPrefix(bundledPricing().models, m);
+  if (!b || (!b.in && !b.out)) return null;
+  return (tokensIn * b.in + tokensOut * b.out) / 1e6;
+}
