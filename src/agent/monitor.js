@@ -11,7 +11,7 @@ import path from 'node:path';
 import { spawn, execFileSync } from 'node:child_process';
 import { mcpConfigFile, mcpServerScript, profileId, DEFAULT_PROFILE } from '../core/paths.js';
 import { healthReport } from '../core/health.js';
-import { readGatewayLog } from '../core/gateway.js';
+import { readGatewayLog, errorCategory } from '../core/gateway.js';
 import { usageSummary, capStatus } from '../core/usage.js';
 import { dueKeys } from '../core/reminders.js';
 import { loadProviders } from '../core/providers.js';
@@ -83,10 +83,17 @@ export function monitorSnapshot(vault) {
   const d = vault.read();
   const free = loadProviders().providers.filter(p => p.free && p.openaiBaseUrl && !d.keys.some(k => k.provider === p.id))
     .slice(0, 12).map(p => ({ id: p.id, name: p.name, signupUrl: p.signupUrl }));
-  const strip = ({ at, type, key, provider, route, path: p, attempts }) => ({ at, type, key, provider, route, path: p, attempts });
+  // Activity goes out as event types, routes and status codes only: no request paths or URLs, and each failed
+  // attempt as a status code or a short error category, never a provider's message.
+  const strip = ({ at, type, key, provider, route, attempts }) => ({ at, type, key, provider, route,
+    ...(attempts ? { attempts: attempts.map(a => ({ key: a.key, provider: a.provider, ...(a.status != null ? { status: a.status } : {}),
+      ...(a.reason ? { reason: a.reason } : {}), ...(a.error ? { error: errorCategory(a.error) } : {}) })) } : {}) });
+  // Broken keys keep their state (invalid, no_credits…) but not the provider's error text.
+  const health = healthReport(vault);
+  health.brokenKeys = health.brokenKeys.map(({ message, ...k }) => k);
   return {
     generatedAt: new Date().toISOString(),
-    health: healthReport(vault),
+    health,
     chain: d.chain.map((c, i) => { const k = d.keys.find(x => x.id === c.keyId); return k ? { position: i + 1, name: k.name, provider: k.provider, model: c.model, state: k.status?.state } : null; }).filter(Boolean),
     gatewayActivity: readGatewayLog(60).map(strip),
     spend: { today: usageSummary('today').total, month: usageSummary('month').total, caps: capStatus(d.settings.caps) },

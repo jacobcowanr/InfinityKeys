@@ -22,3 +22,31 @@ jobs:
         env:
           INFINITYKEYS_KEYSTORE: file   # tests use a temp home and fake keys; never the Keychain
       - run: npm audit --omit=dev
+
+  ui:
+    # The Electron UI tests: fake data, a temp home, the file keystore and their own userData.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Let Electron's sandbox start (Ubuntu 24.04 restricts user namespaces)
+        if: runner.os == 'Linux'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: UI tests (virtual display)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a npm run test:ui
+        env:
+          INFINITYKEYS_KEYSTORE: file
+      - name: UI tests
+        if: runner.os != 'Linux'
+        run: npm run test:ui
+        env:
+          INFINITYKEYS_KEYSTORE: file

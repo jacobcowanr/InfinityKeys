@@ -16,7 +16,7 @@ import { loadProviders, loadStorage, detectProvider, updateProvidersFromFeed } f
 import { createGateway, readGatewayLog } from '../core/gateway.js';
 import { healthReport } from '../core/health.js';
 import { keystoreMode, resetKeyCache, keyProtection, keyAvailable, unlockWithPassphrase, enablePassphrase, disablePassphrase, changePassphrase, PASSPHRASE_REQUIRED, WRONG_PASSPHRASE, MIN_PASSPHRASE as MIN_VAULT_PASS } from '../core/crypto.js';
-import { runMonitor, findHermes, mcpSnippets, writeMcpConfig, MONITOR_TOOLS, monitorOptions, normalizeMonitorChoice } from '../agent/monitor.js';
+import { runMonitor, findHermes, mcpSnippets, writeMcpConfig, MONITOR_TOOLS, monitorOptions, normalizeMonitorChoice, monitorSnapshot } from '../agent/monitor.js';
 import { detectInterfaces, isTailscaleIp } from '../core/net.js';
 import { createRemoteUI, hashPasscode, verifyPasscode } from '../core/remoteui.js';
 import { LOCKED_ALLOWED, securityLowering, PASSCODE_REQUIRED, lockAtLaunch, revealNeedsAuth, rendererSettings, lockedState } from './policy.js';
@@ -28,7 +28,7 @@ import { OAUTH_PROVIDERS, OAUTH_FIELDS, publicOAuth, oauthProvider } from '../co
 import { classifyKey } from '../renderer/token-kind.js';
 import { writeBackup, restoreBackup, defaultBackupDir, MIN_PASSPHRASE } from '../core/backup.js';
 import { listModels } from '../core/models.js';
-import { buildExport, encryptExport, readExport, toDotEnv, importExport, writePrivate, MIN_EXPORT_PASSWORD } from '../core/exporter.js';
+import { buildExport, encryptExport, readExport, toDotEnv, importExport, writePrivate, refuseInGitRepo, MIN_EXPORT_PASSWORD } from '../core/exporter.js';
 import { buildRegister } from '../core/register.js';
 import { approvalText } from '../core/approval-text.js';
 import { previewRemoveAll, removeAllData, CONFIRM_PHRASE } from '../core/wipe.js';
@@ -693,6 +693,8 @@ function registerIpc() {
   handle('gateway:restart', () => startGateway());
   handle('mcp:info', () => ({ snippets: mcpSnippets(), configPath: writeMcpConfig(), hermes: findHermes(), tools: MONITOR_TOOLS }));
   handle('monitor:run', () => doMonitor());
+  // Exactly what a run would hand the chosen agent right now (a run checks every key first, so states can change).
+  handle('monitor:preview', () => JSON.stringify(monitorSnapshot(vault), null, 2));
   handle('monitor:options', () => ({ ...monitorOptions(vault), choice: vault.getSettings().monitor || { agent: 'universal', model: '' }, gatewayRunning: !!gateway?.running }));
   handle('monitor:set', choice => { const c = normalizeMonitorChoice(choice || {}, vault); vault.updateSettings({ monitor: c }); return c; });
   handle('monitor:reports', () => vault.listReports());
@@ -1169,6 +1171,8 @@ function registerUpgradeIpc() {
     const filters = format === 'env' ? [{ name: 'Environment file', extensions: ['env'] }] : [{ name: 'JSON', extensions: ['json'] }];
     const r = await dialog.showSaveDialog(win, { title: format === 'encrypted' ? 'Save encrypted key export' : 'Save UNENCRYPTED key export', defaultPath: path.join(os.homedir(), 'Documents', name), filters });
     if (r.canceled || !r.filePath) return null;
+    // Raw secrets never go into a Git work tree, where they could be committed (same rule as `infinitykeys env`).
+    if (format !== 'encrypted') refuseInGitRepo(r.filePath);
     const payload = buildExport(vault.read(), { appVersion: app.getVersion() });
     const text = format === 'encrypted' ? encryptExport(payload, password) : format === 'plain' ? JSON.stringify(payload, null, 2) + '\n' : toDotEnv(payload);
     writePrivate(r.filePath, text);

@@ -314,7 +314,7 @@ const views = {
       ${state.keys.length ? `<div class="row" data-style="margin:0 0 10px"><input type="search" id="vaultQ" value="${esc(vaultQuery)}" placeholder="Search name, provider, purpose, tags, notes, K-001… (${paletteKey()} to jump)" data-style="max-width:390px" aria-label="Search vault">${vaultStateFilter !== 'all' ? `<button type="button" class="btn sm" data-vault-filter="all">Showing: ${esc(STATE_LABEL[vaultStateFilter] || vaultStateFilter)} ✕</button>` : ''}</div>` : ''}
       <div class="tablewrap">${statePool.length ? `<table><thead><tr><th>Key</th><th>Secret</th><th>Status</th><th>Checked</th><th></th></tr></thead><tbody>${rows}</tbody></table><div id="vaultEmptyFilter" class="empty"${shown.length ? ' hidden' : ''}><p>No keys match your filter.</p></div>`
         : state.keys.length ? `<div class="empty"><p>No ${esc((STATE_LABEL[vaultStateFilter] || vaultStateFilter).toLowerCase())} keys.</p><button type="button" class="btn sm" data-vault-filter="all">Show all keys</button></div>`
-        : `<div class="empty"><span class="eyebrow">Local vault</span><h2>Your vault is empty</h2><p>Keys you add are encrypted on ${thisMachine()}. Drop a <span class="mono">.env</span>, JSON, PDF, spreadsheet or screenshot anywhere on this window and InfinityKeys finds the keys in it, or get a free key from a provider first.</p><button class="btn primary" data-act="import">Import files</button> <button class="btn" data-act="paste">Paste keys</button> <button class="btn" data-act="add">Add a key</button> <button class="btn" data-goto="providers">Browse free providers</button></div>`}</div>
+        : `<div class="empty"><span class="eyebrow">Local vault</span><h2>Your vault is empty</h2><p>Keys you add are encrypted on ${thisMachine()}. Drop a <span class="mono">.env</span>, JSON, PDF, spreadsheet or screenshot anywhere on this window and InfinityKeys finds the keys in it, or get a free key from a provider first.</p><button class="btn primary" data-act="import">Import files</button> <button class="btn" data-act="paste">Paste keys</button> <button class="btn" data-act="add">Add a key</button> <button class="btn" data-goto="providers">Browse free providers</button><p class="small muted" data-style="margin-top:14px"><b>Before you add keys:</b> the app lock and the Allow / Deny prompts stop agents that use the gateway or the MCP tools. An agent that can run shell commands as you can still open the vault, unless you turn on a vault passphrase in Settings → Security. Make a Recovery Backup first: nothing can recover a forgotten passphrase.</p></div>`}</div>
       <div class="panel" id="cloudPanel"><div class="muted small">Loading cloud credentials…</div></div>`;
   },
 
@@ -431,7 +431,10 @@ const views = {
     return `
       <div class="head"><div><h1>Agent Monitor</h1><p class="sub">Pick which agent reviews your keys. InfinityKeys checks every key, then hands the agent a snapshot with no secrets in it (health, fallback chain, gateway failovers, usage, reminders) and the agent writes the report. Subscription agents use the login already on ${thisMachine()}; InfinityKeys never touches their tokens.</p></div>
         <button class="btn primary" data-act="monitorRun" id="monBtn">Run now</button></div>
-      <p class="small muted">Privacy: the snapshot (key names, providers, chain layout, error messages, usage totals) is sent to whichever model or company you pick below. It never contains a secret.</p>
+      <p class="small muted">Privacy: the snapshot (key names, providers, chain layout, key states, status codes, usage totals) is sent to whichever model or company you pick below. It never contains a secret, a request URL or a provider's error message.</p>
+      <details class="panel" id="monPreviewBox"><summary>Preview what is sent</summary>
+        <p class="small muted">This is the snapshot as it stands now. A run checks every key first, so states can change before it is sent.</p>
+        <pre class="mono small" id="monPreviewOut" tabindex="0" data-style="max-height:360px;overflow:auto;white-space:pre-wrap">Loading…</pre></details>
       <div class="feature-grid">
         <div class="feature"><span class="feature-ic" aria-hidden="true">◇</span><b>Secret-free snapshot</b><p>Only health, chain, usage and reminders leave ${thisMachine()}. Your keys stay put.</p></div>
         <div class="feature"><span class="feature-ic" aria-hidden="true">↗</span><b>Your choice of agent</b><p>Use the universal key, a subscription already signed in here, or a key you saved.</p></div>
@@ -481,7 +484,7 @@ const views = {
           <div><label for="tmName">Name</label><input type="text" id="tmName" placeholder="e.g. Sam, PM" maxlength="80"></div>
           <div><label for="tmProviders">Providers (comma separated, blank = all)</label><input type="text" id="tmProviders" placeholder="${esc(provOpts.slice(0, 3).join(', ') || 'groq, google')}"></div>
           <div><label for="tmModels">Models (blank = all, * = prefix)</label><input type="text" id="tmModels" placeholder="e.g. llama-3.3*, ik:free"></div>
-          <div><label for="tmBudget">Budget (USD, 0 = none)</label><input type="number" id="tmBudget" min="0" step="0.5" value="0"></div>
+          <div><label for="tmBudget">Estimated budget (USD, 0 = none)</label><input type="number" id="tmBudget" min="0" step="0.5" value="0"></div>
           <div><label for="tmPeriod">Budget period</label><select id="tmPeriod"><option value="monthly">Monthly</option><option value="daily">Daily</option><option value="total">Total</option></select></div>
           <div><label for="tmExpires">Expires (optional)</label><input type="date" id="tmExpires"></div>
         </div>
@@ -502,10 +505,11 @@ const views = {
           <div><label for="skLabel">Label</label><input type="text" id="skLabel" placeholder="e.g. Hermes, Cursor" maxlength="80"></div>
           <div><label for="skProviders">Providers (comma separated, blank = all)</label><input type="text" id="skProviders" placeholder="${esc(provOpts.slice(0, 3).join(', ') || 'groq, google')}"></div>
           <div><label for="skModels">Models (blank = all, * = prefix)</label><input type="text" id="skModels" placeholder="e.g. llama-3.3*, ik:free"></div>
-          <div><label for="skBudget">Budget (USD, 0 = none)</label><input type="number" id="skBudget" min="0" step="0.5" value="0"></div>
+          <div><label for="skBudget">Estimated budget (USD, 0 = none)</label><input type="number" id="skBudget" min="0" step="0.5" value="0"></div>
           <div><label for="skPeriod">Budget period</label><select id="skPeriod"><option value="monthly">Monthly</option><option value="daily">Daily</option><option value="total">Total</option></select></div>
           <div><label for="skExpires">Expires (optional)</label><input type="date" id="skExpires"></div>
         </div>
+        <p class="small muted" data-style="margin:10px 0 0">The budget is an estimate from InfinityKeys's price list, checked before each request. A request with no output limit (max_tokens) can still end a little over it. For a hard limit, also set one at the provider.</p>
         <div class="row" data-style="margin-top:14px"><button class="btn primary" data-act="mintKey">Create key</button>
           <span class="small muted">Providers in your vault: ${provOpts.length ? provOpts.map(p => `<span class="tag mono">${esc(p)}</span>`).join(' ') : 'none yet'}</span></div>
       </div>
@@ -828,7 +832,7 @@ async function loadSpend() {
 async function loadScoped() {
   const list = await call('scoped:list');
   const el = $('#scopedList'); if (!el || view !== 'agentkeys') return;
-  el.innerHTML = `<h2>Unique keys</h2>${list.length ? `<div class="tablewrap"><table class="mini"><thead><tr><th>Label</th><th>Key</th><th>Allowed</th><th>Budget</th><th>Expires</th><th>Last used</th><th>Status</th><th></th></tr></thead><tbody>
+  el.innerHTML = `<h2>Unique keys</h2>${list.length ? `<div class="tablewrap"><table class="mini"><thead><tr><th>Label</th><th>Key</th><th>Allowed</th><th>Est. budget</th><th>Expires</th><th>Last used</th><th>Status</th><th></th></tr></thead><tbody>
     ${list.map(k => `<tr><td><b>${esc(k.label)}</b></td><td class="mono">${esc(k.hint)}</td>
       <td class="small">${k.providers.length ? k.providers.map(p => `<span class="tag">${esc(p)}</span>`).join(' ') : 'all providers'}${k.models.length ? `<div>${k.models.map(m => `<span class="tag mono">${esc(m)}</span>`).join(' ')}</div>` : ''}</td>
       <td class="small">${k.budgetUsd ? `${money(k.spentUsd)} / ${money(k.budgetUsd)} ${esc(k.budgetPeriod)}<div class="meter ${k.spentUsd >= k.budgetUsd ? 'over' : ''}"><span data-style="width:${Math.min(100, (k.spentUsd / k.budgetUsd) * 100).toFixed(1)}%"></span></div>` : `${money(k.spentUsd)} · no budget`}</td>
@@ -852,7 +856,7 @@ async function loadHoney() {
 
 async function loadTeam() {  const list = await call('team:list');
   const el = $('#teamList'); if (!el || view !== 'team') return;
-  el.innerHTML = `<h2>Members</h2>${list.length ? `<div class="tablewrap"><table class="mini"><thead><tr><th>Member</th><th>Key</th><th>Allowed</th><th>Budget</th><th>Expires</th><th>Last used</th><th>Status</th><th></th></tr></thead><tbody>
+  el.innerHTML = `<h2>Members</h2>${list.length ? `<div class="tablewrap"><table class="mini"><thead><tr><th>Member</th><th>Key</th><th>Allowed</th><th>Est. budget</th><th>Expires</th><th>Last used</th><th>Status</th><th></th></tr></thead><tbody>
     ${list.map(k => `<tr><td><b>${esc(k.label)}</b></td><td class="mono">${esc(k.hint)}</td>
       <td class="small">${k.providers.length ? k.providers.map(p => `<span class="tag">${esc(p)}</span>`).join(' ') : 'all providers'}${k.models.length ? `<div>${k.models.map(m => `<span class="tag mono">${esc(m)}</span>`).join(' ')}</div>` : ''}</td>
       <td class="small">${k.budgetUsd ? `${money(k.spentUsd)} / ${money(k.budgetUsd)} ${esc(k.budgetPeriod)}<div class="meter ${k.spentUsd >= k.budgetUsd ? 'over' : ''}"><span data-style="width:${Math.min(100, (k.spentUsd / k.budgetUsd) * 100).toFixed(1)}%"></span></div>` : `${money(k.spentUsd)} · no budget`}</td>
@@ -1667,6 +1671,14 @@ window.ik.on('ui:clipKey', async ({ provider, masked }) => {
   };
 });
 window.ik.on('ui:view', (v) => { if (views[v]) { view = v; render(); } });
+// Agent Monitor: load the snapshot preview each time it is opened ('toggle' doesn't bubble, so listen in the capture phase).
+document.addEventListener('toggle', async (e) => {
+  if (e.target?.id !== 'monPreviewBox' || !e.target.open) return;
+  const out = $('#monPreviewOut');
+  out.textContent = 'Loading…';
+  try { out.textContent = await call('monitor:preview'); } catch (err) { out.textContent = `Could not build the preview: ${err.message}`; }
+}, true);
+
 window.ik.on('monitor:output', (chunk) => {
   monitorLive += chunk;
   const w = $('#monLiveWrap'); if (w) { w.style.display = ''; $('#monLive').textContent = monitorLive; }

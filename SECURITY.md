@@ -2,9 +2,23 @@
 
 ## Reporting vulnerabilities
 
-Please report security issues privately with **Report a vulnerability** in the repository's Security tab (GitHub Security Advisories) rather than in a public issue. Include the InfinityKeys version, macOS version, and steps to reproduce. You can expect an initial response within a few days.
+Please report security issues privately with **Report a vulnerability** in the repository's Security tab (GitHub Security Advisories) rather than in a public issue. Include the InfinityKeys version, your operating system and version, and steps to reproduce. You can expect an initial response within a few days.
 
-Local-only API-key vault for one Mac. No cloud account, no telemetry of secrets. macOS only.
+Local-only API-key vault for one computer. No cloud account, no telemetry of secrets.
+
+**Platforms.** The desktop app runs on macOS (Apple Silicon), Windows and Linux. What protects the vault's data key differs:
+
+| Platform | Where the data key is kept | What else can read it |
+|---|---|---|
+| macOS | Login Keychain item (see **Keychain** below) | Any process running as you while the keychain is unlocked |
+| Windows | `master.key` file in `%USERPROFILE%\.infinitykeys` | Anything running as you. Windows has no `0600` mode: the file takes your user profile's access list |
+| Linux | `master.key` file in `~/.infinitykeys`, mode `0600` | Anything running as you |
+
+On every platform the **vault passphrase** (below) wraps the data key, so the stored key alone no longer opens the vault. Most sections below name macOS features (Touch ID, the Keychain, Gatekeeper). Where a section says "Mac", read "this computer" for Windows and Linux, unless it names a macOS-only feature.
+
+**What this document covers:** the desktop app, its local gateway, the CLI and the MCP server in this repository. **Not covered:** the web vault and website at infinitykeys.app (a separate code base and backend), and any agent or provider you connect.
+
+**Before you add keys, know the main limit:** the app lock, Touch ID and the MCP approval dialogs stop agents that only use the gateway or the MCP tools. They do **not** stop an agent that can run shell commands as you. Only the vault passphrase protects the key at rest from such an agent (see **Keychain** and **Vault passphrase**).
 
 ## Assets
 
@@ -36,11 +50,11 @@ Everything running as your macOS user can, in the end, read the vault (see **Key
 
 **Repudiation.** Audit log is append-only, never stores secrets, rotates at 5 MB. Agent write requests (approved or not) are logged as `agent_write`.
 
-**Information disclosure.** Renderer never receives raw secrets except via explicit reveal/copy IPC after unlock. Leak scanner and import previews are masked. Clipboard auto-clear covers `keys:copy`, `universal:copy`, cloud secret fields and agent snippets. Secrets are never passed on a command line: the Keychain item is written through `security -i` on stdin, and the monitor gives Hermes a key only through its environment. The Agent Monitor sends a secret-free snapshot (key names, providers, chain layout, error text, spend) to the model you pick.
+**Information disclosure.** Renderer never receives raw secrets except via explicit reveal/copy IPC after unlock. Leak scanner and import previews are masked. Clipboard auto-clear covers `keys:copy`, `universal:copy`, cloud secret fields and agent snippets. Secrets are never passed on a command line: the Keychain item is written through `security -i` on stdin, and the monitor gives Hermes a key only through its environment. The Agent Monitor sends a secret-free snapshot (key names, providers, chain layout, key states, status codes, spend) to the model you pick, and **Preview what is sent** shows it first. Request paths, query strings and provider error messages are not in it. The gateway activity log keeps routes only (no query strings) and each failed attempt as a status code or a short error category. Plaintext exports (`.env`, plain JSON, `infinitykeys env`) are written to a new owner-only file that replaces the destination, even if a file was already there, and are refused inside a Git work tree.
 
 **Denial of service.** Per-provider circuit breaker: 5xx and network failures mark `provider_down` and cool the key briefly so the chain moves on. Each upstream attempt has a short first-byte timeout (15 s for streams, 60 s otherwise) before failing over. Spend caps can block or fall back.
 
-**Elevation.** Scoped `ik-` keys are stored as hashes. Raw secret access defaults to **ask**. Lowering a security setting (Touch ID off, longer auto-lock or clipboard time, agent secret access up, network or remote dashboard on, passcode changes, auto-update on, provider feed change) always asks for Touch ID, or the app passcode on Macs without Touch ID, even when "Ask for Touch ID" is off.
+**Elevation.** Scoped `ik-` keys are stored as hashes. A unique key's budget is an **estimate** from InfinityKeys's price list, checked before every request (worst case when the request sets an output limit, otherwise its input cost), so a request without `max_tokens` can still end a little over it. It is not a provider-side cap; set one at the provider when you need a hard limit. Raw secret access defaults to **ask**. Lowering a security setting (Touch ID off, longer auto-lock or clipboard time, agent secret access up, network or remote dashboard on, passcode changes, auto-update on, provider feed change) always asks for Touch ID, or the app passcode on Macs without Touch ID, even when "Ask for Touch ID" is off.
 
 ## Lock and Touch ID
 
@@ -91,7 +105,9 @@ Restricting the item's ACL to the signed app (`-T`) would lock out the CLI and t
 
 ## Distribution
 
-Builds are not Developer ID signed or notarized yet, and `asar` is off, so any local process can edit the app's JavaScript in `/Applications`. Auto-update is off by default and never runs on an unsigned build. Treat Developer ID signing and notarization as the gate for 1.0. If you download a build, you may need `xattr -dr com.apple.quarantine /Applications/InfinityKeys.app` the first time.
+Builds are not code-signed yet: no Developer ID signature or notarization on macOS, no Authenticode signature on Windows. `asar` is off, so any local process can edit the app's JavaScript where it is installed. Auto-update is off by default and never runs on an unsigned build. Each release lists SHA-256 checksums; they show a download is intact, but they are not a substitute for a signature. Treat signing (macOS and Windows) as the gate for 1.0.
+
+The release workflow builds and tests each platform with read-only access to the repository. A separate publish job, which runs no project code, is the only one that can write to the draft release. If you download a build, you may need `xattr -dr com.apple.quarantine /Applications/InfinityKeys.app` the first time.
 
 ## Out of scope (for now)
 

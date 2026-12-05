@@ -303,7 +303,7 @@ server.registerTool('list_scoped_keys', {
 });
 
 server.registerTool('create_scoped_key', {
-  description: 'Mint a unique ik- key for one agent, limited to some providers/models, with an optional spend budget and expiry. The key is returned ONCE; only its hash is stored. Use it with the gateway exactly like the universal key.',
+  description: 'Mint a unique ik- key for one agent, limited to some providers/models, with an optional estimated spend budget (checked before each request from the price list; not a provider-side cap) and expiry. The key is returned ONCE; only its hash is stored. Use it with the gateway exactly like the universal key.',
   inputSchema: {
     label: z.string().min(1), providers: z.array(z.string()).optional().describe('Allowed provider ids (empty = all)'),
     models: z.array(z.string()).optional().describe('Allowed models; a trailing * is a prefix wildcard (empty = all)'),

@@ -104,10 +104,41 @@ function readBody(req, limit = 32 * 1024 * 1024) {
   });
 }
 
+/** A request path as a route only: no query string or fragment, and long IDs or numbers replaced by :id. */
+export function routeOnly(p) {
+  return String(p || '').split(/[?#]/)[0].split('/')
+    .map(seg => (/^\d+$/.test(seg) || seg.length > 40 || /^[A-Za-z0-9_-]{24,}$/.test(seg) ? ':id' : seg)).join('/').slice(0, 120);
+}
+
+/** A failed attempt's error as a short category, never the raw message (which can carry URLs or provider text). */
+export function errorCategory(err) {
+  const e = String(err ?? '');
+  if (!e) return undefined;
+  if (/timeout|timed out/i.test(e)) return 'timeout';
+  if (/redirect/i.test(e)) return 'redirect refused';
+  if (/no usable base URL/i.test(e)) return 'no usable base URL';
+  if (/stream failed/i.test(e)) return 'stream failed';
+  if (/stream opened with an error/i.test(e)) return 'stream error';
+  if (/^E[A-Z0-9_]{2,40}$/.test(e) || /^UND_ERR_[A-Z_]{2,40}$/.test(e)) return e;   // Node / undici error codes
+  return 'network error';
+}
+
+/** What the activity log keeps of an event: routes not URLs, status codes and error categories not messages. */
+export function safeLogEvent(e) {
+  const out = { ...e };
+  if ('path' in out) out.path = routeOnly(out.path);
+  if (Array.isArray(out.attempts)) {
+    out.attempts = out.attempts.map(a => ({ key: a.key, provider: a.provider, ...(a.status != null ? { status: a.status } : {}),
+      ...(a.reason ? { reason: a.reason } : {}), ...(a.error != null ? { error: errorCategory(a.error) } : {}) }));
+  }
+  return out;
+}
+
 export function readGatewayLog(limit = 100) {
   try {
     const lines = fs.readFileSync(gatewayLogFile(), 'utf8').trim().split('\n');
-    return lines.slice(-limit).map(l => JSON.parse(l)).reverse();
+    // Entries written before routes were normalized are cleaned on the way out too.
+    return lines.slice(-limit).map(l => safeLogEvent(JSON.parse(l))).reverse();
   } catch { return []; }
 }
 
@@ -217,7 +248,7 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
   let server = null;                        // the loopback server
 
   function log(event) {
-    const e = { at: new Date().toISOString(), ...event };
+    const e = safeLogEvent({ at: new Date().toISOString(), ...event });
     try {
       fs.appendFileSync(gatewayLogFile(), JSON.stringify(e) + '\n', { mode: 0o600 });
       const st = fs.statSync(gatewayLogFile());
@@ -484,14 +515,24 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
       }
     }
 
-    // Budget under load: while other requests of this key are running, a new one must fit beside their worst cases.
-    // (Spend is only recorded when a request finishes.) A request with no output limit therefore runs on its own.
+    // Budget: spend is only recorded when a request finishes, so every request is checked against an estimate first.
+    //  - On its own, a request must fit what is left: its worst case when it states an output limit (max_tokens…),
+    //    otherwise its input cost. Without an output limit the reply can't be bounded, so the budget is an estimate
+    //    and one such request can still end a little over it.
+    //  - While other requests of this key are running, a new one must fit beside their worst cases, so a request
+    //    with no output limit runs on its own.
     if (sk?.budgetUsd > 0) {
       if (res.destroyed) return;
       const open = pending.get(sk.id) || new Set();
       const slot = { cost: worstCost(list, effModel, parsed, raw?.length || 0, subPath, settings.pricingOverrides) };
-      if (open.size) {
-        const used = spent({ agent: sk.id }, sk.budgetPeriod === 'total' ? 'all' : sk.budgetPeriod === 'daily' ? 'today' : 'month');
+      const used = spent({ agent: sk.id }, sk.budgetPeriod === 'total' ? 'all' : sk.budgetPeriod === 'daily' ? 'today' : 'month');
+      if (!open.size) {
+        const alone = Number.isFinite(slot.cost) ? slot.cost : worstCost(list, effModel, null, raw?.length || 0, '/embeddings', settings.pricingOverrides);
+        if (used + alone > sk.budgetUsd) {
+          const left = Math.max(0, sk.budgetUsd - used).toFixed(4);
+          return deny(429, 'infinitykeys_budget', `This request could take unique key "${sk.label}" over its ${sk.budgetPeriod} budget ($${sk.budgetUsd}, about $${left} left). Lower max_tokens or raise the budget.`);
+        }
+      } else {
         if (!(used + [...open].reduce((n, s) => n + s.cost, 0) + slot.cost <= sk.budgetUsd)) {
           res.setHeader('Retry-After', '1');
           return deny(429, 'infinitykeys_budget_busy', `Unique key "${sk.label}" has other requests running that could use up its budget. Retry when they finish, or set max_tokens to run requests side by side.`);

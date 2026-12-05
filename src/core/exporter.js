@@ -135,10 +135,54 @@ export function importExport(vault, payload) {
   return { added, skipped, credentials: creds, oauthTokens: tokens };
 }
 
-/** Write text with mode 600 (also tightens an existing file). */
-export function writePrivate(file, text) {
-  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-  fs.writeFileSync(file, text, { mode: 0o600 });
-  fs.chmodSync(file, 0o600);
-  return file;
+/**
+ * Write text so only the owner can read it, whether or not the file already exists.
+ * The text goes into a new temporary file that is created owner-only (O_EXCL, mode 600) before any byte is
+ * written, then replaces the destination in one rename. An existing file's looser permissions are never
+ * reused, and no reader can catch the text in a file that is still readable by others.
+ * On macOS and Linux the result is checked and removed if group or others could read it. Windows has no
+ * mode bits: the file takes the folder's access list, so pick a folder in your own profile.
+ */
+export function writePrivate(file, text, { platform = process.platform } = {}) {
+  const dest = path.resolve(file);
+  const dir = path.dirname(dest);
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const tmp = path.join(dir, `.${path.basename(dest)}.${crypto.randomBytes(6).toString('hex')}.tmp`);
+  const fd = fs.openSync(tmp, 'wx', 0o600);
+  try {
+    fs.writeFileSync(fd, text);
+    fs.fsyncSync(fd);
+  } catch (e) {
+    fs.closeSync(fd); fs.rmSync(tmp, { force: true });
+    throw e;
+  }
+  fs.closeSync(fd);
+  try {
+    if (platform !== 'win32') {
+      fs.chmodSync(tmp, 0o600);   // a umask can't loosen it, but be explicit
+      if (fs.statSync(tmp).mode & 0o077) throw new Error(`Could not make ${path.basename(dest)} private (mode 600). Nothing was written.`);
+    }
+    fs.renameSync(tmp, dest);
+  } catch (e) {
+    fs.rmSync(tmp, { force: true });
+    throw e;
+  }
+  return dest;
+}
+
+/** Nearest folder at or above dir that contains .git (a Git work tree), or null. */
+export function gitWorkTreeOf(dir) {
+  let d = path.resolve(dir);
+  for (;;) {
+    if (fs.existsSync(path.join(d, '.git'))) return d;
+    const up = path.dirname(d);
+    if (up === d) return null;
+    d = up;
+  }
+}
+
+/** Throw if a file of raw secrets would land inside a Git work tree, where it could be committed. */
+export function refuseInGitRepo(file) {
+  const repo = gitWorkTreeOf(path.dirname(path.resolve(file)));
+  if (repo) throw new Error(`Refusing to write raw secrets inside the Git work tree ${repo}. Pick a folder outside any repository.`);
 }

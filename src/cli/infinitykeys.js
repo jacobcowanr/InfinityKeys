@@ -16,6 +16,7 @@ import os from 'node:os';
 import fs from 'node:fs';
 import path from 'node:path';
 import { resolveProfileArg, stripProfileArg, listProfiles } from '../core/profiles.js';
+import { writePrivate, gitWorkTreeOf } from '../core/exporter.js';
 
 // --profile <id or name> (or INFINITYKEYS_PROFILE) picks the profile; default is the app's active profile.
 let profile;
@@ -114,7 +115,7 @@ if (cmd === 'gateway') {
   const profileName = listProfiles().profiles.find(p => p.id === profile)?.name || 'Default';
   const md = buildRegister(vault.read(), { profileName });
   const dest = process.argv[3];
-  if (dest) { fs.writeFileSync(path.resolve(dest), md, { mode: 0o600 }); console.log(`Wrote the key register (${vault.read().keys.length} keys, no secrets) to ${path.resolve(dest)}`); }
+  if (dest) { writePrivate(dest, md); console.log(`Wrote the key register (${vault.read().keys.length} keys, no secrets) to ${path.resolve(dest)}`); }
   else process.stdout.write(md);
 } else if (cmd === 'add') {
   const arg = (flag) => { const i = process.argv.indexOf(flag); return i >= 0 ? process.argv[i + 1] : ''; };
@@ -131,7 +132,7 @@ if (cmd === 'gateway') {
   else { vault.removeKey(k.id); console.log(`deleted ${k.name}`); }
 } else if (cmd === 'export') {
   const dest = process.argv[3] || 'infinitykeys-export.json';
-  fs.writeFileSync(dest, JSON.stringify(vault.listKeys(), null, 2) + '\n', { mode: 0o600 });
+  writePrivate(dest, JSON.stringify(vault.listKeys(), null, 2) + '\n');
   console.log(`Wrote ${vault.listKeys().length} masked keys to ${dest}`);
 } else if (cmd === 'env') {
   // Writes every raw secret, so the destination must be explicit and outside any git work tree.
@@ -145,8 +146,8 @@ if (cmd === 'gateway') {
     const env = String(k.name || k.provider).toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_|_$/g, '') || 'KEY';
     return `${env.endsWith('_API_KEY') || env.endsWith('_TOKEN') ? env : env + '_API_KEY'}=${k.secret}`;
   });
-  fs.writeFileSync(dest, lines.join('\n') + (lines.length ? '\n' : ''), { mode: 0o600 });
-  console.log(`Wrote ${lines.length} assignments to ${dest} (mode 600). Values not printed.`);
+  writePrivate(dest, lines.join('\n') + (lines.length ? '\n' : ''));
+  console.log(`Wrote ${lines.length} assignments to ${dest} (${process.platform === 'win32' ? 'private to your user folder' : 'mode 600'}). Values not printed.`);
 } else if (cmd === 'mcp-config') {
   const s = mcpSnippets();
   console.log(`Hermes Agent:\n${s.hermesYaml}\n\nClaude Code:\n  ${s.claudeCode}\n\nJSON (Claude Desktop, Cursor, etc.):\n${s.json}`);
@@ -154,13 +155,3 @@ if (cmd === 'gateway') {
   console.log('usage: infinitykeys <gateway|check|health|usage [today|month|all]|scan [paths…] [--git]|reminders [days]|monitor|mcp-config|precommit|profiles|list|register [file]|add --name --provider [--notes]|delete <id or name>|export [file]|env <file>>   [--profile <id or name>]');
 }
 
-/** Nearest ancestor folder (including dir itself) that contains .git, or null. */
-function gitWorkTreeOf(dir) {
-  let d = path.resolve(dir);
-  for (;;) {
-    if (fs.existsSync(path.join(d, '.git'))) return d;
-    const up = path.dirname(d);
-    if (up === d) return null;
-    d = up;
-  }
-}
