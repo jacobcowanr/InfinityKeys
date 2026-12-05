@@ -59,7 +59,7 @@ test('Custom API key slot: last in the list, base URL shown up front for Custom 
   assert.match(app, /Not listed\? Pick <b>Custom API key<\/b>/);
   assert.match(app, /const needsBase = \(prov, key\) => !!key\?\.baseUrl \|\| !prov \|\| prov\.id === 'custom' \|\| !!prov\.selfHosted;/);
   assert.equal((app.match(/id="fBase"/g) || []).length, 1, 'one base URL field, no longer only under Advanced');
-  assert.match(app, /\$\('#fProvider'\)\.addEventListener\('change', syncBase\);\n\s*syncBase\(\);/);
+  assert.match(app, /\$\('#fProvider'\)\.addEventListener\('change', syncBase\);\s*syncBase\(\);/);
   // Only pasting a key picks the provider; choosing one yourself afterwards (e.g. Custom) is kept.
   assert.match(app, /if \(fromPaste && n\.provider && n\.provider !== \$\('#fProvider'\)\.value\)/);
   assert.match(app, /secretEl\.addEventListener\('input', \(\) => recheck\(\{ fillName: true, fromPaste: true \}\)\);/);
