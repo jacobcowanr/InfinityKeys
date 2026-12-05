@@ -8,6 +8,7 @@ import { usageSummary, capStatus } from '../core/usage.js';
 import { cacheStats, cacheClear } from '../core/cache.js';
 import { normalizeAppearance, effectiveTheme, WINDOW_BG, FONT_SIZES, LIGHT_THEMES } from '../core/appearance.js';
 import { previewRoutes, cleanRouteEntries, ALIASES } from '../core/routing.js';
+import { previewCombos, upsertCombo, removeCombo, STRATEGIES } from '../core/combos.js';
 import { dueKeys, reminderText, takeUnnotified } from '../core/reminders.js';
 import { scanForLeaks, publicFinding, defaultRoots, ICLOUD_OBSIDIAN } from '../core/leakscan.js';
 import { searchAudit, appendAudit } from '../core/audit.js';
@@ -662,6 +663,18 @@ function registerIpc() {
     vault.updateSettings({ routes });
     const d = vault.read();
     return previewRoutes(d, d.settings.pricingOverrides);
+  });
+  // Combos: named model lists sent as the "model", each with a routing strategy (src/core/combos.js).
+  const comboView = () => ({ combos: previewCombos(vault.read()), strategies: STRATEGIES });
+  handle('combos:get', () => comboView());
+  handle('combos:save', ({ combo, previousName } = {}) => {
+    const next = upsertCombo(vault.getSettings().combos, combo, vault.read().keys, typeof previousName === 'string' ? previousName : '');
+    vault.updateSettings({ combos: next });
+    return comboView();
+  });
+  handle('combos:delete', name => {
+    vault.updateSettings({ combos: removeCombo(vault.getSettings().combos, String(name || '')) });
+    return comboView();
   });
   handle('cache:stats', () => ({ settings: vault.getSettings().cache, stats: cacheStats() }));
   handle('cache:set', ({ enabled, ttlSeconds, maxMb }) => {

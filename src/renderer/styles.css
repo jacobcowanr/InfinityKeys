@@ -246,6 +246,12 @@ details summary { cursor: pointer; color: var(--muted); margin-top: 16px; font-s
 .route-row { display: grid; grid-template-columns: 90px 1fr; gap: 10px; align-items: start; padding: 10px 0; border-top: 1px solid var(--line); }
 .route-row:first-of-type { border-top: 0; }
 .route-targets { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 6px; }
+.route-targets .tag.off { opacity: .55; text-decoration: line-through; }
+.combo-row { grid-template-columns: minmax(90px, auto) 1fr; }
+.combo-targets { display: grid; gap: 8px; margin: 6px 0 10px; }
+.combo-target { flex-wrap: nowrap; }
+.combo-target select { width: auto; max-width: 220px; }
+.combo-weight { display: flex; align-items: center; gap: 6px; margin: 0; white-space: nowrap; }
 .audit-row.err td:first-child { box-shadow: inset 3px 0 0 var(--bad); }
 
 /* Breakdown and audit tables: keep the name column readable in half-width panels. */

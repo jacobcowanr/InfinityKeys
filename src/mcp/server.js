@@ -17,6 +17,7 @@ import { readGatewayLog, requestApproval } from '../core/gateway.js';
 import { usageSummary, capStatus } from '../core/usage.js';
 import { cacheStats, cacheClear } from '../core/cache.js';
 import { previewRoutes, cleanRouteEntries, ALIASES } from '../core/routing.js';
+import { previewCombos, upsertCombo, removeCombo, STRATEGIES, STRATEGY_IDS } from '../core/combos.js';
 import { dueKeys } from '../core/reminders.js';
 import { scanForLeaks, publicFinding, defaultRoots } from '../core/leakscan.js';
 import { searchAudit, appendAudit } from '../core/audit.js';
@@ -397,6 +398,44 @@ server.registerTool('set_key_rotation', {
   if (!ap.approved) return notApproved(ap);
   const r = vault.updateKey(k.id, { expiresAt: expiresAt === undefined ? undefined : expiresAt, rotateEveryDays, markRotated });
   return ok({ id: r.id, name: r.name, expiresAt: r.expiresAt, rotateEveryDays: r.rotateEveryDays, rotatedAt: r.rotatedAt });
+});
+
+server.registerTool('list_combos', {
+  description: 'Combos: your own named lists of keys and models. Send a combo name as the "model" to the gateway (/v1 or /anthropic) and its strategy picks which target goes first; the rest are fallbacks. Also lists the strategies.',
+  inputSchema: {}
+}, async () => ok({ combos: previewCombos(vault.read()), strategies: STRATEGIES }));
+
+server.registerTool('set_combo', {
+  description: `Create or replace a combo. Targets are saved keys (by name or id) with an optional model and weight (1-100, used by "weighted"). Strategies: ${STRATEGY_IDS.join(', ')}. Pass previousName to rename. Needs approval.`,
+  inputSchema: {
+    name: z.string(), strategy: z.enum(STRATEGY_IDS).optional(), previousName: z.string().optional(),
+    targets: z.array(z.object({ key: z.string(), model: z.string().optional(), weight: z.number().optional() })).min(1)
+  }
+}, async ({ name, strategy = 'priority', previousName = '', targets }) => {
+  const d = vault.read();
+  const find = (ref) => d.keys.find(k => k.id === ref) || d.keys.find(k => k.name.toLowerCase() === String(ref).toLowerCase());
+  const missing = targets.filter(t => !find(t.key)).map(t => t.key);
+  if (missing.length) return fail(`No saved key called ${missing.map(m => `"${m}"`).join(', ')}. Use list_keys for names.`);
+  const combo = { name, strategy, targets: targets.map(t => ({ keyId: find(t.key).id, model: t.model, weight: t.weight })) };
+  let next; try { next = upsertCombo(d.settings.combos, combo, d.keys, previousName); } catch (e) { return fail(e.message); }
+  const summary = `${previousName ? 'Change' : 'Create'} combo "${name}" (${strategy}): ${targets.map(t => `${find(t.key).name}${t.model ? `/${t.model}` : ''}`).join(' → ')}`;
+  const ap = await approveWrite('set_combo', { keyName: name, summary: summary.slice(0, 300) });
+  if (!ap.approved) return notApproved(ap);
+  try { next = upsertCombo(vault.getSettings().combos, combo, vault.read().keys, previousName); } catch (e) { return fail(e.message); }
+  vault.updateSettings({ combos: next });
+  return ok(previewCombos(vault.read()).find(c => c.name.toLowerCase() === name.trim().toLowerCase()));
+});
+
+server.registerTool('delete_combo', {
+  description: 'Delete a combo by name. Needs approval.',
+  inputSchema: { name: z.string() }
+}, async ({ name }) => {
+  try { removeCombo(vault.getSettings().combos, name); } catch (e) { return fail(e.message); }
+  const ap = await approveWrite('set_combo', { keyName: name, summary: `Delete combo "${name}"`.slice(0, 300) });
+  if (!ap.approved) return notApproved(ap);
+  let next; try { next = removeCombo(vault.getSettings().combos, name); } catch (e) { return fail(e.message); }
+  vault.updateSettings({ combos: next });
+  return ok({ deleted: name });
 });
 
 server.registerTool('get_model_routes', {

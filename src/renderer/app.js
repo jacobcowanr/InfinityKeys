@@ -367,6 +367,7 @@ const views = {
           </div>`).join('') : `<div class="empty">The chain is empty. <button class="btn sm primary" data-act="chainPick">Add from saved keys</button></div>`}
       </div>
       <div class="panel" id="routesPanel"><h2>Smart routing</h2><div class="muted small">Loading…</div></div>
+      <div class="panel" id="combosPanel"><h2>Combos</h2><div class="muted small">Loading…</div></div>
       <div class="panel" id="agentsPanel"><div class="muted small">Loading agent setup…</div></div>
       <div class="panel row"><span class="grow small muted">LAN and Tailscale access for other machines (and the phone dashboard) are under <b>Settings → Tailscale Settings</b>.</span><button class="btn sm" data-goto="settings">Open Tailscale Settings</button></div>
       <div class="panel"><h2>Live activity</h2><div class="log" id="gwLog"><div class="muted">Loading…</div></div></div>`;
@@ -704,7 +705,7 @@ function render() {
   renderLock();
   if (view === 'agents') loadMcp();
   if (view === 'monitor') loadReports();
-  if (view === 'universal') loadRoutes();
+  if (view === 'universal') { loadRoutes(); loadCombos(); }
   if (view === 'spend') loadSpend();
   if (view === 'agentkeys') loadScoped();
   if (view === 'team') loadTeam();
@@ -887,6 +888,71 @@ async function loadRoutes() {
     </div></div>`).join('')}`;
 }
 
+// ---- Combos: named model lists sent as the "model", each with a routing strategy
+let comboCache = { combos: [], strategies: {} };
+async function loadCombos() {
+  const r = await call('combos:get').catch(() => null); if (!r) return;
+  comboCache = r;
+  const el = $('#combosPanel'); if (!el || view !== 'universal') return;
+  el.innerHTML = `<div class="row" data-style="margin-bottom:6px"><h2 class="grow" data-style="margin:0">Combos</h2>
+      <button class="btn sm primary" data-act="comboNew">New combo</button></div>
+    <p class="small muted" data-style="margin:0 0 12px">A combo is your own list of keys and models with a name. Send the name as the <span class="mono">model</span> (on <span class="mono">/v1</span> or <span class="mono">/anthropic</span>) and its strategy picks which one goes first; the others take over in the same request if it fails.</p>
+    ${r.combos.length ? r.combos.map((c, ci) => `<div class="route-row combo-row"><div><span class="pill mono">${esc(c.name)}</span></div><div>
+      <div class="row small"><b>${esc(c.strategyLabel)}</b><span class="muted grow">${esc(r.strategies[c.strategy]?.about || '')}</span>
+        <button class="btn sm" data-copy="${esc(c.name)}">Copy name</button>
+        <button class="btn sm" data-act="comboEdit" data-i="${ci}">Edit</button>
+        <button class="btn sm danger" data-act="comboDelete" data-i="${ci}">Delete</button></div>
+      <div class="route-targets">${c.targets.map((t, i) => `<span class="tag${t.missing || t.usable === false ? ' off' : ''}">${i + 1}. ${esc(t.keyName)}${t.shownModel || t.model ? ` · <span class="mono">${esc(t.model || t.shownModel)}</span>` : ''}${c.strategy === 'weighted' ? ` · ×${esc(t.weight)}` : ''}${t.missing ? ' (deleted)' : t.usable === false ? ' (retired)' : ''}</span>`).join('')}</div>
+    </div></div>`).join('')
+    : `<div class="empty">No combos yet. <button class="btn sm primary" data-act="comboNew">New combo</button></div>`}`;
+}
+
+let comboDraft = null;
+function comboSync() {
+  if (!comboDraft || !modal.open) return;
+  comboDraft.name = $('#cmbName')?.value ?? comboDraft.name;
+  comboDraft.strategy = $('#cmbStrategy')?.value ?? comboDraft.strategy;
+  comboDraft.targets = [...modalForm.querySelectorAll('.combo-target')].map(row => ({
+    keyId: row.querySelector('[data-cmb-key]').value, model: row.querySelector('[data-cmb-model]').value.trim(),
+    weight: Number(row.querySelector('[data-cmb-weight]').value) || 1 }));
+}
+async function comboModal(existing = null) {
+  const groups = await safely(() => call('chain:options')); if (!groups) return;
+  comboDraft = existing
+    ? { previousName: existing.name, name: existing.name, strategy: existing.strategy, targets: existing.targets.filter(t => !t.missing).map(t => ({ keyId: t.keyId, model: t.model, weight: t.weight })), groups }
+    : { previousName: '', name: '', strategy: 'priority', targets: [], groups };
+  if (modal.open) modal.close('cancel');
+  modal.classList.add('wide');
+  renderComboModal();
+  modal.showModal();
+  modal.onclose = () => { modal.onclose = null; comboDraft = null; };
+}
+function renderComboModal() {
+  const d = comboDraft; const st = comboCache.strategies || {};
+  const keyOpts = (sel) => d.groups.map(g => `<optgroup label="${esc(g.providerName)}">${g.keys.map(k => `<option value="${esc(k.id)}" ${k.id === sel ? 'selected' : ''}>${esc(k.name)}</option>`).join('')}</optgroup>`).join('');
+  const weighted = d.strategy === 'weighted';
+  modalForm.innerHTML = `<h2>${d.previousName ? 'Edit combo' : 'New combo'}</h2>
+    <label for="cmbName">Name (send this as the model)</label>
+    <input type="text" id="cmbName" class="mono" maxlength="64" placeholder="my-coding-combo" value="${esc(d.name)}" autocomplete="off" spellcheck="false">
+    <label for="cmbStrategy">Strategy</label>
+    <select id="cmbStrategy">${Object.entries(st).map(([id, s]) => `<option value="${esc(id)}" ${id === d.strategy ? 'selected' : ''}>${esc(s.label)}</option>`).join('')}</select>
+    <p class="small muted" id="cmbAbout">${esc(st[d.strategy]?.about || '')}</p>
+    <label>Keys and models</label>
+    ${d.groups.length ? '' : '<div class="empty">No saved keys can be used yet. Add a key first.</div>'}
+    <div class="combo-targets">${d.targets.map((t, i) => `<div class="row combo-target">
+      <span class="chain-pos">${i + 1}</span>
+      <select data-cmb-key aria-label="Key ${i + 1}">${keyOpts(t.keyId)}</select>
+      <input type="text" data-cmb-model class="mono small grow" placeholder="model (blank = chain/provider default)" value="${esc(t.model)}" aria-label="Model ${i + 1}">
+      ${weighted ? `<label class="small combo-weight" title="Share of first picks (1–100)">Weight <input type="number" data-cmb-weight min="1" max="100" class="fbwait" value="${esc(t.weight || 1)}" aria-label="Weight ${i + 1}"></label>` : `<input type="hidden" data-cmb-weight value="${esc(t.weight || 1)}">`}
+      <button type="button" class="btn sm" data-act="comboUp" data-i="${i}" ${i === 0 ? 'disabled' : ''} aria-label="Move up">↑</button>
+      <button type="button" class="btn sm" data-act="comboDown" data-i="${i}" ${i === d.targets.length - 1 ? 'disabled' : ''} aria-label="Move down">↓</button>
+      <button type="button" class="btn sm danger" data-act="comboDel" data-i="${i}" aria-label="Remove">✕</button></div>`).join('')}</div>
+    ${d.groups.length ? '<button type="button" class="btn sm" data-act="comboAddTarget">Add a key</button>' : ''}
+    <p class="small muted">The same key can appear more than once with different models. Keys that are cooling down or marked invalid are still tried, but last.</p>
+    <div class="foot"><button class="btn" value="cancel" formnovalidate>Cancel</button><button type="button" class="btn primary" data-act="comboSave">Save combo</button></div>`;
+  $('#cmbStrategy').addEventListener('change', () => { comboSync(); renderComboModal(); });
+}
+
 async function loadAudit() {
   const list = await call('audit:search', { ...auditFilter, limit: 300 });
   const el = $('#auditList'); if (!el || view !== 'audit') return;
@@ -926,7 +992,7 @@ async function loadMcp() {
     <p class="small muted">A ready-made config also lives at <span class="mono">${esc(info.configPath)}</span>.</p>
     <label>Tools exposed</label>
     <div class="row small">${['list_keys', 'get_universal_endpoint', 'get_secret', 'add_key', 'check_key', 'check_all_keys', 'get_fallback_chain', 'set_fallback_chain', 'list_free_providers', 'import_keys_from_text', 'health_report', 'gateway_activity',
-      'usage_summary', 'list_scoped_keys', 'create_scoped_key', 'revoke_scoped_key', 'scan_for_leaks', 'import_leaked_key', 'key_reminders', 'set_key_rotation', 'get_model_routes', 'set_model_routes', 'cache_stats', 'configure_cache', 'search_audit', 'import_keys_from_file', 'list_cloud_credentials', 'get_cloud_credential']
+      'usage_summary', 'list_scoped_keys', 'create_scoped_key', 'revoke_scoped_key', 'scan_for_leaks', 'import_leaked_key', 'key_reminders', 'set_key_rotation', 'get_model_routes', 'set_model_routes', 'list_combos', 'set_combo', 'delete_combo', 'cache_stats', 'configure_cache', 'search_audit', 'import_keys_from_file', 'list_cloud_credentials', 'get_cloud_credential']
       .map(t => `<span class="tag mono">${t}</span>`).join(' ')}</div>`;
 }
 
@@ -1421,6 +1487,30 @@ document.addEventListener('click', async (e) => {
       await safely(() => call('keys:remove', id), 'Key deleted'); return refresh();
     }
     case 'chainPick': return chainPickModal();
+    case 'comboNew': return comboModal();
+    case 'comboEdit': return comboModal(comboCache.combos[i]);
+    case 'comboDelete': {
+      const c = comboCache.combos[i]; if (!c) return;
+      if (!await confirmModal({ title: `Delete combo "${c.name}"?`, body: 'Agents that send this name as the model will get an error from the provider instead.', confirmLabel: 'Delete', danger: true })) return;
+      await safely(() => call('combos:delete', c.name), 'Combo deleted'); return loadCombos();
+    }
+    case 'comboAddTarget': case 'comboUp': case 'comboDown': case 'comboDel': {
+      if (!comboDraft) return;
+      comboSync(); const t = comboDraft.targets;
+      if (b.dataset.act === 'comboAddTarget') t.push({ keyId: comboDraft.groups[0]?.keys[0]?.id || '', model: '', weight: 1 });
+      if (b.dataset.act === 'comboUp' && i > 0) [t[i - 1], t[i]] = [t[i], t[i - 1]];
+      if (b.dataset.act === 'comboDown' && i < t.length - 1) [t[i + 1], t[i]] = [t[i], t[i + 1]];
+      if (b.dataset.act === 'comboDel') t.splice(i, 1);
+      return renderComboModal();
+    }
+    case 'comboSave': {
+      if (!comboDraft) return;
+      comboSync();
+      const { previousName, name, strategy, targets } = comboDraft;
+      try { await call('combos:save', { previousName, combo: { name, strategy, targets } }); }
+      catch (err) { return toast(err.message); }
+      toast(`Combo ${name.trim()} saved`); modal.close('saved'); return loadCombos();
+    }
     case 'appTheme': return setAppearance({ theme: b.dataset.themeId });
     case 'appSet': return setAppearance({ [b.dataset.key]: b.dataset.val });
     case 'chainPickAll': { modalForm.querySelectorAll(`[data-pick-prov="${CSS.escape(b.dataset.prov)}"]:not(:disabled)`).forEach(x => { x.checked = true; }); return updatePickCount(); }

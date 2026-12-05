@@ -192,6 +192,14 @@ hermes config set model.api_key "<universal key>"   # copy it under Universal Ke
 
 Override any alias in **Universal Key → Smart routing** or via MCP `set_model_routes`.
 
+### Combos
+
+A combo is your own named list of saved keys and models. Send its name as the `model` on `/v1` or `/anthropic` and its strategy picks which target goes first; the others take over in the same request if it fails. On `/anthropic`, Anthropic keys in a combo are used directly and the rest are translated.
+
+Strategies: priority, round robin, weighted, random, shuffled deck (each target once before any repeats), least used, cheapest first, fastest first, last known good, and best of two (samples two targets, starts with the better success rate and speed).
+
+Build them in **Universal Key → Combos** or with the MCP tools `list_combos`, `set_combo` and `delete_combo`. Combo names show up in `GET /v1/models`. Unique keys and the network key only reach combo targets that are in the fallback chain or on a provider they are limited to, the same rule as aliases.
+
 ---
 
 ## Features & architecture details

@@ -15,6 +15,7 @@ import { secretSafeUrl, allowedGatewayHost, allowedHostFor, isLoopbackAddress, i
 import { usageFromJson, SseUsage, promptChars, estimateTokens, recordUsage, capStatus, spent } from './usage.js';
 import { estimateCost, isFree, priceFor } from './pricing.js';
 import { isAlias, resolveAlias, anthropicModelFor, ALIASES } from './routing.js';
+import { findCombo, comboCandidates, createComboState } from './combos.js';
 import { anthropicToOpenAIRequest, openAIToAnthropicResponse, openAIErrorToAnthropic, OpenAIToAnthropicStream, anthropicMessageToSse, estimateInputTokens } from './translate.js';
 import { cacheable, cacheKey, cacheGet, cachePut } from './cache.js';
 import { appendAudit } from './audit.js';
@@ -195,7 +196,7 @@ export function createApprovalLimiter({ now = () => Date.now(), max = 10, window
   };
 }
 
-export const APPROVAL_ACTIONS = ['read_secret', 'add_key', 'import_keys', 'set_chain', 'create_scoped_key', 'revoke_scoped_key', 'change_cache', 'set_rotation', 'scan_folders'];
+export const APPROVAL_ACTIONS = ['read_secret', 'add_key', 'import_keys', 'set_chain', 'create_scoped_key', 'revoke_scoped_key', 'change_cache', 'set_rotation', 'scan_folders', 'set_combo'];
 
 // Unique keys and the network access key are for asking models things, not for running the owner's provider account:
 // only these POSTs are forwarded for them. Everything else (files, fine-tuning, organisation, stored responses, deletes)
@@ -251,6 +252,7 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
   const pending = new Map();                // budgeted unique key id -> Set of { cost } for requests still running
   const lastHoneyAlert = new Map();         // honey token id -> last alert time (throttled)
   const rate = new Map();                   // keyId -> last rate-limit headers seen
+  const comboState = createComboState();    // combo strategies: turns, decks, last good target, timings
   let servers = [];                         // [{ host, server }]; 127.0.0.1 first
   let server = null;                        // the loopback server
 
@@ -454,6 +456,8 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
     const requested = parsed?.model || '';
     const alias = isAlias(requested) ? requested.toLowerCase() : null;
     if (alias && !ALIASES.includes(alias)) return json(res, 400, { error: { type: 'infinitykeys_alias', message: `Unknown alias ${requested}. Use ${ALIASES.join(', ')}.` } });
+    // A combo name sent as the model: its targets, in the order its strategy picks.
+    const combo = !alias && requested && requested !== 'auto' ? findCombo(settings.combos, requested) : null;
 
     // Scoped-key limits
     if (sk) {
@@ -461,7 +465,7 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
         const s = spent({ agent: sk.id }, sk.budgetPeriod === 'total' ? 'all' : sk.budgetPeriod === 'daily' ? 'today' : 'month');
         if (s >= sk.budgetUsd) return deny(429, 'infinitykeys_budget', `Unique key "${sk.label}" has used its ${sk.budgetPeriod} budget ($${sk.budgetUsd}).`);
       }
-      if (requested && requested !== 'auto' && !alias && !modelAllowed(sk.models, requested)) {
+      if (requested && requested !== 'auto' && !alias && !combo && !modelAllowed(sk.models, requested)) {
         return deny(403, 'infinitykeys_scope', `Unique key "${sk.label}" may not use model ${requested}.`);
       }
     }
@@ -477,7 +481,8 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
     // Candidates
     let anthropicModel = null;
     let list;
-    if (route === 'openai' && alias) list = resolveAlias(alias, data, settings.pricingOverrides);
+    if (combo) list = comboState.order(combo, comboCandidates(combo, data, route), { overrides: settings.pricingOverrides });
+    else if (route === 'openai' && alias) list = resolveAlias(alias, data, settings.pricingOverrides);
     else {
       list = candidates(data, route);
       if (route === 'anthropic' && alias) {
@@ -489,8 +494,8 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
       }
     }
     const effModel = (c) => (c.translate ? (c.model || getProvider(c.key.provider)?.defaultModel || requested)
-      : route === 'anthropic' ? (anthropicModel || requested)
-      : alias ? c.model : (c.model || (requested && requested !== 'auto' ? requested : '') || getProvider(c.key.provider)?.defaultModel || ''));
+      : route === 'anthropic' ? (c.nativeModel || anthropicModel || requested)
+      : (alias || combo) ? c.model : (c.model || (requested && requested !== 'auto' ? requested : '') || getProvider(c.key.provider)?.defaultModel || ''));
     const before = list.length;
     // A shared key only reaches keys the owner put in the fallback chain, or of a provider that unique key is limited to.
     // Smart-routing aliases and /anthropic would otherwise use any saved key.
@@ -515,7 +520,8 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
       if (before) return deny(403, 'infinitykeys_scope', 'No key is allowed for this request (key limits or per-key usage caps).');
       log({ type: 'no_candidates', route, path: subPath });
       return json(res, 503, { error: { type: 'infinitykeys_no_keys', message: route === 'anthropic'
-        ? 'InfinityKeys has no Anthropic keys and no OpenAI-compatible keys in the fallback chain.' : alias ? `No keys match ${alias}. Add keys or edit the alias in InfinityKeys.` : 'InfinityKeys fallback chain is empty. Add keys to the chain in the app.' } });
+        ? (combo ? `No key in combo ${combo.name} can take this request. Check its keys in InfinityKeys → Universal Key → Combos.` : 'InfinityKeys has no Anthropic keys and no OpenAI-compatible keys in the fallback chain.')
+        : combo ? `No key in combo ${combo.name} can take this request. Check its keys in InfinityKeys → Universal Key → Combos.` : alias ? `No keys match ${alias}. Add keys or edit the alias in InfinityKeys.` : 'InfinityKeys fallback chain is empty. Add keys to the chain in the app.' } });
     }
 
     // Response cache (opt-in)
@@ -586,10 +592,10 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
       if (!up) { attempts.push({ key: cand.key.name, provider: cand.key.provider, error: 'no usable base URL (missing, or plain http to a public host)' }); continue; }
       let body = shared ? Buffer.from(JSON.stringify(parsed)) : raw;   // re-serialised: no duplicate-key tricks past the checks
       const model = effModel(cand);
-      if (parsed && route === 'openai' && (alias || cand.model || !parsed.model || parsed.model === 'auto')) {
+      if (parsed && route === 'openai' && (alias || combo || cand.model || !parsed.model || parsed.model === 'auto')) {
         if (model) body = Buffer.from(JSON.stringify({ ...parsed, model }));
-      } else if (parsed && route === 'anthropic' && anthropicModel && !cand.translate) {
-        body = Buffer.from(JSON.stringify({ ...parsed, model: anthropicModel }));
+      } else if (parsed && route === 'anthropic' && (anthropicModel || cand.nativeModel) && !cand.translate) {
+        body = Buffer.from(JSON.stringify({ ...parsed, model }));
       }
       if (cand.translate) body = Buffer.from(JSON.stringify(anthropicToOpenAIRequest(parsed, model)));
       const shownModel = requested || model;   // a translated reply names the model the client asked for
@@ -598,6 +604,8 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
       const fbWait = firstByteWaitMs({ stream: !!parsed?.stream, local: isLocalUpstream(up.url), gw: settings.gateway, defaults: firstByteMs });
       const fbTimer = setTimeout(() => firstByte.abort(new DOMException('first byte timeout', 'TimeoutError')), fbWait);
       fbTimer.unref?.();
+      const tAttempt = now();
+      const note = (ok) => { if (combo) comboState.record(combo, cand, ok, now() - tAttempt); };
       try {
         const upRes = await fetchImpl(up.url, { method: req.method, headers: up.headers, body: body && body.length ? body : undefined,
           redirect: 'error',   // never replay a prompt to wherever a 3xx points
@@ -615,7 +623,7 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
           try { first = await reader.read(); clearTimeout(fbTimer); } catch (e) {
             clearTimeout(fbTimer);
             if (abort.signal.aborted) return;
-            penalize(cand, 0);
+            penalize(cand, 0); note(false);
             attempts.push({ key: cand.key.name, provider: cand.key.provider, error: `stream failed before the first byte (${e.cause?.code || e.message})` });
             last = { status: 502, text: JSON.stringify({ error: { type: 'infinitykeys_stream', message: 'The provider stream failed before sending anything.' } }), type: 'application/json', cand, idx: attempts.length - 1 };
             continue;
@@ -623,7 +631,7 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
           const firstText = first.value ? Buffer.from(first.value).toString('utf8') : '';
           if (!first.done && sseStartsWithError(firstText)) {
             reader.cancel().catch(() => {});
-            penalize(cand, 503);
+            penalize(cand, 503); note(false);
             attempts.push({ key: cand.key.name, provider: cand.key.provider, error: 'stream opened with an error event' });
             last = { status: 502, text: JSON.stringify({ error: { type: 'infinitykeys_stream', message: `The provider stream opened with an error: ${firstText.slice(0, 300)}` } }), type: 'application/json', cand, idx: attempts.length - 1 };
             continue;
@@ -642,6 +650,7 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
           if (useCache) headers['x-infinitykeys-cache'] = 'miss';
           stats.served++;
           if (attempts.length) stats.failovers++;
+          note(true);
           cooldown.delete(cand.key.id);
           if (['invalid', 'no_credits', 'error'].includes(cand.key.status?.state)) {
             vault.setStatus(cand.key.id, { state: 'valid', checkedAt: new Date().toISOString(), httpStatus: upRes.status, message: 'Worked during a gateway request' });
@@ -693,13 +702,13 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
           return;
         }
         const text = await upRes.text().catch(() => '');
-        penalize(cand, upRes.status, upRes.headers.get('retry-after'), text);
+        penalize(cand, upRes.status, upRes.headers.get('retry-after'), text); note(false);
         attempts.push({ key: cand.key.name, provider: cand.key.provider, status: upRes.status, ...(classifyFailure(upRes.status, text) === 'no_credits' ? { reason: 'out_of_credits' } : {}) });
         last = { status: upRes.status, text, type: upRes.headers.get('content-type') || 'application/json', cand, idx: attempts.length - 1 };
       } catch (e) {
         clearTimeout(fbTimer);
         if (abort.signal.aborted) return;   // client went away
-        penalize(cand, 0);
+        penalize(cand, 0); note(false);
         const timedOut = e.name === 'TimeoutError' || firstByte.signal.aborted;
         attempts.push({ key: cand.key.name, provider: cand.key.provider, error: timedOut ? 'timeout' : /redirect/i.test(String(e.cause?.message || e.message)) ? 'redirect refused' : (e.cause?.code || e.message) });
       }
@@ -886,6 +895,8 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
         .filter(c => !sk?.models?.length || modelAllowed(sk.models, c.model || getProvider(c.key.provider)?.defaultModel));
       return json(res, 200, { object: 'list', data: [{ id: 'auto', object: 'model', owned_by: 'infinitykeys' },
         ...ALIASES.map(a => ({ id: a, object: 'model', owned_by: 'infinitykeys' })),
+        ...(data.settings.combos || []).filter(c => master || c.targets?.some(t => data.chain.some(x => x.keyId === t.keyId) || sk?.providers?.includes(byId.get(t.keyId)?.provider)))
+          .map(c => ({ id: c.name, object: 'model', owned_by: 'infinitykeys', infinitykeys_combo: true })),
         ...chain.map(c => ({ id: c.model || 'auto', object: 'model', owned_by: c.key.provider, ...(master ? { infinitykeys_key: c.key.name } : {}) }))] });
     }
     if (p.startsWith('/anthropic/')) return forward(req, res, 'anthropic', p.slice('/anthropic'.length) + url.search, principal, data);

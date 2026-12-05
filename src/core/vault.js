@@ -55,6 +55,7 @@ function defaults() {
       caps: { dailyUsd: 0, monthlyUsd: 0, warnAtPct: 80, action: 'fallback', perKey: {} },
       cache: { enabled: false, ttlSeconds: 3600, maxMb: 50 },
       routes: {},                // alias -> [{ provider, model }]; empty = automatic
+      combos: [],                // [{ name, strategy, targets: [{ keyId, model, weight }] }]; see combos.js
       pricingOverrides: {},      // model prefix -> { in, out } USD per 1M tokens
       reminderLeadDays: 7,
       gateway: { spreadLoad: false },                         // order healthy keys by rate-limit room left; optional first-byte waits (s): firstByteStreamSec, firstBytePlainSec, localFirstByteSec
@@ -98,7 +99,7 @@ function pidAlive(pid) {
 }
 
 // Settings objects merged one level deep by updateSettings (a partial patch keeps the other fields).
-// routes and pricingOverrides are replaced whole on purpose (removing an alias or price must stick).
+// routes, combos and pricingOverrides are replaced whole on purpose (removing an alias or price must stick).
 export const NESTED_SETTINGS = ['caps', 'cache', 'gateway', 'appearance', 'monitor', 'network', 'security', 'alerts'];
 export function mergeSettings(cur, patch) {
   for (const [k, v] of Object.entries(patch || {})) {
