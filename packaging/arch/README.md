@@ -55,7 +55,7 @@ The source is GitHub's tarball of a fixed commit. If GitHub ever regenerates tha
 
 ## Tested
 
-- **Real Omarchy 4 (`aarch64`):** Verified end-to-end on Omarchy 4 (`aarch64`, Try Omarchy VM) — `makepkg` builds and passes tests, `pacman` installs cleanly, the launcher entry and icon appear, live Omarchy theme sync and `no_screen_share` blackout work under Hyprland, and both the CLI and `infinitykeys-mcp` (28 tools) work.
+- **Real Omarchy 4 (`aarch64`):** Verified end-to-end on Omarchy 4 (`aarch64`, Try Omarchy VM) — `makepkg` builds and passes tests, `pacman` installs cleanly, the launcher entry and icon appear, live Omarchy theme sync and `no_screen_share` blackout work under Hyprland, both the CLI and `infinitykeys-mcp` (28 tools) work, and Hermes Agent runs through the local gateway with one `ik-` key, falling over from a dead key to a working one.
 - **CI (`x86_64`):** The workflow `.github/workflows/arch-package.yml` runs on every change here. In an `archlinux:latest` container it:
   - checks that `.SRCINFO` matches the PKGBUILD;
   - runs `namcap` on the PKGBUILD and the package, and `makepkg` with tests;
