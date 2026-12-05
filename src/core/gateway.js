@@ -200,6 +200,11 @@ export const APPROVAL_ACTIONS = ['read_secret', 'add_key', 'import_keys', 'set_c
 // is for the universal key on this Mac.
 const SHARED_PATHS = { openai: /^\/(chat\/completions|completions|responses|embeddings)$/, anthropic: /^\/v1\/messages(\/count_tokens)?$/ };
 
+/** Is this a model request (a POST to chat, completions, responses, embeddings or messages)? Anything else is a probe. */
+export function isModelRequest(route, method, subPath = '') {
+  return method === 'POST' && !!SHARED_PATHS[route]?.test(String(subPath).split('?')[0]);
+}
+
 // What a shared (unique or network) key sees of the provider's response headers: nothing that names the owner's account.
 const SHARED_RESPONSE_HEADERS = /^(content-type|cache-control|retry-after|x-ratelimit-[\w-]+|anthropic-ratelimit-[\w-]+)$/;
 const sharedHeaders = (h = {}) => Object.fromEntries(Object.entries(h).filter(([k]) => SHARED_RESPONSE_HEADERS.test(k) || /^x-infinitykeys-(provider|attempts|cache)$/.test(k)));
@@ -660,7 +665,10 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
     if (last && last.idx !== attempts.length - 1) last = null;
     const finalTimedOut = attempts.at(-1)?.error === 'timeout';
     const failStatus = last?.status || (finalTimedOut ? 504 : 502);
-    log({ type: 'all_failed', route, path: subPath, attempts });
+    // A probe of an endpoint the providers don't serve (Hermes asks for GET /v1/props, a llama.cpp endpoint, at
+    // start) fails on every key without anything being wrong with the chain: logged, but marked so no alert fires.
+    const probe = !isModelRequest(route, req.method, subPath);
+    log({ type: 'all_failed', route, path: subPath, attempts, ...(probe ? { probe: true } : {}) });
     meter({ principal, cand: last?.cand || null, route, subPath, status: failStatus, ok: false, usage: null, model: null, attempts, latencyMs: now() - t0, settings });
     const hdr = { 'x-infinitykeys-attempts': String(attempts.length) };
     // A shared key never sees the provider's words or the owner's key names: errors can echo key fragments, account ids or headers.

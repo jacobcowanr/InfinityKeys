@@ -259,7 +259,7 @@ async function startGateway() {
       notify('InfinityKeys: honey token used!', `"${e.label}" was just presented from ${e.source}. Someone may have found a planted key.`, () => openView('audit'));
       send('state:changed', { what: 'honey' });
     }
-    if (e.type === 'all_failed') { notify('InfinityKeys: every key failed', 'The universal key could not serve a request. Open InfinityKeys to fix the chain.'); alert({ event: 'all_failed', title: 'Every key in the fallback chain failed', message: `${(e.attempts || []).length} key(s) tried` }); }
+    if (e.type === 'all_failed' && !e.probe) { notify('InfinityKeys: every key failed', 'The universal key could not serve a request. Open InfinityKeys to fix the chain.'); alert({ event: 'all_failed', title: 'Every key in the fallback chain failed', message: `${(e.attempts || []).length} key(s) tried` }); }
     if (e.type === 'cap_reached') alert({ event: 'cap_reached', title: 'Usage cap reached', message: `${e.label}: $${Number(e.spent).toFixed(2)} of $${Number(e.cap).toFixed(2)} (${e.period})` });
     const money = (n) => `$${Number(n).toFixed(2)}`;
     if (e.type === 'cap_warning') notify('InfinityKeys: usage warning', `${e.label}: ${money(e.spent)} of the ${money(e.cap)} ${e.period} cap used.`, () => openView('spend'));

@@ -47,7 +47,7 @@ export function healthReport(vault) {
     gateway24h: {
       served: recent.filter(e => e.type === 'served').length,
       failovers: recent.filter(e => e.type === 'failover_served').length,
-      allFailed: recent.filter(e => e.type === 'all_failed').length,
+      allFailed: recent.filter(e => e.type === 'all_failed' && !e.probe).length,   // probes of unserved endpoints don't count
       noCandidates: recent.filter(e => e.type === 'no_candidates').length
     },
     reminders: dueKeys(d.keys, { leadDays: d.settings.reminderLeadDays ?? 7 }),
