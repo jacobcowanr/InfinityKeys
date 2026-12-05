@@ -14,6 +14,7 @@ import { buildRegister } from '../core/register.js';
 import { checkOne, checkAllKeys } from '../core/checker.js';
 import { loadProviders, detectProvider, BAD_STATES } from '../core/providers.js';
 import { readGatewayLog, requestApproval } from '../core/gateway.js';
+import { gatewayDoctor } from '../core/gateway-doctor.js';
 import { usageSummary, capStatus } from '../core/usage.js';
 import { cacheStats, cacheClear } from '../core/cache.js';
 import { GUARD_MODES, guardrailSettings, guardrailsLoosened } from '../core/guardrails.js';
@@ -272,6 +273,11 @@ server.registerTool('gateway_activity', {
   description: 'Recent universal-key gateway events (served, failovers, failures). Contains no secrets.',
   inputSchema: { limit: z.number().int().min(1).max(200).optional() }
 }, async ({ limit }) => ok(readGatewayLog(limit || 30)));
+
+server.registerTool('gateway_doctor', {
+  description: 'Check whether the local gateway responds and summarize the fallback chain, spend-cap behavior, and guardrail modes. Sends no provider requests and returns no key labels, model IDs, or raw logs.',
+  inputSchema: {}
+}, async () => ok(await gatewayDoctor(vault)));
 
 // ---------------------------------------------------------------- spend, scoped keys, leaks, rotation, routing, cache, audit
 const scopedLabel = () => new Map(vault.read().scopedKeys.map(x => [x.id, x.label]));

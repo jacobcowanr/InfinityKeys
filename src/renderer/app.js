@@ -1043,7 +1043,7 @@ async function loadMcp() {
     <div class="codebox">${esc(info.snippets.json)}<button class="btn sm" data-copy="${esc(info.snippets.json)}">Copy</button></div>
     <p class="small muted">A ready-made config also lives at <span class="mono">${esc(info.configPath)}</span>.</p>
     <label>Tools exposed</label>
-    <div class="row small">${['list_keys', 'get_universal_endpoint', 'get_secret', 'add_key', 'check_key', 'check_all_keys', 'get_fallback_chain', 'set_fallback_chain', 'list_free_providers', 'import_keys_from_text', 'health_report', 'gateway_activity',
+    <div class="row small">${['list_keys', 'get_universal_endpoint', 'get_secret', 'add_key', 'check_key', 'check_all_keys', 'get_fallback_chain', 'set_fallback_chain', 'list_free_providers', 'import_keys_from_text', 'health_report', 'gateway_activity', 'gateway_doctor',
       'usage_summary', 'list_scoped_keys', 'create_scoped_key', 'revoke_scoped_key', 'scan_for_leaks', 'import_leaked_key', 'key_reminders', 'set_key_rotation', 'get_model_routes', 'set_model_routes', 'list_combos', 'set_combo', 'delete_combo', 'cache_stats', 'configure_cache', 'configure_guardrails', 'search_audit', 'import_keys_from_file', 'list_cloud_credentials', 'get_cloud_credential']
       .map(t => `<span class="tag mono">${t}</span>`).join(' ')}</div>`;
 }

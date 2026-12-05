@@ -25,13 +25,13 @@ after(async () => client?.close());
 test('exposes the expected tools', async () => {
   const { tools } = await client.listTools();
   const names = tools.map(t => t.name).sort();
-  for (const n of ['add_key', 'check_all_keys', 'check_key', 'gateway_activity', 'get_fallback_chain', 'get_secret',
+  for (const n of ['add_key', 'check_all_keys', 'check_key', 'gateway_activity', 'gateway_doctor', 'get_fallback_chain', 'get_secret',
     'get_universal_endpoint', 'health_report', 'import_keys_from_text', 'list_free_providers', 'list_keys', 'set_fallback_chain',
     'usage_summary', 'list_scoped_keys', 'create_scoped_key', 'revoke_scoped_key', 'scan_for_leaks', 'import_leaked_key', 'key_reminders',
     'set_key_rotation', 'get_model_routes', 'set_model_routes', 'cache_stats', 'configure_cache', 'configure_guardrails', 'search_audit',
     'list_cloud_credentials', 'get_cloud_credential', 'key_register', 'list_combos', 'set_combo', 'delete_combo']) assert.ok(names.includes(n), n);
   assert.ok(!names.includes('import_keys_from_file'), 'arbitrary file reads are off by default');
-  assert.equal(names.length, 32);
+  assert.equal(names.length, 33);
 });
 
 test('list_keys has register fields + lifecycle filter; key_register is metadata only', async () => {

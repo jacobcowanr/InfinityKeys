@@ -315,7 +315,7 @@ claude mcp add infinitykeys-work --scope user -- node /path/to/InfinityKeys/src/
 
 - **Keys:** `list_keys`, `key_register`, `add_key`, `check_key`, `check_all_keys`, `import_keys_from_text`, `get_secret`, `list_cloud_credentials`, `get_cloud_credential`, plus `import_keys_from_file` (opt-in via `INFINITYKEYS_MCP_FILE_IMPORT=1`)
 - **Universal key & routing:** `get_universal_endpoint`, `get_fallback_chain`, `set_fallback_chain`, `get_model_routes`, `set_model_routes`
-- **Health & activity:** `health_report`, `gateway_activity`, `list_free_providers`
+- **Health & activity:** `health_report`, `gateway_activity`, `gateway_doctor` (local check, aggregate counts, no provider request), `list_free_providers`
 - **Usage & cache:** `usage_summary`, `cache_stats`, `configure_cache`
 - **Unique keys:** `list_scoped_keys`, `create_scoped_key`, `revoke_scoped_key`
 - **Leaks, rotation & audit:** `scan_for_leaks`, `import_leaked_key`, `key_reminders`, `set_key_rotation`, `search_audit`
