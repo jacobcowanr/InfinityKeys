@@ -11,7 +11,7 @@ import crypto from 'node:crypto';
 import { Readable, Transform } from 'node:stream';
 import { getProvider } from './providers.js';
 import { gatewayLogFile, profileId } from './paths.js';
-import { secretSafeUrl, allowedGatewayHost, allowedHostFor, isLoopbackAddress } from './net.js';
+import { secretSafeUrl, allowedGatewayHost, allowedHostFor, isLoopbackAddress, isLocalHost } from './net.js';
 import { usageFromJson, SseUsage, promptChars, estimateTokens, recordUsage, capStatus, spent } from './usage.js';
 import { estimateCost, isFree, priceFor } from './pricing.js';
 import { isAlias, resolveAlias, anthropicModelFor, ALIASES } from './routing.js';
@@ -120,8 +120,27 @@ export function modelAllowed(models = [], model = '') {
 
 // Upstream timeouts: a dead or hung provider must not stall failover. Until the provider sends response
 // headers (and, for streams, the first chunk) the wait is short; once bytes flow the long limit applies.
-export const FIRST_BYTE_MS = { stream: 15_000, plain: 60_000 };
+// A key on this machine or the local network (Ollama, LM Studio, llama.cpp…) gets the longer `local` wait:
+// a local model may have to load into memory and read a long agent prompt before its first token.
+// Settings → Universal Key can change all three (settings.gateway.firstByteStreamSec / firstBytePlainSec / localFirstByteSec).
+export const FIRST_BYTE_MS = { stream: 15_000, plain: 60_000, local: 180_000 };
 export const TOTAL_MS = 600_000;
+
+/**
+ * How long one attempt may wait for its first byte, in ms. A setting (seconds, 1–600) wins over `defaults`;
+ * a local upstream waits at least the local wait.
+ */
+export function firstByteWaitMs({ stream = false, local = false, gw = {}, defaults = FIRST_BYTE_MS } = {}) {
+  const ms = (sec, fallback) => { const n = Number(sec); return Number.isFinite(n) && n > 0 ? Math.min(n, TOTAL_MS / 1000) * 1000 : fallback; };
+  const base = stream ? ms(gw?.firstByteStreamSec, defaults.stream) : ms(gw?.firstBytePlainSec, defaults.plain);
+  if (!local) return base;
+  return Math.max(base, ms(gw?.localFirstByteSec, defaults.local ?? Math.max(defaults.stream, defaults.plain)));
+}
+
+/** Is this upstream URL on this machine or the local network? */
+export function isLocalUpstream(url) {
+  try { return isLocalHost(new URL(url).hostname); } catch { return false; }
+}
 
 /** Approval-dialog limiter: one dialog at a time, a cap per window, and a cool-off after a denial. */
 export function createApprovalLimiter({ now = () => Date.now(), max = 10, windowMs = 10 * 60_000, deniedCooloffMs = 30_000 } = {}) {
@@ -498,9 +517,10 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
       } else if (parsed && route === 'anthropic' && anthropicModel) {
         body = Buffer.from(JSON.stringify({ ...parsed, model: anthropicModel }));
       }
-      // Short wait for the first byte, long wait after that (see FIRST_BYTE_MS).
+      // Short wait for the first byte, long wait after that (see FIRST_BYTE_MS and firstByteWaitMs).
       const firstByte = new AbortController();
-      const fbTimer = setTimeout(() => firstByte.abort(new DOMException('first byte timeout', 'TimeoutError')), parsed?.stream ? firstByteMs.stream : firstByteMs.plain);
+      const fbWait = firstByteWaitMs({ stream: !!parsed?.stream, local: isLocalUpstream(up.url), gw: settings.gateway, defaults: firstByteMs });
+      const fbTimer = setTimeout(() => firstByte.abort(new DOMException('first byte timeout', 'TimeoutError')), fbWait);
       fbTimer.unref?.();
       try {
         const upRes = await fetchImpl(up.url, { method: req.method, headers: up.headers, body: body && body.length ? body : undefined,

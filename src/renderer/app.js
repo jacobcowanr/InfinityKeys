@@ -340,6 +340,10 @@ const views = {
             <button class="btn sm" data-act="ukCopy">Copy</button><button class="btn sm" data-act="ukShow">Show</button><button class="btn sm danger" data-act="ukRotate">Rotate</button></div>
           <div class="muted small">Gateway listening on</div><div class="row small mono">${esc((state.network?.bound?.length ? state.network.bound : ['127.0.0.1']).map(h => `${h}:${port}`).join(' · '))}</div>
           <div class="muted small">Load spreading</div><div><label class="check" data-style="margin:0"><input type="checkbox" id="spreadLoad" ${s.gateway?.spreadLoad ? 'checked' : ''}> Prefer the key with the most rate limit left (from x-ratelimit headers). Nearly exhausted keys always drop behind.</label></div>
+          <div class="muted small">First-byte wait</div><div class="small">Move on to the next key if a provider sends nothing for
+            <input type="number" min="1" max="600" class="fbwait" id="firstByteStreamSec" value="${esc(s.gateway?.firstByteStreamSec || 15)}" aria-label="Seconds to wait for a streamed reply"> s (streamed replies),
+            <input type="number" min="1" max="600" class="fbwait" id="firstBytePlainSec" value="${esc(s.gateway?.firstBytePlainSec || 60)}" aria-label="Seconds to wait for a plain reply"> s (plain replies), or
+            <input type="number" min="1" max="600" class="fbwait" id="localFirstByteSec" value="${esc(s.gateway?.localFirstByteSec || 180)}" aria-label="Seconds to wait for a local model"> s for a key on this machine or your network, such as Ollama, which may need to load the model first.</div>
           <div class="muted small">Universal base URL (/v1)</div><div class="row"><span class="mono">${esc(base)}/v1</span><button class="btn sm" data-copy="${esc(base)}/v1">Copy</button></div>
           <div class="muted small">Anthropic base URL</div><div class="row"><span class="mono">${esc(base)}/anthropic</span><button class="btn sm" data-copy="${esc(base)}/anthropic">Copy</button></div>
           <div class="muted small">Model</div><div class="small"><span class="mono">auto</span> uses each chain entry's model. The Anthropic route rotates through every Anthropic key you store.</div>
@@ -1523,6 +1527,7 @@ document.addEventListener('change', async (e) => {
   if (t.id === 'agentBase') { agentBase = t.value; return loadAgents(); }
   if (t.id === 'appEffects') return setAppearance({ effects: t.checked });
   if (t.id === 'oProv') { const h = $('#oHelp'); if (h) h.innerHTML = oauthHelpHtml(t.value); return; }
+  if (['firstByteStreamSec', 'firstBytePlainSec', 'localFirstByteSec'].includes(t.id)) { const n = Math.round(Number(t.value)); if (!(n >= 1 && n <= 600)) return toast('Enter 1 to 600 seconds.'); await safely(() => call('settings:upgrade', { [t.id]: n }), 'First-byte wait saved'); return; }
   if (t.id === 'spreadLoad') { await safely(() => call('settings:upgrade', { spreadLoad: t.checked }), t.checked ? 'Load spreading on' : 'Load spreading off'); return; }
   if (t.name === 'monAgent') { const o = monOptionById(t.value); await safely(() => call('monitor:set', { agent: t.value, model: o?.defaultModel || '' }), 'Monitor agent saved'); return loadReports(); }
   if (t.id === 'monModel') { await safely(() => call('monitor:set', { agent: monOpts.choice.agent, model: t.value.trim() }), 'Model saved'); return loadReports(); }

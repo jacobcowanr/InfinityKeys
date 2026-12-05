@@ -801,3 +801,6 @@ html[data-effects="off"][data-theme="graphite"] :is(.sidebar, main > .head) { ba
 [data-theme="matcha"] .sidebar .brand-name { background: linear-gradient(120deg, #f4f8ef, #b9d79a); -webkit-background-clip: text; background-clip: text; }
 [data-theme="blue-hour"] .sidebar .brand-name { background: linear-gradient(120deg, #ffffff, #f7ce60); -webkit-background-clip: text; background-clip: text; }
 :is([data-theme="matcha"], [data-theme="blue-hour"]) .sidebar .logo { filter: brightness(2.1) drop-shadow(0 0 6px rgba(255, 255, 255, .25)); }
+
+/* Settings → Universal Key: inline first-byte wait fields */
+input[type=number].fbwait { width: 5.5em; display: inline-block; padding: 2px 6px; margin: 2px 2px; }

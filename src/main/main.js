@@ -1241,6 +1241,11 @@ function registerUpgradeIpc() {
     const s = vault.getSettings();
     const next = {};
     if (patch.spreadLoad !== undefined) next.gateway = { ...(s.gateway || {}), spreadLoad: !!patch.spreadLoad };
+    for (const f of ['firstByteStreamSec', 'firstBytePlainSec', 'localFirstByteSec']) {
+      if (patch[f] === undefined) continue;
+      const n = Math.round(Number(patch[f]));
+      next.gateway = { ...(s.gateway || {}), ...(next.gateway || {}), [f]: Number.isFinite(n) && n > 0 ? Math.min(600, n) : undefined };
+    }
     if (patch.clipboardWatch !== undefined) next.clipboardWatch = !!patch.clipboardWatch;
     if (patch.webhookUrl !== undefined) next.alerts = { ...(s.alerts || {}), webhookUrl: validWebhookUrl(String(patch.webhookUrl || '').slice(0, 500)) };
     if (patch.autoLockMin !== undefined || patch.touchId !== undefined || patch.clipboardClearSec !== undefined) {
