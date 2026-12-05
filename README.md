@@ -6,7 +6,9 @@
 
 **One vault. One key. Every AI provider.**
 
-A local, encrypted API-key vault for **macOS, Windows, and Linux**, with automatic provider failover, a local gateway, and an MCP server for your AI agents.
+Give your coding agent one local key. If an AI provider rejects a request or runs out of credits, InfinityKeys can retry it with the next provider in your chain. Your provider keys stay in an encrypted vault on your computer, not in your agent’s config.
+
+[Watch failover in OpenCode](https://infinitykeys.app/how-it-works#walkthrough) · [Try the browser demo with sample keys](https://infinitykeys.app/vault?demo=1) · [Set up OpenCode](https://infinitykeys.app/how-it-works#try) · [Set up Hermes](#universal-key--gateway) · [Download the desktop app](https://github.com/jacobcowanr/InfinityKeys/releases/latest)
 
 [![Release](https://img.shields.io/github/v/release/jacobcowanr/InfinityKeys?style=flat-square&color=111827)](https://github.com/jacobcowanr/InfinityKeys/releases/latest)
 [![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux-2563eb?style=flat-square)](https://infinitykeys.app/download)
