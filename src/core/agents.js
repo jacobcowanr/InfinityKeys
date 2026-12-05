@@ -6,6 +6,7 @@ export const AGENTS = [
   { id: 'codex', name: 'Codex CLI', route: 'openai', where: '~/.codex/config.toml, plus the env var in your shell profile' },
   { id: 'gemini-cli', name: 'Gemini CLI', route: 'gemini', where: 'Shell profile (~/.zshrc), or ~/.gemini/.env' },
   { id: 'cursor', name: 'Cursor', route: 'openai', where: 'Cursor → Settings → Models → API Keys' },
+  { id: 'dsh', name: 'DeepSeek Harness', route: 'deepseek', where: 'Shell environment or $DSH_HOME/.env (~/.dsh/.env by default)' },
   { id: 'hermes', name: 'Hermes Agent', route: 'openai', where: '~/.hermes/config.yaml (or run `hermes model` and pick a custom endpoint)' },
   { id: 'opencode', name: 'OpenCode', route: 'openai', where: '~/.config/opencode/opencode.json' },
   { id: 'aider', name: 'Aider', route: 'openai', where: 'Command line, or ~/.aider.conf.yml' },
@@ -32,6 +33,9 @@ export function agentSnippet(id, { baseUrl, key, model = 'auto', anthropicModel 
     case 'cursor': return {
       text: `OpenAI API Key:          ${key}\nOverride OpenAI Base URL: ${v1}\nModel name to add:       ${model}`,
       note: 'Cursor sends custom-endpoint requests from its own servers, so 127.0.0.1 is not reachable from them. Use a network or tunnel URL that Cursor can reach, or use the other agents locally.' };
+    case 'dsh': return {
+      text: `export DEEPSEEK_BASE_URL=${baseUrl}/deepseek\nexport DEEPSEEK_API_KEY=${key}\ndsh`,
+      note: 'Set the InfinityKeys key, not a raw provider API key. Prefer infinitykeys run dsh to avoid pasting a key into shell history. DSH chooses its own model. For a saved CLI configuration: infinitykeys configure dsh.' };
     case 'hermes': return {
       text: `# one-off run (nothing saved):\nhermes chat --provider custom --base-url ${v1} --api-key ${key} -m ${model}\n\n# or permanently, ~/.hermes/config.yaml (or run \`hermes model\` → custom endpoint):\nmodel:\n  provider: "custom"\n  base_url: "${v1}"\n  api_key: "${key}"\n  default: "${model}"`,
       note: 'Or let InfinityKeys add it with Hermes\'s own commands: infinitykeys configure hermes (--default makes it the main model). For Hermes on another machine (e.g. a Linux VM or server), turn on network access below and pick the LAN or Tailscale URL; the network access key is filled in for you.' };

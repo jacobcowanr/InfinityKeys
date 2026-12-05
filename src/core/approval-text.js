@@ -6,7 +6,7 @@
 const STRIP = /[\u0000-\u001f\u007f-\u009f\u00ad\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g;
 export const plain = (v, max = 60) => String(v ?? '').replace(STRIP, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
 
-const ACTION_LABEL = { add_key: 'add a key to your vault', import_keys: 'import keys into your vault', set_chain: 'change your fallback chain', create_scoped_key: 'create a unique key', revoke_scoped_key: 'revoke a unique key', change_cache: 'save AI responses to disk, or keep more of them', set_rotation: 'change when a key expires or must be rotated', scan_folders: 'scan folders you have not added for keys', set_combo: 'change your model combos' };
+const ACTION_LABEL = { add_key: 'add a key to your vault', import_keys: 'import keys into your vault', set_chain: 'change your fallback chain', create_scoped_key: 'create a unique key', revoke_scoped_key: 'revoke a unique key', change_cache: 'save AI responses to disk, or keep more of them', set_rotation: 'change when a key expires or must be rotated', scan_folders: 'scan folders you have not added for keys', set_combo: 'change your model combos', change_guardrails: 'loosen the gateway guardrails' };
 
 /** info: the (untrusted) approval request; realKey: the vault's own record for that key, or null. */
 export function approvalText(info = {}, realKey = null, timeoutS = 60) {

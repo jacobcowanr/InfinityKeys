@@ -107,3 +107,21 @@ test('Cloudflare: the Account ID field builds the base URL; a pasted dashboard a
   assert.equal(await page.isVisible('#fAcct'), false, 'only for providers that need it');
   await page.evaluate(() => document.querySelector('dialog[open]')?.close('cancel'));
 });
+
+test('Guardrails panel saves tightened modes through the protected IPC', async () => {
+  assert.equal((await ik('profiles:switch', workId)).ok, true);
+  assert.equal((await ik('lock:now')).ok, true);
+  await page.locator('#lockVeil').waitFor({ state: 'visible', timeout: 10000 });
+  assert.equal((await ik('auth:passcode', 'work-pass-1')).ok, true);
+  await page.locator('#lockVeil [data-act="unlock"]').click({ timeout: 10000 });
+  await page.locator('#lockVeil').waitFor({ state: 'hidden', timeout: 10000 });
+  await page.locator('[data-view="universal"]').click({ timeout: 10000 });
+  await page.waitForSelector('#guardrailsPanel');
+  assert.equal(await page.inputValue('#guard-secrets'), 'log');
+  assert.equal(await page.locator('#guard-injection option[value="redact"]').count(), 0);
+  await page.selectOption('#guard-secrets', 'block');
+  await page.selectOption('#guard-pii', 'redact');
+  await page.click('[data-act="saveGuardrails"]');
+  await page.waitForFunction(() => document.querySelector('#toast').textContent.includes('Guardrails saved'));
+  assert.deepEqual((await ik('guardrails:get')).d, { secrets: 'block', pii: 'redact', injection: 'log' });
+});

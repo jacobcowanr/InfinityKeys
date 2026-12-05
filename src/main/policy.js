@@ -1,6 +1,7 @@
 // Which IPC calls the renderer may make while InfinityKeys is locked, and which ones lower security
 // (and so need a fresh Touch ID / app-passcode check even when "Ask for Touch ID" is off).
 // Pure functions, no Electron imports, so they can be unit-tested.
+import { guardrailsLoosened } from '../core/guardrails.js';
 
 /** The only calls allowed while locked. Everything else (every write, copy, reveal, export…) is refused. */
 export const LOCKED_ALLOWED = new Set([
@@ -50,6 +51,10 @@ export function securityLowering(channel, args = [], settings = {}) {
       if (a.enabled && hosts.some(h => !(net.hosts || []).includes(h))) return 'listen on another network address';
       if (a.remoteUi && !net.remoteUi) return 'turn on the remote dashboard';
       return null;
+    }
+    case 'guardrails:set': {
+      const loose = guardrailsLoosened(settings.guardrails, a);
+      return loose.length ? `loosen the gateway guardrails (${loose.join(', ')})` : null;
     }
     case 'network:setPasscode': return net.uiPass?.hash ? 'change the remote passcode' : null;
     case 'security:setAppPasscode': return sec.appPass?.hash ? 'change the app passcode' : null;

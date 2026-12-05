@@ -46,16 +46,27 @@ function toolResultText(b) {
   return text || (b.is_error ? 'Error' : '');
 }
 
+// DeepSeek Harness asks for up to 256K output tokens; most OpenAI-compatible providers refuse a limit above their
+// model's, so a limit this large is left out and the provider uses its own.
+const DSH_MAX_TOKENS = 32768;
+
 /**
  * An Anthropic Messages request body as an OpenAI Chat Completions body for `model`.
  * Server tools without an input schema (web search, code execution...) are left out: an OpenAI provider can't run them.
+ * DeepSeek's dialect (dsh: true) is understood too: system messages inside the history, tool_addition / tool_removal
+ * blocks (every tool is sent up front instead, defer_loading is dropped), thinking / output_config and dsh_* fields.
  */
-export function anthropicToOpenAIRequest(body = {}, model = body.model) {
+export function anthropicToOpenAIRequest(body = {}, model = body.model, { dsh = false } = {}) {
   const messages = [];
   const system = textOf(body.system);
   if (system) messages.push({ role: 'system', content: system });
   for (const m of Array.isArray(body.messages) ? body.messages : []) {
     const blocks = typeof m.content === 'string' ? [{ type: 'text', text: m.content }] : Array.isArray(m.content) ? m.content : [];
+    if (m.role === 'system') {
+      const t = textOf(blocks);
+      if (t) messages.push({ role: 'system', content: t });
+      continue;
+    }
     if (m.role === 'assistant') {
       const text = blocks.filter(b => b?.type === 'text').map(b => b.text || '').join('');
       const calls = blocks.filter(b => b?.type === 'tool_use').map(b => ({ id: b.id, type: 'function',
@@ -70,7 +81,7 @@ export function anthropicToOpenAIRequest(body = {}, model = body.model) {
     }
   }
   const out = { model, messages };
-  if (body.max_tokens != null) out.max_tokens = body.max_tokens;
+  if (body.max_tokens != null && !(dsh && Number(body.max_tokens) > DSH_MAX_TOKENS)) out.max_tokens = body.max_tokens;
   for (const k of ['temperature', 'top_p']) if (body[k] != null) out[k] = body[k];
   if (Array.isArray(body.stop_sequences) && body.stop_sequences.length) out.stop = body.stop_sequences.slice(0, 4);
   const tools = (Array.isArray(body.tools) ? body.tools : []).filter(t => t?.name && t.input_schema)

@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { parseEnv } from 'node:util';
 
 // Each format was checked against the released tool: Claude Code 2.1, Codex CLI 0.174, OpenCode 2.3, Hermes Agent 0.23,
 // Gemini CLI 0.72.
@@ -14,11 +15,12 @@ export const TOOLS = {
   gemini:   { name: 'Gemini CLI', bin: 'gemini', configure: true },
   opencode: { name: 'OpenCode', bin: 'opencode', configure: true },
   hermes:   { name: 'Hermes Agent', bin: 'hermes', configure: true },
+  dsh:      { name: 'DeepSeek Harness', bin: 'dsh', configure: true },
   aider:    { name: 'Aider', bin: 'aider' },
   qwen:     { name: 'Qwen Code', bin: 'qwen' },
   goose:    { name: 'Goose', bin: 'goose' }
 };
-const ALIASES = { 'claude-code': 'claude', 'codex-cli': 'codex', 'qwen-code': 'qwen', 'gemini-cli': 'gemini' };
+const ALIASES = { 'claude-code': 'claude', 'codex-cli': 'codex', 'qwen-code': 'qwen', 'gemini-cli': 'gemini', 'deepseek-harness': 'dsh', dssh: 'dsh' };
 
 /** The tool id for a name the user typed, or null. */
 export function toolId(name = '') {
@@ -67,6 +69,10 @@ export function launchPlan(tool, { baseUrl, key, model = 'auto', args = [] }) {
       // Hermes takes a custom endpoint's key only as a flag (it treats a local address as keyless otherwise).
       return { bin: 'hermes', env: { set, unset }, args: ['chat', '--provider', 'custom', '--base-url', v1, '--api-key', key, '-m', m, ...args],
         note: 'Hermes needs the key as a launch flag, so it is visible in the process list to other accounts on this computer while Hermes runs.' };
+    case 'dsh':
+      set.DEEPSEEK_BASE_URL = `${baseUrl}/deepseek`; set.DEEPSEEK_API_KEY = key;
+      return { bin: 'dsh', args, env: { set, unset },
+        note: 'DeepSeek Harness selects its own model; the /deepseek route handles native DeepSeek keys and translates eligible fallbacks.' };
     case 'aider':
       set.OPENAI_API_BASE = v1; set.OPENAI_API_KEY = key;
       return { bin: 'aider', env: { set, unset }, args: ['--model', `openai/${m}`, ...args], note: '' };
@@ -132,6 +138,7 @@ export function configPath(tool, env = process.env) {
   if (tool === 'opencode') return path.join(env.XDG_CONFIG_HOME || path.join(home, '.config'), 'opencode', 'opencode.json');
   if (tool === 'gemini') return path.join(env.GEMINI_CLI_HOME || home, '.gemini', 'settings.json');
   if (tool === 'hermes') return path.join(env.HERMES_HOME || path.join(home, '.hermes'), 'config.yaml');
+  if (tool === 'dsh') return path.join(env.DSH_HOME || path.join(home, '.dsh'), '.env');
   return null;
 }
 
@@ -164,6 +171,7 @@ export function configChange(tool, { baseUrl, key, model = 'auto', remove = fals
       `experimental_bearer_token = ${q(key)}`, 'wire_api = "responses"', ''].join('\n') };
   }
   if (tool === 'hermes') return hermesChange(file, { v1, key, m, remove, setDefault });
+  if (tool === 'dsh') return dshChange(file, { baseUrl, key, remove });
   const cur = readJsonFile(file, tool);
   if (tool === 'gemini') {
     // Only the sign-in choice: the address and key stay in the environment of each `infinitykeys run gemini`.
@@ -203,6 +211,38 @@ export function configChange(tool, { baseUrl, key, model = 'auto', remove = fals
   if (setDefault) next.model = p.model;
   return { file, content: JSON.stringify(next, null, 2) + '\n',
     use: setDefault ? 'opencode  (infinitykeys/' + m + ' is the default model)' : `opencode, then pick infinitykeys/${m} in /models (or add --default)` };
+}
+
+// Keep the original DSH settings underneath our final dotenv assignments, so --remove restores them.
+const DSH_MARK = `${MARK} (DeepSeek Harness)`;
+const DSH_END = '# End InfinityKeys (DeepSeek Harness)';
+const DSH_BLOCK = /^# Written by InfinityKeys \(DeepSeek Harness\)\r?\n(DEEPSEEK_BASE_URL=[^\r\n]*\r?\nDEEPSEEK_API_KEY=[^\r\n]*\r?\n)# End InfinityKeys \(DeepSeek Harness\)(?:\r?\n|$)/gm;
+
+function dshChange(file, { baseUrl, key, remove }) {
+  const prev = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+  const current = [...prev.matchAll(DSH_BLOCK)];
+  const url = `${baseUrl}/deepseek`;
+  if (current.length > 1 || (prev.includes(DSH_MARK) && !current.length)) {
+    throw new Error('The InfinityKeys block in the DeepSeek Harness config was edited. Review it by hand; nothing was changed.');
+  }
+  if (remove) {
+    if (!current.length || parseEnv(current[0][1]).DEEPSEEK_BASE_URL !== url || parseEnv(prev).DEEPSEEK_BASE_URL !== url) {
+      return { file, content: undefined, use: 'No active InfinityKeys block for this gateway.' };
+    }
+    return { file, content: prev.replace(DSH_BLOCK, ''), preview: '# Remove only the managed InfinityKeys block.',
+      use: 'Removed the InfinityKeys block. Any previous DSH settings remain.' };
+  }
+  if (!/^ik-[\w-]+$/.test(key) || !/^https?:\/\/[^\s#'"]+$/.test(url)) throw new Error('Invalid InfinityKeys endpoint or key for DSH.');
+  const eol = prev.includes('\r\n') ? '\r\n' : '\n';
+  const rest = prev.replace(DSH_BLOCK, '');
+  const block = [DSH_MARK, `DEEPSEEK_BASE_URL=${url}`, `DEEPSEEK_API_KEY=${key}`, DSH_END, ''].join(eol);
+  const content = rest + (rest && !rest.endsWith('\n') ? eol : '') + block;
+  const merged = parseEnv(content);
+  if (merged.DEEPSEEK_BASE_URL !== url || merged.DEEPSEEK_API_KEY !== key) {
+    throw new Error('The existing DeepSeek Harness settings prevent a safe merge. Use infinitykeys run dsh instead.');
+  }
+  return { file, content: content === prev ? undefined : content, preview: block,
+    use: 'dsh  (new sessions use InfinityKeys unless your shell overrides the DSH variables; undo with infinitykeys configure dsh --remove)' };
 }
 
 // Hermes keeps its settings in YAML with its own rules (secrets go to ~/.hermes/.env and the YAML holds a reference),

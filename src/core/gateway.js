@@ -21,6 +21,7 @@ import { anthropicToOpenAIRequest, openAIToAnthropicResponse, openAIErrorToAnthr
 import { parseGeminiPath, geminiPathFor, withoutKeyParam, geminiToOpenAIRequest, openAIToGeminiResponse, openAIErrorToGemini, OpenAIToGeminiStream, geminiToSse, estimateGeminiTokens } from './gemini.js';
 import { responsesTranslatable, responsesToChatRequest, chatToResponsesResponse, ChatToResponsesStream, responsesToSse } from './responses.js';
 import { cacheable, cacheKey, cacheGet, cachePut } from './cache.js';
+import { applyGuardrails, blockMessage } from './guardrails.js';
 import { appendAudit } from './audit.js';
 import { isRetired } from './lifecycle.js';
 import { isTokenKey } from '../renderer/token-kind.js';
@@ -200,7 +201,7 @@ export function createApprovalLimiter({ now = () => Date.now(), max = 10, window
   };
 }
 
-export const APPROVAL_ACTIONS = ['read_secret', 'add_key', 'import_keys', 'set_chain', 'create_scoped_key', 'revoke_scoped_key', 'change_cache', 'set_rotation', 'scan_folders', 'set_combo'];
+export const APPROVAL_ACTIONS = ['read_secret', 'add_key', 'import_keys', 'set_chain', 'create_scoped_key', 'revoke_scoped_key', 'change_cache', 'set_rotation', 'scan_folders', 'set_combo', 'change_guardrails'];
 
 // Unique keys and the network access key are for asking models things, not for running the owner's provider account:
 // only these POSTs are forwarded for them. Everything else (files, fine-tuning, organisation, stored responses, deletes)
@@ -328,10 +329,20 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
     return [...roomy, ...ready.filter(low), ...cooling, ...bad];
   }
 
-  function candidates(data, route) {
+  function candidates(data, route, dsh = false) {
     // Retired keys (superseded / revoked in the register) are never sent upstream. Neither is a token stored as an API key.
     const sendable = (k) => !isRetired(k) && !isTokenKey(k);
     const byId = new Map(data.keys.filter(sendable).map(k => [k.id, k]));
+    if (route === 'anthropic' && dsh) {
+      // DeepSeek Harness speaks DeepSeek's dialect of the Messages API: DeepSeek keys get it as sent (on DeepSeek's
+      // Anthropic endpoint), every other chain key translated. Anthropic's own API would refuse the dialect.
+      const chainModel = new Map(data.chain.map(c => [c.keyId, c.model]));
+      const inChain = data.chain.map(c => byId.get(c.keyId)).filter(k => k && getProvider(k.provider)?.anthropicBaseUrl);
+      const rest = data.keys.filter(k => sendable(k) && getProvider(k.provider)?.anthropicBaseUrl && !inChain.includes(k));
+      const native = [...new Set([...inChain, ...rest])];
+      return [...native.map(k => ({ key: k, model: chainModel.get(k.id) || '', dshNative: true })),
+        ...translatedFrom(data.chain.map(c => ({ key: byId.get(c.keyId), model: c.model })), native, 'deepseek')];
+    }
     if (route === 'anthropic') {
       const inChain = data.chain.map(c => byId.get(c.keyId)).filter(k => k && getProvider(k.provider)?.anthropic);
       const rest = data.keys.filter(k => sendable(k) && getProvider(k.provider)?.anthropic && !inChain.includes(k));
@@ -353,7 +364,7 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
   /** Chain or alias candidates that an Anthropic (or Gemini) request can reach through translation (not that API's own keys). */
   function translatedFrom(list, native = [], route = 'anthropic') {
     const nat = new Set(native.map(k => k.id));
-    const own = (k) => !!getProvider(k.provider)?.[route === 'gemini' ? 'gemini' : 'anthropic'];
+    const own = (k) => !!getProvider(k.provider)?.[route === 'gemini' ? 'gemini' : route === 'deepseek' ? 'anthropicBaseUrl' : 'anthropic'];
     return list.filter(c => c.key && !nat.has(c.key.id) && !own(c.key) && (c.key.baseUrl || getProvider(c.key.provider)?.openaiBaseUrl))
       .map(c => ({ ...c, translate: true }));
   }
@@ -366,7 +377,8 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
       headers['x-api-key'] = k.secret;
       headers['anthropic-version'] = clientHeaders['anthropic-version'] || '2023-06-01';
       if (clientHeaders['anthropic-beta']) headers['anthropic-beta'] = clientHeaders['anthropic-beta'];
-      const url = `${(k.baseUrl || ANTHROPIC_BASE).replace(/\/$/, '')}${subPath}`;
+      // A DeepSeek key's own base URL is its OpenAI-compatible one; its Anthropic endpoint comes from the catalog.
+      const url = `${(cand.dshNative ? provider.anthropicBaseUrl : k.baseUrl || ANTHROPIC_BASE).replace(/\/$/, '')}${subPath}`;
       return secretSafeUrl(url).ok ? { url, headers } : null;
     }
     if (route === 'gemini') {
@@ -469,7 +481,7 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
     if (ok && !cached) announce(settings, principal, entry.keyId);
   }
 
-  async function forward(req, res, route, subPath, principal, data) {
+  async function forward(req, res, route, subPath, principal, data, { dsh = false } = {}) {
     stats.requests++;
     const t0 = now();
     const settings = data.settings;
@@ -492,6 +504,19 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
       }
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || (parsed.model != null && typeof parsed.model !== 'string')) {
         return deny(400, 'infinitykeys_body', 'Send the request as a plain JSON object (UTF-8, no byte-order mark) with the model as text.');
+      }
+    }
+    // Guardrails: secrets, personal info and prompt injection in what is about to leave the Mac. The log gets counts only.
+    let rewritten = false;
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      const secrets = [...data.keys.filter(k => k.secret).map(k => ({ value: k.secret, label: k.provider })),
+        { value: settings.universalKey, label: 'InfinityKeys' }, { value: settings.network?.accessKey, label: 'InfinityKeys' }];
+      const g = applyGuardrails(parsed, settings.guardrails, { secrets });
+      if (g.counts.secrets || g.counts.pii || g.counts.injection) {
+        stats.guarded = (stats.guarded || 0) + 1;
+        if (g.blocked) return deny(400, 'infinitykeys_guardrail', blockMessage(g.blocked), { kind: g.blocked, ...g.counts });
+        log({ type: 'guardrail', route, path: subPath, agent: principal.agentLabel, action: g.changed ? 'redacted' : 'logged', ...g.counts });
+        if (g.changed) { parsed = g.body; rewritten = true; }
       }
     }
     // Gemini names the model and streaming in the path, not the body.
@@ -526,11 +551,15 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
     // Candidates
     let anthropicModel = null;
     let list;
-    if (combo) list = comboState.order(combo, comboCandidates(combo, data, route), { overrides: settings.pricingOverrides });
+    if (combo) list = comboState.order(combo, comboCandidates(combo, data, dsh ? 'deepseek' : route), { overrides: settings.pricingOverrides });
     else if (route === 'openai' && alias) list = resolveAlias(alias, data, settings.pricingOverrides);
     else {
-      list = candidates(data, route);
-      if (route === 'anthropic' && alias) {
+      list = candidates(data, route, dsh);
+      if (route === 'anthropic' && dsh && alias) {
+        // DeepSeek keys natively (their chain model), then the alias's own keys, translated.
+        const native = list.filter(c => c.dshNative);
+        list = [...native, ...translatedFrom(resolveAlias(alias, data, settings.pricingOverrides), native.map(c => c.key), 'deepseek')];
+      } else if (route === 'anthropic' && alias) {
         // Anthropic keys with the alias's Anthropic model (when one is set), then the alias's own keys, translated.
         anthropicModel = anthropicModelFor(alias, settings);
         const native = anthropicModel ? list.filter(c => !c.translate) : [];
@@ -544,6 +573,8 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
       }
     }
     const effModel = (c) => (c.translate ? (c.model || getProvider(c.key.provider)?.defaultModel || requested)
+      // DeepSeek Harness names DeepSeek models (deepseek-v4-pro…); anything else (auto, an alias, a combo) uses the key's model.
+      : c.dshNative ? (/^deepseek-/i.test(requested) && !combo ? requested : c.model || getProvider(c.key.provider)?.defaultModel || requested)
       : route === 'anthropic' ? (c.nativeModel || anthropicModel || requested)
       : route === 'gemini' ? (c.nativeModel || (requested && requested !== 'auto' && !alias && !combo ? requested : c.model || getProvider(c.key.provider)?.defaultModel || ''))
       : (alias || combo) ? c.model : (c.model || (requested && requested !== 'auto' ? requested : '') || getProvider(c.key.provider)?.defaultModel || ''));
@@ -573,14 +604,14 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
       return json(res, 503, { error: { type: 'infinitykeys_no_keys', message: route === 'gemini' && !combo && !alias
         ? 'InfinityKeys has no Google keys and no OpenAI-compatible keys in the fallback chain.'
         : route === 'anthropic'
-        ? (combo ? `No key in combo ${combo.name} can take this request. Check its keys in InfinityKeys → Universal Key → Combos.` : 'InfinityKeys has no Anthropic keys and no OpenAI-compatible keys in the fallback chain.')
+        ? (combo ? `No key in combo ${combo.name} can take this request. Check its keys in InfinityKeys → Universal Key → Combos.` : `InfinityKeys has no ${dsh ? 'DeepSeek' : 'Anthropic'} keys and no OpenAI-compatible keys in the fallback chain.`)
         : combo ? `No key in combo ${combo.name} can take this request. Check its keys in InfinityKeys → Universal Key → Combos.` : alias ? `No keys match ${alias}. Add keys or edit the alias in InfinityKeys.` : 'InfinityKeys fallback chain is empty. Add keys to the chain in the app.' } });
     }
 
     // Response cache (opt-in)
     const cacheCfg = settings.cache || {};
     const useCache = !!cacheCfg.enabled && cacheable({ method: req.method, headers: req.headers, body: gem?.stream && parsed ? { ...parsed, stream: true } : parsed });
-    const ck = useCache ? cacheKey({ scope: principal.agent, route, path: subPath, body: parsed }) : null;
+    const ck = useCache ? cacheKey({ scope: principal.agent, route: dsh ? 'deepseek' : route, path: subPath, body: parsed }) : null;
     if (useCache) {
       const hit = cacheGet(ck, Number(cacheCfg.ttlSeconds) || 3600, now());
       if (hit) {
@@ -645,7 +676,7 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
           stats.served++;
           return json(res, 200, { totalTokens: estimateGeminiTokens(parsed) }, { 'x-infinitykeys-provider': 'infinitykeys', 'x-infinitykeys-estimate': 'true' });
         }
-      } else if (cand.translate) {
+      } else if (cand.translate || (cand.dshNative && path0 === '/v1/messages/count_tokens')) {
         // Only Messages requests are translated. count_tokens has no OpenAI equivalent, so it is answered here with an estimate.
         if (!parsed || req.method !== 'POST' || !/^\/v1\/messages(\/count_tokens)?$/.test(path0)) {
           attempts.push({ key: cand.key.name, provider: cand.key.provider, error: 'not translatable (only POST /v1/messages)' });
@@ -662,13 +693,13 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
       if (up && (cand.translate || rsp)) up.headers['Content-Type'] = 'application/json';
       if (up && shared) up.headers['Content-Type'] = 'application/json';
       if (!up) { attempts.push({ key: cand.key.name, provider: cand.key.provider, error: 'no usable base URL (missing, or plain http to a public host)' }); continue; }
-      let body = shared ? Buffer.from(JSON.stringify(parsed)) : raw;   // re-serialised: no duplicate-key tricks past the checks
+      let body = shared || rewritten ? Buffer.from(JSON.stringify(parsed)) : raw;   // re-serialised: no duplicate-key tricks past the checks
       if (parsed && route === 'openai' && (alias || combo || cand.model || !parsed.model || parsed.model === 'auto')) {
         if (model) body = Buffer.from(JSON.stringify({ ...parsed, model }));
-      } else if (parsed && route === 'anthropic' && (anthropicModel || cand.nativeModel) && !cand.translate) {
+      } else if (parsed && route === 'anthropic' && (anthropicModel || cand.nativeModel || cand.dshNative) && !cand.translate) {
         body = Buffer.from(JSON.stringify({ ...parsed, model }));
       }
-      if (cand.translate) body = Buffer.from(JSON.stringify(route === 'gemini' ? geminiToOpenAIRequest(parsed, model, { stream: gemSse }) : anthropicToOpenAIRequest(parsed, model)));
+      if (cand.translate) body = Buffer.from(JSON.stringify(route === 'gemini' ? geminiToOpenAIRequest(parsed, model, { stream: gemSse }) : anthropicToOpenAIRequest(parsed, model, { dsh })));
       const rx = rsp ? responsesToChatRequest(parsed, model) : null;
       if (rx) body = Buffer.from(JSON.stringify(rx.body));
       const shownModel = requested || model;   // a translated reply names the model the client asked for
@@ -997,6 +1028,14 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
       return json(res, 200, { object: 'list', data: list });
     }
     if (p.startsWith('/anthropic/')) return forward(req, res, 'anthropic', p.slice('/anthropic'.length) + url.search, principal, data);
+    if (p.startsWith('/deepseek/')) {
+      // DeepSeek Harness (dsh): DEEPSEEK_BASE_URL=<gateway>/deepseek. Uploads are refused so dsh sends images inline
+      // (an uploaded file would belong to one provider account, and failover would lose it).
+      const sub = p.slice('/deepseek'.length);
+      if (/^\/v1\/files(\/|$)/.test(sub)) return json(res, 404, { type: 'error', error: { type: 'not_found_error', message: 'InfinityKeys does not keep uploaded files. Send images inline.' } });
+      if (!isModelRequest('anthropic', req.method, sub)) return json(res, 404, { type: 'error', error: { type: 'not_found_error', message: 'DeepSeek Harness uses /deepseek/v1/messages.' } });
+      return forward(req, res, 'anthropic', sub + url.search, principal, data, { dsh: true });
+    }
     if (p.startsWith('/gemini/')) return forward(req, res, 'gemini', withoutKeyParam(p.slice('/gemini'.length) + url.search), principal, data);
     if (p.startsWith('/v1/')) return forward(req, res, 'openai', p.slice('/v1'.length) + url.search, principal, data);
     json(res, 404, { error: { message: `Unknown path ${p}` } });

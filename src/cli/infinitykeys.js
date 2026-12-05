@@ -198,6 +198,7 @@ async function agentCommand(which) {
         return;
       }
       if (own.includes('--print')) {
+        if (tool === 'dsh' && change.preview) { console.log(`# ${change.file}\n${hide(change.preview)}`); return; }
         console.log(change.content == null ? `${change.file} would be ${change.content === null ? 'deleted' : 'left as it is'}.` : `# ${change.file}\n${change.content.split(key).join(masked)}`);
         return;
       }
@@ -224,7 +225,7 @@ async function agentCommand(which) {
     process.exitCode = 1; return;
   }
   const label = tool ? TOOLS[tool].name : plan.bin;
-  console.error(`InfinityKeys: starting ${label} through ${baseUrl} (model ${model}).${plan.note ? ` ${plan.note}` : ''}`);
+  console.error(`InfinityKeys: starting ${label} through ${baseUrl} ${tool === 'dsh' ? '(model chosen by DSH)' : `(model ${model})`}.${plan.note ? ` ${plan.note}` : ''}`);
   const { spawn } = await import('node:child_process');
   const win = process.platform === 'win32';
   const child = win ? spawn([plan.bin, ...plan.args].map(winQuote).join(' '), { stdio: 'inherit', env: launchEnv(plan), shell: true })

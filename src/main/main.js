@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { Vault, secretAccessMode, SECRET_ACCESS_MODES, newUniversalKey } from '../core/vault.js';
 import { usageSummary, capStatus } from '../core/usage.js';
 import { cacheStats, cacheClear } from '../core/cache.js';
+import { guardrailSettings, GUARD_KINDS, GUARD_MODES } from '../core/guardrails.js';
 import { normalizeAppearance, effectiveTheme, WINDOW_BG, FONT_SIZES, LIGHT_THEMES } from '../core/appearance.js';
 import { previewRoutes, cleanRouteEntries, ALIASES } from '../core/routing.js';
 import { previewCombos, upsertCombo, removeCombo, STRATEGIES } from '../core/combos.js';
@@ -691,6 +692,18 @@ function registerIpc() {
     return next;
   });
   handle('cache:clear', () => cacheClear({ resetStats: true }));
+  handle('guardrails:get', () => guardrailSettings(vault.getSettings().guardrails));
+  handle('guardrails:set', (patch = {}) => {
+    const cur = guardrailSettings(vault.getSettings().guardrails);
+    const next = { ...cur };
+    for (const k of GUARD_KINDS) {
+      if (patch[k] === undefined) continue;
+      if (!GUARD_MODES[k].includes(patch[k])) throw new Error(`Unknown guardrail mode for ${k}`);
+      next[k] = patch[k];
+    }
+    vault.updateSettings({ guardrails: next });
+    return next;
+  });
   handle('audit:search', filters => searchAudit(filters || {}));
   handle('universal:copy', async () => { await requireUnlock('copy the universal key'); copyThenClear(vault.getSettings().universalKey); return true; });
   handle('diagnostics:get', () => {

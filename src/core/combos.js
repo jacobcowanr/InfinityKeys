@@ -25,7 +25,8 @@ const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
 const sendable = (k) => !!k && !isRetired(k) && !isTokenKey(k);
 /** Can this key take a request on the OpenAI route, the Anthropic route, or both? */
-export const keyRoutes = (k) => ({ openai: !!(k.baseUrl || getProvider(k.provider)?.openaiBaseUrl), anthropic: !!getProvider(k.provider)?.anthropic, gemini: !!getProvider(k.provider)?.gemini });
+export const keyRoutes = (k) => ({ openai: !!(k.baseUrl || getProvider(k.provider)?.openaiBaseUrl), anthropic: !!getProvider(k.provider)?.anthropic, gemini: !!getProvider(k.provider)?.gemini,
+  deepseek: !!getProvider(k.provider)?.anthropicBaseUrl });
 
 /** The combo with this name (case-insensitive), or null. */
 export function findCombo(combos, name) {
@@ -189,7 +190,10 @@ export function comboCandidates(combo, data, route) {
     const model = t.model || chainModel.get(k.id) || getProvider(k.provider)?.defaultModel || '';
     if (!model) continue;
     const c = { key: k, model, weight: t.weight || 1, combo: combo.name };
-    if (route === 'anthropic') {
+    if (route === 'deepseek') {   // DeepSeek Harness: DeepSeek keys natively, the rest translated
+      if (r.deepseek) out.push({ ...c, dshNative: true });
+      else if (r.openai) out.push({ ...c, translate: true });
+    } else if (route === 'anthropic') {
       if (r.anthropic) out.push({ ...c, nativeModel: model });
       else if (r.openai) out.push({ ...c, translate: true });
     } else if (route === 'gemini') {

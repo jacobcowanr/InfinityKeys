@@ -330,6 +330,7 @@
       "signupUrl": "https://platform.deepseek.com/api_keys",
       "docsUrl": "https://api-docs.deepseek.com",
       "openaiBaseUrl": "https://api.deepseek.com/v1",
+      "anthropicBaseUrl": "https://api.deepseek.com/anthropic",
       "defaultModel": "deepseek-chat",
       "keyPrefixes": [],
       "check": {

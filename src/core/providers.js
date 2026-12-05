@@ -12,7 +12,7 @@ function valid(feed) {
 // Fields that decide where a secret is sent or how a key is recognised. A remote
 // feed may describe providers (name, free tier, signup link) but must never be
 // able to redirect a key that is already trusted to a different host.
-export const SENSITIVE_FIELDS = ['check', 'openaiBaseUrl', 'anthropic', 'gemini', 'keyPrefixes', 'defaultModel', 'selfHosted', 'baseUrlRequired', 'accountBaseUrl'];
+export const SENSITIVE_FIELDS = ['check', 'openaiBaseUrl', 'anthropic', 'gemini', 'keyPrefixes', 'defaultModel', 'selfHosted', 'baseUrlRequired', 'accountBaseUrl', 'anthropicBaseUrl'];
 
 const isHttps = (u) => { try { return new URL(u).protocol === 'https:'; } catch { return false; } };
 
@@ -42,6 +42,7 @@ export function sanitizeFeedEntry(p, bundledEntry) {
     delete out.gemini;      // nor the native Gemini route
     delete out.keyPrefixes; // nor may it claim key shapes: a longer prefix would capture other providers' keys
     delete out.accountBaseUrl; // nor build a key's address from an account ID
+    delete out.anthropicBaseUrl; // nor serve DeepSeek Harness natively
   }
   for (const f of ['signupUrl', 'docsUrl']) if (out[f] && !isHttps(out[f])) delete out[f];
   return out;

@@ -37,7 +37,7 @@ export function priceFor(provider, model, overrides = {}) {
   const o = longestPrefix(scoped, m) || longestPrefix(scoped, bare) || longestPrefix(plain, m) || longestPrefix(plain, bare);
   if (o) return { in: Number(o.in) || 0, out: Number(o.out) || 0, source: 'override' };
   if (provider === 'openrouter') {
-    if (m.endsWith(':free')) return { in: 0, out: 0, source: 'free model' };
+    if (m === 'openrouter/free' || m.endsWith(':free')) return { in: 0, out: 0, source: 'free model' };
   } else if (getProvider(provider)?.free) {
     return { in: 0, out: 0, source: 'free tier' };
   }

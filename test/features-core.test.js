@@ -50,6 +50,9 @@ test('pricing: list prices, free tiers, overrides and unknown models', () => {
   assert.equal(pricing.priceFor('openai', 'gpt-4o').in, 2.5, 'longest prefix wins');
   assert.equal(pricing.priceFor('openrouter', 'meta-llama/llama-3.3-70b-instruct:free').in, 0);
   assert.equal(pricing.priceFor('openrouter', 'openai/gpt-4o-mini').in, 0.15, 'provider-prefixed model names');
+  assert.equal(pricing.isFree('openrouter', 'openrouter/free'), true);
+  assert.equal(pricing.isFree('openrouter', 'openrouter/auto'), false);
+  assert.equal(pricing.isFree('openrouter', 'openai/gpt-4o-mini'), false);
   assert.equal(pricing.priceFor('custom', 'mystery-model'), null);
   assert.equal(pricing.priceFor('custom', 'mystery-model', { 'custom/mystery': { in: 1, out: 2 } }).out, 2);
   assert.ok(Math.abs(pricing.estimateCost({ provider: 'openai', model: 'gpt-4o-mini', tokensIn: 1e6, tokensOut: 1e6 }) - 0.75) < 1e-9);

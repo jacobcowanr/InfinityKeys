@@ -25,7 +25,7 @@ before(async () => {
   vault.setChain([{ keyId: vault.getKey('groq').id, model: '' }]);
   approvals = [];
   // this file asks for more approvals than the app allows in ten minutes
-  gw = createGateway({ vault, approvalLimiter: createApprovalLimiter({ max: 100 }), approver: async (i) => { approvals.push(i); return { approved: i.action === 'read_secret' ? i.keyName === 'groq' : i.keyName !== 'deny-me' }; } });
+  gw = createGateway({ vault, approvalLimiter: createApprovalLimiter({ max: 100, deniedCooloffMs: 0 }), approver: async (i) => { approvals.push(i); return { approved: i.action === 'read_secret' ? i.keyName === 'groq' : i.keyName !== 'deny-me' }; } });
   const port = await gw.start(0);
   vault.updateSettings({ gatewayPort: port });
   await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, { method: 'POST', headers: { Authorization: `Bearer ${vault.getSettings().universalKey}`, 'Content-Type': 'application/json' }, body: '{"messages":[]}' }).then(r => r.text());
@@ -118,4 +118,24 @@ test('routes, cache and audit tools', async () => {
   assert.equal((await J('cache_stats')).settings.ttlSeconds, 120);
   const a = await J('search_audit', { provider: 'groq', event: 'request' });
   assert.equal(a.length, 1); assert.equal(a[0].tokensIn, 3);
+});
+
+test('guardrails MCP reads and tightens directly, but always asks before loosening', async () => {
+  const n = approvals.length;
+  vault.updateSettings({ secretAccess: 'on' }); // This must not bypass guardrail approval.
+  assert.deepEqual(await J('configure_guardrails'), { secrets: 'log', pii: 'off', injection: 'log' });
+  assert.equal((await J('configure_guardrails', { secrets: 'block' })).secrets, 'block');
+  assert.equal(approvals.length, n);
+  gw.setApprover(async info => { approvals.push(info); return { approved: false, reason: 'test denial' }; });
+  try {
+    assert.equal((await call('configure_guardrails', { secrets: 'off' })).isError, true);
+    assert.equal(approvals.at(-1).action, 'change_guardrails');
+    assert.equal((await J('configure_guardrails')).secrets, 'block');
+    gw.setApprover(async info => { approvals.push(info); return { approved: true, reason: 'test approval' }; });
+    assert.equal((await J('configure_guardrails', { secrets: 'log' })).secrets, 'log');
+    assert.equal(approvals.length, n + 2);
+  } finally {
+    vault.updateSettings({ secretAccess: 'ask' });
+    gw.setApprover(null);
+  }
 });

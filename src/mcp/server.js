@@ -16,6 +16,7 @@ import { loadProviders, detectProvider, BAD_STATES } from '../core/providers.js'
 import { readGatewayLog, requestApproval } from '../core/gateway.js';
 import { usageSummary, capStatus } from '../core/usage.js';
 import { cacheStats, cacheClear } from '../core/cache.js';
+import { GUARD_MODES, guardrailSettings, guardrailsLoosened } from '../core/guardrails.js';
 import { previewRoutes, cleanRouteEntries, ALIASES } from '../core/routing.js';
 import { previewCombos, upsertCombo, removeCombo, STRATEGIES, STRATEGY_IDS } from '../core/combos.js';
 import { dueKeys } from '../core/reminders.js';
@@ -52,9 +53,9 @@ server.registerTool = (name, config, cb) => _register(name, config, async (...ar
 
 // Vault writes from an agent (new keys, imports, chain or routing changes, new scoped keys) need the same
 // Allow/Deny dialog as get_secret, unless "Raw secret access" is set to "on" in the app.
-async function approveWrite(action, info) {
+async function approveWrite(action, info, { alwaysAsk = false } = {}) {
   const s = vault.getSettings();
-  if (secretAccessMode(s) === 'on') return { approved: true, reason: 'mode on' };
+  if (!alwaysAsk && secretAccessMode(s) === 'on') return { approved: true, reason: 'mode on' };
   const d = await requestApproval({ port: s.gatewayPort, info: { action, requester: 'MCP agent', ...info } });
   appendAudit({ event: 'agent_write', agent: 'mcp', agentLabel: 'MCP agent', ok: d.approved, action, reason: d.reason, keyName: info.keyName || '' });
   return d;
@@ -88,7 +89,7 @@ server.registerTool('get_universal_endpoint', {
 }, async () => {
   const s = vault.getSettings();
   const base = `http://127.0.0.1:${s.gatewayPort}`;
-  return ok({ openaiBaseUrl: `${base}/v1`, anthropicBaseUrl: `${base}/anthropic`, model: 'auto',
+  return ok({ openaiBaseUrl: `${base}/v1`, anthropicBaseUrl: `${base}/anthropic`, deepseekBaseUrl: `${base}/deepseek`, model: 'auto',
     apiKey: 'Not returned to agents. Use the universal key from the InfinityKeys app (Universal Key → Copy) in this client\'s config or environment (e.g. OPENAI_API_KEY), outside the chat transcript, or ask for a scoped key with create_scoped_key (needs approval).',
     profile: { id: profileId, name: getProfile(profileId)?.name || profileId },
     note: 'The gateway runs while the InfinityKeys app (or `infinitykeys gateway`) is running, and serves the profile that is active in the app. Keys from this MCP profile only work there while it is the active profile.' });
@@ -477,6 +478,37 @@ server.registerTool('configure_cache', {
   vault.updateSettings({ cache: next });
   const removed = clear ? cacheClear() : 0;
   return ok({ settings: next, cleared: removed, stats: cacheStats() });
+});
+
+server.registerTool('configure_guardrails', {
+  description: 'Read or change the gateway request checks. Without arguments, returns the current modes. Loosening any check requires approval in the app.',
+  inputSchema: {
+    secrets: z.enum(GUARD_MODES.secrets).optional(),
+    pii: z.enum(GUARD_MODES.pii).optional(),
+    injection: z.enum(GUARD_MODES.injection).optional()
+  }
+}, async args => {
+  const patch = Object.fromEntries(Object.entries(args).filter(([, v]) => v !== undefined));
+  const cur = guardrailSettings(vault.getSettings().guardrails);
+  const next = { ...cur, ...patch };
+  if (Object.keys(patch).every(k => cur[k] === next[k])) return ok(cur);
+  const loose = guardrailsLoosened(cur, next);
+  if (loose.length) {
+    const summary = loose.map(k => `${k}: ${cur[k]} → ${next[k]}`).join(', ');
+    const ap = await approveWrite('change_guardrails', { summary }, { alwaysAsk: true });
+    if (!ap.approved) return notApproved(ap);
+  }
+  const stale = 'Guardrails changed while this request was pending. Review the current settings and try again.';
+  try {
+    vault.mutate(data => {
+      if (JSON.stringify(guardrailSettings(data.settings.guardrails)) !== JSON.stringify(cur)) throw new Error(stale);
+      data.settings.guardrails = next;
+    });
+  } catch (e) {
+    if (e.message === stale) return fail(stale);
+    throw e;
+  }
+  return ok(next);
 });
 
 server.registerTool('search_audit', {

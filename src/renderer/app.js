@@ -346,6 +346,7 @@ const views = {
             <input type="number" min="1" max="600" class="fbwait" id="localFirstByteSec" value="${esc(s.gateway?.localFirstByteSec || 180)}" aria-label="Seconds to wait for a local model"> s for a key on this machine or your network, such as Ollama, which may need to load the model first.</div>
           <div class="muted small">Universal base URL (/v1)</div><div class="row"><span class="mono">${esc(base)}/v1</span><button class="btn sm" data-copy="${esc(base)}/v1">Copy</button></div>
           <div class="muted small">Anthropic base URL</div><div class="row"><span class="mono">${esc(base)}/anthropic</span><button class="btn sm" data-copy="${esc(base)}/anthropic">Copy</button></div>
+          <div class="muted small">DeepSeek Harness base URL</div><div class="row"><span class="mono">${esc(base)}/deepseek</span><button class="btn sm" data-copy="${esc(base)}/deepseek">Copy</button></div>
           <div class="muted small">Model</div><div class="small"><span class="mono">auto</span> uses each chain entry's model. The Anthropic route (Claude Code) tries your Anthropic keys first, then every other key in the chain, translated.</div>
         </div>
       </div>
@@ -365,6 +366,18 @@ const views = {
               <button class="btn sm" data-act="down" data-id="${esc(c.keyId)}" data-i="${i}" ${i === state.chain.length - 1 ? 'disabled' : ''} aria-label="Move down">↓</button>
               <button class="btn sm danger" data-act="chainRemove" data-id="${esc(c.keyId)}">Remove</button></div>
           </div>`).join('') : `<div class="empty">The chain is empty. <button class="btn sm primary" data-act="chainPick">Add from saved keys</button></div>`}
+      </div>
+      <div class="panel" id="guardrailsPanel">
+        <h2>Guardrails</h2>
+        <p class="small muted">Check outgoing request text before it reaches an AI provider. Log only counts matches; it does not change or stop requests. Redact replaces matched text, including in tool results. Block stops the whole request. These checks can miss sensitive content or flag harmless text.</p>
+        <div class="kv">${[
+          ['secrets', 'Secrets', 'log', ['off', 'log', 'redact', 'block']],
+          ['pii', 'Personal info', 'off', ['off', 'log', 'redact', 'block']],
+          ['injection', 'Prompt injection', 'log', ['off', 'log', 'block']]
+        ].map(([kind, label, fallback, modes]) => `<label for="guard-${kind}">${label}</label><div><select id="guard-${kind}">
+          ${modes.map(mode => `<option value="${mode}" ${(s.guardrails?.[kind] ?? fallback) === mode ? 'selected' : ''}>${mode[0].toUpperCase() + mode.slice(1)}</option>`).join('')}
+        </select></div>`).join('')}</div>
+        <div class="row"><button class="btn primary" data-act="saveGuardrails">Save guardrails</button></div>
       </div>
       <div class="panel" id="resiliencePanel"><h2>Provider health</h2><div class="muted small">Loading…</div></div>
       <div class="panel" id="routesPanel"><h2>Smart routing</h2><div class="muted small">Loading…</div></div>
@@ -1006,6 +1019,7 @@ async function loadLog() {
     e.type === 'served' ? `<span class="s-valid">served</span> by <b>${esc(e.key)}</b>`
     : e.type === 'failover_served' ? `<span class="s-rate_limited">failover</span> → <b>${esc(e.key)}</b> after ${e.attempts.map(a => `${esc(a.key)} (${esc(a.status ?? a.error)})`).join(', ')}`
     : e.type === 'all_failed' && e.probe ? `<span class="muted">not served</span> (not a model request, no alert): ${(e.attempts || []).map(a => `${esc(a.key)} (${esc(a.status ?? a.error)})`).join(', ')}`
+    : ['guardrail', 'infinitykeys_guardrail'].includes(e.type) ? `<span class="${e.type === 'infinitykeys_guardrail' ? 's-invalid' : 'muted'}">guardrails: ${e.type === 'infinitykeys_guardrail' ? 'blocked' : esc(e.action)}</span> · ${Number(e.secrets) || 0} secrets, ${Number(e.pii) || 0} personal info, ${Number(e.injection) || 0} prompt injection`
     : e.type === 'circuit_open' ? `<span class="s-rate_limited">provider paused</span> <b>${esc(provName(e.provider))}</b> for ${esc(secs(e.seconds))} after repeated failures`
     : e.type === 'model_locked' ? `<span class="s-invalid">model locked out</span> <b>${esc(e.key)}</b> · <span class="mono">${esc(e.model)}</span> for ${esc(e.minutes)} min (the provider refused the model)`
     : e.type === 'all_failed' ? `<span class="s-invalid">all keys failed</span>: ${(e.attempts || []).map(a => `${esc(a.key)} (${esc(a.status ?? a.error)})`).join(', ')}`
@@ -1027,7 +1041,7 @@ async function loadMcp() {
     <p class="small muted">A ready-made config also lives at <span class="mono">${esc(info.configPath)}</span>.</p>
     <label>Tools exposed</label>
     <div class="row small">${['list_keys', 'get_universal_endpoint', 'get_secret', 'add_key', 'check_key', 'check_all_keys', 'get_fallback_chain', 'set_fallback_chain', 'list_free_providers', 'import_keys_from_text', 'health_report', 'gateway_activity',
-      'usage_summary', 'list_scoped_keys', 'create_scoped_key', 'revoke_scoped_key', 'scan_for_leaks', 'import_leaked_key', 'key_reminders', 'set_key_rotation', 'get_model_routes', 'set_model_routes', 'list_combos', 'set_combo', 'delete_combo', 'cache_stats', 'configure_cache', 'search_audit', 'import_keys_from_file', 'list_cloud_credentials', 'get_cloud_credential']
+      'usage_summary', 'list_scoped_keys', 'create_scoped_key', 'revoke_scoped_key', 'scan_for_leaks', 'import_leaked_key', 'key_reminders', 'set_key_rotation', 'get_model_routes', 'set_model_routes', 'list_combos', 'set_combo', 'delete_combo', 'cache_stats', 'configure_cache', 'configure_guardrails', 'search_audit', 'import_keys_from_file', 'list_cloud_credentials', 'get_cloud_credential']
       .map(t => `<span class="tag mono">${t}</span>`).join(' ')}</div>`;
 }
 
@@ -1598,6 +1612,11 @@ document.addEventListener('click', async (e) => {
     case 'ukShow': $('#ukey').textContent = await safely(() => call('universal:reveal')); setTimeout(() => { const el = $('#ukey'); if (el) el.textContent = state.settings.universalKey; }, 15000); return;
     case 'ukRotate': if (!await confirmModal({ title: 'Rotate universal key?', body: 'Agents using the old universal key will stop working until you update them.', confirmLabel: 'Rotate key', danger: true })) return;
       await safely(() => call('settings:rotateUniversal'), 'Universal key rotated'); return refresh();
+    case 'saveGuardrails': {
+      const patch = Object.fromEntries(['secrets', 'pii', 'injection'].map(k => [k, $(`#guard-${k}`).value]));
+      await safely(() => call('guardrails:set', patch), 'Guardrails saved');
+      return refresh();
+    }
     case 'gwRestart': await safely(() => call('gateway:restart'), 'Gateway restarted'); return refresh();
     case 'provUpdate': {
       const r = await safely(() => call('providers:update'));

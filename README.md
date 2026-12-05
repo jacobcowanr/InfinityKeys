@@ -157,6 +157,7 @@ Point any OpenAI-compatible (`/v1`), Anthropic or Gemini client at `http://127.0
 | **Any `/v1` SDK or agent** | `OPENAI_BASE_URL=http://127.0.0.1:8790/v1` · `OPENAI_API_KEY=<universal key>` · model `auto` |
 | **Claude Code** | `ANTHROPIC_BASE_URL=http://127.0.0.1:8790/anthropic ANTHROPIC_AUTH_TOKEN=<universal key> claude` |
 | **Gemini CLI** | `GOOGLE_GEMINI_BASE_URL=http://127.0.0.1:8790/gemini GEMINI_API_KEY=<universal key> gemini` |
+| **DeepSeek Harness** | `infinitykeys run dsh` (or use `DEEPSEEK_BASE_URL=http://127.0.0.1:8790/deepseek` and `DEEPSEEK_API_KEY=<InfinityKeys key>`) |
 | **Hermes Agent** | `hermes chat --provider custom --base-url http://127.0.0.1:8790/v1 --api-key <universal key> -m auto` |
 | **Remote machine / VM** | Enable network access in **Settings → Tailscale Settings**, use `http://<lan-or-tailscale-ip>:8790/v1` with the **network access key** |
 | **Scoped agent** | Mint a **unique key** with provider/model limits and a dollar budget under **Unique Keys** |
@@ -214,6 +215,20 @@ On top of each key's own cooldown, the gateway has two more safety nets:
 
 Keys that stepped back are still tried last when nothing else answers. **Universal Key → Provider health** shows what is paused or locked out, with Reset buttons; the gateway log records each pause and lockout.
 
+### Gateway Guardrails
+
+Open **Universal Key → Guardrails** to check outgoing request text for secrets, personal information, and common prompt-injection patterns before routing it. The defaults log counts for secrets and prompt injection and leave personal-info checks off. **Log** does not redact or block; redaction is opt-in because it can change text an agent was about to use, including a tool result. **Redact** replaces matches (secrets or personal info only); **Block** refuses the request. The guardrail log records counts, not matched text. These are heuristic checks, not a guarantee against leaks or prompt injection; they do not scan images or attachments. In MCP, call `configure_guardrails` without arguments to inspect modes; loosening any check requires approval in the app.
+
+### DeepSeek Harness (DSH)
+
+With DSH installed and the InfinityKeys gateway running, use `infinitykeys run dsh` for one launch, or `infinitykeys configure dsh` to save the setup in DSH's home `.env` (`~/.dsh/.env` by default). The saved file and its backup are private on POSIX systems; do not commit or share them. Use `infinitykeys configure dsh --remove` to remove the active InfinityKeys block. Shell environment variables and a project-specific key can take precedence over the file. Use `infinitykeys run dsh` to set both values for a launch.
+
+Manual configuration uses `DEEPSEEK_BASE_URL=http://127.0.0.1:8790/deepseek` and the InfinityKeys key as `DEEPSEEK_API_KEY`. DSH selects its own model. DeepSeek vault keys can handle DSH's Messages requests natively; other compatible fallback routes translate to chat completions. Uploaded files are not stored by the gateway. DSH may retry with inline images, which still require a model that supports images. This connection uses provider API credentials stored in InfinityKeys, not ChatGPT or Claude subscription entitlements.
+
+### Free-model testing with Hermes or DSH
+
+Hermes Agent can use your InfinityKeys gateway as a custom endpoint. To make a no-spend test, use a separate InfinityKeys profile with only an OpenRouter key configured for the explicit model `openrouter/free` (or a currently listed model ID ending in `:free`). OpenRouter still requires an API key and applies rate limits. If Ollama is installed, a model already running locally can be your second route without a hosted API charge. Leave all paid models out of the test profile and use a scoped InfinityKeys key for the client. If that key has a model allowlist, DSH's selected model name and the actual routed model must both be allowed; keep the provider limit set to your free test routes. If the free routes are unavailable, let the request fail rather than falling back to paid inference. Do not use `openrouter/auto` for a free-only test.
+
 ### Agent setup from the terminal
 
 Start a coding agent on the universal key with one command. The app (or `infinitykeys gateway`) must be running.
@@ -226,7 +241,7 @@ node src/cli/infinitykeys.js run gemini                # Gemini CLI on the /gemi
 node src/cli/infinitykeys.js run -- python my_app.py   # any program: sets the usual OpenAI and Anthropic variables
 ```
 
-`run` works with `claude`, `codex`, `gemini`, `opencode`, `hermes`, `aider`, `qwen` and `goose`. Nothing is saved: the gateway address and key are set for that launch only, in environment variables, so the key stays off the command line. Hermes is the exception: it only accepts the key as a launch flag, so other accounts on the same computer could see it in the process list while Hermes runs.
+`run` works with `claude`, `codex`, `gemini`, `opencode`, `hermes`, `dsh`, `aider`, `qwen` and `goose`. Nothing is saved: the gateway address and key are set for that launch only, in environment variables, so the key stays off the command line. Hermes is the exception: it only accepts the key as a launch flag, so other accounts on the same computer could see it in the process list while Hermes runs.
 
 `configure` writes the tool's own config file instead, so the plain command uses InfinityKeys from then on:
 

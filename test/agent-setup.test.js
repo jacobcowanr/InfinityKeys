@@ -349,3 +349,36 @@ test('CLI: configure hermes --print lists the hermes commands with the key maske
   assert.ok(!fs.existsSync(path.join(dir, 'hermes')), '--print changes nothing');
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('run dsh passes only the intended base URL/key and no model flag to DSH', () => {
+  for (const alias of ['dsh', 'dssh', 'deepseek-harness']) assert.equal(toolId(alias), 'dsh');
+  const plan = launchPlan('dsh', { baseUrl: BASE, key: KEY, model: 'ignored', args: ['--help'] });
+  const env = launchEnv(plan, { DEEPSEEK_BASE_URL: 'old', DEEPSEEK_API_KEY: 'old' });
+  assert.deepEqual(plan.args, ['--help']);
+  assert.equal(env.DEEPSEEK_BASE_URL, BASE + '/deepseek');
+  assert.equal(env.DEEPSEEK_API_KEY, KEY);
+  assert.ok(!describePlan(plan, KEY, 'masked').includes(KEY));
+});
+
+test('configure dsh merges and backs up a private file; undo restores previous settings', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ik-dsh-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const env = { DSH_HOME: dir };
+  const file = configPath('dsh', env);
+  assert.equal(file, path.join(dir, '.env'));
+  const old = 'OTHER_TEST_SECRET=not-for-print\r\nDEEPSEEK_BASE_URL=https://api.deepseek.com/anthropic\r\n';
+  fs.writeFileSync(file, old);
+  const cfg = (opts) => configChange('dsh', { baseUrl: BASE, key: KEY, env, ...opts });
+  const opts = { gitWorkTreeOf, writePrivate };
+  const change = cfg();
+  assert.throws(() => applyConfigChange(change, { ...opts, gitWorkTreeOf: () => '/test-repo' }), /git work tree/);
+  const result = applyConfigChange(change, opts);
+  assertMode(file, 0o600); assertMode(result.backup, 0o600);
+  assert.equal(fs.readFileSync(result.backup, 'utf8'), old);
+  assert.ok(fs.readFileSync(file, 'utf8').startsWith(old));
+  assert.ok(!change.preview.includes('OTHER_TEST_SECRET'));
+  assert.equal(cfg().content, undefined);
+  assert.equal(cfg({ baseUrl: 'http://127.0.0.1:9999', remove: true }).content, undefined);
+  applyConfigChange(cfg({ remove: true }), { ...opts, now: new Date(0) });
+  assert.equal(fs.readFileSync(file, 'utf8'), old);
+});
