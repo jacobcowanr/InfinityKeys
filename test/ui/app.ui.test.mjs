@@ -138,3 +138,23 @@ test('the TypeSafe provider is selectable and cannot be added as a chat fallback
   assert.equal(await page.locator('#fChain').isDisabled(), true);
   await page.evaluate(() => document.querySelector('dialog[open]')?.close('cancel'));
 });
+
+test('a Context fit combo can be created and edited in the desktop UI', async () => {
+  execFileSync('node', ['--input-type=module', '-e', `
+    const { Vault } = await import(${JSON.stringify(new URL('../../src/core/vault.js', import.meta.url).href)});
+    new Vault().init().addKey({ name: 'UI fixture only', provider: 'custom', secret: 'fake-ctx-fixture-data-0000000000', baseUrl: 'http://127.0.0.1:1/v1' });
+  `], { env: { ...process.env, INFINITYKEYS_HOME: home, INFINITYKEYS_KEYSTORE: 'file', INFINITYKEYS_PROFILE: workId } });
+  await page.locator('[data-act="comboNew"]').first().click({ timeout: 10000 });
+  await page.fill('#cmbName', 'ui-context-combo');
+  await page.selectOption('#cmbStrategy', 'context-fit');
+  await page.click('[data-act="comboAddTarget"]');
+  await page.fill('[data-cmb-model]', 'fixture-model');
+  await page.fill('[data-cmb-context]', '32768');
+  await page.click('[data-act="comboSave"]');
+  await page.waitForFunction(() => document.querySelector('#combosPanel').textContent.includes('ui-context-combo'));
+  const view = await ik('combos:get');
+  assert.equal(view.d.combos.find(c => c.name === 'ui-context-combo').targets[0].contextTokens, 32768);
+  await page.locator('[data-act="comboEdit"]').first().click();
+  assert.equal(await page.inputValue('[data-cmb-context]'), '32768');
+  await page.evaluate(() => document.querySelector('dialog[open]')?.close('cancel'));
+});

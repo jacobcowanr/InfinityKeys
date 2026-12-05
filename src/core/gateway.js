@@ -15,7 +15,7 @@ import { secretSafeUrl, allowedGatewayHost, allowedHostFor, isLoopbackAddress, i
 import { usageFromJson, SseUsage, promptChars, estimateTokens, recordUsage, capStatus, spent } from './usage.js';
 import { estimateCost, isFree, priceFor, listPriceCost } from './pricing.js';
 import { isAlias, resolveAlias, anthropicModelFor, ALIASES } from './routing.js';
-import { findCombo, comboCandidates, createComboState } from './combos.js';
+import { findCombo, comboCandidates, createComboState, contextRequirement } from './combos.js';
 import { createResilience, modelUnavailable } from './breaker.js';
 import { anthropicToOpenAIRequest, openAIToAnthropicResponse, openAIErrorToAnthropic, OpenAIToAnthropicStream, anthropicMessageToSse, estimateInputTokens } from './translate.js';
 import { parseGeminiPath, geminiPathFor, withoutKeyParam, geminiToOpenAIRequest, openAIToGeminiResponse, openAIErrorToGemini, OpenAIToGeminiStream, geminiToSse, estimateGeminiTokens } from './gemini.js';
@@ -594,6 +594,15 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
       if (!list.length) return deny(403, 'infinitykeys_budget_unpriced', `No price is known for this model, so unique key "${sk.label}" (which has a budget) can't use it. Pick a priced model, or add its price in InfinityKeys → Usage.`);
     }
     if (freeOnly) list = list.filter(c => isFree(c.key.provider, effModel(c), settings.pricingOverrides));
+    // Size screening is opt-in. Check only already-authorized and priced candidates, before cache and dispatch.
+    const contextFit = combo?.strategy === 'context-fit';
+    if (contextFit && list.length) {
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return deny(400, 'infinitykeys_body', 'Context fit needs a JSON object request.');
+      const required = contextRequirement(parsed);
+      list = list.filter(c => Number.isSafeInteger(c.contextTokens) && c.contextTokens >= required);
+      if (!list.length) return deny(400, 'infinitykeys_context_window',
+        `No eligible model in this combo fits the estimated ${required} tokens. Shorten the request, lower its output limit, or choose a combo with a larger context window.`);
+    }
     list = order(list, settings, effModel);
 
     if (!list.length) {
@@ -610,7 +619,7 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
 
     // Response cache (opt-in)
     const cacheCfg = settings.cache || {};
-    const useCache = !!cacheCfg.enabled && cacheable({ method: req.method, headers: req.headers, body: gem?.stream && parsed ? { ...parsed, stream: true } : parsed });
+    const useCache = !contextFit && !!cacheCfg.enabled && cacheable({ method: req.method, headers: req.headers, body: gem?.stream && parsed ? { ...parsed, stream: true } : parsed });
     const ck = useCache ? cacheKey({ scope: principal.agent, route: dsh ? 'deepseek' : route, path: subPath, body: parsed }) : null;
     if (useCache) {
       const hit = cacheGet(ck, Number(cacheCfg.ttlSeconds) || 3600, now());

@@ -948,7 +948,7 @@ async function loadCombos() {
         <button class="btn sm" data-copy="${esc(c.name)}">Copy name</button>
         <button class="btn sm" data-act="comboEdit" data-i="${ci}">Edit</button>
         <button class="btn sm danger" data-act="comboDelete" data-i="${ci}">Delete</button></div>
-      <div class="route-targets">${c.targets.map((t, i) => `<span class="tag${t.missing || t.usable === false ? ' off' : ''}">${i + 1}. ${esc(t.keyName)}${t.shownModel || t.model ? ` · <span class="mono">${esc(t.model || t.shownModel)}</span>` : ''}${c.strategy === 'weighted' ? ` · ×${esc(t.weight)}` : ''}${t.missing ? ' (deleted)' : t.usable === false ? ' (retired)' : ''}</span>`).join('')}</div>
+      <div class="route-targets">${c.targets.map((t, i) => `<span class="tag${t.missing || t.usable === false ? ' off' : ''}">${i + 1}. ${esc(t.keyName)}${t.shownModel || t.model ? ` · <span class="mono">${esc(t.model || t.shownModel)}</span>` : ''}${c.strategy === 'weighted' ? ` · ×${esc(t.weight)}` : ''}${c.strategy === 'context-fit' && t.contextTokens ? ` · ${fmtInt(t.contextTokens)} tokens` : ''}${t.missing ? ' (deleted)' : t.usable === false ? ' (retired)' : ''}</span>`).join('')}</div>
     </div></div>`).join('')
     : `<div class="empty">No combos yet. <button class="btn sm primary" data-act="comboNew">New combo</button></div>`}`;
 }
@@ -960,12 +960,13 @@ function comboSync() {
   comboDraft.strategy = $('#cmbStrategy')?.value ?? comboDraft.strategy;
   comboDraft.targets = [...modalForm.querySelectorAll('.combo-target')].map(row => ({
     keyId: row.querySelector('[data-cmb-key]').value, model: row.querySelector('[data-cmb-model]').value.trim(),
-    weight: Number(row.querySelector('[data-cmb-weight]').value) || 1 }));
+    weight: Number(row.querySelector('[data-cmb-weight]').value) || 1,
+    contextTokens: row.querySelector('[data-cmb-context]')?.value || undefined }));
 }
 async function comboModal(existing = null) {
   const groups = await safely(() => call('chain:options')); if (!groups) return;
   comboDraft = existing
-    ? { previousName: existing.name, name: existing.name, strategy: existing.strategy, targets: existing.targets.filter(t => !t.missing).map(t => ({ keyId: t.keyId, model: t.model, weight: t.weight })), groups }
+    ? { previousName: existing.name, name: existing.name, strategy: existing.strategy, targets: existing.targets.filter(t => !t.missing).map(t => ({ keyId: t.keyId, model: t.model, weight: t.weight, contextTokens: t.contextTokens })), groups }
     : { previousName: '', name: '', strategy: 'priority', targets: [], groups };
   if (modal.open) modal.close('cancel');
   modal.classList.add('wide');
@@ -977,6 +978,7 @@ function renderComboModal() {
   const d = comboDraft; const st = comboCache.strategies || {};
   const keyOpts = (sel) => d.groups.map(g => `<optgroup label="${esc(g.providerName)}">${g.keys.map(k => `<option value="${esc(k.id)}" ${k.id === sel ? 'selected' : ''}>${esc(k.name)}</option>`).join('')}</optgroup>`).join('');
   const weighted = d.strategy === 'weighted';
+  const contextFit = d.strategy === 'context-fit';
   modalForm.innerHTML = `<h2>${d.previousName ? 'Edit combo' : 'New combo'}</h2>
     <label for="cmbName">Name (send this as the model)</label>
     <input type="text" id="cmbName" class="mono" maxlength="64" placeholder="my-coding-combo" value="${esc(d.name)}" autocomplete="off" spellcheck="false">
@@ -990,6 +992,7 @@ function renderComboModal() {
       <select data-cmb-key aria-label="Key ${i + 1}">${keyOpts(t.keyId)}</select>
       <input type="text" data-cmb-model class="mono small grow" placeholder="model (blank = chain/provider default)" value="${esc(t.model)}" aria-label="Model ${i + 1}">
       ${weighted ? `<label class="small combo-weight" title="Share of first picks (1–100)">Weight <input type="number" data-cmb-weight min="1" max="100" class="fbwait" value="${esc(t.weight || 1)}" aria-label="Weight ${i + 1}"></label>` : `<input type="hidden" data-cmb-weight value="${esc(t.weight || 1)}">`}
+      ${contextFit ? `<label class="small combo-weight" title="Use the model's context window from its provider documentation">Context tokens <input type="number" min="1" max="10000000" step="1" data-cmb-context value="${esc(t.contextTokens || '')}" placeholder="e.g. 32768" aria-label="Context tokens ${i + 1}"></label>` : `<input type="hidden" data-cmb-context value="${esc(t.contextTokens || '')}">`}
       <button type="button" class="btn sm" data-act="comboUp" data-i="${i}" ${i === 0 ? 'disabled' : ''} aria-label="Move up">↑</button>
       <button type="button" class="btn sm" data-act="comboDown" data-i="${i}" ${i === d.targets.length - 1 ? 'disabled' : ''} aria-label="Move down">↓</button>
       <button type="button" class="btn sm danger" data-act="comboDel" data-i="${i}" aria-label="Remove">✕</button></div>`).join('')}</div>

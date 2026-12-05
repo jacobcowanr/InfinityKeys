@@ -14,6 +14,7 @@ export const STRATEGIES = {
   'strict-random': { label: 'Shuffled deck', about: 'Random, but every target is used once before any is used again.' },
   'least-used': { label: 'Least used', about: 'Starts with the target this gateway has sent the fewest requests to.' },
   'cost-optimized': { label: 'Cheapest first', about: 'Lowest known price per token first. Targets with no known price go last.' },
+  'context-fit': { label: 'Context fit', about: 'Skip models whose configured context window is too small for the estimated request and reply. Keep your normal fallback order.' },
   'latency-optimized': { label: 'Fastest first', about: 'Lowest average response time first. Targets not timed yet are tried first, so each gets timed.' },
   'last-known-good': { label: 'Last known good', about: 'Starts with the target that answered last time, then the list order.' },
   'p2c': { label: 'Best of two', about: 'Samples two targets and starts with the one with the better success rate and speed.' }
@@ -21,12 +22,23 @@ export const STRATEGIES = {
 export const STRATEGY_IDS = Object.keys(STRATEGIES);
 export const MAX_COMBOS = 50;
 export const MAX_TARGETS = 32;
+export const MAX_CONTEXT_TOKENS = 10_000_000;
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
 const sendable = (k) => !!k && !isRetired(k) && !isTokenKey(k) && !isTypeSafeCredential(k);
 /** Can this key take a request on the OpenAI route, the Anthropic route, or both? */
 export const keyRoutes = (k) => ({ openai: !!(k.baseUrl || getProvider(k.provider)?.openaiBaseUrl), anthropic: !!getProvider(k.provider)?.anthropic, gemini: !!getProvider(k.provider)?.gemini,
   deepseek: !!getProvider(k.provider)?.anthropicBaseUrl });
+
+/**
+ * A routing estimate, not a tokenizer. Include the whole JSON envelope so tool schemas, system
+ * instructions and structured input count too. We never truncate or rewrite the request.
+ */
+export function contextRequirement(body) {
+  const output = [body.max_tokens, body.max_completion_tokens, body.max_output_tokens, body.generationConfig?.maxOutputTokens]
+    .filter(n => Number.isSafeInteger(n) && n > 0);
+  return Math.ceil(Buffer.byteLength(JSON.stringify(body), 'utf8') / 3) + (output.length ? Math.max(...output) : 1024);
+}
 
 /** The combo with this name (case-insensitive), or null. */
 export function findCombo(combos, name) {
@@ -55,7 +67,15 @@ export function cleanCombo(input, keys, others = []) {
     const model = String(t?.model || '').trim().slice(0, 200);
     const tag = `${k.id}|${model.toLowerCase()}`; if (seen.has(tag)) continue; seen.add(tag);
     const weight = Math.min(100, Math.max(1, Math.round(Number(t?.weight) || 1)));
-    targets.push({ keyId: k.id, model, weight });
+    const contextTokens = t.contextTokens === '' || t.contextTokens == null ? null : Number(t.contextTokens);
+    if (contextTokens != null && (!Number.isSafeInteger(contextTokens) || contextTokens < 1 || contextTokens > MAX_CONTEXT_TOKENS)) {
+      throw new Error(`Set context tokens to a whole number from 1 to ${MAX_CONTEXT_TOKENS.toLocaleString('en-US')}.`);
+    }
+    if (strategy === 'context-fit') {
+      if (contextTokens == null) throw new Error('Context fit needs a context window in tokens for every target.');
+      if (!model || /^(auto|openrouter\/(?:auto|free)|ik:.*)$/i.test(model)) throw new Error('Context fit needs a specific model ID for each target, not an automatic router.');
+    }
+    targets.push({ keyId: k.id, model, weight, ...(contextTokens == null ? {} : { contextTokens }) });
   }
   if (!targets.length) throw new Error('Add at least one key to the combo.');
   if (targets.length > MAX_TARGETS) throw new Error(`A combo can hold up to ${MAX_TARGETS} targets.`);
@@ -92,7 +112,7 @@ export function previewCombos(data) {
       if (!k) return { keyId: t.keyId, keyName: '(deleted key)', provider: '', model: t.model || '', weight: t.weight || 1, missing: true };
       return { keyId: k.id, keyName: k.name, provider: k.provider, model: t.model || '', weight: t.weight || 1,
         shownModel: t.model || chainModel.get(k.id) || getProvider(k.provider)?.defaultModel || '',
-        state: k.status?.state || 'unknown', usable: sendable(k) };
+        ...(t.contextTokens == null ? {} : { contextTokens: t.contextTokens }), state: k.status?.state || 'unknown', usable: sendable(k) };
     })
   }));
 }
@@ -190,7 +210,7 @@ export function comboCandidates(combo, data, route) {
     const r = keyRoutes(k);
     const model = t.model || chainModel.get(k.id) || getProvider(k.provider)?.defaultModel || '';
     if (!model) continue;
-    const c = { key: k, model, weight: t.weight || 1, combo: combo.name };
+    const c = { key: k, model, weight: t.weight || 1, combo: combo.name, ...(t.contextTokens == null ? {} : { contextTokens: t.contextTokens }) };
     if (route === 'deepseek') {   // DeepSeek Harness: DeepSeek keys natively, the rest translated
       if (r.deepseek) out.push({ ...c, dshNative: true });
       else if (r.openai) out.push({ ...c, translate: true });

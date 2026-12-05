@@ -408,17 +408,17 @@ server.registerTool('list_combos', {
 }, async () => ok({ combos: previewCombos(vault.read()), strategies: STRATEGIES }));
 
 server.registerTool('set_combo', {
-  description: `Create or replace a combo. Targets are saved keys (by name or id) with an optional model and weight (1-100, used by "weighted"). Strategies: ${STRATEGY_IDS.join(', ')}. Pass previousName to rename. Needs approval.`,
+  description: `Create or replace a combo. Targets are saved keys (by name or id) with an optional model and weight (1-100, used by "weighted"). For context-fit, provide an explicit model and contextTokens per target. Strategies: ${STRATEGY_IDS.join(', ')}. Pass previousName to rename. Needs approval.`,
   inputSchema: {
     name: z.string(), strategy: z.enum(STRATEGY_IDS).optional(), previousName: z.string().optional(),
-    targets: z.array(z.object({ key: z.string(), model: z.string().optional(), weight: z.number().optional() })).min(1)
+    targets: z.array(z.object({ key: z.string(), model: z.string().optional(), weight: z.number().optional(), contextTokens: z.number().int().positive().optional() })).min(1)
   }
 }, async ({ name, strategy = 'priority', previousName = '', targets }) => {
   const d = vault.read();
   const find = (ref) => d.keys.find(k => k.id === ref) || d.keys.find(k => k.name.toLowerCase() === String(ref).toLowerCase());
   const missing = targets.filter(t => !find(t.key)).map(t => t.key);
   if (missing.length) return fail(`No saved key called ${missing.map(m => `"${m}"`).join(', ')}. Use list_keys for names.`);
-  const combo = { name, strategy, targets: targets.map(t => ({ keyId: find(t.key).id, model: t.model, weight: t.weight })) };
+  const combo = { name, strategy, targets: targets.map(t => ({ keyId: find(t.key).id, model: t.model, weight: t.weight, contextTokens: t.contextTokens })) };
   let next; try { next = upsertCombo(d.settings.combos, combo, d.keys, previousName); } catch (e) { return fail(e.message); }
   const summary = `${previousName ? 'Change' : 'Create'} combo "${name}" (${strategy}): ${targets.map(t => `${find(t.key).name}${t.model ? `/${t.model}` : ''}`).join(' → ')}`;
   const ap = await approveWrite('set_combo', { keyName: name, summary: summary.slice(0, 300) });

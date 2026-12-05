@@ -206,6 +206,8 @@ Strategies: priority, round robin, weighted, random, shuffled deck (each target 
 
 Build them in **Universal Key → Combos** or with the MCP tools `list_combos`, `set_combo` and `delete_combo`. Combo names show up in `GET /v1/models`. Unique keys and the network key only reach combo targets that are in the fallback chain or on a provider they are limited to, the same rule as aliases.
 
+**Context fit** skips targets unlikely to fit a long request. Choose this strategy in the combo editor and enter each specific model ID and its documented context window (in tokens). InfinityKeys estimates input size, including tool definitions, and reserves the requested output limit (or 1,024 tokens if none is supplied). It keeps your normal order among eligible targets, does not shorten the prompt, and returns an error before contacting a provider if none can fit. The estimate is not the provider’s exact token count, especially for images or structured payloads. Context-fit combos bypass the response cache so changed limits apply to every request. In MCP, use `strategy: "context-fit"` with `contextTokens` for each target.
+
 ### Provider health
 
 On top of each key's own cooldown, the gateway has two more safety nets:

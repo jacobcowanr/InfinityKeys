@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
 import { tempHome } from './helpers.js';
-import { cleanCombo, upsertCombo, removeCombo, findCombo, createComboState, comboCandidates, previewCombos, STRATEGY_IDS } from '../src/core/combos.js';
+import { cleanCombo, upsertCombo, removeCombo, findCombo, createComboState, comboCandidates, previewCombos, STRATEGY_IDS, contextRequirement } from '../src/core/combos.js';
 
 const key = (id, provider, extra = {}) => ({ id, name: id.toUpperCase(), provider, secret: 'x', ...extra });
 const KEYS = [key('a', 'openai'), key('b', 'mistral'), key('c', 'groq'), key('ant', 'anthropic'),
@@ -61,7 +61,7 @@ test('the preview names keys and flags deleted or retired ones, never secrets', 
 // ---- Strategies ----
 
 test('every strategy is known and gives back every target exactly once', () => {
-  assert.equal(STRATEGY_IDS.length, 10);
+  assert.equal(STRATEGY_IDS.length, 11);
   const s = createComboState();
   const list = [cand('a', 'm1'), cand('b', 'm2'), cand('c', 'm3'), cand('ant', 'm4')];
   for (const strategy of STRATEGY_IDS) {
@@ -248,4 +248,43 @@ test('gateway: a unique key limited to some models may use a combo, but only its
   assert.equal(r.status, 200, 'the combo name itself is not refused');
   assert.deepEqual(seen.map(s => s.model), ['model-b']);
   assert.equal((await chat('model-a', key)).status, 403, 'asking for a model outside the list still fails');
+});
+
+test('context fit requires pinned models and valid windows and includes tool schemas and output reservations', () => {
+  const build = targets => cleanCombo({ name: 'fits', strategy: 'context-fit', targets }, KEYS);
+  assert.throws(() => build([{ keyId: 'a', model: 'example' }]), /every target/);
+  assert.throws(() => build([{ keyId: 'a', model: 'openrouter/free', contextTokens: 8192 }]), /specific model/);
+  assert.throws(() => build([{ keyId: 'a', model: 'example', contextTokens: 1.5 }]), /whole number/);
+  const c = build([{ keyId: 'a', model: 'example', contextTokens: '8192' }]);
+  assert.equal(c.targets[0].contextTokens, 8192);
+  assert.equal(previewCombos({ settings: { combos: [c] }, keys: KEYS })[0].targets[0].contextTokens, 8192);
+  const plain = { messages: [{ role: 'user', content: 'hi' }] };
+  assert.equal(contextRequirement(plain), 1024 + Math.ceil(Buffer.byteLength(JSON.stringify(plain)) / 3));
+  assert.ok(contextRequirement({ ...plain, max_output_tokens: 9999 }) > 9999);
+  assert.ok(contextRequirement({ ...plain, tools: [{ description: '😀'.repeat(1000) }] }) > contextRequirement(plain) + 1000);
+});
+
+test('context fit skips undersized targets, honors scoped keys, and refuses an oversized request before dispatch', async () => {
+  await fresh();
+  const combo = { name: 'fit-it', strategy: 'context-fit', targets: [
+    { keyId: aId, model: 'small-fixture', contextTokens: 1400 },
+    { keyId: bId, model: 'big-fixture', contextTokens: 5000 }
+  ] };
+  v.updateSettings({ combos: [...v.getSettings().combos, combo] });
+  const ask = (length, key = v.getSettings().universalKey) => fetch(`${base}/v1/chat/completions`, {
+    method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ model: 'fit-it', messages: [{ role: 'user', content: 'a'.repeat(length) }] })
+  });
+  let r = await ask(10);
+  assert.equal((await r.json()).choices[0].message.content, 'from a');
+  r = await ask(2800);
+  assert.equal((await r.json()).choices[0].message.content, 'from b');
+  const scoped = v.createScopedKey({ label: 'small only', providers: ['openai'] }).key;
+  r = await ask(2800, scoped);
+  assert.equal(r.status, 400);
+  assert.equal((await r.json()).error.type, 'infinitykeys_context_window');
+  r = await ask(20000);
+  assert.equal(r.status, 400);
+  assert.equal((await r.json()).error.type, 'infinitykeys_context_window');
+  assert.deepEqual(seen.map(x => x.model), ['small-fixture', 'big-fixture']);
 });
