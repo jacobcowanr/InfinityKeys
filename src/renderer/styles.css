@@ -248,6 +248,7 @@ details summary { cursor: pointer; color: var(--muted); margin-top: 16px; font-s
 .route-targets { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 6px; }
 .route-targets .tag.off { opacity: .55; text-decoration: line-through; }
 .combo-row { grid-template-columns: minmax(90px, auto) 1fr; }
+.res-row { padding: 6px 0; border-top: 1px solid var(--line); gap: 8px; }
 .combo-targets { display: grid; gap: 8px; margin: 6px 0 10px; }
 .combo-target { flex-wrap: nowrap; }
 .combo-target select { width: auto; max-width: 220px; }

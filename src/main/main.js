@@ -412,7 +412,7 @@ function registerIpc() {
       keys: vault.listKeys(), chain: vault.getChain(), chainPruned,
       settings: rendererSettings({ ...s, secretAccess: secretAccessMode(s) }),
       health: healthReport(vault), checking: checkingIds(),
-      gateway: { running: !!gateway?.running, port: gateway?.port ?? s.gatewayPort, error: gatewayError, stats: gateway?.stats },
+      gateway: { running: !!gateway?.running, port: gateway?.port ?? s.gatewayPort, error: gatewayError, stats: gateway?.stats, resilience: gateway?.resilience?.() || { circuits: [], lockouts: [] } },
       network: { enabled: !!s.network?.enabled, bound: gateway?.hosts || [] }
     };
   });
@@ -548,6 +548,14 @@ function registerIpc() {
     if (s.gatewayPort !== prev.gatewayPort) await startGateway();
     schedule();
     return true;
+  });
+  // Provider circuit breaker + model lockout (src/core/breaker.js): the app can clear them by hand.
+  handle('gateway:resilience', () => gateway?.resilience?.() || { circuits: [], lockouts: [] });
+  handle('gateway:resetResilience', (what = {}) => {
+    const w = what && typeof what === 'object' ? { circuit: typeof what.circuit === 'string' ? what.circuit : undefined,
+      keyId: typeof what.keyId === 'string' ? what.keyId : undefined, model: typeof what.model === 'string' ? what.model : undefined } : {};
+    gateway?.resetResilience?.(w);
+    return gateway?.resilience?.() || { circuits: [], lockouts: [] };
   });
   handle('settings:rotateUniversal', () => vault.rotateUniversalKey());
 

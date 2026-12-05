@@ -130,13 +130,25 @@ test('streaming: a 200 stream that opens with an error event falls back', async 
   behaviour['fake-kgood2-0000000000'] = () => jsonRes(200, { id: 'ok2' });
 });
 
-test('a 400 (bad model for that provider) tries the next key without cooling the first', async () => {
+test('a 400 the key can\'t take tries the next key without cooling the first', async () => {
   reset(); clock += 3_600_000; chainOf('kreq', 'kgood');
+  behaviour['fake-kreq-0000000000'] = () => jsonRes(400, { error: 'messages: at least one message is required' });
   let r = await post(); await r.text();
   assert.equal(r.headers.get('x-infinitykeys-key'), 'kgood');
   calls.length = 0;
   r = await post(); await r.text();
   assert.equal(calls[0], 'fake-kreq-0000000000', 'no cooldown for a request error');
+  behaviour['fake-kreq-0000000000'] = () => jsonRes(400, { error: 'unknown model' });
+});
+
+test('a 400 about the model locks out only that key + model; the key stays healthy', async () => {
+  reset(); clock += 3_600_000; chainOf('kreq', 'kgood');
+  let r = await post(); await r.text();
+  assert.equal(r.headers.get('x-infinitykeys-key'), 'kgood');
+  calls.length = 0;
+  r = await post(); await r.text();
+  assert.equal(calls[0], 'fake-kgood-0000000000', 'kreq + this model now goes last');
+  assert.notEqual(vault.read().keys.find(k => k.name === 'kreq').status?.state, 'invalid');
 });
 
 test('every key failing returns the last provider error with the attempt count', async () => {

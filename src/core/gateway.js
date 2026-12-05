@@ -16,6 +16,7 @@ import { usageFromJson, SseUsage, promptChars, estimateTokens, recordUsage, capS
 import { estimateCost, isFree, priceFor } from './pricing.js';
 import { isAlias, resolveAlias, anthropicModelFor, ALIASES } from './routing.js';
 import { findCombo, comboCandidates, createComboState } from './combos.js';
+import { createResilience, modelUnavailable } from './breaker.js';
 import { anthropicToOpenAIRequest, openAIToAnthropicResponse, openAIErrorToAnthropic, OpenAIToAnthropicStream, anthropicMessageToSse, estimateInputTokens } from './translate.js';
 import { cacheable, cacheKey, cacheGet, cachePut } from './cache.js';
 import { appendAudit } from './audit.js';
@@ -253,6 +254,7 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
   const lastHoneyAlert = new Map();         // honey token id -> last alert time (throttled)
   const rate = new Map();                   // keyId -> last rate-limit headers seen
   const comboState = createComboState();    // combo strategies: turns, decks, last good target, timings
+  const resilience = createResilience({ now });   // provider circuit breaker + per-model lockout (breaker.js)
   let servers = [];                         // [{ host, server }]; 127.0.0.1 first
   let server = null;                        // the loopback server
 
@@ -302,13 +304,17 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
     return r.limit ? r.remaining / r.limit : null;
   }
 
-  /** Healthy keys with room, then nearly rate-limited ones, then cooling down, then marked invalid (last resort). */
-  function order(list, settings = {}) {
+  /**
+   * Healthy keys with room, then nearly rate-limited ones, then cooling down (the key, its provider's circuit, or this
+   * key + model locked out), then marked invalid (last resort). modelOf gives the model each candidate would be sent with.
+   */
+  function order(list, settings = {}, modelOf = (c) => c.model) {
     const t = now();
     const bad = list.filter(c => c.key.status?.state === 'invalid');
     const ok = list.filter(c => c.key.status?.state !== 'invalid');
-    const cooling = ok.filter(c => cooldown.get(c.key.id) > t);
-    const ready = ok.filter(c => !(cooldown.get(c.key.id) > t));
+    const resting = (c) => cooldown.get(c.key.id) > t || resilience.isOpen(c.key) || resilience.isLocked(c.key, modelOf(c));
+    const cooling = ok.filter(resting);
+    const ready = ok.filter(c => !resting(c));
     const low = (c) => { const f = room(c.key.id, t); return f != null && f < LOW_ROOM; };
     let roomy = ready.filter(c => !low(c));
     if (settings.gateway?.spreadLoad) {
@@ -358,9 +364,19 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
     return secretSafeUrl(url).ok ? { url, headers } : null;
   }
 
-  function penalize(cand, status, retryAfter, text = '') {
+  function penalize(cand, status, retryAfter, text = '', model = '') {
     const t = now();
     const kind = status ? classifyFailure(status, text) : 'server';
+    if (kind === 'server') {
+      const r = resilience.failure(cand.key);
+      if (r.opened) log({ type: 'circuit_open', provider: cand.key.provider, seconds: r.seconds });
+    }
+    // The provider refused this model (doesn't exist, retired, or this account can't use it): that key + model steps
+    // back, and the key stays healthy for its other models. A 403 about the model is not a bad key.
+    if (status && kind !== 'no_credits' && modelUnavailable(status, text)) {
+      if (resilience.lockModel(cand.key, model, status)) log({ type: 'model_locked', key: cand.key.name, provider: cand.key.provider, model, minutes: 15 });
+      return;
+    }
     if (kind === 'no_credits') {
       const secs = Number(retryAfter) > 0 ? Math.min(Number(retryAfter), 3600) : 600;
       cooldown.set(cand.key.id, t + secs * 1000);
@@ -512,7 +528,7 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
       if (!list.length) return deny(403, 'infinitykeys_budget_unpriced', `No price is known for this model, so unique key "${sk.label}" (which has a budget) can't use it. Pick a priced model, or add its price in InfinityKeys → Usage.`);
     }
     if (freeOnly) list = list.filter(c => isFree(c.key.provider, effModel(c), settings.pricingOverrides));
-    list = order(list, settings);
+    list = order(list, settings, effModel);
 
     if (!list.length) {
       stats.failed++;
@@ -652,6 +668,7 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
           if (attempts.length) stats.failovers++;
           note(true);
           cooldown.delete(cand.key.id);
+          resilience.success(cand.key, model);
           if (['invalid', 'no_credits', 'error'].includes(cand.key.status?.state)) {
             vault.setStatus(cand.key.id, { state: 'valid', checkedAt: new Date().toISOString(), httpStatus: upRes.status, message: 'Worked during a gateway request' });
           }
@@ -702,8 +719,8 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
           return;
         }
         const text = await upRes.text().catch(() => '');
-        penalize(cand, upRes.status, upRes.headers.get('retry-after'), text); note(false);
-        attempts.push({ key: cand.key.name, provider: cand.key.provider, status: upRes.status, ...(classifyFailure(upRes.status, text) === 'no_credits' ? { reason: 'out_of_credits' } : {}) });
+        penalize(cand, upRes.status, upRes.headers.get('retry-after'), text, model); note(false);
+        attempts.push({ key: cand.key.name, provider: cand.key.provider, status: upRes.status, ...(classifyFailure(upRes.status, text) === 'no_credits' ? { reason: 'out_of_credits' } : modelUnavailable(upRes.status, text) ? { reason: 'model_unavailable' } : {}) });
         last = { status: upRes.status, text, type: upRes.headers.get('content-type') || 'application/json', cand, idx: attempts.length - 1 };
       } catch (e) {
         clearTimeout(fbTimer);
@@ -885,7 +902,7 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
     }
     if (p === '/infinitykeys/stats') {
       if (!master) return json(res, 403, { error: { message: 'Only the universal key can read gateway stats.' } });
-      return json(res, 200, { ...stats, cooldowns: [...cooldown.entries()].map(([id, until]) => ({ id, until })) });
+      return json(res, 200, { ...stats, cooldowns: [...cooldown.entries()].map(([id, until]) => ({ id, until })), ...resilience.snapshot() });
     }
     if (p === '/v1/models' && req.method === 'GET') {
       const sk = principal.scoped;
@@ -906,6 +923,8 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
 
   return {
     stats,
+    resilience: () => resilience.snapshot(),
+    resetResilience: (what) => resilience.reset(what),
     onEvent(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     setApprover(fn) { approver = fn; },
     setUi(u) { ui = u; },

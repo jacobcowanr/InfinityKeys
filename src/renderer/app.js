@@ -366,6 +366,7 @@ const views = {
               <button class="btn sm danger" data-act="chainRemove" data-id="${esc(c.keyId)}">Remove</button></div>
           </div>`).join('') : `<div class="empty">The chain is empty. <button class="btn sm primary" data-act="chainPick">Add from saved keys</button></div>`}
       </div>
+      <div class="panel" id="resiliencePanel"><h2>Provider health</h2><div class="muted small">Loading…</div></div>
       <div class="panel" id="routesPanel"><h2>Smart routing</h2><div class="muted small">Loading…</div></div>
       <div class="panel" id="combosPanel"><h2>Combos</h2><div class="muted small">Loading…</div></div>
       <div class="panel" id="agentsPanel"><div class="muted small">Loading agent setup…</div></div>
@@ -705,7 +706,7 @@ function render() {
   renderLock();
   if (view === 'agents') loadMcp();
   if (view === 'monitor') loadReports();
-  if (view === 'universal') { loadRoutes(); loadCombos(); }
+  if (view === 'universal') { loadRoutes(); loadCombos(); loadResilience(); }
   if (view === 'spend') loadSpend();
   if (view === 'agentkeys') loadScoped();
   if (view === 'team') loadTeam();
@@ -888,6 +889,24 @@ async function loadRoutes() {
     </div></div>`).join('')}`;
 }
 
+// ---- Provider health: circuit breaker and per-model lockout (src/core/breaker.js)
+const secs = (n) => (n >= 90 ? `${Math.ceil(n / 60)} min` : `${n} s`);
+async function loadResilience() {
+  const r = await call('gateway:resilience').catch(() => null); if (!r) return;
+  const el = $('#resiliencePanel'); if (!el || view !== 'universal') return;
+  const any = r.circuits.length || r.lockouts.length;
+  el.innerHTML = `<div class="row" data-style="margin-bottom:6px"><h2 class="grow" data-style="margin:0">Provider health</h2>
+      ${any ? '<button class="btn sm" data-act="resReset">Reset all</button>' : ''}</div>
+    <p class="small muted" data-style="margin:0 0 10px">When a provider fails 3 times in a row (server errors, timeouts, dropped connections), all its keys step back for 30 s, doubling up to 5 min while it keeps failing; then one request is let through to test it. When a provider says a model doesn't exist or your key can't use it, only that key and model step back, for 15 min. Keys that stepped back are still tried last if nothing else answers.</p>
+    ${any ? '' : '<div class="small s-valid">Every provider is answering normally.</div>'}
+    ${r.circuits.map(c => `<div class="row small res-row"><b>${esc(c.providerName)}</b>
+      <span class="grow">${c.state === 'open' ? `<span class="s-rate_limited">paused</span>, ${esc(secs(c.secondsLeft))} left` : c.state === 'half' ? '<b>on trial</b>: the next request decides' : `${esc(c.recentFailures)} failure${c.recentFailures === 1 ? '' : 's'} in a row`}${c.opens > 1 ? ` <span class="muted">(paused ${esc(c.opens)} times)</span>` : ''}</span>
+      <button class="btn sm" data-act="resResetCircuit" data-id="${esc(c.id)}">Reset</button></div>`).join('')}
+    ${r.lockouts.map(l => `<div class="row small res-row"><b>${esc(l.keyName)}</b> <span class="mono">${esc(l.model)}</span>
+      <span class="grow"><span class="s-invalid">model locked out</span>, ${esc(secs(l.secondsLeft))} left <span class="muted">(${esc(l.providerName)} said ${esc(l.status)})</span></span>
+      <button class="btn sm" data-act="resResetLock" data-id="${esc(l.keyId)}" data-model="${esc(l.model)}">Reset</button></div>`).join('')}`;
+}
+
 // ---- Combos: named model lists sent as the "model", each with a routing strategy
 let comboCache = { combos: [], strategies: {} };
 async function loadCombos() {
@@ -973,6 +992,8 @@ async function loadLog() {
     e.type === 'served' ? `<span class="s-valid">served</span> by <b>${esc(e.key)}</b>`
     : e.type === 'failover_served' ? `<span class="s-rate_limited">failover</span> → <b>${esc(e.key)}</b> after ${e.attempts.map(a => `${esc(a.key)} (${esc(a.status ?? a.error)})`).join(', ')}`
     : e.type === 'all_failed' && e.probe ? `<span class="muted">not served</span> (not a model request, no alert): ${(e.attempts || []).map(a => `${esc(a.key)} (${esc(a.status ?? a.error)})`).join(', ')}`
+    : e.type === 'circuit_open' ? `<span class="s-rate_limited">provider paused</span> <b>${esc(provName(e.provider))}</b> for ${esc(secs(e.seconds))} after repeated failures`
+    : e.type === 'model_locked' ? `<span class="s-invalid">model locked out</span> <b>${esc(e.key)}</b> · <span class="mono">${esc(e.model)}</span> for ${esc(e.minutes)} min (the provider refused the model)`
     : e.type === 'all_failed' ? `<span class="s-invalid">all keys failed</span>: ${(e.attempts || []).map(a => `${esc(a.key)} (${esc(a.status ?? a.error)})`).join(', ')}`
     : `<span class="s-invalid">${esc(e.type)}</span>`} <span class="muted mono">${esc(e.path || '')}</span></div>`).join('')
     : '<div class="muted">No requests yet. Point an agent at the base URL above.</div>';
@@ -1487,6 +1508,9 @@ document.addEventListener('click', async (e) => {
       await safely(() => call('keys:remove', id), 'Key deleted'); return refresh();
     }
     case 'chainPick': return chainPickModal();
+    case 'resReset': await safely(() => call('gateway:resetResilience', {}), 'Provider health reset'); return loadResilience();
+    case 'resResetCircuit': await safely(() => call('gateway:resetResilience', { circuit: id }), 'Provider reset'); return loadResilience();
+    case 'resResetLock': await safely(() => call('gateway:resetResilience', { keyId: id, model: b.dataset.model }), 'Model unlocked'); return loadResilience();
     case 'comboNew': return comboModal();
     case 'comboEdit': return comboModal(comboCache.combos[i]);
     case 'comboDelete': {
@@ -1762,7 +1786,7 @@ window.ik.on('ui:swap', async (id) => { view = 'vault'; await refresh(); if (mod
 window.ik.on('keys:checking', ids => { checking = new Set(ids); if (['vault', 'universal'].includes(view) && !modal.open) { clearTimeout(refresh.c); refresh.c = setTimeout(render, 60); } });
 window.ik.on('keys:checked', () => { clearTimeout(refresh.t); refresh.t = setTimeout(refresh, 300); });
 window.ik.on('gateway:event', () => {
-  if (view === 'universal') loadLog();
+  if (view === 'universal') { loadLog(); clearTimeout(loadResilience.t); loadResilience.t = setTimeout(loadResilience, 300); }
   if (view === 'spend') { clearTimeout(loadSpend.t); loadSpend.t = setTimeout(loadSpend, 500); }
   if (view === 'audit') { clearTimeout(loadAudit.t); loadAudit.t = setTimeout(loadAudit, 500); }
 });

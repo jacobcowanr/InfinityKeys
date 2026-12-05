@@ -200,6 +200,15 @@ Strategies: priority, round robin, weighted, random, shuffled deck (each target 
 
 Build them in **Universal Key → Combos** or with the MCP tools `list_combos`, `set_combo` and `delete_combo`. Combo names show up in `GET /v1/models`. Unique keys and the network key only reach combo targets that are in the fallback chain or on a provider they are limited to, the same rule as aliases.
 
+### Provider health
+
+On top of each key's own cooldown, the gateway has two more safety nets:
+
+- **Provider circuit breaker.** When one provider fails 3 times in a row within a minute (server errors, timeouts, dropped connections), all of its keys step back for 30 seconds. Then one request is let through as a test: if it fails the pause doubles (up to 5 minutes), if it works the provider is back. Self-hosted providers are tracked per address.
+- **Per-model lockout.** When a provider says a model doesn't exist, was retired or your key can't use it, only that key and model step back for 15 minutes. The key stays healthy for its other models, and a 403 about a model no longer marks the key invalid.
+
+Keys that stepped back are still tried last when nothing else answers. **Universal Key → Provider health** shows what is paused or locked out, with Reset buttons; the gateway log records each pause and lockout.
+
 ---
 
 ## Features & architecture details
