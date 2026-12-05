@@ -11,7 +11,7 @@ import { healthReport } from './health.js';
 import { readGatewayLog } from './gateway.js';
 import { checkOne, checkAllKeys } from './checker.js';
 import { scanUploads, publicCandidate } from './importer.js';
-import { loadProviders } from './providers.js';
+import { loadProviders, isTypeSafeCredential } from './providers.js';
 import { agentSnippets } from './agents.js';
 import { isTailscaleIp, isLoopbackAddress } from './net.js';
 import { statusLine } from '../renderer/status-line.js';
@@ -115,7 +115,7 @@ export function createRemoteUI({ vault, gatewayInfo = () => ({}), now = () => Da
       health: (({ counts, brokenKeys, issues, reminders }) => ({ counts, brokenKeys, issues, reminders }))(healthReport(vault)),
       keys: d.keys.map(k => ({ id: k.id, name: k.name, provider: k.provider, providerName: provName(k.provider), masked: maskShort(k.secret),
         status: k.status ? { ...k.status, message: statusLine(k.status.message) } : k.status,
-        inChain: d.chain.some(c => c.keyId === k.id), chainable: !!(k.baseUrl || loadProviders().providers.find(p => p.id === k.provider)?.openaiBaseUrl) })),
+        inChain: d.chain.some(c => c.keyId === k.id), chainable: !isTypeSafeCredential(k) && !!(k.baseUrl || loadProviders().providers.find(p => p.id === k.provider)?.openaiBaseUrl) })),
       chain: d.chain.map(c => { const k = byId.get(c.keyId); return k ? { keyId: k.id, name: k.name, provider: k.provider, providerName: provName(k.provider), model: c.model, state: k.status?.state } : null; }).filter(Boolean),
       // Picker: only providers that already have saved chainable keys (masked the short way, like everything here).
       chainOptions: vault.chainOptions().map(g => ({ ...g, keys: g.keys.map(k => ({ ...k, masked: maskShort(byId.get(k.id)?.secret || '') })) })),

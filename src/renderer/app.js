@@ -1138,6 +1138,13 @@ function keyModal({ key = null, provider = '' } = {}) {
     $('#fBaseWrap').hidden = !needsBase(p, key) && !$('#fBase').value;
     $('#fBase').placeholder = p?.baseUrlHint || 'https://api.example.com/v1';
     $('#fBaseHint').textContent = baseHint(p);
+    if (p?.id === 'typesafe') {
+      $('#fBaseWrap').hidden = true;
+      if ($('#fChain')) { $('#fChain').checked = false; $('#fChain').disabled = true; }
+    } else if ($('#fChain') && !$('#fSecret').value) {
+      $('#fChain').disabled = false;
+      $('#fModel').disabled = false;
+    }
   };
   $('#fProvider').addEventListener('change', syncBase);
   syncBase();
@@ -1169,7 +1176,12 @@ function keyModal({ key = null, provider = '' } = {}) {
   const showKind = () => {
     if (key) return;
     const tok = !!token && !asKey;
-    if (chainEl && tok !== wasTok) {   // only when the verdict flips, so the user's own tick is kept
+    const typeSafe = $('#fProvider').value === 'typesafe';
+    if (chainEl && typeSafe) {
+      chainEl.checked = false;
+      chainEl.disabled = true;
+      $('#fModel').disabled = true;
+    } else if (chainEl && (tok !== wasTok || (chainEl.disabled && !tok))) {   // only when the verdict flips, so the user's own tick is kept
       if (tok) chainWas = chainEl.checked;
       chainEl.disabled = tok; chainEl.checked = tok ? false : chainWas; $('#fModel').disabled = tok;
     }
@@ -1220,6 +1232,9 @@ function keyModal({ key = null, provider = '' } = {}) {
       payload.lifecycle = life;
       payload.replacedBy = life === 'active' ? null : ($('#fReplaced').value || null);
       await safely(() => call('keys:update', key.id, payload), 'Key updated');
+      if (key.provider !== 'typesafe' && payload.provider === 'typesafe') {
+        await safely(() => call('keys:check', key.id));
+      }
     } else {
       const r = await safely(() => call('keys:add', { ...payload, secret, asKey, addToChain: $('#fChain').checked, model: $('#fModel').value.trim() }));
       toast(r?.savedAsToken ? `Saved under Tokens: ${r.name}` : 'Key added — checking…');

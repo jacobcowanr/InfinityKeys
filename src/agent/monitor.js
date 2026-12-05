@@ -14,7 +14,7 @@ import { healthReport } from '../core/health.js';
 import { readGatewayLog, errorCategory } from '../core/gateway.js';
 import { usageSummary, capStatus } from '../core/usage.js';
 import { dueKeys } from '../core/reminders.js';
-import { loadProviders } from '../core/providers.js';
+import { loadProviders, isTypeSafeCredential } from '../core/providers.js';
 
 export const MONITOR_AGENT = 'Agent Monitor';
 
@@ -251,6 +251,7 @@ export async function runMonitor({ vault, choice, prompt = MONITOR_PROMPT, timeo
     if (c.agent.startsWith('key:')) {
       const k = vault.getKey(c.agent.slice(4));
       if (!k) return done({ ok: false, output: 'The key picked for the monitor is no longer saved. Pick another agent.' });
+      if (isTypeSafeCredential(k)) return done({ ok: false, output: 'TypeSafe is a decision API, not a chat provider for Agent Monitor. Pick a different key.' });
       const p = loadProviders().providers.find(x => x.id === k.provider);
       const base = (k.baseUrl || p?.openaiBaseUrl || '').replace(/\/$/, '');
       label = `${p?.name || k.provider} · ${k.name}`;

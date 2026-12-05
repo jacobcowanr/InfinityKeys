@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { vaultFile, lockFile } from './paths.js';
 import { getDataKey, encrypt, decrypt } from './crypto.js';
-import { keyPageFor, getProvider } from './providers.js';
+import { keyPageFor, getProvider, isTypeSafeCredential } from './providers.js';
 import { newCredential, normalizeCredential, publicCredential, CLOUD_FIELDS } from './cloud.js';
 import { newOAuthToken, normalizeOAuth, publicOAuth, OAUTH_FIELDS } from './oauth.js';
 import { LIFECYCLES, ENVIRONMENT_SUGGESTIONS, isRetired, regLabel } from './lifecycle.js';
@@ -219,7 +219,17 @@ export class Vault {
         prev.push({ secret: k.secret, at: new Date().toISOString() });
         if (prev.length > 20) k.history = prev.slice(-20);
       }
+      const switchingToTypeSafe = patch.provider === 'typesafe' && k.provider !== 'typesafe';
       for (const f of allowed) if (patch[f] !== undefined) k[f] = f === 'notes' ? String(patch[f] ?? '').slice(0, 2000) : patch[f];
+      if (k.provider === 'typesafe') {
+        // Forget stale provider overrides, especially from a key previously filed as OpenRouter.
+        k.baseUrl = ''; k.check = null; k.checkScanAt = null;
+        if (switchingToTypeSafe) {
+          k.keyPageUrl = '';
+          k.status = { state: 'unchecked', checkedAt: null, httpStatus: null, message: 'Provider changed; check again', latencyMs: null };
+        }
+      }
+      if (isTypeSafeCredential(k)) d.chain = d.chain.filter(c => c.keyId !== k.id);
       if (patch.rotateEveryDays !== undefined) k.rotateEveryDays = Math.max(0, Number(patch.rotateEveryDays) || 0);
       if (patch.expiresAt !== undefined) k.expiresAt = patch.expiresAt || null;
       // register fields
@@ -342,7 +352,7 @@ export class Vault {
         if (!ids.has(id)) { if (stale.has(id)) continue; throw new Error(`Unknown key id "${id}". Pick a saved key.`); }
         const k = d.keys.find(x => x.id === id);
         if (isRetired(k)) throw new Error(`"${k.name}" is ${k.lifecycle}, so it can't be in the chain. Set its status back to active first.`);
-        if (isTokenKey(k)) continue;   // a token is not an API key: it never enters the chain
+        if (isTokenKey(k) || isTypeSafeCredential(k)) continue;   // neither can serve chat completions
         if (seen.has(id)) continue;
         seen.add(id); next.push({ keyId: id, model: String(c.model || '').trim() });
       }
@@ -352,7 +362,7 @@ export class Vault {
   }
 
   /** Can this key serve the fallback chain? (its provider has an OpenAI base URL, or the key has its own) */
-  static chainable(k) { return !isTokenKey(k) && !!(k?.baseUrl || getProvider(k?.provider)?.openaiBaseUrl); }
+  static chainable(k) { return !isTokenKey(k) && !isTypeSafeCredential(k) && !!(k?.baseUrl || getProvider(k?.provider)?.openaiBaseUrl); }
 
   /**
    * Chain picker data: only providers that have at least one saved chainable key, grouped by

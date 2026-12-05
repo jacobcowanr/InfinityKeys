@@ -1,8 +1,9 @@
 // Model picker: ask a key's provider which models it serves (GET <base>/models).
-import { getProvider } from './providers.js';
+import { getProvider, isTypeSafeCredential } from './providers.js';
 import { secretSafeUrl, fetchSameOrigin } from './net.js';
 
 export async function listModels(key, { fetchImpl = fetch, timeoutMs = 15000 } = {}) {
+  if (isTypeSafeCredential(key)) throw new Error('TypeSafe uses a decision API, not a chat model list.');
   const p = getProvider(key.provider) || {};
   const base = (key.baseUrl || p.openaiBaseUrl || '').replace(/\/$/, '');
   if (!base) throw new Error('This provider has no chat /v1 endpoint');

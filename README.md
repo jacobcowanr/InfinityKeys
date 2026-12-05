@@ -215,6 +215,10 @@ On top of each key's own cooldown, the gateway has two more safety nets:
 
 Keys that stepped back are still tried last when nothing else answers. **Universal Key → Provider health** shows what is paused or locked out, with Reset buttons; the gateway log records each pause and lockout.
 
+### Direct TypeSafe (Jev) keys
+
+Choose **TypeSafe (Jev)** for a key issued by the TypeSafe console. InfinityKeys checks it with an authenticated `GET https://api.typesafe.ai/v1/models`, which does not run a model. Jev uses a decision API, not OpenAI Chat Completions, so a direct TypeSafe key does not go in the universal-key fallback chain. If you access TypeSafe models through OpenRouter instead, use a separate **OpenRouter** key.
+
 ### Gateway Guardrails
 
 Open **Universal Key → Guardrails** to check outgoing request text for secrets, personal information, and common prompt-injection patterns before routing it. The defaults log counts for secrets and prompt injection and leave personal-info checks off. **Log** does not redact or block; redaction is opt-in because it can change text an agent was about to use, including a tool result. **Redact** replaces matches (secrets or personal info only); **Block** refuses the request. The guardrail log records counts, not matched text. These are heuristic checks, not a guarantee against leaks or prompt injection; they do not scan images or attachments. In MCP, call `configure_guardrails` without arguments to inspect modes; loosening any check requires approval in the app.

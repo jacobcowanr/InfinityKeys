@@ -1,7 +1,7 @@
 // Smart routing: model aliases (ik:cheap, ik:fast, ik:best, ik:free) that map to
 // your healthy keys and models. Free tiers come first. Each alias can be
 // overridden in settings.routes as an ordered list of { provider, model }.
-import { getProvider } from './providers.js';
+import { getProvider, isTypeSafeCredential } from './providers.js';
 import { priceFor } from './pricing.js';
 import { isRetired } from './lifecycle.js';
 import { isTokenKey } from '../renderer/token-kind.js';
@@ -36,7 +36,7 @@ export const routeText = (entries = []) => entries.map(e => (e.model ? `${e.prov
 export function resolveAlias(alias, data, overrides = {}) {
   const a = String(alias).toLowerCase();
   const routes = data.settings?.routes || {};
-  const keys = data.keys.filter(k => !isRetired(k) && !isTokenKey(k) && (k.baseUrl || getProvider(k.provider)?.openaiBaseUrl));
+  const keys = data.keys.filter(k => !isRetired(k) && !isTokenKey(k) && !isTypeSafeCredential(k) && (k.baseUrl || getProvider(k.provider)?.openaiBaseUrl));
   const chainModel = new Map(data.chain.map(c => [c.keyId, c.model]));
   const modelFor = (k, m) => m || chainModel.get(k.id) || getProvider(k.provider)?.defaultModel || '';
 

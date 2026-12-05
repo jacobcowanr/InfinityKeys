@@ -125,3 +125,16 @@ test('Guardrails panel saves tightened modes through the protected IPC', async (
   await page.waitForFunction(() => document.querySelector('#toast').textContent.includes('Guardrails saved'));
   assert.deepEqual((await ik('guardrails:get')).d, { secrets: 'block', pii: 'redact', injection: 'log' });
 });
+
+test('the TypeSafe provider is selectable and cannot be added as a chat fallback', async () => {
+  await page.evaluate(() => {
+    const b = document.createElement('button'); b.dataset.act = 'insert'; b.dataset.provider = 'openrouter';
+    document.body.appendChild(b); b.click(); b.remove();
+  });
+  await page.waitForSelector('#fProvider', { state: 'visible' });
+  await page.selectOption('#fProvider', 'typesafe');
+  assert.equal(await page.locator('#fProvider option:checked').textContent(), 'TypeSafe (Jev)');
+  assert.equal(await page.isChecked('#fChain'), false);
+  assert.equal(await page.locator('#fChain').isDisabled(), true);
+  await page.evaluate(() => document.querySelector('dialog[open]')?.close('cancel'));
+});

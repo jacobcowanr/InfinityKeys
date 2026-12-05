@@ -1,7 +1,7 @@
 // Combos: named model lists you send as the "model". Each combo has a routing strategy that decides which of its
 // targets (a saved key plus a model) is tried first; the rest follow as fallbacks in the same request.
 // Stored in settings.combos = [{ name, strategy, targets: [{ keyId, model, weight }] }], replaced whole on save.
-import { getProvider } from './providers.js';
+import { getProvider, isTypeSafeCredential } from './providers.js';
 import { priceFor } from './pricing.js';
 import { isRetired } from './lifecycle.js';
 import { isTokenKey } from '../renderer/token-kind.js';
@@ -23,7 +23,7 @@ export const MAX_COMBOS = 50;
 export const MAX_TARGETS = 32;
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
-const sendable = (k) => !!k && !isRetired(k) && !isTokenKey(k);
+const sendable = (k) => !!k && !isRetired(k) && !isTokenKey(k) && !isTypeSafeCredential(k);
 /** Can this key take a request on the OpenAI route, the Anthropic route, or both? */
 export const keyRoutes = (k) => ({ openai: !!(k.baseUrl || getProvider(k.provider)?.openaiBaseUrl), anthropic: !!getProvider(k.provider)?.anthropic, gemini: !!getProvider(k.provider)?.gemini,
   deepseek: !!getProvider(k.provider)?.anthropicBaseUrl });
@@ -48,6 +48,7 @@ export function cleanCombo(input, keys, others = []) {
   for (const t of input?.targets || []) {
     const k = byId.get(String(t?.keyId || ''));
     if (!k) throw new Error('A combo target points at a key that is not saved. Pick saved keys only.');
+    if (isTypeSafeCredential(k)) throw new Error('TypeSafe uses its own decision API and is not a chat fallback.');
     if (!sendable(k)) throw new Error(`"${k.name}" can't be used: it is retired, or it is a token rather than an API key.`);
     const r = keyRoutes(k);
     if (!r.openai && !r.anthropic) throw new Error(`"${k.name}" has no API address InfinityKeys can send requests to. Give it a base URL first.`);

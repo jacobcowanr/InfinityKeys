@@ -8,7 +8,7 @@ import { classifyToken } from '../renderer/token-kind.js';
 
 // Env-var name fragments that point to a provider.
 const NAME_HINTS = [
-  ['anthropic', /ANTHROPIC|CLAUDE/], ['openrouter', /OPENROUTER/], ['openai', /OPENAI/], ['groq', /GROQ/],
+  ['typesafe', /(?:^|[^A-Z0-9])TYPE[ _-]?SAFE(?:[^A-Z0-9]|$)/], ['anthropic', /ANTHROPIC|CLAUDE/], ['openrouter', /OPENROUTER/], ['openai', /OPENAI/], ['groq', /GROQ/],
   ['google', /GEMINI|GOOGLE|GOOGLEAI|^AI_STUDIO/], ['mistral', /MISTRAL/], ['cerebras', /CEREBRAS/], ['cohere', /COHERE/],
   ['huggingface', /HUGGING|(^|_)HF(_|$)/], ['github', /GITHUB|(^|_)GH_/], ['nvidia', /NVIDIA|NIM_/], ['tavily', /TAVILY/],
   ['brave', /BRAVE/], ['exa', /(^|_)EXA(_|$)/], ['firecrawl', /FIRECRAWL/], ['linkup', /LINKUP/], ['stripe', /STRIPE/],

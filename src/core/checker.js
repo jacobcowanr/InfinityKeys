@@ -1,6 +1,6 @@
 // Key health checks. Each provider defines a cheap authenticated request; the
 // HTTP status tells us whether the key is good. Secrets never appear in output.
-import { getProvider } from './providers.js';
+import { getProvider, isTypeSafeCredential } from './providers.js';
 import { secretSafeUrl, fetchSameOrigin, REDIRECT_REFUSED } from './net.js';
 import { isRetired } from './lifecycle.js';
 import { statusLine } from '../renderer/status-line.js';
@@ -42,13 +42,18 @@ const MESSAGES = {
 /** key = full vault record (with secret). Returns a status object. */
 export async function checkKey(key, { fetchImpl = fetch, timeoutMs = 15000 } = {}) {
   const provider = getProvider(key.provider);
+  const checkedAt = new Date().toISOString();
+  if (key.provider !== 'typesafe' && isTypeSafeCredential(key)) {
+    return { state: 'unchecked', checkedAt, httpStatus: null, latencyMs: null, message: 'This looks like a TypeSafe key. Edit it and select TypeSafe (Jev), then check again. No request was sent.' };
+  }
   // A self-hosted provider (OmniRoute) runs wherever you put it, so your own base URL beats its default check address.
   const baseCheck = key.baseUrl ? { method: 'GET', url: `${key.baseUrl.replace(/\/$/, '')}/models`, auth: 'bearer' } : null;
-  const check = key.check?.url ? key.check
+  // Direct TypeSafe keys only go to the bundled authenticated metadata endpoint; ignore old overrides.
+  const check = key.provider === 'typesafe' ? provider?.check
+    : key.check?.url ? key.check
     : provider?.selfHosted && baseCheck ? baseCheck
     : provider?.check ? provider.check
     : baseCheck;
-  const checkedAt = new Date().toISOString();
   if (!check) return { state: 'unchecked', checkedAt, httpStatus: null, latencyMs: null, noCheck: true, message: 'No health check defined for this provider. Add a custom check URL to enable it.' };
 
   let req;
@@ -86,6 +91,7 @@ async function discoverAndCheck(vault, k, { fetchImpl, timeoutMs, force = false 
     return { state: 'unchecked', checkedAt: new Date().toISOString(), httpStatus: null, latencyMs: null, message: 'This is a token, not an API key, so it is not health-checked. Move it to Tokens.' };
   const status = await checkKey(k, { fetchImpl, timeoutMs });
   // Scan when there is no check at all, or when the only check was a guess from the base URL ("<base>/models") and that path does not exist.
+  if (isTypeSafeCredential(k)) return status;
   const guessed = !k.check?.url && !getProvider(k.provider)?.check;
   const pathMissing = guessed && status.state === 'error' && [404, 405, 410].includes(status.httpStatus);
   if (!status.noCheck && !pathMissing) return status;

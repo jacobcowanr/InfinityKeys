@@ -94,6 +94,21 @@
     }
   },
   {
+    "id": "typesafe",
+    "name": "TypeSafe (Jev)",
+    "category": "other",
+    "free": false,
+    "freeTier": "Direct TypeSafe key for Jev's decision API; not an OpenRouter key or a chat-completions route.",
+    "signupUrl": "https://console.typesafe.ai/settings/keys",
+    "docsUrl": "https://api.typesafe.ai/docs",
+    "keyPrefixes": ["ts_"],
+    "check": {
+      "method": "GET",
+      "url": "https://api.typesafe.ai/v1/models",
+      "auth": "bearer"
+    }
+  },
+  {
     "id": "coarena",
     "name": "Coarena",
     "category": "llm",
