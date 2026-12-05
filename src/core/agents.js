@@ -21,7 +21,7 @@ export function agentSnippet(id, { baseUrl, key, model = 'auto', anthropicModel 
   switch (id) {
     case 'claude-code': return {
       text: `export ANTHROPIC_BASE_URL=${anth}\nexport ANTHROPIC_AUTH_TOKEN=${key}\n${anthropicModel ? `export ANTHROPIC_MODEL=${anthropicModel}\n` : ''}claude`,
-      note: 'Uses the /anthropic route, which falls back across every Anthropic key you store. Unset ANTHROPIC_API_KEY if it is set, or Claude Code may prefer it.' };
+      note: 'Uses the /anthropic route: your Anthropic keys first, then every other key in the fallback chain, translated (so Claude Code also runs on Groq, DeepSeek, OpenRouter, a local model…). Unset ANTHROPIC_API_KEY if it is set, or Claude Code may prefer it.' };
     case 'codex': return {
       text: `# ~/.codex/config.toml\nmodel = "${model}"\nmodel_provider = "infinitykeys"\n\n[model_providers.infinitykeys]\nname = "InfinityKeys"\nbase_url = "${v1}"\nenv_key = "INFINITYKEYS_API_KEY"\nwire_api = "chat"\n\n# shell profile\nexport INFINITYKEYS_API_KEY=${key}`,
       note: 'wire_api = "chat" sends Chat Completions, which every chain provider supports. /v1/responses is forwarded too, but only providers with the Responses API (OpenAI) can answer it.' };

@@ -158,6 +158,8 @@ Point any OpenAI-compatible (`/v1`) or Anthropic client at `http://127.0.0.1:879
 | **Remote machine / VM** | Enable network access in **Settings → Tailscale Settings**, use `http://<lan-or-tailscale-ip>:8790/v1` with the **network access key** |
 | **Scoped agent** | Mint a **unique key** with provider/model limits and a dollar budget under **Unique Keys** |
 
+**Claude Code on any key.** The `/anthropic` route tries your Anthropic keys first, then every other key in the fallback chain, translating between the Anthropic Messages and OpenAI Chat Completions formats (text, images, tool calls and streaming). So Claude Code keeps working on Groq, DeepSeek, OpenRouter, OmniRoute or a local model when an Anthropic key is dead or missing. Translated replies carry an `x-infinitykeys-translated: openai` header. Extended-thinking blocks are not translated, and `count_tokens` is estimated.
+
 Every gateway response includes `x-infinitykeys-key`, `x-infinitykeys-provider`, and `x-infinitykeys-attempts` headers. You can also run the gateway headless with `node src/cli/infinitykeys.js gateway`.
 
 ### Proof: one key, a real agent, a dead key (1:12)

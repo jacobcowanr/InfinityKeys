@@ -346,7 +346,7 @@ const views = {
             <input type="number" min="1" max="600" class="fbwait" id="localFirstByteSec" value="${esc(s.gateway?.localFirstByteSec || 180)}" aria-label="Seconds to wait for a local model"> s for a key on this machine or your network, such as Ollama, which may need to load the model first.</div>
           <div class="muted small">Universal base URL (/v1)</div><div class="row"><span class="mono">${esc(base)}/v1</span><button class="btn sm" data-copy="${esc(base)}/v1">Copy</button></div>
           <div class="muted small">Anthropic base URL</div><div class="row"><span class="mono">${esc(base)}/anthropic</span><button class="btn sm" data-copy="${esc(base)}/anthropic">Copy</button></div>
-          <div class="muted small">Model</div><div class="small"><span class="mono">auto</span> uses each chain entry's model. The Anthropic route rotates through every Anthropic key you store.</div>
+          <div class="muted small">Model</div><div class="small"><span class="mono">auto</span> uses each chain entry's model. The Anthropic route (Claude Code) tries your Anthropic keys first, then every other key in the chain, translated.</div>
         </div>
       </div>
       <div class="panel">

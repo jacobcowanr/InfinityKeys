@@ -102,9 +102,21 @@ test('keys outside the fallback chain are only reachable by a unique key limited
   const body = '{"model":"claude-haiku-4-5","max_tokens":5,"messages":[]}';
   for (const key of [shared().key, NET]) {
     seen = [];
-    assert.equal(await status('/anthropic/v1/messages', key, { body }), 403);
-    assert.equal(seen.length, 0);
+    // Served through translation by the chain key; the saved Anthropic key outside the chain is never used.
+    assert.equal(await status('/anthropic/v1/messages', key, { body }), 200);
+    assert.deepEqual(seen.map(x => x.url), ['/v1/chat/completions']);
+    assert.ok(seen.every(x => !x.headers['x-api-key'] && x.headers.authorization === `Bearer ${OWNER}`), 'only the chain key was sent');
   }
+  // With the chain key benched, nothing is left for them: still no off-chain key.
+  const keep = v.read().chain;
+  v.setChain([]);
+  try {
+    for (const key of [shared().key, NET]) {
+      seen = [];
+      assert.equal(await status('/anthropic/v1/messages', key, { body }), 403);
+      assert.equal(seen.length, 0);
+    }
+  } finally { v.setChain(keep); }
   assert.equal(await status('/anthropic/v1/messages', shared({ providers: ['anthropic'] }).key, { body }), 200);
   assert.equal(await status('/anthropic/v1/messages', uk(), { body }), 200);
   v.updateSettings({ routes: { 'ik:cheap': [{ provider: 'anthropic', model: 'claude-haiku-4-5' }] } });

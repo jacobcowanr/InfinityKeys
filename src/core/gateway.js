@@ -15,6 +15,7 @@ import { secretSafeUrl, allowedGatewayHost, allowedHostFor, isLoopbackAddress, i
 import { usageFromJson, SseUsage, promptChars, estimateTokens, recordUsage, capStatus, spent } from './usage.js';
 import { estimateCost, isFree, priceFor } from './pricing.js';
 import { isAlias, resolveAlias, anthropicModelFor, ALIASES } from './routing.js';
+import { anthropicToOpenAIRequest, openAIToAnthropicResponse, openAIErrorToAnthropic, OpenAIToAnthropicStream, anthropicMessageToSse, estimateInputTokens } from './translate.js';
 import { cacheable, cacheKey, cacheGet, cachePut } from './cache.js';
 import { appendAudit } from './audit.js';
 import { isRetired } from './lifecycle.js';
@@ -119,6 +120,7 @@ export function errorCategory(err) {
   if (/no usable base URL/i.test(e)) return 'no usable base URL';
   if (/stream failed/i.test(e)) return 'stream failed';
   if (/stream opened with an error/i.test(e)) return 'stream error';
+  if (/not translatable/i.test(e)) return 'not translatable';
   if (/^E[A-Z0-9_]{2,40}$/.test(e) || /^UND_ERR_[A-Z_]{2,40}$/.test(e)) return e;   // Node / undici error codes
   return 'network error';
 }
@@ -321,9 +323,18 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
     if (route === 'anthropic') {
       const inChain = data.chain.map(c => byId.get(c.keyId)).filter(k => k && getProvider(k.provider)?.anthropic);
       const rest = data.keys.filter(k => sendable(k) && getProvider(k.provider)?.anthropic && !inChain.includes(k));
-      return [...inChain, ...rest].map(k => ({ key: k, model: '' }));
+      const native = [...inChain, ...rest];
+      // Then every other key in the fallback chain, translated: an Anthropic client can be served by any OpenAI-compatible key.
+      return [...native.map(k => ({ key: k, model: '' })), ...translatedFrom(data.chain.map(c => ({ key: byId.get(c.keyId), model: c.model })), native)];
     }
     return data.chain.map(c => ({ key: byId.get(c.keyId), model: c.model })).filter(c => c.key);
+  }
+
+  /** Chain or alias candidates that an Anthropic request can reach through translation (not Anthropic's own keys). */
+  function translatedFrom(list, native = []) {
+    const nat = new Set(native.map(k => k.id));
+    return list.filter(c => c.key && !nat.has(c.key.id) && !getProvider(c.key.provider)?.anthropic && (c.key.baseUrl || getProvider(c.key.provider)?.openaiBaseUrl))
+      .map(c => ({ ...c, translate: true }));
   }
 
   function upstreamFor(route, cand, subPath, clientHeaders) {
@@ -470,11 +481,15 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
     else {
       list = candidates(data, route);
       if (route === 'anthropic' && alias) {
+        // Anthropic keys with the alias's Anthropic model (when one is set), then the alias's own keys, translated.
         anthropicModel = anthropicModelFor(alias, settings);
-        if (!anthropicModel) return json(res, 400, { error: { type: 'infinitykeys_alias', message: `${requested} has no Anthropic model. Set one in InfinityKeys → Universal Key → Smart routing.` } });
+        const native = anthropicModel ? list.filter(c => !c.translate) : [];
+        list = [...native, ...translatedFrom(resolveAlias(alias, data, settings.pricingOverrides), native.map(c => c.key))];
+        if (!list.length && !anthropicModel) return json(res, 400, { error: { type: 'infinitykeys_alias', message: `${requested} has no Anthropic model and no keys. Set one in InfinityKeys → Universal Key → Smart routing.` } });
       }
     }
-    const effModel = (c) => (route === 'anthropic' ? (anthropicModel || requested)
+    const effModel = (c) => (c.translate ? (c.model || getProvider(c.key.provider)?.defaultModel || requested)
+      : route === 'anthropic' ? (anthropicModel || requested)
       : alias ? c.model : (c.model || (requested && requested !== 'auto' ? requested : '') || getProvider(c.key.provider)?.defaultModel || ''));
     const before = list.length;
     // A shared key only reaches keys the owner put in the fallback chain, or of a provider that unique key is limited to.
@@ -500,7 +515,7 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
       if (before) return deny(403, 'infinitykeys_scope', 'No key is allowed for this request (key limits or per-key usage caps).');
       log({ type: 'no_candidates', route, path: subPath });
       return json(res, 503, { error: { type: 'infinitykeys_no_keys', message: route === 'anthropic'
-        ? 'InfinityKeys has no Anthropic keys stored.' : alias ? `No keys match ${alias}. Add keys or edit the alias in InfinityKeys.` : 'InfinityKeys fallback chain is empty. Add keys to the chain in the app.' } });
+        ? 'InfinityKeys has no Anthropic keys and no OpenAI-compatible keys in the fallback chain.' : alias ? `No keys match ${alias}. Add keys or edit the alias in InfinityKeys.` : 'InfinityKeys fallback chain is empty. Add keys to the chain in the app.' } });
     }
 
     // Response cache (opt-in)
@@ -552,17 +567,32 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
     const attempts = [];
     let last = null;
 
+    const path0 = subPath.split('?')[0];
     for (const cand of list) {
-      const up = upstreamFor(route, cand, subPath, req.headers);
+      if (cand.translate) {
+        // Only Messages requests are translated. count_tokens has no OpenAI equivalent, so it is answered here with an estimate.
+        if (!parsed || req.method !== 'POST' || !/^\/v1\/messages(\/count_tokens)?$/.test(path0)) {
+          attempts.push({ key: cand.key.name, provider: cand.key.provider, error: 'not translatable (only POST /v1/messages)' });
+          continue;
+        }
+        if (path0 === '/v1/messages/count_tokens') {
+          stats.served++;
+          return json(res, 200, { input_tokens: estimateInputTokens(parsed) }, { 'x-infinitykeys-provider': 'infinitykeys', 'x-infinitykeys-estimate': 'true' });
+        }
+      }
+      const up = upstreamFor(cand.translate ? 'openai' : route, cand, cand.translate ? '/chat/completions' : subPath, req.headers);
+      if (up && cand.translate) up.headers['Content-Type'] = 'application/json';
       if (up && shared) up.headers['Content-Type'] = 'application/json';
       if (!up) { attempts.push({ key: cand.key.name, provider: cand.key.provider, error: 'no usable base URL (missing, or plain http to a public host)' }); continue; }
       let body = shared ? Buffer.from(JSON.stringify(parsed)) : raw;   // re-serialised: no duplicate-key tricks past the checks
       const model = effModel(cand);
       if (parsed && route === 'openai' && (alias || cand.model || !parsed.model || parsed.model === 'auto')) {
         if (model) body = Buffer.from(JSON.stringify({ ...parsed, model }));
-      } else if (parsed && route === 'anthropic' && anthropicModel) {
+      } else if (parsed && route === 'anthropic' && anthropicModel && !cand.translate) {
         body = Buffer.from(JSON.stringify({ ...parsed, model: anthropicModel }));
       }
+      if (cand.translate) body = Buffer.from(JSON.stringify(anthropicToOpenAIRequest(parsed, model)));
+      const shownModel = requested || model;   // a translated reply names the model the client asked for
       // Short wait for the first byte, long wait after that (see FIRST_BYTE_MS and firstByteWaitMs).
       const firstByte = new AbortController();
       const fbWait = firstByteWaitMs({ stream: !!parsed?.stream, local: isLocalUpstream(up.url), gw: settings.gateway, defaults: firstByteMs });
@@ -602,6 +632,10 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
         if (upRes.ok) {
           const headers = {};
           upRes.headers.forEach((v, k) => { if (!HOP_HEADERS.has(k) && (!shared || SHARED_RESPONSE_HEADERS.test(k))) headers[k] = v; });
+          if (cand.translate) {
+            headers['content-type'] = parsed?.stream ? 'text/event-stream; charset=utf-8' : 'application/json';
+            headers['x-infinitykeys-translated'] = 'openai';
+          }
           if (!shared) headers['x-infinitykeys-key'] = cand.key.name;
           headers['x-infinitykeys-provider'] = cand.key.provider;
           headers['x-infinitykeys-attempts'] = String(attempts.length + 1);
@@ -619,9 +653,14 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
           if (reader) {
             const sse = new SseUsage();
             const pc = promptChars(parsed);
+            const tr = cand.translate ? new OpenAIToAnthropicStream(shownModel) : null;
             const tap = new Transform({
-              transform(chunk, _enc, cb) { try { sse.feed(chunk); } catch {} cb(null, chunk); },
-              flush(cb) { try { done(sse.result(pc)); } catch {} cb(); }
+              transform(chunk, _enc, cb) {
+                try { sse.feed(chunk); } catch {}
+                if (!tr) return cb(null, chunk);
+                const o = tr.feed(chunk); cb(null, o ? Buffer.from(o) : undefined);
+              },
+              flush(cb) { try { done(sse.result(pc)); } catch {} if (tr) { const o = tr.end(); if (o) this.push(Buffer.from(o)); } cb(); }
             });
             res.writeHead(upRes.status, headers);
             async function* rest() {
@@ -632,9 +671,16 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
             res.on('close', () => { if (!res.writableFinished) reader.cancel().catch(() => {}); });
             Readable.from(rest()).on('error', () => res.destroy()).pipe(tap).pipe(res);
           } else {
-            const buf = upRes.body ? Buffer.from(await upRes.arrayBuffer()) : Buffer.alloc(0);
+            let buf = upRes.body ? Buffer.from(await upRes.arrayBuffer()) : Buffer.alloc(0);
             let usage = null;
             try { usage = usageFromJson(JSON.parse(buf.toString('utf8'))); } catch {}
+            if (cand.translate) {
+              // A stream was asked for but the provider answered in one piece: sent as Anthropic stream events anyway.
+              try {
+                const msg = openAIToAnthropicResponse(JSON.parse(buf.toString('utf8')), shownModel);
+                buf = Buffer.from(parsed?.stream ? anthropicMessageToSse(msg) : JSON.stringify(msg));
+              } catch {}
+            }
             if (!usage && parsed) usage = { tokensIn: estimateTokens(promptChars(parsed)), tokensOut: estimateTokens(buf.length), model, estimated: true };
             res.writeHead(upRes.status, headers);
             res.end(buf);
@@ -681,7 +727,8 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
     }
     if (last) {
       // The owner sees the provider's words, but never a stored key echoed back in them.
-      const text = list.reduce((t, c) => (c.key.secret ? t.split(c.key.secret).join('[redacted]') : t), String(last.text));
+      let text = list.reduce((t, c) => (c.key.secret ? t.split(c.key.secret).join('[redacted]') : t), String(last.text));
+      if (last.cand?.translate) { text = JSON.stringify(openAIErrorToAnthropic(text, last.status)); last.type = 'application/json'; }
       res.writeHead(last.status, { 'Content-Type': last.type, ...hdr }); return res.end(text);
     }
     const summary = attempts.map(a => `${a.key}: ${a.status ? `HTTP ${a.status}` : a.error === 'timeout' ? 'no reply in time' : a.error}`).join('; ');
