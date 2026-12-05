@@ -22,6 +22,7 @@ import { parseGeminiPath, geminiPathFor, withoutKeyParam, geminiToOpenAIRequest,
 import { responsesTranslatable, responsesToChatRequest, chatToResponsesResponse, ChatToResponsesStream, responsesToSse } from './responses.js';
 import { cacheable, cacheKey, cacheGet, cachePut } from './cache.js';
 import { applyGuardrails, blockMessage } from './guardrails.js';
+import { LOCAL_PIPELINE_PATHS, LOCAL_PIPELINE_BODY_MAX, PipelineError, planLocalPipeline, summarizeLocalPipeline, runLocalPipeline } from './local-pipeline.js';
 import { appendAudit } from './audit.js';
 import { isRetired } from './lifecycle.js';
 import { isTokenKey } from '../renderer/token-kind.js';
@@ -925,6 +926,47 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
     return json(res, status, { error: { type, message } });
   }
 
+  let pipelineBusy = false;
+  async function handleLocalPipeline(req, res, p, data, master, remote) {
+    const fail = (status, type, message, stage) => json(res, status, { error: { type, message, ...(stage ? { stage } : {}) } });
+    if (!master || remote || req.headers.origin) return fail(403, 'infinitykeys_pipeline_access', 'Local pipelines require the universal key on this computer. Browser sessions and unique keys cannot use them.');
+    if (req.method !== 'POST') return fail(405, 'infinitykeys_pipeline_method', 'Use POST for local pipelines.');
+    if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] || '')) return fail(415, 'infinitykeys_pipeline_input', 'Send a JSON request.');
+    const body = await readBody(req, LOCAL_PIPELINE_BODY_MAX);
+    let value;
+    try { value = JSON.parse(body.toString('utf8')); }
+    catch { return fail(400, 'infinitykeys_pipeline_input', 'Send a JSON object.'); }
+    const preview = p.endsWith('/preview');
+    let plan;
+    try { plan = planLocalPipeline(value, { preview }); }
+    catch (e) {
+      if (e instanceof PipelineError) return fail(e.status, e.code, e.message, e.stage);
+      throw e;
+    }
+    if (preview) return json(res, 200, summarizeLocalPipeline(plan));
+    const cap = capStatus(data.settings.caps);
+    if (cap.global.state === 'over' && cap.action === 'block') return fail(429, 'infinitykeys_pipeline_cap', 'The global spending cap is set to block requests.');
+    if (pipelineBusy) return fail(429, 'infinitykeys_pipeline_busy', 'A local pipeline is already running. Try again when it finishes.');
+    pipelineBusy = true;
+    const controller = new AbortController();
+    const disconnected = () => controller.abort();
+    res.once('close', disconnected);
+    try {
+      const secrets = [...data.keys.map(k => ({ value: k.secret })),
+        { value: data.settings.universalKey }, { value: data.settings.network?.accessKey }];
+      const result = await runLocalPipeline(plan, { fetchImpl, signal: controller.signal, guardrails: data.settings.guardrails, secrets });
+      log({ type: 'pipeline_finished', stages: result.stagesCompleted });
+      if (!res.destroyed) return json(res, 200, result);
+    } catch (e) {
+      if (!(e instanceof PipelineError)) throw e;
+      log({ type: 'pipeline_stopped', reason: e.code, stage: e.stage });
+      if (!res.destroyed) return fail(e.status, e.code, e.message, e.stage);
+    } finally {
+      pipelineBusy = false;
+      res.removeListener('close', disconnected);
+    }
+  }
+
   async function handle(req, res) {
     const url = new URL(req.url, 'http://localhost');
     const p = url.pathname;
@@ -1005,6 +1047,7 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
     }
     // A good request does not clear the count of bad ones: it expires with its window.
     const master = principal === MASTER;
+    if (LOCAL_PIPELINE_PATHS.has(p)) return handleLocalPipeline(req, res, p, data, master, remote);
     if (p === '/health') return json(res, 200, { ok: true });
 
     // Approvals are only taken from a signed request (above), never from the holder of a key.

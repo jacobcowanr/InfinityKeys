@@ -217,6 +217,12 @@ On top of each key's own cooldown, the gateway has two more safety nets:
 
 Keys that stepped back are still tried last when nothing else answers. **Universal Key → Provider health** shows what is paused or locked out, with Reset buttons; the gateway log records each pause and lockout.
 
+### Local text pipelines (opt-in)
+
+A pipeline runs two explicit steps in order, such as extract facts and then rewrite them. It never replaces normal fallback or runs on its own. It only talks to Ollama on `127.0.0.1:11434`; run a trusted [local-only Ollama daemon](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features) and install the two tagged GGUF models beforehand. The same installed model can be used for both stages. InfinityKeys rejects known cloud models, never forwards your API keys, and doesn't offer paid fallback. Calls must use the universal key locally; network keys, scoped keys, and browser sessions cannot run a pipeline.
+
+Use `infinitykeys pipeline preview plan.json` with only a `stages` array of two objects, each with an exact `model` and `maxTokens` (1–512). Preview reports the two planned calls but sends no inference and doesn't check availability. For a run, add an `instruction` to each stage and add top-level `input` (text, up to 16 KiB) and `confirmLocal: true`. Then use `infinitykeys pipeline run request.json`. The equivalent local API routes are `POST /infinitykeys/pipelines/preview` and `POST /infinitykeys/pipelines/run`. A run verifies both installed models before calling either. Only stage one's result goes to stage two; if a stage fails, hits its output limit, or trips a guardrail, the pipeline stops without retrying. No tools, attachments, streaming, or response caching. Treat request JSON files as sensitive if they contain private input.
+
 ### Direct TypeSafe (Jev) keys
 
 Choose **TypeSafe (Jev)** for a key issued by the TypeSafe console. InfinityKeys checks it with an authenticated `GET https://api.typesafe.ai/v1/models`, which does not run a model. Jev uses a decision API, not OpenAI Chat Completions, so a direct TypeSafe key does not go in the universal-key fallback chain. If you access TypeSafe models through OpenRouter instead, use a separate **OpenRouter** key.
