@@ -158,12 +158,20 @@ test('every key failing returns the last provider error with the attempt count',
   assert.equal(r.headers.get('x-infinitykeys-attempts'), '2');
 });
 
-test('/v1/responses with no supporting provider fails clearly', async () => {
+test('/v1/responses goes to a chat key as Chat Completions; its own error is relayed; stored responses fail clearly', async () => {
   reset(); clock += 3_600_000; chainOf('kgood');
-  behaviour['fake-kgood-0000000000'] = () => jsonRes(404, { error: 'not found' });
-  const r = await fetch(`${base}/v1/responses`, { method: 'POST', headers: { Authorization: `Bearer ${uk}`, 'content-type': 'application/json' }, body: '{"model":"auto","input":"hi"}' });
+  let url = '';
+  behaviour['fake-kgood-0000000000'] = (u) => { url = u; return jsonRes(404, { error: { message: 'model m not found' } }); };
+  const send = (body) => fetch(`${base}/v1/responses`, { method: 'POST', headers: { Authorization: `Bearer ${uk}`, 'content-type': 'application/json' }, body });
+  let r = await send('{"model":"auto","input":"hi"}');
+  assert.match(url, /\/chat\/completions$/, 'translated, not forwarded to /responses');
   assert.equal(r.status, 404);
-  assert.match((await r.json()).error.message, /Chat Completions/);
+  assert.match((await r.json()).error.message, /model m not found/, "the provider's own error, not a stale hint");
+  reset(); clock += 3_600_000;
+  r = await send('{"model":"auto","input":"hi","previous_response_id":"resp_1"}');
+  assert.equal(r.status, 502);
+  assert.match((await r.json()).error.message, /previous_response_id/);
+  assert.equal(calls.length, 0, 'nothing sent to a key that cannot answer it');
   behaviour['fake-kgood-0000000000'] = () => jsonRes(200, { id: 'ok' });
 });
 

@@ -18,6 +18,7 @@ import { isAlias, resolveAlias, anthropicModelFor, ALIASES } from './routing.js'
 import { findCombo, comboCandidates, createComboState } from './combos.js';
 import { createResilience, modelUnavailable } from './breaker.js';
 import { anthropicToOpenAIRequest, openAIToAnthropicResponse, openAIErrorToAnthropic, OpenAIToAnthropicStream, anthropicMessageToSse, estimateInputTokens } from './translate.js';
+import { responsesTranslatable, responsesToChatRequest, chatToResponsesResponse, ChatToResponsesStream, responsesToSse } from './responses.js';
 import { cacheable, cacheKey, cacheGet, cachePut } from './cache.js';
 import { appendAudit } from './audit.js';
 import { isRetired } from './lifecycle.js';
@@ -590,7 +591,14 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
     let last = null;
 
     const path0 = subPath.split('?')[0];
+    // /v1/responses (Codex CLI): OpenAI keys get it as-is; every other chain key gets it as Chat Completions, translated back.
+    const viaChat = (cand) => route === 'openai' && path0 === '/responses' && !!parsed && !cand.translate && cand.key.provider !== 'openai';
     for (const cand of list) {
+      const rsp = viaChat(cand);
+      if (rsp && !responsesTranslatable(parsed)) {
+        attempts.push({ key: cand.key.name, provider: cand.key.provider, error: 'not translatable (previous_response_id needs OpenAI\'s stored responses)' });
+        continue;
+      }
       if (cand.translate) {
         // Only Messages requests are translated. count_tokens has no OpenAI equivalent, so it is answered here with an estimate.
         if (!parsed || req.method !== 'POST' || !/^\/v1\/messages(\/count_tokens)?$/.test(path0)) {
@@ -602,8 +610,8 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
           return json(res, 200, { input_tokens: estimateInputTokens(parsed) }, { 'x-infinitykeys-provider': 'infinitykeys', 'x-infinitykeys-estimate': 'true' });
         }
       }
-      const up = upstreamFor(cand.translate ? 'openai' : route, cand, cand.translate ? '/chat/completions' : subPath, req.headers);
-      if (up && cand.translate) up.headers['Content-Type'] = 'application/json';
+      const up = upstreamFor(cand.translate ? 'openai' : route, cand, cand.translate || rsp ? '/chat/completions' : subPath, req.headers);
+      if (up && (cand.translate || rsp)) up.headers['Content-Type'] = 'application/json';
       if (up && shared) up.headers['Content-Type'] = 'application/json';
       if (!up) { attempts.push({ key: cand.key.name, provider: cand.key.provider, error: 'no usable base URL (missing, or plain http to a public host)' }); continue; }
       let body = shared ? Buffer.from(JSON.stringify(parsed)) : raw;   // re-serialised: no duplicate-key tricks past the checks
@@ -614,6 +622,8 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
         body = Buffer.from(JSON.stringify({ ...parsed, model }));
       }
       if (cand.translate) body = Buffer.from(JSON.stringify(anthropicToOpenAIRequest(parsed, model)));
+      const rx = rsp ? responsesToChatRequest(parsed, model) : null;
+      if (rx) body = Buffer.from(JSON.stringify(rx.body));
       const shownModel = requested || model;   // a translated reply names the model the client asked for
       // Short wait for the first byte, long wait after that (see FIRST_BYTE_MS and firstByteWaitMs).
       const firstByte = new AbortController();
@@ -656,9 +666,9 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
         if (upRes.ok) {
           const headers = {};
           upRes.headers.forEach((v, k) => { if (!HOP_HEADERS.has(k) && (!shared || SHARED_RESPONSE_HEADERS.test(k))) headers[k] = v; });
-          if (cand.translate) {
+          if (cand.translate || rx) {
             headers['content-type'] = parsed?.stream ? 'text/event-stream; charset=utf-8' : 'application/json';
-            headers['x-infinitykeys-translated'] = 'openai';
+            headers['x-infinitykeys-translated'] = rx ? 'chat' : 'openai';
           }
           if (!shared) headers['x-infinitykeys-key'] = cand.key.name;
           headers['x-infinitykeys-provider'] = cand.key.provider;
@@ -679,7 +689,7 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
           if (reader) {
             const sse = new SseUsage();
             const pc = promptChars(parsed);
-            const tr = cand.translate ? new OpenAIToAnthropicStream(shownModel) : null;
+            const tr = cand.translate ? new OpenAIToAnthropicStream(shownModel) : rx ? new ChatToResponsesStream(shownModel, rx.custom) : null;
             const tap = new Transform({
               transform(chunk, _enc, cb) {
                 try { sse.feed(chunk); } catch {}
@@ -705,6 +715,11 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
               try {
                 const msg = openAIToAnthropicResponse(JSON.parse(buf.toString('utf8')), shownModel);
                 buf = Buffer.from(parsed?.stream ? anthropicMessageToSse(msg) : JSON.stringify(msg));
+              } catch {}
+            } else if (rx) {
+              try {
+                const resp = chatToResponsesResponse(JSON.parse(buf.toString('utf8')), shownModel, rx.custom);
+                buf = Buffer.from(parsed?.stream ? responsesToSse(resp) : JSON.stringify(resp));
               } catch {}
             }
             if (!usage && parsed) usage = { tokensIn: estimateTokens(promptChars(parsed)), tokensOut: estimateTokens(buf.length), model, estimated: true };
@@ -748,8 +763,8 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
       const status = failStatus;
       return json(res, status, { error: { type: 'infinitykeys_upstream', code: safeErrorCode(last?.text, list.map(c => c.key.secret)), message: `The provider could not complete the request (HTTP ${status}).` } }, hdr);
     }
-    if (route === 'openai' && /^\/responses(\/|\?|$)/.test(subPath) && last && [404, 405, 501].includes(last.status)) {
-      return json(res, last.status, { error: { type: 'infinitykeys_unsupported', message: 'None of the keys in the fallback chain serve the OpenAI Responses API (/v1/responses). Point the agent at Chat Completions (/v1/chat/completions) instead, e.g. wire_api = "chat" in Codex.', attempts } }, hdr);
+    if (route === 'openai' && /^\/responses(\/|\?|$)/.test(subPath) && last && [404, 405, 501].includes(last.status) && !viaChat(last.cand)) {
+      return json(res, last.status, { error: { type: 'infinitykeys_unsupported', message: 'This Responses API request (/v1/responses) could only go to OpenAI keys, and none of them could serve it. Requests that continue a stored response (previous_response_id) need OpenAI; others are translated for every key in the fallback chain.', attempts } }, hdr);
     }
     if (last) {
       // The owner sees the provider's words, but never a stored key echoed back in them.

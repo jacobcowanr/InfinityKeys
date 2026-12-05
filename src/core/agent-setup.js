@@ -1,0 +1,187 @@
+// `infinitykeys run <tool>` and `infinitykeys configure <tool>`: point a coding agent at the local gateway.
+// run starts the tool with the gateway settings for that one launch (environment variables or launch flags);
+// nothing is saved. configure writes the tool's own config file, after backing up the old one.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+// Each format was checked against the released tool: Claude Code 2.1, Codex CLI 0.174, OpenCode 2.3, Hermes Agent 0.23.
+// Aider, Qwen Code and Goose use the environment variables their documentation lists.
+export const TOOLS = {
+  claude:   { name: 'Claude Code', bin: 'claude', configure: true },
+  codex:    { name: 'Codex CLI', bin: 'codex', configure: true },
+  opencode: { name: 'OpenCode', bin: 'opencode', configure: true },
+  hermes:   { name: 'Hermes Agent', bin: 'hermes' },
+  aider:    { name: 'Aider', bin: 'aider' },
+  qwen:     { name: 'Qwen Code', bin: 'qwen' },
+  goose:    { name: 'Goose', bin: 'goose' }
+};
+const ALIASES = { 'claude-code': 'claude', 'codex-cli': 'codex', 'qwen-code': 'qwen' };
+
+/** The tool id for a name the user typed, or null. */
+export function toolId(name = '') {
+  const n = String(name).toLowerCase();
+  return TOOLS[n] ? n : ALIASES[n] || null;
+}
+
+// The env var the universal key travels in, so it never appears on a command line (other programs can read those).
+export const KEY_ENV = 'INFINITYKEYS_API_KEY';
+
+const tomlStr = (s) => `'${String(s).replace(/'/g, '')}'`;   // TOML literal string: no quoting a Windows shell could break
+
+/**
+ * How to launch `tool` against the gateway: { bin, args, env: { set, unset }, note }.
+ * baseUrl like http://127.0.0.1:8790 (no trailing slash). args are the user's own extra arguments.
+ */
+export function launchPlan(tool, { baseUrl, key, model = 'auto', args = [] }) {
+  const v1 = `${baseUrl}/v1`;
+  const set = { [KEY_ENV]: key }; const unset = [];
+  const m = model || 'auto';
+  switch (tool) {
+    case 'claude':
+      set.ANTHROPIC_BASE_URL = `${baseUrl}/anthropic`; set.ANTHROPIC_AUTH_TOKEN = key; unset.push('ANTHROPIC_API_KEY');
+      if (m !== 'auto') set.ANTHROPIC_MODEL = m;
+      return { bin: 'claude', args, env: { set, unset }, note: 'Claude Code on the /anthropic route: your Anthropic keys first, then the rest of the fallback chain, translated.' };
+    case 'codex':
+      return { bin: 'codex', env: { set, unset },
+        args: ['-c', `model_providers.infinitykeys={ name=${tomlStr('InfinityKeys')}, base_url=${tomlStr(v1)}, env_key=${tomlStr(KEY_ENV)}, wire_api=${tomlStr('responses')} }`,
+          '-c', `model_provider=${tomlStr('infinitykeys')}`, '-m', m, ...args],
+        note: 'Codex speaks the Responses API; the gateway translates it for every chat key in the fallback chain.' };
+    case 'opencode': {
+      set.OPENCODE_CONFIG_CONTENT = JSON.stringify(opencodeProvider(v1, `{env:${KEY_ENV}}`, m, true));
+      // OpenCode 2 normally attaches to a shared background service that wouldn't see this launch's settings.
+      const sub = args[0] && !args[0].startsWith('-') && ['run', 'mini', 'models', 'acp'].includes(args[0]);
+      return { bin: 'opencode', env: { set, unset }, args: sub ? [args[0], '--standalone', ...args.slice(1)] : ['--standalone', ...args],
+        note: `OpenCode with the infinitykeys/${m} model, on a private server for this launch.` };
+    }
+    case 'hermes':
+      // Hermes takes a custom endpoint's key only as a flag (it treats a local address as keyless otherwise).
+      return { bin: 'hermes', env: { set, unset }, args: ['chat', '--provider', 'custom', '--base-url', v1, '--api-key', key, '-m', m, ...args],
+        note: 'Hermes needs the key as a launch flag, so it is visible in the process list to other accounts on this computer while Hermes runs.' };
+    case 'aider':
+      set.OPENAI_API_BASE = v1; set.OPENAI_API_KEY = key;
+      return { bin: 'aider', env: { set, unset }, args: ['--model', `openai/${m}`, ...args], note: '' };
+    case 'qwen':
+      set.OPENAI_BASE_URL = v1; set.OPENAI_API_KEY = key; set.OPENAI_MODEL = m;
+      return { bin: 'qwen', env: { set, unset }, args, note: 'Qwen Code on its OpenAI-compatible mode. Pick "OpenAI" if it asks how to sign in.' };
+    case 'goose':
+      set.GOOSE_PROVIDER = 'openai'; set.GOOSE_MODEL = m; set.OPENAI_HOST = baseUrl; set.OPENAI_API_KEY = key;
+      return { bin: 'goose', env: { set, unset }, args: args.length ? args : ['session'], note: '' };
+    default:
+      // Any other program: the common OpenAI and Anthropic variables.
+      Object.assign(set, { OPENAI_BASE_URL: v1, OPENAI_API_BASE: v1, OPENAI_API_KEY: key, ANTHROPIC_BASE_URL: `${baseUrl}/anthropic`, ANTHROPIC_AUTH_TOKEN: key });
+      unset.push('ANTHROPIC_API_KEY');
+      return { bin: args[0], args: args.slice(1), env: { set, unset }, note: '' };
+  }
+}
+
+/** The child's environment: the current one plus the plan's settings. */
+export function launchEnv(plan, base = process.env) {
+  const env = { ...base, ...plan.env.set };
+  for (const k of plan.env.unset) delete env[k];
+  return env;
+}
+
+/** The plan as one line to show, with the key masked. */
+export function describePlan(plan, key, mask) {
+  const hide = (s) => (key ? String(s).split(key).join(mask) : String(s));
+  const q = (a) => (/^[\w@%+=:,./-]+$/.test(a) ? a : `'${a.replace(/'/g, `'\\''`)}'`);
+  const env = [...plan.env.unset.map(k => `-u ${k}`), ...Object.entries(plan.env.set).map(([k, v]) => `${k}=${q(hide(v))}`)];
+  return `${env.join(' ')} ${[plan.bin, ...plan.args].map(a => q(hide(a))).join(' ')}`;
+}
+
+function opencodeProvider(v1, apiKey, model, setDefault) {
+  return { $schema: 'https://opencode.ai/config.json',
+    provider: { infinitykeys: { npm: '@ai-sdk/openai-compatible', name: 'InfinityKeys', options: { baseURL: v1, apiKey },
+      models: { [model]: { name: `InfinityKeys ${model}` } } } },
+    ...(setDefault ? { model: `infinitykeys/${model}` } : {}) };
+}
+
+// ---- configure ----
+
+const MARK = '# Written by InfinityKeys';
+
+/** The file `configure <tool>` writes. env is for tests (CODEX_HOME, CLAUDE_CONFIG_DIR, XDG_CONFIG_HOME, HOME). */
+export function configPath(tool, env = process.env) {
+  const home = env.HOME || env.USERPROFILE || os.homedir();
+  if (tool === 'claude') return path.join(env.CLAUDE_CONFIG_DIR || path.join(home, '.claude'), 'settings.json');
+  if (tool === 'codex') return path.join(env.CODEX_HOME || path.join(home, '.codex'), 'infinitykeys.config.toml');
+  if (tool === 'opencode') return path.join(env.XDG_CONFIG_HOME || path.join(home, '.config'), 'opencode', 'opencode.json');
+  return null;
+}
+
+function readJsonFile(file) {
+  if (!fs.existsSync(file)) return {};
+  const text = fs.readFileSync(file, 'utf8');
+  if (!text.trim()) return {};
+  try { const v = JSON.parse(text); if (v && typeof v === 'object' && !Array.isArray(v)) return v; } catch {}
+  throw new Error(`${file} isn't plain JSON (comments or a syntax error?), so it was left alone. Add the settings by hand: infinitykeys configure ${path.basename(path.dirname(file)) === 'opencode' ? 'opencode' : 'claude'} --print`);
+}
+
+/**
+ * What `configure` would write: { file, content } (content is the whole new file, or null to delete it), plus
+ * how to use it. remove: undo our part only. setDefault (OpenCode): also make infinitykeys/<model> the default model.
+ */
+export function configChange(tool, { baseUrl, key, model = 'auto', remove = false, setDefault = false, env = process.env }) {
+  const file = configPath(tool, env);
+  if (!file) throw new Error(`configure supports ${Object.keys(TOOLS).filter(t => TOOLS[t].configure).join(', ')}. For ${TOOLS[tool]?.name || tool}, use: infinitykeys run ${tool}`);
+  const v1 = `${baseUrl}/v1`; const m = model || 'auto';
+  if (tool === 'codex') {
+    // A separate profile file, layered on the normal config with `codex -p infinitykeys`: config.toml is never touched.
+    const exists = fs.existsSync(file);
+    if (exists && !fs.readFileSync(file, 'utf8').startsWith(MARK)) throw new Error(`${file} wasn't written by InfinityKeys, so it was left alone.`);
+    if (remove) return { file, content: exists ? null : undefined, use: 'Removed the infinitykeys Codex profile.' };
+    const q = (s) => JSON.stringify(String(s));
+    return { file, use: 'codex -p infinitykeys', content: [
+      `${MARK} (infinitykeys configure codex). Use it with: codex -p infinitykeys`,
+      `model = ${q(m)}`, 'model_provider = "infinitykeys"', '',
+      '[model_providers.infinitykeys]', 'name = "InfinityKeys"', `base_url = ${q(v1)}`,
+      `experimental_bearer_token = ${q(key)}`, 'wire_api = "responses"', ''].join('\n') };
+  }
+  const cur = readJsonFile(file);
+  if (tool === 'claude') {
+    const next = { ...cur, env: { ...(cur.env || {}) } };
+    if (remove) {
+      if (String(next.env.ANTHROPIC_BASE_URL || '').startsWith(baseUrl)) { delete next.env.ANTHROPIC_BASE_URL; delete next.env.ANTHROPIC_AUTH_TOKEN; }
+      if (!Object.keys(next.env).length) delete next.env;
+      return { file, content: JSON.stringify(next, null, 2) + '\n', use: 'Claude Code no longer goes through InfinityKeys (new sessions).' };
+    }
+    next.env.ANTHROPIC_BASE_URL = `${baseUrl}/anthropic`; next.env.ANTHROPIC_AUTH_TOKEN = key;
+    return { file, content: JSON.stringify(next, null, 2) + '\n',
+      use: 'claude  (every new Claude Code session now goes through InfinityKeys; the app must be running. Undo: infinitykeys configure claude --remove)' };
+  }
+  // opencode
+  const next = { ...cur, provider: { ...(cur.provider || {}) } };
+  if (remove) {
+    delete next.provider.infinitykeys;
+    if (!Object.keys(next.provider).length) delete next.provider;
+    if (String(next.model || '').startsWith('infinitykeys/')) delete next.model;
+    return { file, content: JSON.stringify(next, null, 2) + '\n', use: 'Removed the InfinityKeys provider from OpenCode.' };
+  }
+  const p = opencodeProvider(v1, key, m, setDefault);
+  next.$schema ||= p.$schema;
+  next.provider.infinitykeys = p.provider.infinitykeys;
+  if (setDefault) next.model = p.model;
+  return { file, content: JSON.stringify(next, null, 2) + '\n',
+    use: setDefault ? 'opencode  (infinitykeys/' + m + ' is the default model)' : `opencode, then pick infinitykeys/${m} in /models (or add --default)` };
+}
+
+/**
+ * Write a configChange: refuses inside a git work tree (the file would hold the key), backs up the old file next to
+ * it, and writes the new one private to the user. Returns { file, backup, removed }.
+ */
+export function applyConfigChange(change, { gitWorkTreeOf, writePrivate, now = new Date() }) {
+  const { file, content } = change;
+  if (content === undefined) return { file, backup: null, removed: false, unchanged: true };
+  const repo = gitWorkTreeOf(path.dirname(file));
+  if (repo && content !== null) throw new Error(`${file} is inside the git work tree ${repo}; the key could end up in a commit, so nothing was written.`);
+  let backup = null;
+  if (fs.existsSync(file)) {
+    backup = `${file}.infinitykeys-backup-${now.toISOString().replace(/[:.]/g, '-')}`;
+    fs.copyFileSync(file, backup);
+    try { fs.chmodSync(backup, 0o600); } catch {}
+  }
+  if (content === null) { fs.rmSync(file, { force: true }); return { file, backup, removed: true }; }
+  writePrivate(file, content);
+  return { file, backup, removed: false };
+}

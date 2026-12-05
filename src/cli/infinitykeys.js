@@ -148,10 +148,76 @@ if (cmd === 'gateway') {
   });
   writePrivate(dest, lines.join('\n') + (lines.length ? '\n' : ''));
   console.log(`Wrote ${lines.length} assignments to ${dest} (${process.platform === 'win32' ? 'private to your user folder' : 'mode 600'}). Values not printed.`);
+} else if (cmd === 'run' || cmd === 'configure') {
+  await agentCommand(cmd);
 } else if (cmd === 'mcp-config') {
   const s = mcpSnippets();
   console.log(`Hermes Agent:\n${s.hermesYaml}\n\nClaude Code:\n  ${s.claudeCode}\n\nJSON (Claude Desktop, Cursor, etc.):\n${s.json}`);
 } else {
-  console.log('usage: infinitykeys <gateway|check|health|usage [today|month|all]|scan [paths…] [--git]|reminders [days]|monitor|mcp-config|precommit|profiles|list|register [file]|add --name --provider [--notes]|delete <id or name>|export [file]|env <file>>   [--profile <id or name>]');
+  console.log('usage: infinitykeys <gateway|run <tool> [-- args]|run -- <command>|configure <tool> [--remove]|check|health|usage [today|month|all]|scan [paths…] [--git]|reminders [days]|monitor|mcp-config|precommit|profiles|list|register [file]|add --name --provider [--notes]|delete <id or name>|export [file]|env <file>>   [--profile <id or name>]');
 }
 
+
+/** run <tool> / configure <tool>: point a coding agent at the gateway with the universal key. */
+async function agentCommand(which) {
+  const { TOOLS, toolId, launchPlan, launchEnv, describePlan, configChange, applyConfigChange } = await import('../core/agent-setup.js');
+  const { maskKey } = await import('../core/agents.js');
+  const rest = process.argv.slice(3);
+  const dd = rest.indexOf('--');
+  const own = dd >= 0 ? rest.slice(0, dd) : rest; const extra = dd >= 0 ? rest.slice(dd + 1) : [];
+  const opt = (f) => { const i = own.indexOf(f); return i >= 0 ? own[i + 1] || '' : ''; };
+  const name = own.find((a, i) => !a.startsWith('-') && own[i - 1] !== '--model');
+  const tool = name ? toolId(name) : null;
+  const list = Object.entries(TOOLS).filter(([, t]) => which === 'run' || t.configure).map(([id]) => id).join(', ');
+  const st = vault.getSettings();
+  const baseUrl = `http://127.0.0.1:${st.gatewayPort}`;
+  const key = st.universalKey; const masked = maskKey(key);
+  const model = opt('--model') || 'auto';
+  if (name && !tool) { console.error(`Unknown tool "${name}". Known: ${list}${which === 'run' ? '. For any other program: infinitykeys run -- <command> [args]' : ''}`); process.exitCode = 1; return; }
+  if (which === 'configure') {
+    if (!tool) { console.error(`usage: infinitykeys configure <${list}> [--model <model>] [--default] [--remove] [--print]`); process.exitCode = 1; return; }
+    try {
+      const change = configChange(tool, { baseUrl, key, model, remove: own.includes('--remove'), setDefault: own.includes('--default') });
+      if (own.includes('--print')) {
+        console.log(change.content == null ? `${change.file} would be ${change.content === null ? 'deleted' : 'left as it is'}.` : `# ${change.file}\n${change.content.split(key).join(masked)}`);
+        return;
+      }
+      const r = applyConfigChange(change, { gitWorkTreeOf, writePrivate });
+      if (r.unchanged) { console.log(`Nothing to change in ${r.file}.`); return; }
+      console.log(`${r.removed ? 'Deleted' : 'Wrote'} ${r.file}${r.backup ? `  (old file backed up to ${r.backup})` : ''}`);
+      console.log(`Use: ${change.use}`);
+    } catch (e) { console.error(e.message); process.exitCode = 1; }
+    return;
+  }
+  if (!tool && !extra.length) {
+    console.error(`usage: infinitykeys run <${list}> [--model <model>] [--print] [-- <tool arguments>]\n       infinitykeys run [--print] -- <any command> [args]   (sets the usual OpenAI and Anthropic variables)`);
+    process.exitCode = 1; return;
+  }
+  const plan = launchPlan(tool || 'other', { baseUrl, key, model, args: extra });
+  if (own.includes('--print')) { console.log(describePlan(plan, key, masked)); return; }
+  try {
+    const r = await fetch(`${baseUrl}/health`, { signal: AbortSignal.timeout(2500) });
+    if (!r.ok) throw new Error(String(r.status));
+  } catch {
+    console.error(`The InfinityKeys gateway isn't answering on ${baseUrl}. Open the InfinityKeys app, or run "infinitykeys gateway" in another terminal.`);
+    process.exitCode = 1; return;
+  }
+  const label = tool ? TOOLS[tool].name : plan.bin;
+  console.error(`InfinityKeys: starting ${label} through ${baseUrl} (model ${model}).${plan.note ? ` ${plan.note}` : ''}`);
+  const { spawn } = await import('node:child_process');
+  const win = process.platform === 'win32';
+  // Windows runs most CLIs through .cmd shims, which need a shell; arguments are quoted for it.
+  const winQuote = (a) => (/^[\w@+=:,./\\-]+$/.test(a) ? a : `"${a.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, '$1$1')}"`);
+  const child = win ? spawn([plan.bin, ...plan.args].map(winQuote).join(' '), { stdio: 'inherit', env: launchEnv(plan), shell: true })
+    : spawn(plan.bin, plan.args, { stdio: 'inherit', env: launchEnv(plan) });
+  const ignore = () => {};   // Ctrl-C belongs to the tool; this process waits for it to exit
+  process.on('SIGINT', ignore);
+  await new Promise((resolve) => {
+    child.on('error', (e) => {
+      console.error(e.code === 'ENOENT' ? `${label} isn't installed, or "${plan.bin}" isn't on your PATH.` : `Couldn't start ${label}: ${e.message}`);
+      process.exitCode = 127; resolve();
+    });
+    child.on('exit', (code, signal) => { process.exitCode = code ?? (signal ? 1 : 0); resolve(); });
+  });
+  process.off('SIGINT', ignore);
+}

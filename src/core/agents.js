@@ -21,10 +21,10 @@ export function agentSnippet(id, { baseUrl, key, model = 'auto', anthropicModel 
   switch (id) {
     case 'claude-code': return {
       text: `export ANTHROPIC_BASE_URL=${anth}\nexport ANTHROPIC_AUTH_TOKEN=${key}\n${anthropicModel ? `export ANTHROPIC_MODEL=${anthropicModel}\n` : ''}claude`,
-      note: 'Uses the /anthropic route: your Anthropic keys first, then every other key in the fallback chain, translated (so Claude Code also runs on Groq, DeepSeek, OpenRouter, a local model…). Unset ANTHROPIC_API_KEY if it is set, or Claude Code may prefer it.' };
+      note: 'Uses the /anthropic route: your Anthropic keys first, then every other key in the fallback chain, translated (so Claude Code also runs on Groq, DeepSeek, OpenRouter, a local model…). Unset ANTHROPIC_API_KEY if it is set, or Claude Code may prefer it. Or from a terminal: infinitykeys run claude.' };
     case 'codex': return {
-      text: `# ~/.codex/config.toml\nmodel = "${model}"\nmodel_provider = "infinitykeys"\n\n[model_providers.infinitykeys]\nname = "InfinityKeys"\nbase_url = "${v1}"\nenv_key = "INFINITYKEYS_API_KEY"\nwire_api = "chat"\n\n# shell profile\nexport INFINITYKEYS_API_KEY=${key}`,
-      note: 'wire_api = "chat" sends Chat Completions, which every chain provider supports. /v1/responses is forwarded too, but only providers with the Responses API (OpenAI) can answer it.' };
+      text: `# ~/.codex/config.toml\nmodel = "${model}"\nmodel_provider = "infinitykeys"\n\n[model_providers.infinitykeys]\nname = "InfinityKeys"\nbase_url = "${v1}"\nenv_key = "INFINITYKEYS_API_KEY"\nwire_api = "responses"\n\n# shell profile\nexport INFINITYKEYS_API_KEY=${key}`,
+      note: 'Codex only speaks the Responses API (wire_api = "chat" is no longer accepted). OpenAI keys get it as-is; the gateway translates it for every other key in the fallback chain. Quicker: infinitykeys run codex (one launch) or infinitykeys configure codex (then codex -p infinitykeys).' };
     case 'cursor': return {
       text: `OpenAI API Key:          ${key}\nOverride OpenAI Base URL: ${v1}\nModel name to add:       ${model}`,
       note: 'Cursor sends custom-endpoint requests from its own servers, so 127.0.0.1 is not reachable from them. Use a network or tunnel URL that Cursor can reach, or use the other agents locally.' };
@@ -34,7 +34,7 @@ export function agentSnippet(id, { baseUrl, key, model = 'auto', anthropicModel 
     case 'opencode': return {
       text: JSON.stringify({ $schema: 'https://opencode.ai/config.json', provider: { infinitykeys: { npm: '@ai-sdk/openai-compatible', name: 'InfinityKeys',
         options: { baseURL: v1, apiKey: key }, models: { [model]: { name: `InfinityKeys ${model}` } } } }, model: `infinitykeys/${model}` }, null, 2),
-      note: 'Merge into your existing opencode.json if you have one.' };
+      note: 'Merge into your existing opencode.json if you have one, or let InfinityKeys do it: infinitykeys configure opencode. For one launch: infinitykeys run opencode.' };
     case 'aider': return {
       text: `aider --openai-api-base ${v1} --openai-api-key ${key} --model openai/${model}`,
       note: 'The openai/ prefix tells Aider (LiteLLM) to use the OpenAI-compatible endpoint.' };

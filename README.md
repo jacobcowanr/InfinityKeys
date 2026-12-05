@@ -211,6 +211,32 @@ On top of each key's own cooldown, the gateway has two more safety nets:
 
 Keys that stepped back are still tried last when nothing else answers. **Universal Key → Provider health** shows what is paused or locked out, with Reset buttons; the gateway log records each pause and lockout.
 
+### Agent setup from the terminal
+
+Start a coding agent on the universal key with one command. The app (or `infinitykeys gateway`) must be running.
+
+```bash
+node src/cli/infinitykeys.js run codex                 # Codex CLI, this launch only
+node src/cli/infinitykeys.js run claude -- -p "hi"     # anything after -- goes to the tool
+node src/cli/infinitykeys.js run opencode --model ik:fast
+node src/cli/infinitykeys.js run -- python my_app.py   # any program: sets the usual OpenAI and Anthropic variables
+```
+
+`run` works with `claude`, `codex`, `opencode`, `hermes`, `aider`, `qwen` and `goose`. Nothing is saved: the gateway address and key are set for that launch only, in environment variables, so the key stays off the command line. Hermes is the exception: it only accepts the key as a launch flag, so other accounts on the same computer could see it in the process list while Hermes runs.
+
+`configure` writes the tool's own config file instead, so the plain command uses InfinityKeys from then on:
+
+```bash
+node src/cli/infinitykeys.js configure codex      # writes ~/.codex/infinitykeys.config.toml; then: codex -p infinitykeys
+node src/cli/infinitykeys.js configure opencode   # adds an "infinitykeys" provider to opencode.json (--default makes it the default model)
+node src/cli/infinitykeys.js configure claude     # sets ANTHROPIC_BASE_URL and ANTHROPIC_AUTH_TOKEN in ~/.claude/settings.json
+node src/cli/infinitykeys.js configure claude --remove   # undo
+```
+
+`configure` backs up the old file next to it, keeps everything else in it, writes the new file readable only by you, and refuses to write inside a git repository. `--print` shows what it would write, with the key masked.
+
+**Codex and the Responses API.** Codex now only speaks the OpenAI Responses API (`/v1/responses`), which hardly any provider but OpenAI serves. The gateway sends those requests to OpenAI keys as they are and translates them to Chat Completions for every other key in the fallback chain: text, images, function and freeform tools, and streaming. Tools a chat provider can't run (web search, sub-agent tool groups) are left out, and a request that continues a stored response (`previous_response_id`) can only go to OpenAI.
+
 ---
 
 ## Features & architecture details
@@ -283,6 +309,8 @@ node src/cli/infinitykeys.js profiles                           # List profiles
 node src/cli/infinitykeys.js list                               # K-number, health, lifecycle & purpose
 node src/cli/infinitykeys.js register ~/Documents/register.md   # Metadata-only key register (mode 600)
 node src/cli/infinitykeys.js env ~/secure/ik.env                # Export active keys as NAME=value (mode 600)
+node src/cli/infinitykeys.js run codex                          # Start a coding agent on the universal key (see Agent setup)
+node src/cli/infinitykeys.js configure opencode                 # Write a coding agent's config for the universal key
 ```
 
 ---
