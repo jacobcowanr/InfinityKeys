@@ -148,10 +148,10 @@ if (cmd === 'gateway') {
   });
   writePrivate(dest, lines.join('\n') + (lines.length ? '\n' : ''));
   console.log(`Wrote ${lines.length} assignments to ${dest} (${process.platform === 'win32' ? 'private to your user folder' : 'mode 600'}). Values not printed.`);
-} else if (cmd === 'pipeline') {
+} else if (cmd === 'pipeline' || cmd === 'fusion') {
   const [op, file] = process.argv.slice(3);
   if (!['preview', 'run'].includes(op) || !file) {
-    console.error('usage: infinitykeys pipeline <preview|run> <request.json>');
+    console.error(`usage: infinitykeys ${cmd} <preview|run> <request.json>`);
     process.exitCode = 1;
   } else {
     try {
@@ -160,9 +160,9 @@ if (cmd === 'gateway') {
       if (!info.isFile() || info.size > LOCAL_PIPELINE_BODY_MAX) throw new Error('Pipeline request must be a JSON file no larger than 64 KiB.');
       const body = fs.readFileSync(file);
       const { gatewayPort, universalKey } = vault.getSettings();
-      const response = await fetch(`http://127.0.0.1:${gatewayPort}/infinitykeys/pipelines/${op}`, {
+      const response = await fetch(`http://127.0.0.1:${gatewayPort}/infinitykeys/${cmd === 'fusion' ? 'fusion' : 'pipelines'}/${op}`, {
         method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${universalKey}` },
-        body, redirect: 'error', signal: AbortSignal.timeout(100000)
+        body, redirect: 'error', signal: AbortSignal.timeout(cmd === 'fusion' ? 145000 : 100000)
       });
       const result = await response.json();
       if (!response.ok) {
@@ -177,7 +177,7 @@ if (cmd === 'gateway') {
   const s = mcpSnippets();
   console.log(`Hermes Agent:\n${s.hermesYaml}\n\nClaude Code:\n  ${s.claudeCode}\n\nJSON (Claude Desktop, Cursor, etc.):\n${s.json}`);
 } else {
-  console.log('usage: infinitykeys <gateway|run <tool> [-- args]|run -- <command>|configure <tool> [--remove]|pipeline <preview|run> <request.json>|check|health|usage [today|month|all]|scan [paths…] [--git]|reminders [days]|monitor|mcp-config|precommit|profiles|list|register [file]|add --name --provider [--notes]|delete <id or name>|export [file]|env <file>>   [--profile <id or name>]');
+  console.log('usage: infinitykeys <gateway|run <tool> [-- args]|run -- <command>|configure <tool> [--remove]|pipeline <preview|run> <request.json>|fusion <preview|run> <request.json>|check|health|usage [today|month|all]|scan [paths…] [--git]|reminders [days]|monitor|mcp-config|precommit|profiles|list|register [file]|add --name --provider [--notes]|delete <id or name>|export [file]|env <file>>   [--profile <id or name>]');
 }
 
 

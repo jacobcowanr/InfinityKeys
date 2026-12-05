@@ -937,8 +937,9 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
     try { value = JSON.parse(body.toString('utf8')); }
     catch { return fail(400, 'infinitykeys_pipeline_input', 'Send a JSON object.'); }
     const preview = p.endsWith('/preview');
+    const kind = p.startsWith('/infinitykeys/fusion/') ? 'fusion' : 'pipeline';
     let plan;
-    try { plan = planLocalPipeline(value, { preview }); }
+    try { plan = planLocalPipeline(value, { preview, kind }); }
     catch (e) {
       if (e instanceof PipelineError) return fail(e.status, e.code, e.message, e.stage);
       throw e;
@@ -955,11 +956,11 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
       const secrets = [...data.keys.map(k => ({ value: k.secret })),
         { value: data.settings.universalKey }, { value: data.settings.network?.accessKey }];
       const result = await runLocalPipeline(plan, { fetchImpl, signal: controller.signal, guardrails: data.settings.guardrails, secrets });
-      log({ type: 'pipeline_finished', stages: result.stagesCompleted });
+      log({ type: 'pipeline_finished', workflow: kind, stages: result.stagesCompleted });
       if (!res.destroyed) return json(res, 200, result);
     } catch (e) {
       if (!(e instanceof PipelineError)) throw e;
-      log({ type: 'pipeline_stopped', reason: e.code, stage: e.stage });
+      log({ type: 'pipeline_stopped', workflow: kind, reason: e.code, stage: e.stage });
       if (!res.destroyed) return fail(e.status, e.code, e.message, e.stage);
     } finally {
       pipelineBusy = false;
