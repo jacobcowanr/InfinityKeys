@@ -272,6 +272,14 @@ test('CLI: run and configure print plans with the key masked, and run refuses wh
   assert.ok(!fs.existsSync(path.join(dir, 'codex', 'infinitykeys.config.toml')), '--print writes nothing');
   const p = run('run', 'codex', '--print', '--', 'exec', 'hi');
   assert.equal(p.status, 0, p.stderr); assert.match(p.stdout, /INFINITYKEYS_API_KEY='?ik.{0,6}…/); assert.match(p.stdout, /codex -c .* exec hi$/m);
+  for (const args of [['--profile', 'headless'], ['--profile=headless']]) {
+    const dsh = run('run', 'dsh', '--profile', 'default', '--print', '--', ...args);
+    assert.equal(dsh.status, 0, dsh.stderr);
+    assert.ok(dsh.stdout.trim().endsWith(`dsh ${args.join(' ')}`));
+    const own = run('run', 'dsh', '--print', '--', ...args);
+    assert.equal(own.status, 0, own.stderr);
+    assert.ok(own.stdout.trim().endsWith(`dsh ${args.join(' ')}`), 'the child flag is preserved, not used to pick a vault');
+  }
   const down = run('run', 'codex');
   assert.equal(down.status, 1); assert.match(down.stderr, /gateway isn't answering/);
   const bad = run('run', 'notatool');

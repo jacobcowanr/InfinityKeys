@@ -156,8 +156,10 @@ export function noteProfileFacts(id, facts = {}) {
  */
 export function resolveProfileArg(argv = process.argv, env = process.env) {
   let want = null;
-  const i = argv.findIndex(a => a === '--profile' || a.startsWith('--profile='));
-  if (i >= 0) want = argv[i].includes('=') ? argv[i].split('=').slice(1).join('=') : argv[i + 1];
+  const delimiter = argv.indexOf('--');
+  const own = delimiter < 0 ? argv : argv.slice(0, delimiter);
+  const i = own.findIndex(a => a === '--profile' || a.startsWith('--profile='));
+  if (i >= 0) want = own[i].includes('=') ? own[i].split('=').slice(1).join('=') : own[i + 1];
   if (!want && env.INFINITYKEYS_PROFILE) want = env.INFINITYKEYS_PROFILE;
   const idx = readIndex();
   if (!want) { setActiveProfile(idx.active); return idx.active; }
@@ -171,7 +173,8 @@ export function resolveProfileArg(argv = process.argv, env = process.env) {
 export function stripProfileArg(argv) {
   const out = [];
   for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === '--profile') { i++; continue; }
+    if (argv[i] === '--') { out.push(...argv.slice(i)); break; } // child arguments belong to the launched tool
+    if (argv[i] === '--profile') { if (argv[i + 1] !== '--') i++; continue; }
     if (argv[i].startsWith('--profile=')) continue;
     out.push(argv[i]);
   }
