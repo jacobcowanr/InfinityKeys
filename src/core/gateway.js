@@ -582,7 +582,7 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
             if (abort.signal.aborted) return;
             penalize(cand, 0);
             attempts.push({ key: cand.key.name, provider: cand.key.provider, error: `stream failed before the first byte (${e.cause?.code || e.message})` });
-            last = { status: 502, text: JSON.stringify({ error: { type: 'infinitykeys_stream', message: 'The provider stream failed before sending anything.' } }), type: 'application/json', cand };
+            last = { status: 502, text: JSON.stringify({ error: { type: 'infinitykeys_stream', message: 'The provider stream failed before sending anything.' } }), type: 'application/json', cand, idx: attempts.length - 1 };
             continue;
           }
           const firstText = first.value ? Buffer.from(first.value).toString('utf8') : '';
@@ -590,7 +590,7 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
             reader.cancel().catch(() => {});
             penalize(cand, 503);
             attempts.push({ key: cand.key.name, provider: cand.key.provider, error: 'stream opened with an error event' });
-            last = { status: 502, text: JSON.stringify({ error: { type: 'infinitykeys_stream', message: `The provider stream opened with an error: ${firstText.slice(0, 300)}` } }), type: 'application/json', cand };
+            last = { status: 502, text: JSON.stringify({ error: { type: 'infinitykeys_stream', message: `The provider stream opened with an error: ${firstText.slice(0, 300)}` } }), type: 'application/json', cand, idx: attempts.length - 1 };
             continue;
           }
         }
@@ -644,7 +644,7 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
         const text = await upRes.text().catch(() => '');
         penalize(cand, upRes.status, upRes.headers.get('retry-after'), text);
         attempts.push({ key: cand.key.name, provider: cand.key.provider, status: upRes.status, ...(classifyFailure(upRes.status, text) === 'no_credits' ? { reason: 'out_of_credits' } : {}) });
-        last = { status: upRes.status, text, type: upRes.headers.get('content-type') || 'application/json', cand };
+        last = { status: upRes.status, text, type: upRes.headers.get('content-type') || 'application/json', cand, idx: attempts.length - 1 };
       } catch (e) {
         clearTimeout(fbTimer);
         if (abort.signal.aborted) return;   // client went away
@@ -654,12 +654,18 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
       }
     }
     stats.failed++;
+    // Relay a provider's own error only when it came from the final attempt. When a later key failed without an
+    // HTTP answer (timeout, refused connection), that earlier error is stale and misleading: a dead cloud key's
+    // 401 would read as "bad API key" when the real problem is the local model behind it timing out.
+    if (last && last.idx !== attempts.length - 1) last = null;
+    const finalTimedOut = attempts.at(-1)?.error === 'timeout';
+    const failStatus = last?.status || (finalTimedOut ? 504 : 502);
     log({ type: 'all_failed', route, path: subPath, attempts });
-    meter({ principal, cand: last?.cand || null, route, subPath, status: last?.status || 502, ok: false, usage: null, model: null, attempts, latencyMs: now() - t0, settings });
+    meter({ principal, cand: last?.cand || null, route, subPath, status: failStatus, ok: false, usage: null, model: null, attempts, latencyMs: now() - t0, settings });
     const hdr = { 'x-infinitykeys-attempts': String(attempts.length) };
     // A shared key never sees the provider's words or the owner's key names: errors can echo key fragments, account ids or headers.
     if (shared) {
-      const status = last?.status || 502;
+      const status = failStatus;
       return json(res, status, { error: { type: 'infinitykeys_upstream', code: safeErrorCode(last?.text, list.map(c => c.key.secret)), message: `The provider could not complete the request (HTTP ${status}).` } }, hdr);
     }
     if (route === 'openai' && /^\/responses(\/|\?|$)/.test(subPath) && last && [404, 405, 501].includes(last.status)) {
@@ -670,7 +676,8 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
       const text = list.reduce((t, c) => (c.key.secret ? t.split(c.key.secret).join('[redacted]') : t), String(last.text));
       res.writeHead(last.status, { 'Content-Type': last.type, ...hdr }); return res.end(text);
     }
-    json(res, 502, { error: { type: 'infinitykeys_all_failed', message: 'Every key in the fallback chain failed.', attempts } }, hdr);
+    const summary = attempts.map(a => `${a.key}: ${a.status ? `HTTP ${a.status}` : a.error === 'timeout' ? 'no reply in time' : a.error}`).join('; ');
+    json(res, failStatus, { error: { type: 'infinitykeys_all_failed', message: `Every key in the fallback chain failed${summary ? ` (${summary})` : ''}.`, attempts } }, hdr);
   }
 
   const usedNonces = new Map();             // nonce -> when it can be forgotten

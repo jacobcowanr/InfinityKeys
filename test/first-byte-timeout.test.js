@@ -59,7 +59,7 @@ test('gateway: a slow local model is waited for; the same delay from a cloud key
   const cloud = v.addKey({ name: 'cloud', provider: 'custom', secret: 'fake-cloud-0000000000', baseUrl: 'https://cloud.example/v1' });
   v.setChain([{ keyId: cloud.id, model: 'm' }]);
   const r2 = await ask(v, gwMod.createGateway({ vault: v, fetchImpl: slow(300), firstByteMs: defaults }));
-  assert.equal(r2.status, 502, 'cloud key timed out after 60 ms');
+  assert.equal(r2.status, 504, 'cloud key timed out after 60 ms');
   v.removeKey(cloud.id);
 });
 
@@ -68,7 +68,7 @@ test('gateway: the first-byte wait setting applies without a restart', async () 
   const cloud = v.addKey({ name: 'cloud', provider: 'custom', secret: 'fake-cloud-1111111111', baseUrl: 'https://cloud.example/v1' });
   v.setChain([{ keyId: cloud.id, model: 'm' }]);
   const gw = gwMod.createGateway({ vault: v, fetchImpl: slow(1200), firstByteMs: { stream: 60, plain: 60 } });
-  assert.equal((await ask(v, gw)).status, 502, 'default wait is too short');
+  assert.equal((await ask(v, gw)).status, 504, 'default wait is too short');
   v.updateSettings({ gateway: { firstBytePlainSec: 5 } });
   assert.equal((await ask(v, gw)).status, 200, 'raised in settings, the same gateway now waits');
   v.updateSettings({ gateway: { firstBytePlainSec: undefined } });
