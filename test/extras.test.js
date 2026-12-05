@@ -102,7 +102,7 @@ test('interface detection finds LAN and Tailscale, never public IPs', () => {
 test('agent snippets use the detected base URL and never contain the key when masked', () => {
   const key = 'ik-FAKEuniversalKEY000000000000000000000001';
   const list = agents.agentSnippets({ baseUrl: 'http://100.101.102.103:8790', key, model: 'auto' });
-  assert.deepEqual(list.map(a => a.id), ['claude-code', 'codex', 'cursor', 'hermes', 'opencode', 'aider', 'continue', 'cline', 'generic']);
+  assert.deepEqual(list.map(a => a.id), ['claude-code', 'codex', 'gemini-cli', 'cursor', 'hermes', 'opencode', 'aider', 'continue', 'cline', 'generic']);
   for (const a of list) { assert.ok(!a.text.includes(key), a.id); assert.match(a.text, /100\.101\.102\.103:8790/); }
   assert.match(list[0].text, /ANTHROPIC_BASE_URL=http:\/\/100\.101\.102\.103:8790\/anthropic/);
   assert.match(list[0].text, /ANTHROPIC_AUTH_TOKEN=/);

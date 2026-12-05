@@ -6,17 +6,18 @@ import os from 'node:os';
 import path from 'node:path';
 
 // Each format was checked against the released tool: Claude Code 2.1, Codex CLI 0.174, OpenCode 2.3, Hermes Agent 0.23.
-// Aider, Qwen Code and Goose use the environment variables their documentation lists.
+// Aider, Qwen Code, Goose and Gemini CLI use the environment variables their documentation lists.
 export const TOOLS = {
   claude:   { name: 'Claude Code', bin: 'claude', configure: true },
   codex:    { name: 'Codex CLI', bin: 'codex', configure: true },
+  gemini:   { name: 'Gemini CLI', bin: 'gemini', configure: true },
   opencode: { name: 'OpenCode', bin: 'opencode', configure: true },
   hermes:   { name: 'Hermes Agent', bin: 'hermes' },
   aider:    { name: 'Aider', bin: 'aider' },
   qwen:     { name: 'Qwen Code', bin: 'qwen' },
   goose:    { name: 'Goose', bin: 'goose' }
 };
-const ALIASES = { 'claude-code': 'claude', 'codex-cli': 'codex', 'qwen-code': 'qwen' };
+const ALIASES = { 'claude-code': 'claude', 'codex-cli': 'codex', 'qwen-code': 'qwen', 'gemini-cli': 'gemini' };
 
 /** The tool id for a name the user typed, or null. */
 export function toolId(name = '') {
@@ -47,6 +48,13 @@ export function launchPlan(tool, { baseUrl, key, model = 'auto', args = [] }) {
         args: ['-c', `model_providers.infinitykeys={ name=${tomlStr('InfinityKeys')}, base_url=${tomlStr(v1)}, env_key=${tomlStr(KEY_ENV)}, wire_api=${tomlStr('responses')} }`,
           '-c', `model_provider=${tomlStr('infinitykeys')}`, '-m', m, ...args],
         note: 'Codex speaks the Responses API; the gateway translates it for every chat key in the fallback chain.' };
+    case 'gemini':
+      // Gemini CLI sends the key in GEMINI_API_KEY to the address in GOOGLE_GEMINI_BASE_URL, when its saved sign-in is
+      // the Gemini API key (see geminiSignIn). The Google sign-in and Vertex switches would win, and so would a
+      // GOOGLE_API_KEY (Gemini CLI prefers it to GEMINI_API_KEY): all are cleared for this launch.
+      set.GOOGLE_GEMINI_BASE_URL = `${baseUrl}/gemini`; set.GEMINI_API_KEY = key; unset.push('GOOGLE_API_KEY', 'GOOGLE_GENAI_USE_GCA', 'GOOGLE_GENAI_USE_VERTEXAI');
+      return { bin: 'gemini', env: { set, unset }, args: m !== 'auto' ? ['-m', m, ...args] : args,
+        note: 'Gemini CLI on the /gemini route: Google keys get its requests as sent, every other chain key translated.' };
     case 'opencode': {
       set.OPENCODE_CONFIG_CONTENT = JSON.stringify(opencodeProvider(v1, `{env:${KEY_ENV}}`, m, true));
       // OpenCode 2 normally attaches to a shared background service that wouldn't see this launch's settings.
@@ -73,6 +81,20 @@ export function launchPlan(tool, { baseUrl, key, model = 'auto', args = [] }) {
       unset.push('ANTHROPIC_API_KEY');
       return { bin: args[0], args: args.slice(1), env: { set, unset }, note: '' };
   }
+}
+
+/**
+ * Gemini CLI only uses a custom address when its saved sign-in is the Gemini API key. With no saved choice it treats
+ * the address as a "gateway" sign-in that its own start-up check rejects (Gemini CLI 0.72: "Invalid auth method
+ * selected"); with the Google sign-in saved it ignores the address and talks to Google directly. null when ready,
+ * otherwise what to do.
+ */
+export function geminiSignIn(env = process.env) {
+  let cur = {};
+  try { cur = readJsonFile(configPath('gemini', env), 'gemini'); } catch { return null; }   // unreadable: let Gemini CLI say
+  if (cur?.security?.auth?.selectedType === 'gemini-api-key') return null;
+  const now = cur?.security?.auth?.selectedType;
+  return `Gemini CLI uses a custom address only when it signs in with a Gemini API key${now ? ` (it is set to "${now}")` : ''}. Set that once with: infinitykeys configure gemini  (or in Gemini CLI: /auth, then "Use Gemini API key").`;
 }
 
 /** The child's environment: the current one plus the plan's settings. */
@@ -107,15 +129,16 @@ export function configPath(tool, env = process.env) {
   if (tool === 'claude') return path.join(env.CLAUDE_CONFIG_DIR || path.join(home, '.claude'), 'settings.json');
   if (tool === 'codex') return path.join(env.CODEX_HOME || path.join(home, '.codex'), 'infinitykeys.config.toml');
   if (tool === 'opencode') return path.join(env.XDG_CONFIG_HOME || path.join(home, '.config'), 'opencode', 'opencode.json');
+  if (tool === 'gemini') return path.join(env.GEMINI_CLI_HOME || home, '.gemini', 'settings.json');
   return null;
 }
 
-function readJsonFile(file) {
+function readJsonFile(file, tool) {
   if (!fs.existsSync(file)) return {};
   const text = fs.readFileSync(file, 'utf8');
   if (!text.trim()) return {};
   try { const v = JSON.parse(text); if (v && typeof v === 'object' && !Array.isArray(v)) return v; } catch {}
-  throw new Error(`${file} isn't plain JSON (comments or a syntax error?), so it was left alone. Add the settings by hand: infinitykeys configure ${path.basename(path.dirname(file)) === 'opencode' ? 'opencode' : 'claude'} --print`);
+  throw new Error(`${file} isn't plain JSON (comments or a syntax error?), so it was left alone. Add the settings by hand: infinitykeys configure ${tool} --print`);
 }
 
 /**
@@ -138,7 +161,20 @@ export function configChange(tool, { baseUrl, key, model = 'auto', remove = fals
       '[model_providers.infinitykeys]', 'name = "InfinityKeys"', `base_url = ${q(v1)}`,
       `experimental_bearer_token = ${q(key)}`, 'wire_api = "responses"', ''].join('\n') };
   }
-  const cur = readJsonFile(file);
+  const cur = readJsonFile(file, tool);
+  if (tool === 'gemini') {
+    // Only the sign-in choice: the address and key stay in the environment of each `infinitykeys run gemini`.
+    const next = { ...cur, security: { ...(cur.security || {}), auth: { ...(cur.security?.auth || {}) } } };
+    if (remove) {
+      if (next.security.auth.selectedType === 'gemini-api-key') delete next.security.auth.selectedType;
+      if (!Object.keys(next.security.auth).length) delete next.security.auth;
+      if (!Object.keys(next.security).length) delete next.security;
+      return { file, content: JSON.stringify(next, null, 2) + '\n', use: 'Gemini CLI will ask how to sign in next time it starts.' };
+    }
+    next.security.auth.selectedType = 'gemini-api-key';
+    return { file, content: JSON.stringify(next, null, 2) + '\n',
+      use: 'infinitykeys run gemini  (Gemini CLI now signs in with an API key; plain `gemini` needs GEMINI_API_KEY set. Undo: infinitykeys configure gemini --remove)' };
+  }
   if (tool === 'claude') {
     const next = { ...cur, env: { ...(cur.env || {}) } };
     if (remove) {

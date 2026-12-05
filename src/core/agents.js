@@ -4,6 +4,7 @@
 export const AGENTS = [
   { id: 'claude-code', name: 'Claude Code', route: 'anthropic', where: 'Shell profile (~/.zshrc), or "env" in ~/.claude/settings.json' },
   { id: 'codex', name: 'Codex CLI', route: 'openai', where: '~/.codex/config.toml, plus the env var in your shell profile' },
+  { id: 'gemini-cli', name: 'Gemini CLI', route: 'gemini', where: 'Shell profile (~/.zshrc), or ~/.gemini/.env' },
   { id: 'cursor', name: 'Cursor', route: 'openai', where: 'Cursor → Settings → Models → API Keys' },
   { id: 'hermes', name: 'Hermes Agent', route: 'openai', where: '~/.hermes/config.yaml (or run `hermes model` and pick a custom endpoint)' },
   { id: 'opencode', name: 'OpenCode', route: 'openai', where: '~/.config/opencode/opencode.json' },
@@ -25,6 +26,9 @@ export function agentSnippet(id, { baseUrl, key, model = 'auto', anthropicModel 
     case 'codex': return {
       text: `# ~/.codex/config.toml\nmodel = "${model}"\nmodel_provider = "infinitykeys"\n\n[model_providers.infinitykeys]\nname = "InfinityKeys"\nbase_url = "${v1}"\nenv_key = "INFINITYKEYS_API_KEY"\nwire_api = "responses"\n\n# shell profile\nexport INFINITYKEYS_API_KEY=${key}`,
       note: 'Codex only speaks the Responses API (wire_api = "chat" is no longer accepted). OpenAI keys get it as-is; the gateway translates it for every other key in the fallback chain. Quicker: infinitykeys run codex (one launch) or infinitykeys configure codex (then codex -p infinitykeys).' };
+    case 'gemini-cli': return {
+      text: `export GOOGLE_GEMINI_BASE_URL=${baseUrl}/gemini\nexport GEMINI_API_KEY=${key}\nunset GOOGLE_API_KEY\ngemini`,
+      note: 'Uses the /gemini route: your Google keys first (sent as they are), then every other key in the fallback chain, translated. Gemini CLI only uses the address when it signs in with a Gemini API key: run /auth and pick it, or infinitykeys configure gemini once. Then from a terminal: infinitykeys run gemini.' };
     case 'cursor': return {
       text: `OpenAI API Key:          ${key}\nOverride OpenAI Base URL: ${v1}\nModel name to add:       ${model}`,
       note: 'Cursor sends custom-endpoint requests from its own servers, so 127.0.0.1 is not reachable from them. Use a network or tunnel URL that Cursor can reach, or use the other agents locally.' };

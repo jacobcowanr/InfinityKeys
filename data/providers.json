@@ -11,6 +11,7 @@
       "signupUrl": "https://aistudio.google.com/apikey",
       "docsUrl": "https://ai.google.dev/gemini-api/docs",
       "openaiBaseUrl": "https://generativelanguage.googleapis.com/v1beta/openai",
+      "gemini": "https://generativelanguage.googleapis.com",
       "defaultModel": "gemini-2.5-flash",
       "keyPrefixes": [
         "AIza"

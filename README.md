@@ -150,17 +150,20 @@ https://github.com/user-attachments/assets/51a73109-e0da-4495-97c2-5a6f71c16b9e
 
 ## Universal key & gateway
 
-Point any OpenAI-compatible (`/v1`) or Anthropic client at `http://127.0.0.1:8790`:
+Point any OpenAI-compatible (`/v1`), Anthropic or Gemini client at `http://127.0.0.1:8790`:
 
 | Client | Configuration |
 |---|---|
 | **Any `/v1` SDK or agent** | `OPENAI_BASE_URL=http://127.0.0.1:8790/v1` · `OPENAI_API_KEY=<universal key>` · model `auto` |
 | **Claude Code** | `ANTHROPIC_BASE_URL=http://127.0.0.1:8790/anthropic ANTHROPIC_AUTH_TOKEN=<universal key> claude` |
+| **Gemini CLI** | `GOOGLE_GEMINI_BASE_URL=http://127.0.0.1:8790/gemini GEMINI_API_KEY=<universal key> gemini` |
 | **Hermes Agent** | `hermes chat --provider custom --base-url http://127.0.0.1:8790/v1 --api-key <universal key> -m auto` |
 | **Remote machine / VM** | Enable network access in **Settings → Tailscale Settings**, use `http://<lan-or-tailscale-ip>:8790/v1` with the **network access key** |
 | **Scoped agent** | Mint a **unique key** with provider/model limits and a dollar budget under **Unique Keys** |
 
 **Claude Code on any key.** The `/anthropic` route tries your Anthropic keys first, then every other key in the fallback chain, translating between the Anthropic Messages and OpenAI Chat Completions formats (text, images, tool calls and streaming). So Claude Code keeps working on Groq, DeepSeek, OpenRouter, OmniRoute or a local model when an Anthropic key is dead or missing. Translated replies carry an `x-infinitykeys-translated: openai` header. Extended-thinking blocks are not translated, and `count_tokens` is estimated.
+
+**Gemini clients on any key.** The `/gemini` route speaks the Gemini API (`generateContent`, `streamGenerateContent` with or without `alt=sse`, `countTokens`, and `GET /gemini/v1beta/models`), with the key in the `x-goog-api-key` header the way Google's SDKs send it. Google keys get the request as it was sent. Every other key in the fallback chain gets it translated to Chat Completions: text, images, function calling, JSON output (`responseSchema` / `responseJsonSchema`) and streaming. Google-only tools (Google Search, code execution) and thinking settings are left out for other providers, and `countTokens` is estimated for them. The model in the path goes to Google keys as written; `auto`, a smart-routing alias or a combo name works there too. Gemini CLI only uses the address when its saved sign-in is the Gemini API key: run `infinitykeys configure gemini` once (or pick **Use Gemini API key** in `/auth`). Otherwise version 0.72 stops with "Invalid auth method selected", or keeps talking to Google directly if it signs in with Google. It also prefers `GOOGLE_API_KEY` to `GEMINI_API_KEY`, so unset that, or use `infinitykeys run gemini`, which does both for the launch.
 
 Every gateway response includes `x-infinitykeys-key`, `x-infinitykeys-provider`, and `x-infinitykeys-attempts` headers. You can also run the gateway headless with `node src/cli/infinitykeys.js gateway`.
 
@@ -196,7 +199,7 @@ Override any alias in **Universal Key → Smart routing** or via MCP `set_model_
 
 ### Combos
 
-A combo is your own named list of saved keys and models. Send its name as the `model` on `/v1` or `/anthropic` and its strategy picks which target goes first; the others take over in the same request if it fails. On `/anthropic`, Anthropic keys in a combo are used directly and the rest are translated.
+A combo is your own named list of saved keys and models. Send its name as the `model` on `/v1`, `/anthropic` or `/gemini` and its strategy picks which target goes first; the others take over in the same request if it fails. On `/anthropic`, Anthropic keys in a combo are used directly and the rest are translated; on `/gemini`, Google keys are.
 
 Strategies: priority, round robin, weighted, random, shuffled deck (each target once before any repeats), least used, cheapest first, fastest first, last known good, and best of two (samples two targets, starts with the better success rate and speed).
 
@@ -219,10 +222,11 @@ Start a coding agent on the universal key with one command. The app (or `infinit
 node src/cli/infinitykeys.js run codex                 # Codex CLI, this launch only
 node src/cli/infinitykeys.js run claude -- -p "hi"     # anything after -- goes to the tool
 node src/cli/infinitykeys.js run opencode --model ik:fast
+node src/cli/infinitykeys.js run gemini                # Gemini CLI on the /gemini route (after configure gemini, once)
 node src/cli/infinitykeys.js run -- python my_app.py   # any program: sets the usual OpenAI and Anthropic variables
 ```
 
-`run` works with `claude`, `codex`, `opencode`, `hermes`, `aider`, `qwen` and `goose`. Nothing is saved: the gateway address and key are set for that launch only, in environment variables, so the key stays off the command line. Hermes is the exception: it only accepts the key as a launch flag, so other accounts on the same computer could see it in the process list while Hermes runs.
+`run` works with `claude`, `codex`, `gemini`, `opencode`, `hermes`, `aider`, `qwen` and `goose`. Nothing is saved: the gateway address and key are set for that launch only, in environment variables, so the key stays off the command line. Hermes is the exception: it only accepts the key as a launch flag, so other accounts on the same computer could see it in the process list while Hermes runs.
 
 `configure` writes the tool's own config file instead, so the plain command uses InfinityKeys from then on:
 
@@ -230,6 +234,7 @@ node src/cli/infinitykeys.js run -- python my_app.py   # any program: sets the u
 node src/cli/infinitykeys.js configure codex      # writes ~/.codex/infinitykeys.config.toml; then: codex -p infinitykeys
 node src/cli/infinitykeys.js configure opencode   # adds an "infinitykeys" provider to opencode.json (--default makes it the default model)
 node src/cli/infinitykeys.js configure claude     # sets ANTHROPIC_BASE_URL and ANTHROPIC_AUTH_TOKEN in ~/.claude/settings.json
+node src/cli/infinitykeys.js configure gemini     # sets Gemini CLI's sign-in to the API key (no key is written); then: run gemini
 node src/cli/infinitykeys.js configure claude --remove   # undo
 ```
 

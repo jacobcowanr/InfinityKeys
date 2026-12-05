@@ -25,7 +25,7 @@ const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
 const sendable = (k) => !!k && !isRetired(k) && !isTokenKey(k);
 /** Can this key take a request on the OpenAI route, the Anthropic route, or both? */
-export const keyRoutes = (k) => ({ openai: !!(k.baseUrl || getProvider(k.provider)?.openaiBaseUrl), anthropic: !!getProvider(k.provider)?.anthropic });
+export const keyRoutes = (k) => ({ openai: !!(k.baseUrl || getProvider(k.provider)?.openaiBaseUrl), anthropic: !!getProvider(k.provider)?.anthropic, gemini: !!getProvider(k.provider)?.gemini });
 
 /** The combo with this name (case-insensitive), or null. */
 export function findCombo(combos, name) {
@@ -177,6 +177,7 @@ export function createComboState({ rand = Math.random } = {}) {
 /**
  * The candidates a combo gives on one route, before the gateway's health ordering.
  * OpenAI route: targets whose key speaks OpenAI. Anthropic route: Anthropic keys natively (nativeModel), others translated.
+ * Gemini route: Google keys natively (nativeModel), others translated.
  */
 export function comboCandidates(combo, data, route) {
   const byId = new Map((data.keys || []).filter(sendable).map(k => [k.id, k]));
@@ -190,6 +191,9 @@ export function comboCandidates(combo, data, route) {
     const c = { key: k, model, weight: t.weight || 1, combo: combo.name };
     if (route === 'anthropic') {
       if (r.anthropic) out.push({ ...c, nativeModel: model });
+      else if (r.openai) out.push({ ...c, translate: true });
+    } else if (route === 'gemini') {
+      if (r.gemini) out.push({ ...c, nativeModel: model });
       else if (r.openai) out.push({ ...c, translate: true });
     } else if (r.openai) out.push(c);
   }

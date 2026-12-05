@@ -12,7 +12,7 @@ function valid(feed) {
 // Fields that decide where a secret is sent or how a key is recognised. A remote
 // feed may describe providers (name, free tier, signup link) but must never be
 // able to redirect a key that is already trusted to a different host.
-export const SENSITIVE_FIELDS = ['check', 'openaiBaseUrl', 'anthropic', 'keyPrefixes', 'defaultModel', 'selfHosted', 'baseUrlRequired'];
+export const SENSITIVE_FIELDS = ['check', 'openaiBaseUrl', 'anthropic', 'gemini', 'keyPrefixes', 'defaultModel', 'selfHosted', 'baseUrlRequired'];
 
 const isHttps = (u) => { try { return new URL(u).protocol === 'https:'; } catch { return false; } };
 
@@ -39,6 +39,7 @@ export function sanitizeFeedEntry(p, bundledEntry) {
     if (out.check && !isHttps(out.check.url)) delete out.check;
     if (out.openaiBaseUrl && !isHttps(out.openaiBaseUrl)) delete out.openaiBaseUrl;
     delete out.anthropic;   // only bundled providers may serve the Anthropic route
+    delete out.gemini;      // nor the native Gemini route
     delete out.keyPrefixes; // nor may it claim key shapes: a longer prefix would capture other providers' keys
   }
   for (const f of ['signupUrl', 'docsUrl']) if (out[f] && !isHttps(out[f])) delete out[f];

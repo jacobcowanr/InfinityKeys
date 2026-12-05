@@ -160,7 +160,7 @@ if (cmd === 'gateway') {
 
 /** run <tool> / configure <tool>: point a coding agent at the gateway with the universal key. */
 async function agentCommand(which) {
-  const { TOOLS, toolId, launchPlan, launchEnv, describePlan, configChange, applyConfigChange } = await import('../core/agent-setup.js');
+  const { TOOLS, toolId, launchPlan, launchEnv, describePlan, configChange, applyConfigChange, geminiSignIn } = await import('../core/agent-setup.js');
   const { maskKey } = await import('../core/agents.js');
   const rest = process.argv.slice(3);
   const dd = rest.indexOf('--');
@@ -195,6 +195,8 @@ async function agentCommand(which) {
   }
   const plan = launchPlan(tool || 'other', { baseUrl, key, model, args: extra });
   if (own.includes('--print')) { console.log(describePlan(plan, key, masked)); return; }
+  const notReady = tool === 'gemini' ? geminiSignIn() : null;
+  if (notReady) { console.error(`InfinityKeys: ${notReady}`); process.exitCode = 1; return; }
   try {
     const r = await fetch(`${baseUrl}/health`, { signal: AbortSignal.timeout(2500) });
     if (!r.ok) throw new Error(String(r.status));

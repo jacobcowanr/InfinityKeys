@@ -8,8 +8,16 @@ const KEEP_DAYS = 400;
 export const localDay = (t = Date.now()) => new Date(t).toLocaleDateString('en-CA');   // YYYY-MM-DD, local time
 export const localMonth = (t = Date.now()) => localDay(t).slice(0, 7);
 
-/** Usage from a complete JSON response body (OpenAI chat/responses/embeddings or Anthropic messages). */
+/** Usage from a complete JSON response body (OpenAI chat/responses/embeddings, Anthropic messages or Gemini). */
 export function usageFromJson(obj) {
+  if (Array.isArray(obj)) return obj.length ? usageFromJson(obj.at(-1)) : null;   // Gemini streamGenerateContent without alt=sse
+  const g = obj?.usageMetadata;
+  if (g && typeof g === 'object') {
+    const tokensIn = Number(g.promptTokenCount) || 0;
+    const tokensOut = (Number(g.candidatesTokenCount) || 0) + (Number(g.thoughtsTokenCount) || 0);
+    if (!tokensIn && !tokensOut) return null;
+    return { tokensIn, tokensOut, model: obj.modelVersion || '' };
+  }
   const u = obj?.usage || obj?.x_groq?.usage;
   if (!u || typeof u !== 'object') return null;
   const tokensIn = (u.prompt_tokens ?? u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0);
@@ -31,6 +39,8 @@ export function promptChars(body) {
   };
   for (const m of body.messages || []) take(m?.content);
   take(body.system); take(body.prompt); take(body.input);
+  for (const c of Array.isArray(body.contents) ? body.contents : []) take(c?.parts);   // Gemini
+  take(body.systemInstruction?.parts);
   return parts.reduce((n, s) => n + (typeof s === 'string' ? s.length : 0), 0);
 }
 
@@ -50,7 +60,7 @@ export class SseUsage {
       const data = line.slice(5).trim();
       if (!data || data === '[DONE]') continue;
       let ev; try { ev = JSON.parse(data); } catch { continue; }
-      this.model = this.model || ev.model || ev.message?.model || '';
+      this.model = this.model || ev.model || ev.message?.model || ev.modelVersion || '';
       if (ev.type === 'message_start' && ev.message?.usage) {
         const u = ev.message.usage;
         this.tokensIn = (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0);
@@ -65,6 +75,7 @@ export class SseUsage {
         const u = usageFromJson(ev);
         if (u) { this.tokensIn = u.tokensIn; this.tokensOut = u.tokensOut; this.real = true; }
         for (const c of ev.choices || []) this.chars += (c.delta?.content || c.delta?.reasoning_content || c.text || '').length;
+        for (const c of ev.candidates || []) for (const p of c?.content?.parts || []) this.chars += (p?.text || '').length;
         if (ev.type === 'response.output_text.delta') this.chars += (ev.delta || '').length;
         if (ev.type === 'response.completed' && ev.response) {
           const u2 = usageFromJson(ev.response);
