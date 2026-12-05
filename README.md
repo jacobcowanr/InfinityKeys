@@ -11,7 +11,7 @@ This is the `omarchy` branch: an Arch package and the Omarchy integration for [I
 [![Arch package](https://github.com/jacobcowanr/InfinityKeys/actions/workflows/arch-package.yml/badge.svg?branch=omarchy)](https://github.com/jacobcowanr/InfinityKeys/actions/workflows/arch-package.yml?query=branch%3Aomarchy)
 [![License](https://img.shields.io/badge/license-MIT-16a34a?style=flat-square)](LICENSE)
 
-[Install](#install) · [What it adds on Omarchy](#what-it-adds-on-omarchy) · [Screenshots](#screenshots) · [Packaging notes](packaging/arch/README.md) · [Main README](https://github.com/jacobcowanr/InfinityKeys#readme)
+[Install](#install) · [What it adds on Omarchy](#what-it-adds-on-omarchy) · [Screenshots](#screenshots) · [Demo videos on YouTube](https://www.youtube.com/playlist?list=PLQVjPYkdO0DQ) · [Packaging notes](packaging/arch/README.md) · [Main README](https://github.com/jacobcowanr/InfinityKeys#readme)
 
 </div>
 
@@ -28,6 +28,8 @@ This is the `omarchy` branch: an Arch package and the Omarchy integration for [I
 </p>
 
 <p align="center"><sub><b>Concept: how it would look shipped with Omarchy (0:56).</b> <a href="https://github.com/jacobcowanr/InfinityKeys/raw/omarchy/docs/omarchy/infinitykeys-omarchy-concept.mp4">Download the MP4</a> (7.3 MB): install with <code>omarchy-pkg-add</code>, seven theme switches, the gateway answering with one <code>ik-</code> key, and the screen-share rule. The desktop around the app is a mock-up, and the install scene shows the package as it would look in Omarchy's repository, which it is not in. The app windows are real captures made with Omarchy's own theme files and a fake demo vault.</sub></p>
+
+<p align="center"><sub><b>Watch on YouTube:</b> all the InfinityKeys demo videos are in the <a href="https://www.youtube.com/playlist?list=PLQVjPYkdO0DQ">InfinityKeys playlist</a>.</sub></p>
 
 ## What it is
 
