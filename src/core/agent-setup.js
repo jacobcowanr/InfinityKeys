@@ -5,14 +5,15 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-// Each format was checked against the released tool: Claude Code 2.1, Codex CLI 0.174, OpenCode 2.3, Hermes Agent 0.23.
+// Each format was checked against the released tool: Claude Code 2.1, Codex CLI 0.174, OpenCode 2.3, Hermes Agent 0.23,
+// Gemini CLI 0.72.
 // Aider, Qwen Code, Goose and Gemini CLI use the environment variables their documentation lists.
 export const TOOLS = {
   claude:   { name: 'Claude Code', bin: 'claude', configure: true },
   codex:    { name: 'Codex CLI', bin: 'codex', configure: true },
   gemini:   { name: 'Gemini CLI', bin: 'gemini', configure: true },
   opencode: { name: 'OpenCode', bin: 'opencode', configure: true },
-  hermes:   { name: 'Hermes Agent', bin: 'hermes' },
+  hermes:   { name: 'Hermes Agent', bin: 'hermes', configure: true },
   aider:    { name: 'Aider', bin: 'aider' },
   qwen:     { name: 'Qwen Code', bin: 'qwen' },
   goose:    { name: 'Goose', bin: 'goose' }
@@ -130,6 +131,7 @@ export function configPath(tool, env = process.env) {
   if (tool === 'codex') return path.join(env.CODEX_HOME || path.join(home, '.codex'), 'infinitykeys.config.toml');
   if (tool === 'opencode') return path.join(env.XDG_CONFIG_HOME || path.join(home, '.config'), 'opencode', 'opencode.json');
   if (tool === 'gemini') return path.join(env.GEMINI_CLI_HOME || home, '.gemini', 'settings.json');
+  if (tool === 'hermes') return path.join(env.HERMES_HOME || path.join(home, '.hermes'), 'config.yaml');
   return null;
 }
 
@@ -161,6 +163,7 @@ export function configChange(tool, { baseUrl, key, model = 'auto', remove = fals
       '[model_providers.infinitykeys]', 'name = "InfinityKeys"', `base_url = ${q(v1)}`,
       `experimental_bearer_token = ${q(key)}`, 'wire_api = "responses"', ''].join('\n') };
   }
+  if (tool === 'hermes') return hermesChange(file, { v1, key, m, remove, setDefault });
   const cur = readJsonFile(file, tool);
   if (tool === 'gemini') {
     // Only the sign-in choice: the address and key stay in the environment of each `infinitykeys run gemini`.
@@ -200,6 +203,72 @@ export function configChange(tool, { baseUrl, key, model = 'auto', remove = fals
   if (setDefault) next.model = p.model;
   return { file, content: JSON.stringify(next, null, 2) + '\n',
     use: setDefault ? 'opencode  (infinitykeys/' + m + ' is the default model)' : `opencode, then pick infinitykeys/${m} in /models (or add --default)` };
+}
+
+// Hermes keeps its settings in YAML with its own rules (secrets go to ~/.hermes/.env and the YAML holds a reference),
+// so `configure hermes` runs Hermes's own `hermes config set` / `unset` rather than editing the file.
+const HERMES_PROVIDER = 'infinitykeys';
+const HERMES_KEY_REF = /\$\{(?:env:)?(HERMES_PROVIDER_INFINITYKEYS_[0-9A-Za-z]+_API_KEY)\}/;
+
+/** A top-level YAML block's indented lines ("model:" -> its body), or ''. Enough for the few keys we look for. */
+function yamlBlock(text, name) {
+  const m = text.match(new RegExp(`^${name}:[ \\t]*\\r?\\n((?:(?:[ \\t]+[^\\r\\n]*|[ \\t]*)\\r?\\n)*)`, 'm'));
+  return m ? m[1] : '';
+}
+const yamlValue = (block, key) => (block.match(new RegExp(`^[ \\t]+${key}:[ \\t]*["']?([^"'\\r\\n#]*?)["']?[ \\t]*(?:#.*)?$`, 'm')) || [])[1];
+
+function hermesChange(file, { v1, key, m, remove, setDefault }) {
+  const text = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+  const model = yamlBlock(text, 'model');
+  const ours = yamlValue(model, 'provider') === HERMES_PROVIDER;
+  if (remove) {
+    const steps = [];
+    const ref = (yamlBlock(text, 'providers').match(HERMES_KEY_REF) || [])[1];
+    if (ref) steps.push(['config', 'unset', ref]);   // the key, from ~/.hermes/.env
+    if (/^[ \t]+infinitykeys:[ \t]*$/m.test(yamlBlock(text, 'providers'))) steps.push(['config', 'unset', `providers.${HERMES_PROVIDER}`]);
+    if (ours) steps.push(['config', 'unset', 'model.provider'], ['config', 'unset', 'model.default']);
+    return { file, steps,
+      use: ours ? 'Hermes has no main model now: pick one with: hermes model' : 'Removed the InfinityKeys provider from Hermes.' };
+  }
+  const steps = [
+    ['config', 'set', `providers.${HERMES_PROVIDER}.name`, 'InfinityKeys'],
+    ['config', 'set', `providers.${HERMES_PROVIDER}.base_url`, v1],
+    ['config', 'set', `providers.${HERMES_PROVIDER}.model`, m],
+    ['config', 'set', `providers.${HERMES_PROVIDER}.api_key`, key]];
+  // --default makes InfinityKeys Hermes's main model; when it already is, the model follows --model.
+  if (setDefault) steps.push(['config', 'set', 'model.provider', HERMES_PROVIDER]);
+  if (setDefault || ours) steps.push(['config', 'set', 'model.default', m]);
+  return { file, steps,
+    use: setDefault || ours ? `hermes  (InfinityKeys is Hermes's main model, ${m}. Undo: infinitykeys configure hermes --remove)`
+      : `hermes chat --provider ${HERMES_PROVIDER} -m ${m}  (or add --default to make it Hermes's main model)` };
+}
+
+/**
+ * Run a Hermes change's steps with `run(args)` -> { status, stdout, stderr, error } (spawnSync's shape). Refuses inside
+ * a git work tree like applyConfigChange, and backs up config.yaml first (the key itself goes to Hermes's .env).
+ * Stops at the first failing step. Returns { file, backup, output: [text], unchanged }.
+ */
+export function applyHermesSteps(change, { gitWorkTreeOf, run, now = new Date() }) {
+  const { file, steps } = change;
+  if (!steps.length) return { file, backup: null, output: [], unchanged: true };
+  const adding = steps.some(a => a[1] === 'set');
+  const repo = adding && gitWorkTreeOf(path.dirname(file));
+  if (repo) throw new Error(`${path.dirname(file)} is inside the git work tree ${repo}; the key could end up in a commit, so nothing was written.`);
+  let backup = null;
+  if (fs.existsSync(file)) {
+    backup = `${file}.infinitykeys-backup-${now.toISOString().replace(/[:.]/g, '-')}`;
+    fs.copyFileSync(file, backup);
+    try { fs.chmodSync(backup, 0o600); } catch {}
+  }
+  const output = [];
+  for (const args of steps) {
+    const r = run(args);
+    if (r.error) throw new Error(r.error.code === 'ENOENT' ? 'Hermes Agent isn\'t installed, or "hermes" isn\'t on your PATH.' : `Couldn't start hermes: ${r.error.message}`);
+    const text = `${r.stdout || ''}${r.stderr || ''}`.trim();
+    if (text) output.push(text);
+    if (r.status !== 0) throw Object.assign(new Error(`"hermes ${args.slice(0, 3).join(' ')}" failed${r.status == null ? '' : ` (exit ${r.status})`}; the steps after it were not run.${backup ? ` config.yaml before the change: ${backup}` : ''}`), { output });
+  }
+  return { file, backup, output, unchanged: false };
 }
 
 /**

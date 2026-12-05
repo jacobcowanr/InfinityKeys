@@ -34,7 +34,7 @@ export function agentSnippet(id, { baseUrl, key, model = 'auto', anthropicModel 
       note: 'Cursor sends custom-endpoint requests from its own servers, so 127.0.0.1 is not reachable from them. Use a network or tunnel URL that Cursor can reach, or use the other agents locally.' };
     case 'hermes': return {
       text: `# one-off run (nothing saved):\nhermes chat --provider custom --base-url ${v1} --api-key ${key} -m ${model}\n\n# or permanently, ~/.hermes/config.yaml (or run \`hermes model\` → custom endpoint):\nmodel:\n  provider: "custom"\n  base_url: "${v1}"\n  api_key: "${key}"\n  default: "${model}"`,
-      note: 'For Hermes on another machine (e.g. a Linux VM or server), turn on network access below and pick the LAN or Tailscale URL; the network access key is filled in for you.' };
+      note: 'Or let InfinityKeys add it with Hermes\'s own commands: infinitykeys configure hermes (--default makes it the main model). For Hermes on another machine (e.g. a Linux VM or server), turn on network access below and pick the LAN or Tailscale URL; the network access key is filled in for you.' };
     case 'opencode': return {
       text: JSON.stringify({ $schema: 'https://opencode.ai/config.json', provider: { infinitykeys: { npm: '@ai-sdk/openai-compatible', name: 'InfinityKeys',
         options: { baseURL: v1, apiKey: key }, models: { [model]: { name: `InfinityKeys ${model}` } } } }, model: `infinitykeys/${model}` }, null, 2),

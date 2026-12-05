@@ -60,7 +60,7 @@ test('Free Providers category menu only lists categories that have matches, with
   // with the bundled data: every category offered under "Free only" has at least one free provider
   const ps = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/providers.json'), 'utf8')).providers.filter(p => p.id !== 'custom' && p.free);
   const cats = new Set(ps.map(p => p.category));
-  assert.ok(cats.has('llm') && cats.has('search') && !cats.has('media'), 'media has no free providers, so it is no longer offered');
+  assert.ok(cats.has('llm') && cats.has('search') && cats.has('media'), 'the free speech providers (Speechify, Rime, ...) put media on the menu');
 });
 
 test('providers whose free tier is actually paid are not listed as free; OpenRouter defaults to the free router', () => {

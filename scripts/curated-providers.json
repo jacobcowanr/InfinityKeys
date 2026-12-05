@@ -227,6 +227,8 @@
     "docsUrl": "https://developers.cloudflare.com/workers-ai",
     "openaiBaseUrl": "",
     "baseUrlHint": "https://api.cloudflare.com/client/v4/accounts/<ACCOUNT_ID>/ai/v1",
+    "accountBaseUrl": "https://api.cloudflare.com/client/v4/accounts/{accountId}/ai/v1",
+    "accountIdHint": "The 32-character ID in your Cloudflare dashboard address (dash.cloudflare.com/<account ID>/...). Pasting the whole address works too.",
     "defaultModel": "@cf/meta/llama-3.1-8b-instruct",
     "keyPrefixes": [],
     "check": {
@@ -1417,5 +1419,120 @@
       "url": "https://zro.moonmath.ai/v1/models",
       "auth": "bearer"
     }
+  },
+  {
+    "id": "electronhub",
+    "name": "ElectronHub",
+    "category": "llm",
+    "free": true,
+    "freeTier": "shared weekly credits",
+    "keyless": false,
+    "signupUrl": "https://app.electronhub.ai",
+    "docsUrl": "https://app.electronhub.ai",
+    "keyPrefixes": [],
+    "source": "freellmapi",
+    "openaiBaseUrl": "https://api.electronhub.ai/v1",
+    "check": {
+      "method": "GET",
+      "url": "https://api.electronhub.ai/v1/user/me",
+      "auth": "bearer"
+    }
+  },
+  {
+    "id": "routeway",
+    "name": "Routeway",
+    "category": "llm",
+    "free": true,
+    "freeTier": "Free models (IDs ending in \":free\"), rate-limited",
+    "keyless": false,
+    "signupUrl": "https://routeway.ai",
+    "docsUrl": "https://routeway.ai",
+    "keyPrefixes": [],
+    "source": "freellmapi",
+    "openaiBaseUrl": "https://api.routeway.ai/v1"
+  },
+  {
+    "id": "halx",
+    "name": "HAL-X",
+    "category": "other",
+    "free": true,
+    "freeTier": "Keyless decision API (/v1/decisions), not chat",
+    "keyless": true,
+    "signupUrl": "https://hal-x.ai",
+    "docsUrl": "https://hal-x.ai",
+    "keyPrefixes": [],
+    "source": "freellmapi"
+  },
+  {
+    "id": "aisense",
+    "name": "AI SENSE",
+    "category": "other",
+    "free": true,
+    "freeTier": "Keyless decision API (/v1/decisions), not chat",
+    "keyless": true,
+    "signupUrl": "https://www.aisense.no/free-public-api-decide-api-endpoint",
+    "docsUrl": "https://www.aisense.no/free-public-api-decide-api-endpoint",
+    "keyPrefixes": [],
+    "source": "freellmapi"
+  },
+  {
+    "id": "varosity",
+    "name": "Varosity",
+    "category": "media",
+    "free": true,
+    "freeTier": "One-time $1.50 starter credit; image, speech, music and video (not chat)",
+    "keyless": false,
+    "signupUrl": "https://varosity.ai/app/keys/api-keys",
+    "docsUrl": "https://varosity.ai/app/keys/api-keys",
+    "keyPrefixes": [],
+    "source": "freellmapi"
+  },
+  {
+    "id": "rime",
+    "name": "Rime",
+    "category": "media",
+    "free": true,
+    "freeTier": "Shared monthly speech and transcription credits (not chat)",
+    "keyless": false,
+    "signupUrl": "https://app.rime.ai",
+    "docsUrl": "https://app.rime.ai",
+    "keyPrefixes": [],
+    "source": "freellmapi"
+  },
+  {
+    "id": "freetts",
+    "name": "FreeTTS",
+    "category": "media",
+    "free": true,
+    "freeTier": "Personal use only; watermarked text-to-speech (not chat)",
+    "keyless": false,
+    "signupUrl": "https://freetts.org/dashboard?section=api-keys",
+    "docsUrl": "https://freetts.org/dashboard?section=api-keys",
+    "keyPrefixes": [],
+    "source": "freellmapi"
+  },
+  {
+    "id": "speechify",
+    "name": "Speechify",
+    "category": "media",
+    "free": true,
+    "freeTier": "Monthly free text-to-speech characters (not chat)",
+    "keyless": false,
+    "signupUrl": "https://platform.speechify.ai",
+    "docsUrl": "https://platform.speechify.ai",
+    "keyPrefixes": [],
+    "source": "freellmapi"
+  },
+  {
+    "id": "freeai",
+    "name": "Free.ai",
+    "category": "media",
+    "free": true,
+    "freeTier": "Shared free speech and transcription quota (not chat)",
+    "keyless": false,
+    "signupUrl": "https://free.ai/account/#api-keys",
+    "docsUrl": "https://free.ai/account/#api-keys",
+    "keyPrefixes": [],
+    "source": "freellmapi"
   }
 ]

@@ -1049,8 +1049,18 @@ async function loadReports() {
 const needsBase = (prov, key) => !!key?.baseUrl || !prov || prov.id === 'custom' || !!prov.selfHosted || !!prov.baseUrlRequired;
 const baseHint = (prov) => prov?.selfHosted
   ? `Where your ${prov.name} runs. Blank uses ${prov.baseUrlHint || prov.openaiBaseUrl}, the address on this computer.`
+  : prov?.accountBaseUrl ? 'Filled in from your account ID. The universal-key fallback chain sends this key\'s requests here.'
   : prov?.baseUrlRequired ? `Needed to use this key in the universal-key fallback chain: ${prov.baseUrlHint}, with your own account ID in place of <ACCOUNT_ID>.`
   : 'Optional. With it the key can be health-checked and used in the universal-key fallback chain.';
+// Providers whose address carries the account (Cloudflare Workers AI): an Account ID field builds the base URL.
+const ACCOUNT_ID = /[0-9a-f]{32}/i;
+const accountUrl = (prov, id) => prov.accountBaseUrl.replace('{accountId}', id.toLowerCase());
+const accountOf = (prov, url) => {
+  if (!prov?.accountBaseUrl || !url) return '';
+  const [pre, post] = prov.accountBaseUrl.split('{accountId}');
+  const id = url.startsWith(pre) && url.endsWith(post) ? url.slice(pre.length, url.length - post.length) : '';
+  return /^[0-9a-f]{32}$/i.test(id) ? id : '';
+};
 
 function keyModal({ key = null, provider = '' } = {}) {
   const opts = providersAZ().map(p => `<option value="${esc(p.id)}" ${p.id === (key?.provider || provider) ? 'selected' : ''}>${esc(p.name)}</option>`).join('');
@@ -1063,6 +1073,10 @@ function keyModal({ key = null, provider = '' } = {}) {
     <div id="fFix" class="small"></div>
     <label for="fProvider">Provider</label><select id="fProvider">${opts}</select>
     <div class="small muted" data-style="margin-top:4px">Not listed? Pick <b>Custom API key</b> at the bottom of the list.</div>
+    <div id="fAcctWrap" ${prov?.accountBaseUrl ? '' : 'hidden'}>
+      <label for="fAcct">Account ID</label><input type="text" id="fAcct" autocomplete="off" spellcheck="false" value="${esc(accountOf(prov, key?.baseUrl))}" placeholder="32 letters and digits">
+      <div class="small muted" id="fAcctHint" data-style="margin-top:4px">${esc(prov?.accountIdHint || '')}</div>
+    </div>
     <div id="fBaseWrap" ${needsBase(prov, key) ? '' : 'hidden'}>
       <label for="fBase">Base URL (the provider's OpenAI-compatible /v1 address)</label><input type="url" id="fBase" value="${esc(key?.baseUrl || '')}" placeholder="${esc(prov?.baseUrlHint || 'https://api.example.com/v1')}">
       <div class="small muted" id="fBaseHint" data-style="margin-top:4px">${esc(baseHint(prov))}</div>
@@ -1105,12 +1119,34 @@ function keyModal({ key = null, provider = '' } = {}) {
   const secretEl = $('#fSecret');
   const syncBase = () => {
     const p = providers.providers.find(x => x.id === $('#fProvider').value);
+    $('#fAcctWrap').hidden = !p?.accountBaseUrl;
+    $('#fAcctHint').textContent = p?.accountIdHint || '';
     $('#fBaseWrap').hidden = !needsBase(p, key) && !$('#fBase').value;
     $('#fBase').placeholder = p?.baseUrlHint || 'https://api.example.com/v1';
     $('#fBaseHint').textContent = baseHint(p);
   };
   $('#fProvider').addEventListener('change', syncBase);
   syncBase();
+  // Account ID -> base URL. A pasted dashboard address works: the ID is the 32-character part of it.
+  let chainTouched = false;
+  $('#fChain')?.addEventListener('change', () => { chainTouched = true; });
+  $('#fAcct').addEventListener('input', () => {
+    const p = providers.providers.find(x => x.id === $('#fProvider').value);
+    if (!p?.accountBaseUrl) return;
+    const raw = $('#fAcct').value.trim(), id = (raw.match(ACCOUNT_ID) || [])[0];
+    const hint = $('#fAcctHint');
+    if (id) {
+      if (raw !== id) $('#fAcct').value = id;
+      $('#fBase').value = accountUrl(p, id);
+      hint.textContent = p.accountIdHint || ''; hint.className = 'small muted';
+      const chain = $('#fChain');
+      if (chain && !chainTouched && !chain.disabled) chain.checked = true;
+    } else {
+      if (accountOf(p, $('#fBase').value)) $('#fBase').value = '';   // only clear an address this field filled in
+      hint.textContent = raw ? 'That isn\'t an account ID: it is 32 letters (a to f) and digits.' : (p.accountIdHint || '');
+      hint.className = raw ? 'small warnline' : 'small muted';
+    }
+  });
   let corrected = '';
   // Adding: is it an API key or a token? Re-checked when the key, its name or the provider changes. A token is saved under
   // Tokens (never health-checked or chained) unless "It is an API key" is ticked.

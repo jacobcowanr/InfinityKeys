@@ -8,7 +8,7 @@ import http from 'node:http';
 import { spawnSync } from 'node:child_process';
 import { tempHome, assertMode } from './helpers.js';
 import { responsesToChatRequest, chatToResponsesResponse, ChatToResponsesStream, responsesToSse, responsesTranslatable } from '../src/core/responses.js';
-import { launchPlan, launchEnv, describePlan, configChange, applyConfigChange, configPath, toolId, KEY_ENV } from '../src/core/agent-setup.js';
+import { launchPlan, launchEnv, describePlan, configChange, applyConfigChange, applyHermesSteps, configPath, toolId, KEY_ENV } from '../src/core/agent-setup.js';
 import { writePrivate, gitWorkTreeOf } from '../src/core/exporter.js';
 
 const KEY = 'ik-test-universal-key-0000000000000000';
@@ -253,7 +253,7 @@ test('configure claude and opencode merge into the existing file and undo only t
 
   fs.writeFileSync(ocFile, '{ // a comment\n}');
   assert.throws(() => configChange('opencode', { baseUrl: BASE, key: KEY, env }), /isn't plain JSON/);
-  assert.throws(() => configChange('hermes', { baseUrl: BASE, key: KEY, env }), /infinitykeys run hermes/);
+  assert.throws(() => configChange('aider', { baseUrl: BASE, key: KEY, env }), /infinitykeys run aider/);
   // Never write the key into a git work tree.
   fs.mkdirSync(path.join(dir, '.git'));
   fs.rmSync(ocFile);
@@ -276,5 +276,76 @@ test('CLI: run and configure print plans with the key masked, and run refuses wh
   assert.equal(down.status, 1); assert.match(down.stderr, /gateway isn't answering/);
   const bad = run('run', 'notatool');
   assert.equal(bad.status, 1); assert.match(bad.stderr, /Unknown tool "notatool"/);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+// ---- configure hermes: Hermes's own `hermes config` commands, never a YAML edit of ours ----
+
+test('configure hermes: an infinitykeys provider through hermes config set; --default makes it the main model', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ik-hermes-'));
+  const env = { HERMES_HOME: dir };
+  assert.equal(configPath('hermes', env), path.join(dir, 'config.yaml'));
+  const add = configChange('hermes', { baseUrl: BASE, key: KEY, model: 'ik:fast', env });
+  assert.deepEqual(add.steps, [
+    ['config', 'set', 'providers.infinitykeys.name', 'InfinityKeys'],
+    ['config', 'set', 'providers.infinitykeys.base_url', `${BASE}/v1`],
+    ['config', 'set', 'providers.infinitykeys.model', 'ik:fast'],
+    ['config', 'set', 'providers.infinitykeys.api_key', KEY]]);
+  assert.match(add.use, /hermes chat --provider infinitykeys -m ik:fast/);
+  const def = configChange('hermes', { baseUrl: BASE, key: KEY, setDefault: true, env });
+  assert.deepEqual(def.steps.slice(4), [['config', 'set', 'model.provider', 'infinitykeys'], ['config', 'set', 'model.default', 'auto']]);
+  // Already Hermes's main model: a new --model follows it there too, without --default.
+  fs.writeFileSync(path.join(dir, 'config.yaml'), 'model:\n  provider: infinitykeys\n  default: auto\n');
+  assert.deepEqual(configChange('hermes', { baseUrl: BASE, key: KEY, model: 'm2', env }).steps.at(-1), ['config', 'set', 'model.default', 'm2']);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('configure hermes --remove: the key in .env, the provider, and the main model only if it was ours', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ik-hermes-'));
+  const env = { HERMES_HOME: dir }; const file = path.join(dir, 'config.yaml');
+  const yaml = (provider) => `_config_version: 56\nmodel:\n  provider: ${provider}\n  default: "auto"  # note\nproviders:\n  other:\n    base_url: https://x.example/v1\n` +
+    '  infinitykeys:\n    name: InfinityKeys\n    base_url: http://127.0.0.1:8790/v1\n    api_key: ${HERMES_PROVIDER_INFINITYKEYS_F2459227_API_KEY}\nagent:\n  max_turns: 9\n';
+  fs.writeFileSync(file, yaml('infinitykeys'));
+  assert.deepEqual(configChange('hermes', { baseUrl: BASE, key: KEY, remove: true, env }).steps, [
+    ['config', 'unset', 'HERMES_PROVIDER_INFINITYKEYS_F2459227_API_KEY'], ['config', 'unset', 'providers.infinitykeys'],
+    ['config', 'unset', 'model.provider'], ['config', 'unset', 'model.default']]);
+  fs.writeFileSync(file, yaml('openrouter'));
+  assert.deepEqual(configChange('hermes', { baseUrl: BASE, key: KEY, remove: true, env }).steps.map(a => a[2]),
+    ['HERMES_PROVIDER_INFINITYKEYS_F2459227_API_KEY', 'providers.infinitykeys'], 'someone else\'s main model is left alone');
+  fs.writeFileSync(file, 'model:\n  provider: openrouter\nproviders:\n  other:\n    base_url: https://x.example/v1\n');
+  assert.deepEqual(configChange('hermes', { baseUrl: BASE, key: KEY, remove: true, env }).steps, [], 'nothing of ours');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('configure hermes runs: backs up config.yaml, stops at the first failure, refuses a git work tree', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ik-hermes-'));
+  const env = { HERMES_HOME: dir }; const file = path.join(dir, 'config.yaml');
+  fs.writeFileSync(file, 'agent:\n  max_turns: 9\n');
+  const ran = [];
+  const ok = (args) => { ran.push(args); return { status: 0, stdout: `✓ Set ${args[2]}\n`, stderr: '' }; };
+  const r = applyHermesSteps(configChange('hermes', { baseUrl: BASE, key: KEY, env }), { gitWorkTreeOf: () => null, run: ok });
+  assert.equal(ran.length, 4); assert.equal(r.output.length, 4);
+  assert.equal(fs.readFileSync(r.backup, 'utf8'), 'agent:\n  max_turns: 9\n'); assertMode(r.backup, 0o600);
+  ran.length = 0;
+  const fail = (args) => (args[2].endsWith('base_url') ? (ran.push(args), { status: 1, stdout: '', stderr: '✗ nope' }) : ok(args));
+  assert.throws(() => applyHermesSteps(configChange('hermes', { baseUrl: BASE, key: KEY, env }), { gitWorkTreeOf: () => null, run: fail }), /failed \(exit 1\); the steps after it were not run/);
+  assert.equal(ran.length, 2, 'the key step never ran');
+  assert.throws(() => applyHermesSteps(configChange('hermes', { baseUrl: BASE, key: KEY, env }), { gitWorkTreeOf: () => '/repo', run: ok }), /git work tree/);
+  const missing = () => ({ error: Object.assign(new Error('spawn hermes ENOENT'), { code: 'ENOENT' }) });
+  assert.throws(() => applyHermesSteps(configChange('hermes', { baseUrl: BASE, key: KEY, env }), { gitWorkTreeOf: () => null, run: missing }), /isn't installed/);
+  assert.equal(applyHermesSteps({ file, steps: [] }, { gitWorkTreeOf: () => '/repo', run: ok }).unchanged, true);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('CLI: configure hermes --print lists the hermes commands with the key masked', () => {
+  const cli = path.join(import.meta.dirname, '..', 'src', 'cli', 'infinitykeys.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ik-cli-'));
+  const env = { ...process.env, HOME: dir, HERMES_HOME: path.join(dir, 'hermes'), INFINITYKEYS_HOME: path.join(dir, 'ik'), INFINITYKEYS_KEYSTORE: 'file' };
+  const r = spawnSync(process.execPath, [cli, 'configure', 'hermes', '--default', '--print'], { encoding: 'utf8', env });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /^hermes config set providers\.infinitykeys\.api_key ik.{0,6}…/m);
+  assert.match(r.stdout, /^hermes config set model\.provider infinitykeys$/m);
+  assert.ok(!/ik-[A-Za-z0-9_-]{20,}/.test(r.stdout), 'the key is never printed whole');
+  assert.ok(!fs.existsSync(path.join(dir, 'hermes')), '--print changes nothing');
   fs.rmSync(dir, { recursive: true, force: true });
 });

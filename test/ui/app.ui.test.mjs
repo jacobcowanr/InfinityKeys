@@ -87,3 +87,23 @@ test('deleting a profile needs the exact typed name and that profile\'s own pass
   const r = await ik('profiles:delete', workId, 'Work', 'work-pass-1');
   assert.equal(r.ok, false); assert.match(r.e, /locked/i);
 });
+
+test('Cloudflare: the Account ID field builds the base URL; a pasted dashboard address works, a wrong ID warns', async () => {
+  await page.evaluate(() => {
+    const b = document.createElement('button'); b.dataset.act = 'insert'; b.dataset.provider = 'cloudflare';
+    document.body.appendChild(b); b.click(); b.remove();
+  });
+  await page.waitForSelector('#fAcct', { state: 'visible', timeout: 10000 });
+  assert.equal(await page.isVisible('#fBase'), true, 'the address it builds is shown');
+  assert.equal(await page.isChecked('#fChain'), false, 'no address yet: not added to the chain');
+  await page.fill('#fAcct', 'https://dash.cloudflare.com/0123456789ABCDEF0123456789abcdef/ai/workers-ai');
+  assert.equal(await page.inputValue('#fAcct'), '0123456789ABCDEF0123456789abcdef', 'the ID is taken out of the address');
+  assert.equal(await page.inputValue('#fBase'), 'https://api.cloudflare.com/client/v4/accounts/0123456789abcdef0123456789abcdef/ai/v1');
+  assert.equal(await page.isChecked('#fChain'), true, 'with an address it can join the fallback chain');
+  await page.fill('#fAcct', 'not-an-id');
+  assert.equal(await page.inputValue('#fBase'), '', 'the address it filled in is cleared');
+  assert.match(await page.textContent('#fAcctHint'), /isn't an account ID/);
+  await page.selectOption('#fProvider', 'groq');
+  assert.equal(await page.isVisible('#fAcct'), false, 'only for providers that need it');
+  await page.evaluate(() => document.querySelector('dialog[open]')?.close('cancel'));
+});

@@ -235,10 +235,13 @@ node src/cli/infinitykeys.js configure codex      # writes ~/.codex/infinitykeys
 node src/cli/infinitykeys.js configure opencode   # adds an "infinitykeys" provider to opencode.json (--default makes it the default model)
 node src/cli/infinitykeys.js configure claude     # sets ANTHROPIC_BASE_URL and ANTHROPIC_AUTH_TOKEN in ~/.claude/settings.json
 node src/cli/infinitykeys.js configure gemini     # sets Gemini CLI's sign-in to the API key (no key is written); then: run gemini
+node src/cli/infinitykeys.js configure hermes     # adds an "infinitykeys" provider to Hermes (--default makes it the main model); then: hermes chat --provider infinitykeys
 node src/cli/infinitykeys.js configure claude --remove   # undo
 ```
 
 `configure` backs up the old file next to it, keeps everything else in it, writes the new file readable only by you, and refuses to write inside a git repository. `--print` shows what it would write, with the key masked.
+
+Hermes is set up through its own `hermes config set` commands rather than by editing `config.yaml`, so Hermes's rules apply: the key is saved to `~/.hermes/.env` and `config.yaml` keeps only a reference to it. The key is passed to that one short `hermes config set` command, so it is in the process list for about a second. `configure hermes --remove` takes out the provider, the key in `.env`, and the main-model setting if it pointed at InfinityKeys.
 
 **Codex and the Responses API.** Codex now only speaks the OpenAI Responses API (`/v1/responses`), which hardly any provider but OpenAI serves. The gateway sends those requests to OpenAI keys as they are and translates them to Chat Completions for every other key in the fallback chain: text, images, function and freeform tools, and streaming. Tools a chat provider can't run (web search, sub-agent tool groups) are left out, and a request that continues a stored response (`previous_response_id`) can only go to OpenAI.
 

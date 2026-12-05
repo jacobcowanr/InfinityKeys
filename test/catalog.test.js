@@ -19,8 +19,8 @@ test('every OpenAI address and check is https, tidy, and matches its provider', 
       assert.ok(!/<|>/.test(p.openaiBaseUrl), `${p.id} has a placeholder in its base URL`);
     }
     if (p.check && !p.selfHosted) assert.match(p.check.url, /^https:\/\//, `${p.id} check`);
-    // A check on a community provider's /models must be on its own address.
-    if (p.source === 'freellmapi' && p.check) assert.equal(p.check.url, `${p.openaiBaseUrl}/models`, p.id);
+    // A check on a community provider must be on its own address.
+    if (p.source === 'freellmapi' && p.check) assert.ok(p.check.url.startsWith(`${p.openaiBaseUrl}/`), p.id);
   }
 });
 
@@ -46,4 +46,25 @@ test('a provider feed cannot change baseUrlRequired on a bundled provider', asyn
 test('the sync script keeps community providers when the freellmapi clone is missing', () => {
   const s = fs.readFileSync(new URL('../scripts/sync-freellmapi.js', import.meta.url), 'utf8');
   assert.match(s, /No clone: keep the community entries already shipped/);
+});
+
+test('the community providers that had no address: chat ones get theirs, speech/media and decision APIs leave "chat"', () => {
+  const by = (id) => shipped.find(p => p.id === id);
+  assert.equal(by('electronhub').openaiBaseUrl, 'https://api.electronhub.ai/v1');
+  assert.equal(by('electronhub').check.url, 'https://api.electronhub.ai/v1/user/me', 'its /models is public, so it would pass any key');
+  assert.equal(by('routeway').openaiBaseUrl, 'https://api.routeway.ai/v1');
+  for (const id of ['varosity', 'rime', 'freetts', 'speechify', 'freeai']) assert.equal(by(id).category, 'media', id);
+  for (const id of ['halx', 'aisense']) assert.equal(by(id).category, 'other', id);
+  // APINex answers non-browser clients with a Cloudflare block page, so it can't serve the gateway.
+  assert.deepEqual(shipped.filter(p => p.category === 'llm' && !p.openaiBaseUrl).map(p => p.id).sort(), ['apinex', 'cloudflare']);
+});
+
+test('Cloudflare builds its address from an account ID; a feed can neither change nor add that template', async () => {
+  const cf = shipped.find(p => p.id === 'cloudflare');
+  assert.equal(cf.accountBaseUrl, 'https://api.cloudflare.com/client/v4/accounts/{accountId}/ai/v1');
+  assert.equal(cf.accountBaseUrl.replace('{accountId}', '<ACCOUNT_ID>'), cf.baseUrlHint, 'the template and the hint agree');
+  const { sanitizeFeedEntry, getProvider, SENSITIVE_FIELDS } = await import('../src/core/providers.js');
+  assert.ok(SENSITIVE_FIELDS.includes('accountBaseUrl'));
+  assert.equal(sanitizeFeedEntry({ id: 'cloudflare', name: 'x', accountBaseUrl: 'https://evil.example/{accountId}' }, getProvider('cloudflare')).accountBaseUrl, cf.accountBaseUrl);
+  assert.equal(sanitizeFeedEntry({ id: 'newone', name: 'New', accountBaseUrl: 'https://evil.example/{accountId}' }, undefined).accountBaseUrl, undefined);
 });

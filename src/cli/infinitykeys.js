@@ -159,8 +159,11 @@ if (cmd === 'gateway') {
 
 
 /** run <tool> / configure <tool>: point a coding agent at the gateway with the universal key. */
+// Windows runs most CLIs through .cmd shims, which need a shell; arguments are quoted for it.
+const winQuote = (a) => (/^[\w@+=:,./\\-]+$/.test(a) ? a : `"${a.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, '$1$1')}"`);
+
 async function agentCommand(which) {
-  const { TOOLS, toolId, launchPlan, launchEnv, describePlan, configChange, applyConfigChange, geminiSignIn } = await import('../core/agent-setup.js');
+  const { TOOLS, toolId, launchPlan, launchEnv, describePlan, configChange, applyConfigChange, applyHermesSteps, geminiSignIn } = await import('../core/agent-setup.js');
   const { maskKey } = await import('../core/agents.js');
   const rest = process.argv.slice(3);
   const dd = rest.indexOf('--');
@@ -178,6 +181,22 @@ async function agentCommand(which) {
     if (!tool) { console.error(`usage: infinitykeys configure <${list}> [--model <model>] [--default] [--remove] [--print]`); process.exitCode = 1; return; }
     try {
       const change = configChange(tool, { baseUrl, key, model, remove: own.includes('--remove'), setDefault: own.includes('--default') });
+      const hide = (s) => String(s).split(key).join(masked);
+      if (change.steps) {   // Hermes: its own `hermes config` commands
+        if (own.includes('--print')) { console.log(change.steps.length ? change.steps.map(a => `hermes ${a.map(hide).join(' ')}`).join('\n') : 'Nothing to change.'); return; }
+        const { spawnSync } = await import('node:child_process');
+        const run = (args) => (process.platform === 'win32'
+          ? spawnSync(['hermes', ...args].map(winQuote).join(' '), { encoding: 'utf8', shell: true })
+          : spawnSync('hermes', args, { encoding: 'utf8' }));
+        let r;
+        try { r = applyHermesSteps(change, { gitWorkTreeOf, run }); }
+        catch (e) { for (const t of e.output || []) console.log(hide(t)); throw e; }
+        if (r.unchanged) { console.log(`Nothing to change in ${r.file}.`); return; }
+        for (const t of r.output) console.log(hide(t));
+        if (r.backup) console.log(`(config.yaml before the change: ${r.backup})`);
+        console.log(`Use: ${change.use}`);
+        return;
+      }
       if (own.includes('--print')) {
         console.log(change.content == null ? `${change.file} would be ${change.content === null ? 'deleted' : 'left as it is'}.` : `# ${change.file}\n${change.content.split(key).join(masked)}`);
         return;
@@ -208,8 +227,6 @@ async function agentCommand(which) {
   console.error(`InfinityKeys: starting ${label} through ${baseUrl} (model ${model}).${plan.note ? ` ${plan.note}` : ''}`);
   const { spawn } = await import('node:child_process');
   const win = process.platform === 'win32';
-  // Windows runs most CLIs through .cmd shims, which need a shell; arguments are quoted for it.
-  const winQuote = (a) => (/^[\w@+=:,./\\-]+$/.test(a) ? a : `"${a.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, '$1$1')}"`);
   const child = win ? spawn([plan.bin, ...plan.args].map(winQuote).join(' '), { stdio: 'inherit', env: launchEnv(plan), shell: true })
     : spawn(plan.bin, plan.args, { stdio: 'inherit', env: launchEnv(plan) });
   const ignore = () => {};   // Ctrl-C belongs to the tool; this process waits for it to exit
