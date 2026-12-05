@@ -47,7 +47,7 @@
     "signupUrl": "https://cloud.cerebras.ai",
     "docsUrl": "https://inference-docs.cerebras.ai",
     "openaiBaseUrl": "https://api.cerebras.ai/v1",
-    "defaultModel": "llama3.1-8b",
+    "defaultModel": "gpt-oss-120b",
     "keyPrefixes": [
       "csk-"
     ],
