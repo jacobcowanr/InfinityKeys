@@ -906,6 +906,7 @@ async function loadLog() {
   el.innerHTML = log.length ? log.map(e => `<div><span class="muted">${esc(new Date(e.at).toLocaleTimeString())}</span> ${
     e.type === 'served' ? `<span class="s-valid">served</span> by <b>${esc(e.key)}</b>`
     : e.type === 'failover_served' ? `<span class="s-rate_limited">failover</span> → <b>${esc(e.key)}</b> after ${e.attempts.map(a => `${esc(a.key)} (${esc(a.status ?? a.error)})`).join(', ')}`
+    : e.type === 'all_failed' && e.probe ? `<span class="muted">not served</span> (not a model request, no alert): ${(e.attempts || []).map(a => `${esc(a.key)} (${esc(a.status ?? a.error)})`).join(', ')}`
     : e.type === 'all_failed' ? `<span class="s-invalid">all keys failed</span>: ${(e.attempts || []).map(a => `${esc(a.key)} (${esc(a.status ?? a.error)})`).join(', ')}`
     : `<span class="s-invalid">${esc(e.type)}</span>`} <span class="muted mono">${esc(e.path || '')}</span></div>`).join('')
     : '<div class="muted">No requests yet. Point an agent at the base URL above.</div>';
