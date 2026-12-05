@@ -57,7 +57,7 @@ test('Custom API key slot: last in the list, base URL shown up front for Custom 
   assert.equal(getProvider('custom').name, 'Custom API key (any other provider)');
   const app = fs.readFileSync(new URL('../src/renderer/app.js', import.meta.url), 'utf8');
   assert.match(app, /Not listed\? Pick <b>Custom API key<\/b>/);
-  assert.match(app, /const needsBase = \(prov, key\) => !!key\?\.baseUrl \|\| !prov \|\| prov\.id === 'custom' \|\| !!prov\.selfHosted;/);
+  assert.match(app, /const needsBase = \(prov, key\) => !!key\?\.baseUrl \|\| !prov \|\| prov\.id === 'custom' \|\| !!prov\.selfHosted \|\| !!prov\.baseUrlRequired;/);
   assert.equal((app.match(/id="fBase"/g) || []).length, 1, 'one base URL field, no longer only under Advanced');
   assert.match(app, /\$\('#fProvider'\)\.addEventListener\('change', syncBase\);\s*syncBase\(\);/);
   // Only pasting a key picks the provider; choosing one yourself afterwards (e.g. Custom) is kept.

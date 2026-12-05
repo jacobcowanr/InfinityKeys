@@ -1,1328 +1,1544 @@
 {
- "version": "2026-12-05",
- "note": "Free tiers change often. Verify terms on each provider site before relying on them.",
- "providers": [
-  {
-   "id": "google",
-   "name": "Google AI Studio (Gemini)",
-   "category": "llm",
-   "free": true,
-   "freeTier": "Free tier with per-model rate limits",
-   "signupUrl": "https://aistudio.google.com/apikey",
-   "docsUrl": "https://ai.google.dev/gemini-api/docs",
-   "openaiBaseUrl": "https://generativelanguage.googleapis.com/v1beta/openai",
-   "defaultModel": "gemini-2.5-flash",
-   "keyPrefixes": [
-    "AIza"
-   ],
-   "check": {
-    "method": "GET",
-    "url": "https://generativelanguage.googleapis.com/v1beta/models",
-    "auth": "header:x-goog-api-key"
-   }
-  },
-  {
-   "id": "groq",
-   "name": "Groq",
-   "category": "llm",
-   "free": true,
-   "freeTier": "Free tier with per-model rate limits",
-   "signupUrl": "https://console.groq.com/keys",
-   "docsUrl": "https://console.groq.com/docs",
-   "openaiBaseUrl": "https://api.groq.com/openai/v1",
-   "defaultModel": "llama-3.3-70b-versatile",
-   "keyPrefixes": [
-    "gsk_"
-   ],
-   "check": {
-    "method": "GET",
-    "url": "https://api.groq.com/openai/v1/models",
-    "auth": "bearer"
-   }
-  },
-  {
-   "id": "cerebras",
-   "name": "Cerebras",
-   "category": "llm",
-   "free": true,
-   "freeTier": "Free tier with daily token limits",
-   "signupUrl": "https://cloud.cerebras.ai",
-   "docsUrl": "https://inference-docs.cerebras.ai",
-   "openaiBaseUrl": "https://api.cerebras.ai/v1",
-   "defaultModel": "llama3.1-8b",
-   "keyPrefixes": [
-    "csk-"
-   ],
-   "check": {
-    "method": "GET",
-    "url": "https://api.cerebras.ai/v1/models",
-    "auth": "bearer"
-   }
-  },
-  {
-   "id": "mistral",
-   "name": "Mistral",
-   "category": "llm",
-   "free": true,
-   "freeTier": "Free Experiment plan (rate-limited)",
-   "signupUrl": "https://console.mistral.ai/api-keys/",
-   "docsUrl": "https://docs.mistral.ai",
-   "openaiBaseUrl": "https://api.mistral.ai/v1",
-   "defaultModel": "mistral-small-latest",
-   "keyPrefixes": [],
-   "check": {
-    "method": "GET",
-    "url": "https://api.mistral.ai/v1/models",
-    "auth": "bearer"
-   }
-  },
-  {
-   "id": "openrouter",
-   "name": "OpenRouter",
-   "category": "llm",
-   "free": true,
-   "freeTier": "Free only on model IDs ending in \":free\" or \"openrouter/free\" (20 req/min, 50/day); every other model bills your credit balance",
-   "signupUrl": "https://openrouter.ai/keys",
-   "docsUrl": "https://openrouter.ai/docs",
-   "openaiBaseUrl": "https://openrouter.ai/api/v1",
-   "defaultModel": "openrouter/free",
-   "keyPrefixes": [
-    "sk-or-"
-   ],
-   "check": {
-    "method": "GET",
-    "url": "https://openrouter.ai/api/v1/key",
-    "auth": "bearer"
-   }
-  },
-  {
-   "id": "coarena",
-   "name": "Coarena",
-   "category": "llm",
-   "free": true,
-   "freeTier": "Free Model API at $0 per token on GPT-6 Luna, Gemini 3.8 Flash and DeepSeek V4.1 Flash 1017; the other 17 models it lists (Claude, GPT-6.2 Sol, Grok 4.7, Kimi K3.1) need credits. Also serves an Anthropic-compatible endpoint at https://coarena.ai/api",
-   "signupUrl": "https://coarena.ai",
-   "docsUrl": "https://coarena.ai",
-   "openaiBaseUrl": "https://coarena.ai/api/v1",
-   "defaultModel": "gpt-6-luna",
-   "keyPrefixes": [
-    "coa_"
-   ]
-  },
-  {
-   "id": "nvidia",
-   "name": "NVIDIA NIM",
-   "category": "llm",
-   "free": true,
-   "freeTier": "Free rate-limited endpoints for prototyping (no credits; about 40 req/min)",
-   "signupUrl": "https://build.nvidia.com/settings/api-keys",
-   "docsUrl": "https://docs.api.nvidia.com",
-   "openaiBaseUrl": "https://integrate.api.nvidia.com/v1",
-   "defaultModel": "meta/llama-3.3-70b-instruct",
-   "keyPrefixes": [
-    "nvapi-"
-   ],
-   "check": {
-    "method": "GET",
-    "url": "https://integrate.api.nvidia.com/v1/models",
-    "auth": "bearer"
-   }
-  },
-  {
-   "id": "cohere",
-   "name": "Cohere",
-   "category": "llm",
-   "free": true,
-   "freeTier": "Free trial key (rate-limited, non-production)",
-   "signupUrl": "https://dashboard.cohere.com/api-keys",
-   "docsUrl": "https://docs.cohere.com",
-   "openaiBaseUrl": "https://api.cohere.ai/compatibility/v1",
-   "defaultModel": "command-a-03-2025",
-   "keyPrefixes": [],
-   "check": {
-    "method": "GET",
-    "url": "https://api.cohere.ai/compatibility/v1/models",
-    "auth": "bearer"
-   }
-  },
-  {
-   "id": "huggingface",
-   "name": "Hugging Face Router",
-   "category": "llm",
-   "free": false,
-   "freeTier": "Pay-as-you-go (free accounts get no credits since Oct 2026; PRO includes $2/mo)",
-   "signupUrl": "https://huggingface.co/settings/tokens",
-   "docsUrl": "https://huggingface.co/docs/inference-providers",
-   "openaiBaseUrl": "https://router.huggingface.co/v1",
-   "defaultModel": "",
-   "keyPrefixes": [
-    "hf_"
-   ],
-   "check": {
-    "method": "GET",
-    "url": "https://huggingface.co/api/whoami-v2",
-    "auth": "bearer"
-   }
-  },
-  {
-   "id": "github",
-   "name": "GitHub (Models + API)",
-   "category": "llm",
-   "free": true,
-   "freeTier": "GitHub Models free, rate-limited by account tier",
-   "signupUrl": "https://github.com/settings/personal-access-tokens",
-   "docsUrl": "https://docs.github.com/en/github-models",
-   "openaiBaseUrl": "https://models.github.ai/inference",
-   "defaultModel": "openai/gpt-4.1-mini",
-   "keyPrefixes": [
-    "github_pat_",
-    "ghp_",
-    "gho_"
-   ],
-   "check": {
-    "method": "GET",
-    "url": "https://api.github.com/user",
-    "auth": "bearer"
-   }
-  },
-  {
-   "id": "zhipu",
-   "name": "Z.ai (Zhipu)",
-   "category": "llm",
-   "free": true,
-   "freeTier": "Free Flash models",
-   "signupUrl": "https://z.ai/manage-apikey/apikey-list",
-   "docsUrl": "https://docs.z.ai",
-   "openaiBaseUrl": "https://api.z.ai/api/paas/v4",
-   "defaultModel": "glm-4.5-flash",
-   "keyPrefixes": [],
-   "check": {
-    "method": "GET",
-    "url": "https://api.z.ai/api/paas/v4/models",
-    "auth": "bearer"
-   }
-  },
-  {
-   "id": "ollama",
-   "name": "Ollama Cloud",
-   "category": "llm",
-   "free": false,
-   "freeTier": "Account free; cloud usage is pay-as-you-go (an unadvertised starter allowance may apply)",
-   "signupUrl": "https://ollama.com/settings/keys",
-   "docsUrl": "https://docs.ollama.com/cloud",
-   "openaiBaseUrl": "https://ollama.com/v1",
-   "defaultModel": "",
-   "keyPrefixes": [],
-   "check": {
-    "method": "GET",
-    "url": "https://ollama.com/v1/models",
-    "auth": "bearer"
-   }
-  },
-  {
-   "id": "cloudflare",
-   "name": "Cloudflare (Workers AI / API token)",
-   "category": "llm",
-   "free": true,
-   "freeTier": "Daily free Workers AI allocation",
-   "signupUrl": "https://dash.cloudflare.com/profile/api-tokens",
-   "docsUrl": "https://developers.cloudflare.com/workers-ai",
-   "openaiBaseUrl": "",
-   "baseUrlHint": "https://api.cloudflare.com/client/v4/accounts/<ACCOUNT_ID>/ai/v1",
-   "defaultModel": "@cf/meta/llama-3.1-8b-instruct",
-   "keyPrefixes": [],
-   "check": {
-    "method": "GET",
-    "url": "https://api.cloudflare.com/client/v4/user/tokens/verify",
-    "auth": "bearer"
-   }
-  },
-  {
-   "id": "llm7",
-   "name": "LLM7",
-   "category": "llm",
-   "free": true,
-   "freeTier": "Free, anonymous use allowed",
-   "signupUrl": "https://llm7.io",
-   "docsUrl": "https://llm7.io",
-   "openaiBaseUrl": "https://api.llm7.io/v1",
-   "defaultModel": "",
-   "keyPrefixes": [],
-   "check": {
-    "method": "GET",
-    "url": "https://api.llm7.io/v1/models",
-    "auth": "bearer"
-   }
-  },
-  {
-   "id": "anthropic",
-   "name": "Anthropic (Claude)",
-   "category": "llm",
-   "free": false,
-   "freeTier": "Paid (prepaid credits)",
-   "signupUrl": "https://console.anthropic.com/settings/keys",
-   "docsUrl": "https://docs.anthropic.com",
-   "openaiBaseUrl": "https://api.anthropic.com/v1",
-   "anthropic": true,
-   "defaultModel": "claude-sonnet-5-5",
-   "keyPrefixes": [
-    "sk-ant-"
-   ],
-   "check": {
-    "method": "GET",
-    "url": "https://api.anthropic.com/v1/models",
-    "auth": "header:x-api-key",
-    "headers": {
-     "anthropic-version": "2023-06-01"
+  "version": "2026-12-05",
+  "note": "Free tiers change often. Verify terms on each provider site before relying on them.",
+  "providers": [
+    {
+      "id": "google",
+      "name": "Google AI Studio (Gemini)",
+      "category": "llm",
+      "free": true,
+      "freeTier": "Free tier with per-model rate limits",
+      "signupUrl": "https://aistudio.google.com/apikey",
+      "docsUrl": "https://ai.google.dev/gemini-api/docs",
+      "openaiBaseUrl": "https://generativelanguage.googleapis.com/v1beta/openai",
+      "defaultModel": "gemini-2.5-flash",
+      "keyPrefixes": [
+        "AIza"
+      ],
+      "check": {
+        "method": "GET",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models",
+        "auth": "header:x-goog-api-key"
+      }
+    },
+    {
+      "id": "groq",
+      "name": "Groq",
+      "category": "llm",
+      "free": true,
+      "freeTier": "Free tier with per-model rate limits",
+      "signupUrl": "https://console.groq.com/keys",
+      "docsUrl": "https://console.groq.com/docs",
+      "openaiBaseUrl": "https://api.groq.com/openai/v1",
+      "defaultModel": "llama-3.3-70b-versatile",
+      "keyPrefixes": [
+        "gsk_"
+      ],
+      "check": {
+        "method": "GET",
+        "url": "https://api.groq.com/openai/v1/models",
+        "auth": "bearer"
+      }
+    },
+    {
+      "id": "cerebras",
+      "name": "Cerebras",
+      "category": "llm",
+      "free": true,
+      "freeTier": "Free tier with daily token limits",
+      "signupUrl": "https://cloud.cerebras.ai",
+      "docsUrl": "https://inference-docs.cerebras.ai",
+      "openaiBaseUrl": "https://api.cerebras.ai/v1",
+      "defaultModel": "llama3.1-8b",
+      "keyPrefixes": [
+        "csk-"
+      ],
+      "check": {
+        "method": "GET",
+        "url": "https://api.cerebras.ai/v1/models",
+        "auth": "bearer"
+      }
+    },
+    {
+      "id": "mistral",
+      "name": "Mistral",
+      "category": "llm",
+      "free": true,
+      "freeTier": "Free Experiment plan (rate-limited)",
+      "signupUrl": "https://console.mistral.ai/api-keys/",
+      "docsUrl": "https://docs.mistral.ai",
+      "openaiBaseUrl": "https://api.mistral.ai/v1",
+      "defaultModel": "mistral-small-latest",
+      "keyPrefixes": [],
+      "check": {
+        "method": "GET",
+        "url": "https://api.mistral.ai/v1/models",
+        "auth": "bearer"
+      }
+    },
+    {
+      "id": "openrouter",
+      "name": "OpenRouter",
+      "category": "llm",
+      "free": true,
+      "freeTier": "Free only on model IDs ending in \":free\" or \"openrouter/free\" (20 req/min, 50/day); every other model bills your credit balance",
+      "signupUrl": "https://openrouter.ai/keys",
+      "docsUrl": "https://openrouter.ai/docs",
+      "openaiBaseUrl": "https://openrouter.ai/api/v1",
+      "defaultModel": "openrouter/free",
+      "keyPrefixes": [
+        "sk-or-"
+      ],
+      "check": {
+        "method": "GET",
+        "url": "https://openrouter.ai/api/v1/key",
+        "auth": "bearer"
+      }
+    },
+    {
+      "id": "coarena",
+      "name": "Coarena",
+      "category": "llm",
+      "free": true,
+      "freeTier": "Free Model API at $0 per token on GPT-6 Luna, Gemini 3.8 Flash and DeepSeek V4.1 Flash 1017; the other 17 models it lists (Claude, GPT-6.2 Sol, Grok 4.7, Kimi K3.1) need credits. Also serves an Anthropic-compatible endpoint at https://coarena.ai/api",
+      "signupUrl": "https://coarena.ai",
+      "docsUrl": "https://coarena.ai",
+      "openaiBaseUrl": "https://coarena.ai/api/v1",
+      "defaultModel": "gpt-6-luna",
+      "keyPrefixes": [
+        "coa_"
+      ]
+    },
+    {
+      "id": "nvidia",
+      "name": "NVIDIA NIM",
+      "category": "llm",
+      "free": true,
+      "freeTier": "Free rate-limited endpoints for prototyping (no credits; about 40 req/min)",
+      "signupUrl": "https://build.nvidia.com/settings/api-keys",
+      "docsUrl": "https://docs.api.nvidia.com",
+      "openaiBaseUrl": "https://integrate.api.nvidia.com/v1",
+      "defaultModel": "meta/llama-3.3-70b-instruct",
+      "keyPrefixes": [
+        "nvapi-"
+      ],
+      "check": {
+        "method": "GET",
+        "url": "https://integrate.api.nvidia.com/v1/models",
+        "auth": "bearer"
+      }
+    },
+    {
+      "id": "cohere",
+      "name": "Cohere",
+      "category": "llm",
+      "free": true,
+      "freeTier": "Free trial key (rate-limited, non-production)",
+      "signupUrl": "https://dashboard.cohere.com/api-keys",
+      "docsUrl": "https://docs.cohere.com",
+      "openaiBaseUrl": "https://api.cohere.ai/compatibility/v1",
+      "defaultModel": "command-a-03-2025",
+      "keyPrefixes": [],
+      "check": {
+        "method": "GET",
+        "url": "https://api.cohere.ai/compatibility/v1/models",
+        "auth": "bearer"
+      }
+    },
+    {
+      "id": "huggingface",
+      "name": "Hugging Face Router",
+      "category": "llm",
+      "free": false,
+      "freeTier": "Pay-as-you-go (free accounts get no credits since Oct 2026; PRO includes $2/mo)",
+      "signupUrl": "https://huggingface.co/settings/tokens",
+      "docsUrl": "https://huggingface.co/docs/inference-providers",
+      "openaiBaseUrl": "https://router.huggingface.co/v1",
+      "defaultModel": "",
+      "keyPrefixes": [
+        "hf_"
+      ],
+      "check": {
+        "method": "GET",
+        "url": "https://huggingface.co/api/whoami-v2",
+        "auth": "bearer"
+      }
+    },
+    {
+      "id": "github",
+      "name": "GitHub (Models + API)",
+      "category": "llm",
+      "free": true,
+      "freeTier": "GitHub Models free, rate-limited by account tier",
+      "signupUrl": "https://github.com/settings/personal-access-tokens",
+      "docsUrl": "https://docs.github.com/en/github-models",
+      "openaiBaseUrl": "https://models.github.ai/inference",
+      "defaultModel": "openai/gpt-4.1-mini",
+      "keyPrefixes": [
+        "github_pat_",
+        "ghp_",
+        "gho_"
+      ],
+      "check": {
+        "method": "GET",
+        "url": "https://api.github.com/user",
+        "auth": "bearer"
+      }
+    },
+    {
+      "id": "zhipu",
+      "name": "Z.ai (Zhipu)",
+      "category": "llm",
+      "free": true,
+      "freeTier": "Free Flash models",
+      "signupUrl": "https://z.ai/manage-apikey/apikey-list",
+      "docsUrl": "https://docs.z.ai",
+      "openaiBaseUrl": "https://api.z.ai/api/paas/v4",
+      "defaultModel": "glm-4.5-flash",
+      "keyPrefixes": [],
+      "check": {
+        "method": "GET",
+        "url": "https://api.z.ai/api/paas/v4/models",
+        "auth": "bearer"
+      }
+    },
+    {
+      "id": "ollama",
+      "name": "Ollama Cloud",
+      "category": "llm",
+      "free": false,
+      "freeTier": "Account free; cloud usage is pay-as-you-go (an unadvertised starter allowance may apply)",
+      "signupUrl": "https://ollama.com/settings/keys",
+      "docsUrl": "https://docs.ollama.com/cloud",
+      "openaiBaseUrl": "https://ollama.com/v1",
+      "defaultModel": "",
+      "keyPrefixes": [],
+      "check": {
+        "method": "GET",
+        "url": "https://ollama.com/v1/models",
+        "auth": "bearer"
+      }
+    },
+    {
+      "id": "cloudflare",
+      "name": "Cloudflare (Workers AI / API token)",
+      "category": "llm",
+      "free": true,
+      "freeTier": "Daily free Workers AI allocation",
+      "signupUrl": "https://dash.cloudflare.com/profile/api-tokens",
+      "docsUrl": "https://developers.cloudflare.com/workers-ai",
+      "openaiBaseUrl": "",
+      "baseUrlHint": "https://api.cloudflare.com/client/v4/accounts/<ACCOUNT_ID>/ai/v1",
+      "defaultModel": "@cf/meta/llama-3.1-8b-instruct",
+      "keyPrefixes": [],
+      "check": {
+        "method": "GET",
+        "url": "https://api.cloudflare.com/client/v4/user/tokens/verify",
+        "auth": "bearer"
+      },
+      "baseUrlRequired": true
+    },
+    {
+      "id": "llm7",
+      "name": "LLM7",
+      "category": "llm",
+      "free": true,
+      "freeTier": "Free, anonymous use allowed",
+      "signupUrl": "https://llm7.io",
+      "docsUrl": "https://llm7.io",
+      "openaiBaseUrl": "https://api.llm7.io/v1",
+      "defaultModel": "",
+      "keyPrefixes": [],
+      "check": {
+        "method": "GET",
+        "url": "https://api.llm7.io/v1/models",
+        "auth": "bearer"
+      }
+    },
+    {
+      "id": "anthropic",
+      "name": "Anthropic (Claude)",
+      "category": "llm",
+      "free": false,
+      "freeTier": "Paid (prepaid credits)",
+      "signupUrl": "https://console.anthropic.com/settings/keys",
+      "docsUrl": "https://docs.anthropic.com",
+      "openaiBaseUrl": "https://api.anthropic.com/v1",
+      "anthropic": true,
+      "defaultModel": "claude-sonnet-5-5",
+      "keyPrefixes": [
+        "sk-ant-"
+      ],
+      "check": {
+        "method": "GET",
+        "url": "https://api.anthropic.com/v1/models",
+        "auth": "header:x-api-key",
+        "headers": {
+          "anthropic-version": "2023-06-01"
+        }
+      }
+    },
+    {
+      "id": "openai",
+      "name": "OpenAI",
+      "category": "llm",
+      "free": false,
+      "freeTier": "Paid (prepaid credits)",
+      "signupUrl": "https://platform.openai.com/api-keys",
+      "docsUrl": "https://platform.openai.com/docs",
+      "openaiBaseUrl": "https://api.openai.com/v1",
+      "defaultModel": "gpt-4.1-mini",
+      "keyPrefixes": [
+        "sk-proj-",
+        "sk-svcacct-",
+        "sk-admin-"
+      ],
+      "check": {
+        "method": "GET",
+        "url": "https://api.openai.com/v1/models",
+        "auth": "bearer"
+      }
+    },
+    {
+      "id": "xai",
+      "name": "xAI (Grok)",
+      "category": "llm",
+      "free": false,
+      "freeTier": "Paid",
+      "signupUrl": "https://console.x.ai",
+      "docsUrl": "https://docs.x.ai",
+      "openaiBaseUrl": "https://api.x.ai/v1",
+      "defaultModel": "grok-3-mini",
+      "keyPrefixes": [
+        "xai-"
+      ],
+      "check": {
+        "method": "GET",
+        "url": "https://api.x.ai/v1/models",
+        "auth": "bearer"
+      }
+    },
+    {
+      "id": "deepseek",
+      "name": "DeepSeek",
+      "category": "llm",
+      "free": false,
+      "freeTier": "Paid (low cost)",
+      "signupUrl": "https://platform.deepseek.com/api_keys",
+      "docsUrl": "https://api-docs.deepseek.com",
+      "openaiBaseUrl": "https://api.deepseek.com/v1",
+      "defaultModel": "deepseek-chat",
+      "keyPrefixes": [],
+      "check": {
+        "method": "GET",
+        "url": "https://api.deepseek.com/v1/models",
+        "auth": "bearer"
+      }
+    },
+    {
+      "id": "together",
+      "name": "Together AI",
+      "category": "llm",
+      "free": false,
+      "freeTier": "Paid (trial credits sometimes offered)",
+      "signupUrl": "https://api.together.ai/settings/api-keys",
+      "docsUrl": "https://docs.together.ai",
+      "openaiBaseUrl": "https://api.together.xyz/v1",
+      "defaultModel": "",
+      "keyPrefixes": [],
+      "check": {
+        "method": "GET",
+        "url": "https://api.together.xyz/v1/models",
+        "auth": "bearer"
+      }
+    },
+    {
+      "id": "fireworks",
+      "name": "Fireworks AI",
+      "category": "llm",
+      "free": false,
+      "freeTier": "Paid (trial credits sometimes offered)",
+      "signupUrl": "https://fireworks.ai/account/api-keys",
+      "docsUrl": "https://docs.fireworks.ai",
+      "openaiBaseUrl": "https://api.fireworks.ai/inference/v1",
+      "defaultModel": "",
+      "keyPrefixes": [
+        "fw_"
+      ],
+      "check": {
+        "method": "GET",
+        "url": "https://api.fireworks.ai/inference/v1/models",
+        "auth": "bearer"
+      }
+    },
+    {
+      "id": "tavily",
+      "name": "Tavily (search)",
+      "category": "search",
+      "free": true,
+      "freeTier": "Monthly free search credits",
+      "signupUrl": "https://app.tavily.com",
+      "docsUrl": "https://docs.tavily.com",
+      "keyPrefixes": [
+        "tvly-"
+      ],
+      "check": {
+        "method": "GET",
+        "url": "https://api.tavily.com/usage",
+        "auth": "bearer"
+      }
+    },
+    {
+      "id": "brave",
+      "name": "Brave Search API",
+      "category": "search",
+      "free": true,
+      "freeTier": "Free plan with monthly query cap",
+      "signupUrl": "https://api-dashboard.search.brave.com",
+      "docsUrl": "https://api-dashboard.search.brave.com/app/documentation",
+      "keyPrefixes": [],
+      "check": {
+        "method": "GET",
+        "url": "https://api.search.brave.com/res/v1/web/search?q=infinitykeys&count=1",
+        "auth": "header:X-Subscription-Token",
+        "costsQuota": true
+      }
+    },
+    {
+      "id": "exa",
+      "name": "Exa (search)",
+      "category": "search",
+      "free": true,
+      "freeTier": "Free starter credits",
+      "signupUrl": "https://dashboard.exa.ai/api-keys",
+      "docsUrl": "https://docs.exa.ai",
+      "keyPrefixes": [],
+      "check": {
+        "method": "POST",
+        "url": "https://api.exa.ai/search",
+        "auth": "header:x-api-key",
+        "body": {},
+        "validStatuses": [
+          400
+        ]
+      }
+    },
+    {
+      "id": "firecrawl",
+      "name": "Firecrawl (scraping)",
+      "category": "search",
+      "free": true,
+      "freeTier": "Free starter credits",
+      "signupUrl": "https://www.firecrawl.dev/app/api-keys",
+      "docsUrl": "https://docs.firecrawl.dev",
+      "keyPrefixes": [
+        "fc-"
+      ],
+      "check": {
+        "method": "GET",
+        "url": "https://api.firecrawl.dev/v2/team/credit-usage",
+        "auth": "bearer"
+      }
+    },
+    {
+      "id": "linkup",
+      "name": "Linkup (search)",
+      "category": "search",
+      "free": true,
+      "freeTier": "Free monthly credits",
+      "signupUrl": "https://app.linkup.so",
+      "docsUrl": "https://docs.linkup.so",
+      "keyPrefixes": [],
+      "check": {
+        "method": "GET",
+        "url": "https://api.linkup.so/v1/credits/balance",
+        "auth": "bearer"
+      }
+    },
+    {
+      "id": "replicate",
+      "name": "Replicate",
+      "category": "media",
+      "free": false,
+      "freeTier": "Paid (pay per use)",
+      "signupUrl": "https://replicate.com/account/api-tokens",
+      "docsUrl": "https://replicate.com/docs",
+      "keyPrefixes": [
+        "r8_"
+      ],
+      "check": {
+        "method": "GET",
+        "url": "https://api.replicate.com/v1/account",
+        "auth": "bearer"
+      }
+    },
+    {
+      "id": "stripe",
+      "name": "Stripe",
+      "category": "payments",
+      "free": false,
+      "freeTier": "Test-mode keys are free",
+      "signupUrl": "https://dashboard.stripe.com/apikeys",
+      "docsUrl": "https://docs.stripe.com/keys",
+      "keyPrefixes": [
+        "sk_live_",
+        "sk_test_",
+        "rk_live_",
+        "rk_test_"
+      ],
+      "check": {
+        "method": "GET",
+        "url": "https://api.stripe.com/v1/balance",
+        "auth": "bearer"
+      }
+    },
+    {
+      "id": "omniroute",
+      "name": "OmniRoute",
+      "category": "llm",
+      "free": true,
+      "freeTier": "Free, open-source gateway you run yourself; it routes to the providers you connect in its dashboard",
+      "signupUrl": "https://omniroute.online",
+      "docsUrl": "https://github.com/cheaper-inference/OmniRoute",
+      "openaiBaseUrl": "http://localhost:20128/v1",
+      "baseUrlHint": "http://localhost:20128/v1",
+      "selfHosted": true,
+      "defaultModel": "",
+      "keyPrefixes": [],
+      "check": {
+        "method": "GET",
+        "url": "http://localhost:20128/v1/models",
+        "auth": "bearer"
+      }
+    },
+    {
+      "id": "custom",
+      "name": "Custom API key (any other provider)",
+      "category": "other",
+      "free": false,
+      "freeTier": "",
+      "signupUrl": "",
+      "docsUrl": "",
+      "keyPrefixes": []
+    },
+    {
+      "id": "agnes",
+      "name": "Agnes AI",
+      "category": "llm",
+      "free": true,
+      "freeTier": "free key",
+      "keyless": false,
+      "signupUrl": "https://platform.agnes-ai.com",
+      "docsUrl": "https://platform.agnes-ai.com",
+      "keyPrefixes": [],
+      "source": "freellmapi",
+      "openaiBaseUrl": "https://apihub.agnes-ai.com/v1",
+      "check": {
+        "method": "GET",
+        "url": "https://apihub.agnes-ai.com/v1/models",
+        "auth": "bearer"
+      }
+    },
+    {
+      "id": "aihorde",
+      "name": "AI Horde",
+      "category": "llm",
+      "free": true,
+      "freeTier": "no key needed, slow",
+      "keyless": true,
+      "signupUrl": "https://aihorde.net/register",
+      "docsUrl": "https://aihorde.net/register",
+      "keyPrefixes": [],
+      "source": "freellmapi",
+      "openaiBaseUrl": "https://oai.aihorde.net/v1"
+    },
+    {
+      "id": "ainative",
+      "name": "AINative Studio",
+      "category": "llm",
+      "free": true,
+      "freeTier": "free key",
+      "keyless": false,
+      "signupUrl": "https://ainative.studio",
+      "docsUrl": "https://ainative.studio",
+      "keyPrefixes": [],
+      "source": "freellmapi",
+      "openaiBaseUrl": "https://api.ainative.studio/api/v1"
+    },
+    {
+      "id": "aion",
+      "name": "Aion Labs",
+      "category": "llm",
+      "free": true,
+      "freeTier": "free key",
+      "keyless": false,
+      "signupUrl": "https://www.aionlabs.ai",
+      "docsUrl": "https://www.aionlabs.ai",
+      "keyPrefixes": [],
+      "source": "freellmapi",
+      "openaiBaseUrl": "https://api.aionlabs.ai/v1"
+    },
+    {
+      "id": "radeon",
+      "name": "AMD Radeon Cloud",
+      "category": "llm",
+      "free": true,
+      "freeTier": "free shared models",
+      "keyless": false,
+      "signupUrl": "https://developer.amd.com.cn/radeon/tokenfactory",
+      "docsUrl": "https://developer.amd.com.cn/radeon/tokenfactory",
+      "keyPrefixes": [],
+      "source": "freellmapi",
+      "openaiBaseUrl": "https://developer.amd.com.cn/radeon/api/v1",
+      "check": {
+        "method": "GET",
+        "url": "https://developer.amd.com.cn/radeon/api/v1/models",
+        "auth": "bearer"
+      }
+    },
+    {
+      "id": "anyapi",
+      "name": "AnyAPI",
+      "category": "llm",
+      "free": true,
+      "freeTier": "free key",
+      "keyless": false,
+      "signupUrl": "https://anyapi.ai",
+      "docsUrl": "https://anyapi.ai",
+      "keyPrefixes": [],
+      "source": "freellmapi",
+      "openaiBaseUrl": "https://api.anyapi.ai/v1",
+      "check": {
+        "method": "GET",
+        "url": "https://api.anyapi.ai/v1/models",
+        "auth": "bearer"
+      }
+    },
+    {
+      "id": "airforce",
+      "name": "Api.Airforce",
+      "category": "llm",
+      "free": true,
+      "freeTier": "daily free requests; 1 per minute",
+      "keyless": false,
+      "signupUrl": "https://api.airforce",
+      "docsUrl": "https://api.airforce",
+      "keyPrefixes": [],
+      "source": "freellmapi",
+      "openaiBaseUrl": "https://api.airforce/v1"
+    },
+    {
+      "id": "bai",
+      "name": "B.AI",
+      "category": "llm",
+      "free": true,
+      "freeTier": "promotional free model",
+      "keyless": false,
+      "signupUrl": "https://b.ai",
+      "docsUrl": "https://b.ai",
+      "keyPrefixes": [],
+      "source": "freellmapi",
+      "openaiBaseUrl": "https://api.b.ai/v1",
+      "check": {
+        "method": "GET",
+        "url": "https://api.b.ai/v1/models",
+        "auth": "bearer"
+      }
+    },
+    {
+      "id": "qianfan",
+      "name": "Baidu Qianfan",
+      "category": "llm",
+      "free": true,
+      "freeTier": "free ERNIE, needs cn real-name",
+      "keyless": false,
+      "signupUrl": "https://console.bce.baidu.com/qianfan/overview",
+      "docsUrl": "https://console.bce.baidu.com/qianfan/overview",
+      "keyPrefixes": [],
+      "source": "freellmapi",
+      "openaiBaseUrl": "https://qianfan.baidubce.com/v2"
+    },
+    {
+      "id": "bazaarlink",
+      "name": "BazaarLink",
+      "category": "llm",
+      "free": true,
+      "freeTier": "free key",
+      "keyless": false,
+      "signupUrl": "https://bazaarlink.ai",
+      "docsUrl": "https://bazaarlink.ai",
+      "keyPrefixes": [],
+      "source": "freellmapi",
+      "openaiBaseUrl": "https://bazaarlink.ai/api/v1"
+    },
+    {
+      "id": "beatapi",
+      "name": "BeatAPI",
+      "category": "llm",
+      "free": true,
+      "freeTier": "JEV decisions; temporary free offer",
+      "keyless": false,
+      "signupUrl": "https://beatapi.io",
+      "docsUrl": "https://beatapi.io",
+      "keyPrefixes": [],
+      "source": "freellmapi",
+      "openaiBaseUrl": "https://api.beatapi.io/v1",
+      "check": {
+        "method": "GET",
+        "url": "https://api.beatapi.io/v1/models",
+        "auth": "bearer"
+      }
+    },
+    {
+      "id": "blaze",
+      "name": "BlazeAPI",
+      "category": "llm",
+      "free": true,
+      "freeTier": "daily free tokens; Discord verification",
+      "keyless": false,
+      "signupUrl": "https://blazeapi.org/dashboard",
+      "docsUrl": "https://blazeapi.org/dashboard",
+      "keyPrefixes": [],
+      "source": "freellmapi",
+      "openaiBaseUrl": "https://api.blazeapi.org/paid/v1"
+    },
+    {
+      "id": "blockrun",
+      "name": "BlockRun",
+      "category": "llm",
+      "free": true,
+      "freeTier": "zero-priced models",
+      "keyless": false,
+      "signupUrl": "https://user.blockrun.ai/dashboard/keys",
+      "docsUrl": "https://user.blockrun.ai/dashboard/keys",
+      "keyPrefixes": [],
+      "source": "freellmapi",
+      "openaiBaseUrl": "https://api.blockrun.ai/v1"
+    },
+    {
+      "id": "cheapllm",
+      "name": "cheapllm.shop",
+      "category": "llm",
+      "free": true,
+      "freeTier": "free: DeepSeek V4.1 Flash",
+      "keyless": false,
+      "signupUrl": "https://cheapllm.shop/signup",
+      "docsUrl": "https://cheapllm.shop/signup",
+      "keyPrefixes": [],
+      "source": "freellmapi",
+      "openaiBaseUrl": "https://cheapllm.shop/v1",
+      "defaultModel": "deepseek-v4.1-flash-1017"
+    },
+    {
+      "id": "clod",
+      "name": "CLōD",
+      "category": "llm",
+      "free": true,
+      "freeTier": "shared daily free requests",
+      "keyless": false,
+      "signupUrl": "https://app.clod.io",
+      "docsUrl": "https://app.clod.io",
+      "keyPrefixes": [],
+      "source": "freellmapi",
+      "openaiBaseUrl": "https://api.clod.io/v1",
+      "check": {
+        "method": "GET",
+        "url": "https://api.clod.io/v1/models",
+        "auth": "bearer"
+      }
+    },
+    {
+      "id": "dreamprompting",
+      "name": "DreamPrompting",
+      "category": "llm",
+      "free": true,
+      "freeTier": "rolling 24h free tokens and requests",
+      "keyless": false,
+      "signupUrl": "https://dreamprompting.com",
+      "docsUrl": "https://dreamprompting.com",
+      "keyPrefixes": [],
+      "source": "freellmapi",
+      "openaiBaseUrl": "https://dreamprompting.com/api/v1",
+      "check": {
+        "method": "GET",
+        "url": "https://dreamprompting.com/api/v1/models",
+        "auth": "bearer"
+      }
+    },
+    {
+      "id": "experiential",
+      "name": "Experiential Labs",
+      "category": "llm",
+      "free": true,
+      "freeTier": "shared monthly credits",
+      "keyless": false,
+      "signupUrl": "https://platform.experientiallabs.ai",
+      "docsUrl": "https://platform.experientiallabs.ai",
+      "keyPrefixes": [],
+      "source": "freellmapi",
+      "openaiBaseUrl": "https://api.experientiallabs.ai/v1",
+      "check": {
+        "method": "GET",
+        "url": "https://api.experientiallabs.ai/v1/models",
+        "auth": "bearer"
+      }
+    },
+    {
+      "id": "freeinference",
+      "name": "FreeInference",
+      "category": "llm",
+      "free": true,
+      "freeTier": "research; requests logged",
+      "keyless": false,
+      "signupUrl": "https://freeinference.org",
+      "docsUrl": "https://freeinference.org",
+      "keyPrefixes": [],
+      "source": "freellmapi",
+      "openaiBaseUrl": "https://freeinference.org/v1"
+    },
+    {
+      "id": "freemodel",
+      "name": "FreeModel",
+      "category": "llm",
+      "free": true,
+      "freeTier": "monthly allowance; Telegram verification",
+      "keyless": false,
+      "signupUrl": "https://freemodel.in/dashboard",
+      "docsUrl": "https://freemodel.in/dashboard",
+      "keyPrefixes": [],
+      "source": "freellmapi",
+      "openaiBaseUrl": "https://freemodel.in/v1"
+    },
+    {
+      "id": "gizmo",
+      "name": "Gizmo",
+      "category": "llm",
+      "free": true,
+      "freeTier": "monthly free-model requests",
+      "keyless": false,
+      "signupUrl": "https://gizmoplatforms.com/developers",
+      "docsUrl": "https://gizmoplatforms.com/developers",
+      "keyPrefixes": [],
+      "source": "freellmapi",
+      "openaiBaseUrl": "https://api.gizmoplatforms.com/api/v1",
+      "check": {
+        "method": "GET",
+        "url": "https://api.gizmoplatforms.com/api/v1/models",
+        "auth": "bearer"
+      }
+    },
+    {
+      "id": "xfyun",
+      "name": "iFlytek Spark",
+      "category": "llm",
+      "free": true,
+      "freeTier": "free Lite, needs cn real-name",
+      "keyless": false,
+      "signupUrl": "https://console.xfyun.cn",
+      "docsUrl": "https://console.xfyun.cn",
+      "keyPrefixes": [],
+      "source": "freellmapi",
+      "openaiBaseUrl": "https://spark-api-open.xf-yun.com/v1"
+    },
+    {
+      "id": "inferbase",
+      "name": "Inferbase",
+      "category": "llm",
+      "free": true,
+      "freeTier": "shared monthly and daily allowance",
+      "keyless": false,
+      "signupUrl": "https://inferbase.ai",
+      "docsUrl": "https://inferbase.ai",
+      "keyPrefixes": [],
+      "source": "freellmapi",
+      "openaiBaseUrl": "https://api.inferbase.ai/v1"
+    },
+    {
+      "id": "iteracompute",
+      "name": "IteraCompute",
+      "category": "llm",
+      "free": true,
+      "freeTier": "30M free tokens / month, shared",
+      "keyless": false,
+      "signupUrl": "https://iteracompute.com/free/",
+      "docsUrl": "https://iteracompute.com/free/",
+      "keyPrefixes": [],
+      "source": "freellmapi",
+      "openaiBaseUrl": "https://api.iteracompute.com/v1"
+    },
+    {
+      "id": "jamai",
+      "name": "JamAI Base",
+      "category": "llm",
+      "free": true,
+      "freeTier": "monthly ELLM allowance",
+      "keyless": false,
+      "signupUrl": "https://cloud.jamaibase.com",
+      "docsUrl": "https://cloud.jamaibase.com",
+      "keyPrefixes": [],
+      "source": "freellmapi",
+      "openaiBaseUrl": "https://api.jamaibase.com/api/v1",
+      "check": {
+        "method": "GET",
+        "url": "https://api.jamaibase.com/api/v1/models",
+        "auth": "bearer"
+      }
+    },
+    {
+      "id": "kenari",
+      "name": "Kenari",
+      "category": "llm",
+      "free": true,
+      "freeTier": "shared daily free chat and images",
+      "keyless": false,
+      "signupUrl": "https://kenari.id",
+      "docsUrl": "https://kenari.id",
+      "keyPrefixes": [],
+      "source": "freellmapi",
+      "openaiBaseUrl": "https://kenari.id/v1"
+    },
+    {
+      "id": "kilo",
+      "name": "Kilo Gateway",
+      "category": "llm",
+      "free": true,
+      "freeTier": "no key needed",
+      "keyless": true,
+      "signupUrl": "https://app.kilo.ai",
+      "docsUrl": "https://app.kilo.ai",
+      "keyPrefixes": [],
+      "source": "freellmapi",
+      "openaiBaseUrl": "https://api.kilo.ai/api/gateway/v1"
+    },
+    {
+      "id": "kiosapi",
+      "name": "KiosAPI",
+      "category": "llm",
+      "free": true,
+      "freeTier": "shared daily free chat",
+      "keyless": false,
+      "signupUrl": "https://kiosapi.id/dashboard/keys",
+      "docsUrl": "https://kiosapi.id/dashboard/keys",
+      "keyPrefixes": [],
+      "source": "freellmapi",
+      "openaiBaseUrl": "https://api.kiosapi.id/v1"
+    },
+    {
+      "id": "llmkiwi",
+      "name": "LLM.kiwi",
+      "category": "llm",
+      "free": true,
+      "freeTier": "free: auto router",
+      "keyless": false,
+      "signupUrl": "https://llm.kiwi/dashboard",
+      "docsUrl": "https://llm.kiwi/dashboard",
+      "keyPrefixes": [],
+      "source": "freellmapi",
+      "openaiBaseUrl": "https://api.llm.kiwi/v1"
+    },
+    {
+      "id": "llmtr",
+      "name": "LLMTR",
+      "category": "llm",
+      "free": true,
+      "freeTier": "daily free-model quotas",
+      "keyless": false,
+      "signupUrl": "https://llmtr.com",
+      "docsUrl": "https://llmtr.com",
+      "keyPrefixes": [],
+      "source": "freellmapi",
+      "openaiBaseUrl": "https://llmtr.com/v1"
+    },
+    {
+      "id": "logfare",
+      "name": "Logfare",
+      "category": "llm",
+      "free": true,
+      "freeTier": "fair-use free models",
+      "keyless": false,
+      "signupUrl": "https://logfare.ai",
+      "docsUrl": "https://logfare.ai",
+      "keyPrefixes": [],
+      "source": "freellmapi",
+      "openaiBaseUrl": "https://logfare.ai/v1"
+    },
+    {
+      "id": "longcat",
+      "name": "LongCat",
+      "category": "llm",
+      "free": true,
+      "freeTier": "free daily, email signup ok",
+      "keyless": false,
+      "signupUrl": "https://longcat.chat/platform",
+      "docsUrl": "https://longcat.chat/platform",
+      "keyPrefixes": [],
+      "source": "freellmapi",
+      "openaiBaseUrl": "https://api.longcat.chat/openai/v1"
+    },
+    {
+      "id": "lucidity",
+      "name": "Lucidity Composite",
+      "category": "llm",
+      "free": true,
+      "freeTier": "daily free-model requests",
+      "keyless": false,
+      "signupUrl": "https://composite.lucidity.sh",
+      "docsUrl": "https://composite.lucidity.sh",
+      "keyPrefixes": [],
+      "source": "freellmapi",
+      "openaiBaseUrl": "https://composite.lucidity.sh/v1"
+    },
+    {
+      "id": "meldport",
+      "name": "Meldport",
+      "category": "llm",
+      "free": true,
+      "freeTier": "monthly free tokens",
+      "keyless": false,
+      "signupUrl": "https://console.meldport.com",
+      "docsUrl": "https://console.meldport.com",
+      "keyPrefixes": [],
+      "source": "freellmapi",
+      "openaiBaseUrl": "https://api.meldport.com/v1"
+    },
+    {
+      "id": "modelscope",
+      "name": "ModelScope",
+      "category": "llm",
+      "free": true,
+      "freeTier": "free key, needs Aliyun cn binding",
+      "keyless": false,
+      "signupUrl": "https://modelscope.cn/my/myaccesstoken",
+      "docsUrl": "https://modelscope.cn/my/myaccesstoken",
+      "keyPrefixes": [],
+      "source": "freellmapi",
+      "openaiBaseUrl": "https://api-inference.modelscope.cn/v1"
+    },
+    {
+      "id": "moondream",
+      "name": "Moondream",
+      "category": "llm",
+      "free": true,
+      "freeTier": "$5 shared monthly credits",
+      "keyless": false,
+      "signupUrl": "https://moondream.ai/c/cloud/api-keys",
+      "docsUrl": "https://moondream.ai/c/cloud/api-keys",
+      "keyPrefixes": [],
+      "source": "freellmapi",
+      "openaiBaseUrl": "https://api.moondream.ai/v1"
+    },
+    {
+      "id": "nabh",
+      "name": "nabh.cloud",
+      "category": "llm",
+      "free": true,
+      "freeTier": "50 shared monthly credits",
+      "keyless": false,
+      "signupUrl": "https://app.nabh.cloud",
+      "docsUrl": "https://app.nabh.cloud",
+      "keyPrefixes": [],
+      "source": "freellmapi",
+      "openaiBaseUrl": "https://api.nabh.cloud/v1",
+      "check": {
+        "method": "GET",
+        "url": "https://api.nabh.cloud/v1/models",
+        "auth": "bearer"
+      }
+    },
+    {
+      "id": "nara",
+      "name": "NaraRouter",
+      "category": "llm",
+      "free": true,
+      "freeTier": "free key",
+      "keyless": false,
+      "signupUrl": "https://router.bynara.id",
+      "docsUrl": "https://router.bynara.id",
+      "keyPrefixes": [],
+      "source": "freellmapi",
+      "openaiBaseUrl": "https://router.bynara.id/v1"
+    },
+    {
+      "id": "navy",
+      "name": "NavyAI",
+      "category": "llm",
+      "free": true,
+      "freeTier": "free key",
+      "keyless": false,
+      "signupUrl": "https://api.navy",
+      "docsUrl": "https://api.navy",
+      "keyPrefixes": [],
+      "source": "freellmapi",
+      "openaiBaseUrl": "https://api.navy/v1"
+    },
+    {
+      "id": "novai",
+      "name": "NovAI",
+      "category": "llm",
+      "free": true,
+      "freeTier": "daily free chat + video quota",
+      "keyless": false,
+      "signupUrl": "https://aiapi-pro.com",
+      "docsUrl": "https://aiapi-pro.com",
+      "keyPrefixes": [],
+      "source": "freellmapi",
+      "openaiBaseUrl": "https://aiapi-pro.com/v1"
+    },
+    {
+      "id": "onomeo",
+      "name": "onomeo",
+      "category": "llm",
+      "free": true,
+      "freeTier": "30 free calls / 5 hours, shared",
+      "keyless": false,
+      "signupUrl": "https://onomeo.com/dashboard",
+      "docsUrl": "https://onomeo.com/dashboard",
+      "keyPrefixes": [],
+      "source": "freellmapi",
+      "openaiBaseUrl": "https://onomeo.com/v1",
+      "check": {
+        "method": "GET",
+        "url": "https://onomeo.com/v1/models",
+        "auth": "bearer"
+      }
+    },
+    {
+      "id": "opencode",
+      "name": "OpenCode Zen",
+      "category": "llm",
+      "free": false,
+      "freeTier": "paid models only",
+      "keyless": false,
+      "signupUrl": "https://opencode.ai/auth",
+      "docsUrl": "https://opencode.ai/auth",
+      "keyPrefixes": [],
+      "source": "freellmapi",
+      "openaiBaseUrl": "https://opencode.ai/zen/v1"
+    },
+    {
+      "id": "orcarouter",
+      "name": "OrcaRouter",
+      "category": "llm",
+      "free": true,
+      "freeTier": "free key",
+      "keyless": false,
+      "signupUrl": "https://www.orcarouter.ai",
+      "docsUrl": "https://www.orcarouter.ai",
+      "keyPrefixes": [],
+      "source": "freellmapi",
+      "openaiBaseUrl": "https://api.orcarouter.ai/v1"
+    },
+    {
+      "id": "ovh",
+      "name": "OVH AI Endpoints",
+      "category": "llm",
+      "free": true,
+      "freeTier": "no key needed",
+      "keyless": true,
+      "signupUrl": "https://endpoints.ai.cloud.ovh.net",
+      "docsUrl": "https://endpoints.ai.cloud.ovh.net",
+      "keyPrefixes": [],
+      "source": "freellmapi",
+      "openaiBaseUrl": "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1"
+    },
+    {
+      "id": "plugsky",
+      "name": "Plugsky",
+      "category": "llm",
+      "free": true,
+      "freeTier": "free chat aliases",
+      "keyless": false,
+      "signupUrl": "https://plugsky.com/dashboard",
+      "docsUrl": "https://plugsky.com/dashboard",
+      "keyPrefixes": [],
+      "source": "freellmapi",
+      "openaiBaseUrl": "https://plugsky.com/v1"
+    },
+    {
+      "id": "pollinations",
+      "name": "Pollinations",
+      "category": "llm",
+      "free": true,
+      "freeTier": "Free tier",
+      "keyless": false,
+      "signupUrl": "https://enter.pollinations.ai",
+      "docsUrl": "https://enter.pollinations.ai",
+      "keyPrefixes": [],
+      "source": "freellmapi",
+      "openaiBaseUrl": "https://gen.pollinations.ai/v1"
+    },
+    {
+      "id": "powertokens",
+      "name": "PowerTokens",
+      "category": "llm",
+      "free": true,
+      "freeTier": "free: glm-4.7-flash",
+      "keyless": false,
+      "signupUrl": "https://www.powertokens.ai",
+      "docsUrl": "https://www.powertokens.ai",
+      "keyPrefixes": [],
+      "source": "freellmapi",
+      "openaiBaseUrl": "https://api.powertokens.ai/v1",
+      "check": {
+        "method": "GET",
+        "url": "https://api.powertokens.ai/v1/models",
+        "auth": "bearer"
+      }
+    },
+    {
+      "id": "reka",
+      "name": "Reka",
+      "category": "llm",
+      "free": false,
+      "freeTier": "prepaid credits",
+      "keyless": false,
+      "signupUrl": "https://platform.reka.ai",
+      "docsUrl": "https://platform.reka.ai",
+      "keyPrefixes": [],
+      "source": "freellmapi",
+      "openaiBaseUrl": "https://api.reka.ai/v1",
+      "check": {
+        "method": "GET",
+        "url": "https://api.reka.ai/v1/models",
+        "auth": "bearer"
+      }
+    },
+    {
+      "id": "requesty",
+      "name": "Requesty",
+      "category": "llm",
+      "free": true,
+      "freeTier": "free key",
+      "keyless": false,
+      "signupUrl": "https://www.requesty.ai",
+      "docsUrl": "https://www.requesty.ai",
+      "keyPrefixes": [],
+      "source": "freellmapi",
+      "openaiBaseUrl": "https://router.requesty.ai/v1"
+    },
+    {
+      "id": "router9",
+      "name": "Router9",
+      "category": "llm",
+      "free": true,
+      "freeTier": "shared monthly credits",
+      "keyless": false,
+      "signupUrl": "https://www.router9.com",
+      "docsUrl": "https://www.router9.com",
+      "keyPrefixes": [],
+      "source": "freellmapi",
+      "openaiBaseUrl": "https://api.router9.com/v1"
+    },
+    {
+      "id": "sail",
+      "name": "Sail Research",
+      "category": "llm",
+      "free": false,
+      "freeTier": "$5 monthly with payment method",
+      "keyless": false,
+      "signupUrl": "https://app.sailresearch.com",
+      "docsUrl": "https://app.sailresearch.com",
+      "keyPrefixes": [],
+      "source": "freellmapi",
+      "openaiBaseUrl": "https://api.sailresearch.com/v1",
+      "check": {
+        "method": "GET",
+        "url": "https://api.sailresearch.com/v1/models",
+        "auth": "bearer"
+      }
+    },
+    {
+      "id": "sealion",
+      "name": "SEA-LION",
+      "category": "llm",
+      "free": true,
+      "freeTier": "free key",
+      "keyless": false,
+      "signupUrl": "https://sea-lion.ai",
+      "docsUrl": "https://sea-lion.ai",
+      "keyPrefixes": [],
+      "source": "freellmapi",
+      "openaiBaseUrl": "https://api.sea-lion.ai/v1",
+      "check": {
+        "method": "GET",
+        "url": "https://api.sea-lion.ai/v1/models",
+        "auth": "bearer"
+      }
+    },
+    {
+      "id": "septor",
+      "name": "Septor Labs",
+      "category": "llm",
+      "free": true,
+      "freeTier": "daily free-model quota",
+      "keyless": false,
+      "signupUrl": "https://septorlabs.com/dashboard",
+      "docsUrl": "https://septorlabs.com/dashboard",
+      "keyPrefixes": [],
+      "source": "freellmapi",
+      "openaiBaseUrl": "https://api.septorlabs.com/v1",
+      "check": {
+        "method": "GET",
+        "url": "https://api.septorlabs.com/v1/models",
+        "auth": "bearer"
+      }
+    },
+    {
+      "id": "siliconflow",
+      "name": "SiliconFlow",
+      "category": "llm",
+      "free": true,
+      "freeTier": "image + TTS",
+      "keyless": false,
+      "signupUrl": "https://siliconflow.com",
+      "docsUrl": "https://siliconflow.com",
+      "keyPrefixes": [],
+      "source": "freellmapi",
+      "openaiBaseUrl": "https://api.siliconflow.com/v1",
+      "check": {
+        "method": "GET",
+        "url": "https://api.siliconflow.com/v1/models",
+        "auth": "bearer"
+      }
+    },
+    {
+      "id": "simplellm",
+      "name": "SimpleLLM",
+      "category": "llm",
+      "free": true,
+      "freeTier": "shared hourly and daily free quota",
+      "keyless": false,
+      "signupUrl": "https://app.simplellm.eu",
+      "docsUrl": "https://app.simplellm.eu",
+      "keyPrefixes": [],
+      "source": "freellmapi",
+      "openaiBaseUrl": "https://api.simplellm.eu/v1",
+      "check": {
+        "method": "GET",
+        "url": "https://api.simplellm.eu/v1/models",
+        "auth": "bearer"
+      }
+    },
+    {
+      "id": "speka",
+      "name": "Speka",
+      "category": "llm",
+      "free": true,
+      "freeTier": "$1 shared monthly credits",
+      "keyless": false,
+      "signupUrl": "https://speka.me/dashboard/keys",
+      "docsUrl": "https://speka.me/dashboard/keys",
+      "keyPrefixes": [],
+      "source": "freellmapi",
+      "openaiBaseUrl": "https://speka.me/v1"
+    },
+    {
+      "id": "tokenreply",
+      "name": "TokenReply",
+      "category": "llm",
+      "free": true,
+      "freeTier": "free models",
+      "keyless": false,
+      "signupUrl": "https://www.tokenreply.com/console/token",
+      "docsUrl": "https://www.tokenreply.com/console/token",
+      "keyPrefixes": [],
+      "source": "freellmapi",
+      "openaiBaseUrl": "https://api.tokenreply.com/v1",
+      "check": {
+        "method": "GET",
+        "url": "https://api.tokenreply.com/v1/models",
+        "auth": "bearer"
+      }
+    },
+    {
+      "id": "typhoon",
+      "name": "Typhoon",
+      "category": "llm",
+      "free": true,
+      "freeTier": "free research API",
+      "keyless": false,
+      "signupUrl": "https://playground.opentyphoon.ai",
+      "docsUrl": "https://playground.opentyphoon.ai",
+      "keyPrefixes": [],
+      "source": "freellmapi",
+      "openaiBaseUrl": "https://api.opentyphoon.ai/v1"
+    },
+    {
+      "id": "unorouter",
+      "name": "UnoRouter",
+      "category": "llm",
+      "free": true,
+      "freeTier": "free key",
+      "keyless": false,
+      "signupUrl": "https://unorouter.com",
+      "docsUrl": "https://unorouter.com",
+      "keyPrefixes": [],
+      "source": "freellmapi",
+      "openaiBaseUrl": "https://api.unorouter.com/v1"
+    },
+    {
+      "id": "volcengine",
+      "name": "Volcengine Ark",
+      "category": "llm",
+      "free": true,
+      "freeTier": "free daily, needs cn real-name",
+      "keyless": false,
+      "signupUrl": "https://console.volcengine.com/ark",
+      "docsUrl": "https://console.volcengine.com/ark",
+      "keyPrefixes": [],
+      "source": "freellmapi",
+      "openaiBaseUrl": "https://ark.cn-beijing.volces.com/api/v3"
+    },
+    {
+      "id": "xkiro",
+      "name": "xKiro",
+      "category": "llm",
+      "free": true,
+      "freeTier": "free key",
+      "keyless": false,
+      "signupUrl": "https://xkiro.com",
+      "docsUrl": "https://xkiro.com",
+      "keyPrefixes": [],
+      "source": "freellmapi",
+      "openaiBaseUrl": "https://api.xkiro.com/v1"
+    },
+    {
+      "id": "zro",
+      "name": "Zro / MoonMath.ai",
+      "category": "llm",
+      "free": true,
+      "freeTier": "shared daily free usage",
+      "keyless": false,
+      "signupUrl": "https://zro.moonmath.ai/api-keys",
+      "docsUrl": "https://zro.moonmath.ai/api-keys",
+      "keyPrefixes": [],
+      "source": "freellmapi",
+      "openaiBaseUrl": "https://zro.moonmath.ai/v1",
+      "check": {
+        "method": "GET",
+        "url": "https://zro.moonmath.ai/v1/models",
+        "auth": "bearer"
+      }
+    },
+    {
+      "id": "halx",
+      "name": "HAL-X",
+      "category": "llm",
+      "free": true,
+      "freeTier": "keyless decisions",
+      "keyless": true,
+      "signupUrl": "https://hal-x.ai",
+      "docsUrl": "https://hal-x.ai",
+      "keyPrefixes": [],
+      "source": "freellmapi"
+    },
+    {
+      "id": "aisense",
+      "name": "AI SENSE",
+      "category": "llm",
+      "free": true,
+      "freeTier": "keyless decisions",
+      "keyless": true,
+      "signupUrl": "https://www.aisense.no/free-public-api-decide-api-endpoint",
+      "docsUrl": "https://www.aisense.no/free-public-api-decide-api-endpoint",
+      "keyPrefixes": [],
+      "source": "freellmapi"
+    },
+    {
+      "id": "apinex",
+      "name": "APINex",
+      "category": "llm",
+      "free": true,
+      "freeTier": "shared daily free chat and decisions",
+      "keyless": false,
+      "signupUrl": "https://apinex.bond/keys",
+      "docsUrl": "https://apinex.bond/keys",
+      "keyPrefixes": [],
+      "source": "freellmapi"
+    },
+    {
+      "id": "varosity",
+      "name": "Varosity",
+      "category": "llm",
+      "free": true,
+      "freeTier": "one-time $1.50 starter credit",
+      "keyless": false,
+      "signupUrl": "https://varosity.ai/app/keys/api-keys",
+      "docsUrl": "https://varosity.ai/app/keys/api-keys",
+      "keyPrefixes": [],
+      "source": "freellmapi"
+    },
+    {
+      "id": "rime",
+      "name": "Rime",
+      "category": "llm",
+      "free": true,
+      "freeTier": "shared monthly TTS / transcription credits",
+      "keyless": false,
+      "signupUrl": "https://app.rime.ai",
+      "docsUrl": "https://app.rime.ai",
+      "keyPrefixes": [],
+      "source": "freellmapi"
+    },
+    {
+      "id": "freetts",
+      "name": "FreeTTS",
+      "category": "llm",
+      "free": true,
+      "freeTier": "personal use only; watermarked TTS",
+      "keyless": false,
+      "signupUrl": "https://freetts.org/dashboard?section=api-keys",
+      "docsUrl": "https://freetts.org/dashboard?section=api-keys",
+      "keyPrefixes": [],
+      "source": "freellmapi"
+    },
+    {
+      "id": "electronhub",
+      "name": "ElectronHub",
+      "category": "llm",
+      "free": true,
+      "freeTier": "shared weekly credits",
+      "keyless": false,
+      "signupUrl": "https://app.electronhub.ai",
+      "docsUrl": "https://app.electronhub.ai",
+      "keyPrefixes": [],
+      "source": "freellmapi"
+    },
+    {
+      "id": "speechify",
+      "name": "Speechify",
+      "category": "llm",
+      "free": true,
+      "freeTier": "monthly free TTS characters",
+      "keyless": false,
+      "signupUrl": "https://platform.speechify.ai",
+      "docsUrl": "https://platform.speechify.ai",
+      "keyPrefixes": [],
+      "source": "freellmapi"
+    },
+    {
+      "id": "freeai",
+      "name": "Free.ai",
+      "category": "llm",
+      "free": true,
+      "freeTier": "shared free speech / transcription quota",
+      "keyless": false,
+      "signupUrl": "https://free.ai/account/#api-keys",
+      "docsUrl": "https://free.ai/account/#api-keys",
+      "keyPrefixes": [],
+      "source": "freellmapi"
+    },
+    {
+      "id": "routeway",
+      "name": "Routeway",
+      "category": "llm",
+      "free": true,
+      "freeTier": "free key",
+      "keyless": false,
+      "signupUrl": "https://routeway.ai",
+      "docsUrl": "https://routeway.ai",
+      "keyPrefixes": [],
+      "source": "freellmapi"
     }
-   }
-  },
-  {
-   "id": "openai",
-   "name": "OpenAI",
-   "category": "llm",
-   "free": false,
-   "freeTier": "Paid (prepaid credits)",
-   "signupUrl": "https://platform.openai.com/api-keys",
-   "docsUrl": "https://platform.openai.com/docs",
-   "openaiBaseUrl": "https://api.openai.com/v1",
-   "defaultModel": "gpt-4.1-mini",
-   "keyPrefixes": [
-    "sk-proj-",
-    "sk-svcacct-",
-    "sk-admin-"
-   ],
-   "check": {
-    "method": "GET",
-    "url": "https://api.openai.com/v1/models",
-    "auth": "bearer"
-   }
-  },
-  {
-   "id": "xai",
-   "name": "xAI (Grok)",
-   "category": "llm",
-   "free": false,
-   "freeTier": "Paid",
-   "signupUrl": "https://console.x.ai",
-   "docsUrl": "https://docs.x.ai",
-   "openaiBaseUrl": "https://api.x.ai/v1",
-   "defaultModel": "grok-3-mini",
-   "keyPrefixes": [
-    "xai-"
-   ],
-   "check": {
-    "method": "GET",
-    "url": "https://api.x.ai/v1/models",
-    "auth": "bearer"
-   }
-  },
-  {
-   "id": "deepseek",
-   "name": "DeepSeek",
-   "category": "llm",
-   "free": false,
-   "freeTier": "Paid (low cost)",
-   "signupUrl": "https://platform.deepseek.com/api_keys",
-   "docsUrl": "https://api-docs.deepseek.com",
-   "openaiBaseUrl": "https://api.deepseek.com/v1",
-   "defaultModel": "deepseek-chat",
-   "keyPrefixes": [],
-   "check": {
-    "method": "GET",
-    "url": "https://api.deepseek.com/v1/models",
-    "auth": "bearer"
-   }
-  },
-  {
-   "id": "together",
-   "name": "Together AI",
-   "category": "llm",
-   "free": false,
-   "freeTier": "Paid (trial credits sometimes offered)",
-   "signupUrl": "https://api.together.ai/settings/api-keys",
-   "docsUrl": "https://docs.together.ai",
-   "openaiBaseUrl": "https://api.together.xyz/v1",
-   "defaultModel": "",
-   "keyPrefixes": [],
-   "check": {
-    "method": "GET",
-    "url": "https://api.together.xyz/v1/models",
-    "auth": "bearer"
-   }
-  },
-  {
-   "id": "fireworks",
-   "name": "Fireworks AI",
-   "category": "llm",
-   "free": false,
-   "freeTier": "Paid (trial credits sometimes offered)",
-   "signupUrl": "https://fireworks.ai/account/api-keys",
-   "docsUrl": "https://docs.fireworks.ai",
-   "openaiBaseUrl": "https://api.fireworks.ai/inference/v1",
-   "defaultModel": "",
-   "keyPrefixes": [
-    "fw_"
-   ],
-   "check": {
-    "method": "GET",
-    "url": "https://api.fireworks.ai/inference/v1/models",
-    "auth": "bearer"
-   }
-  },
-  {
-   "id": "tavily",
-   "name": "Tavily (search)",
-   "category": "search",
-   "free": true,
-   "freeTier": "Monthly free search credits",
-   "signupUrl": "https://app.tavily.com",
-   "docsUrl": "https://docs.tavily.com",
-   "keyPrefixes": [
-    "tvly-"
-   ],
-   "check": {
-    "method": "GET",
-    "url": "https://api.tavily.com/usage",
-    "auth": "bearer"
-   }
-  },
-  {
-   "id": "brave",
-   "name": "Brave Search API",
-   "category": "search",
-   "free": true,
-   "freeTier": "Free plan with monthly query cap",
-   "signupUrl": "https://api-dashboard.search.brave.com",
-   "docsUrl": "https://api-dashboard.search.brave.com/app/documentation",
-   "keyPrefixes": [],
-   "check": {
-    "method": "GET",
-    "url": "https://api.search.brave.com/res/v1/web/search?q=infinitykeys&count=1",
-    "auth": "header:X-Subscription-Token",
-    "costsQuota": true
-   }
-  },
-  {
-   "id": "exa",
-   "name": "Exa (search)",
-   "category": "search",
-   "free": true,
-   "freeTier": "Free starter credits",
-   "signupUrl": "https://dashboard.exa.ai/api-keys",
-   "docsUrl": "https://docs.exa.ai",
-   "keyPrefixes": [],
-   "check": {
-    "method": "POST",
-    "url": "https://api.exa.ai/search",
-    "auth": "header:x-api-key",
-    "body": {},
-    "validStatuses": [
-     400
-    ]
-   }
-  },
-  {
-   "id": "firecrawl",
-   "name": "Firecrawl (scraping)",
-   "category": "search",
-   "free": true,
-   "freeTier": "Free starter credits",
-   "signupUrl": "https://www.firecrawl.dev/app/api-keys",
-   "docsUrl": "https://docs.firecrawl.dev",
-   "keyPrefixes": [
-    "fc-"
-   ],
-   "check": {
-    "method": "GET",
-    "url": "https://api.firecrawl.dev/v2/team/credit-usage",
-    "auth": "bearer"
-   }
-  },
-  {
-   "id": "linkup",
-   "name": "Linkup (search)",
-   "category": "search",
-   "free": true,
-   "freeTier": "Free monthly credits",
-   "signupUrl": "https://app.linkup.so",
-   "docsUrl": "https://docs.linkup.so",
-   "keyPrefixes": [],
-   "check": {
-    "method": "GET",
-    "url": "https://api.linkup.so/v1/credits/balance",
-    "auth": "bearer"
-   }
-  },
-  {
-   "id": "replicate",
-   "name": "Replicate",
-   "category": "media",
-   "free": false,
-   "freeTier": "Paid (pay per use)",
-   "signupUrl": "https://replicate.com/account/api-tokens",
-   "docsUrl": "https://replicate.com/docs",
-   "keyPrefixes": [
-    "r8_"
-   ],
-   "check": {
-    "method": "GET",
-    "url": "https://api.replicate.com/v1/account",
-    "auth": "bearer"
-   }
-  },
-  {
-   "id": "stripe",
-   "name": "Stripe",
-   "category": "payments",
-   "free": false,
-   "freeTier": "Test-mode keys are free",
-   "signupUrl": "https://dashboard.stripe.com/apikeys",
-   "docsUrl": "https://docs.stripe.com/keys",
-   "keyPrefixes": [
-    "sk_live_",
-    "sk_test_",
-    "rk_live_",
-    "rk_test_"
-   ],
-   "check": {
-    "method": "GET",
-    "url": "https://api.stripe.com/v1/balance",
-    "auth": "bearer"
-   }
-  },
-  {
-   "id": "omniroute",
-   "name": "OmniRoute",
-   "category": "llm",
-   "free": true,
-   "freeTier": "Free, open-source gateway you run yourself; it routes to the providers you connect in its dashboard",
-   "signupUrl": "https://omniroute.online",
-   "docsUrl": "https://github.com/cheaper-inference/OmniRoute",
-   "openaiBaseUrl": "http://localhost:20128/v1",
-   "baseUrlHint": "http://localhost:20128/v1",
-   "selfHosted": true,
-   "defaultModel": "",
-   "keyPrefixes": [],
-   "check": {
-    "method": "GET",
-    "url": "http://localhost:20128/v1/models",
-    "auth": "bearer"
-   }
-  },
-  {
-   "id": "custom",
-   "name": "Custom API key (any other provider)",
-   "category": "other",
-   "free": false,
-   "freeTier": "",
-   "signupUrl": "",
-   "docsUrl": "",
-   "keyPrefixes": []
-  },
-  {
-   "id": "speka",
-   "name": "Speka",
-   "category": "llm",
-   "free": true,
-   "freeTier": "$1 shared monthly credits",
-   "keyless": false,
-   "signupUrl": "https://speka.me/dashboard/keys",
-   "docsUrl": "https://speka.me/dashboard/keys",
-   "keyPrefixes": [],
-   "source": "freellmapi"
-  },
-  {
-   "id": "kenari",
-   "name": "Kenari",
-   "category": "llm",
-   "free": true,
-   "freeTier": "shared daily free chat and images",
-   "keyless": false,
-   "signupUrl": "https://kenari.id",
-   "docsUrl": "https://kenari.id",
-   "keyPrefixes": [],
-   "source": "freellmapi"
-  },
-  {
-   "id": "kiosapi",
-   "name": "KiosAPI",
-   "category": "llm",
-   "free": true,
-   "freeTier": "shared daily free chat",
-   "keyless": false,
-   "signupUrl": "https://kiosapi.id/dashboard/keys",
-   "docsUrl": "https://kiosapi.id/dashboard/keys",
-   "keyPrefixes": [],
-   "source": "freellmapi"
-  },
-  {
-   "id": "beatapi",
-   "name": "BeatAPI",
-   "category": "llm",
-   "free": true,
-   "freeTier": "JEV decisions; temporary free offer",
-   "keyless": false,
-   "signupUrl": "https://beatapi.io",
-   "docsUrl": "https://beatapi.io",
-   "keyPrefixes": [],
-   "source": "freellmapi"
-  },
-  {
-   "id": "halx",
-   "name": "HAL-X",
-   "category": "llm",
-   "free": true,
-   "freeTier": "keyless decisions",
-   "keyless": true,
-   "signupUrl": "https://hal-x.ai",
-   "docsUrl": "https://hal-x.ai",
-   "keyPrefixes": [],
-   "source": "freellmapi"
-  },
-  {
-   "id": "aisense",
-   "name": "AI SENSE",
-   "category": "llm",
-   "free": true,
-   "freeTier": "keyless decisions",
-   "keyless": true,
-   "signupUrl": "https://www.aisense.no/free-public-api-decide-api-endpoint",
-   "docsUrl": "https://www.aisense.no/free-public-api-decide-api-endpoint",
-   "keyPrefixes": [],
-   "source": "freellmapi"
-  },
-  {
-   "id": "apinex",
-   "name": "APINex",
-   "category": "llm",
-   "free": true,
-   "freeTier": "shared daily free chat and decisions",
-   "keyless": false,
-   "signupUrl": "https://apinex.bond/keys",
-   "docsUrl": "https://apinex.bond/keys",
-   "keyPrefixes": [],
-   "source": "freellmapi"
-  },
-  {
-   "id": "onomeo",
-   "name": "onomeo",
-   "category": "llm",
-   "free": true,
-   "freeTier": "30 free calls / 5 hours, shared",
-   "keyless": false,
-   "signupUrl": "https://onomeo.com/dashboard",
-   "docsUrl": "https://onomeo.com/dashboard",
-   "keyPrefixes": [],
-   "source": "freellmapi"
-  },
-  {
-   "id": "iteracompute",
-   "name": "IteraCompute",
-   "category": "llm",
-   "free": true,
-   "freeTier": "30M free tokens / month, shared",
-   "keyless": false,
-   "signupUrl": "https://iteracompute.com/free/",
-   "docsUrl": "https://iteracompute.com/free/",
-   "keyPrefixes": [],
-   "source": "freellmapi"
-  },
-  {
-   "id": "typhoon",
-   "name": "Typhoon",
-   "category": "llm",
-   "free": true,
-   "freeTier": "free research API",
-   "keyless": false,
-   "signupUrl": "https://playground.opentyphoon.ai",
-   "docsUrl": "https://playground.opentyphoon.ai",
-   "keyPrefixes": [],
-   "source": "freellmapi"
-  },
-  {
-   "id": "plugsky",
-   "name": "Plugsky",
-   "category": "llm",
-   "free": true,
-   "freeTier": "free chat aliases",
-   "keyless": false,
-   "signupUrl": "https://plugsky.com/dashboard",
-   "docsUrl": "https://plugsky.com/dashboard",
-   "keyPrefixes": [],
-   "source": "freellmapi"
-  },
-  {
-   "id": "inferbase",
-   "name": "Inferbase",
-   "category": "llm",
-   "free": true,
-   "freeTier": "shared monthly and daily allowance",
-   "keyless": false,
-   "signupUrl": "https://inferbase.ai",
-   "docsUrl": "https://inferbase.ai",
-   "keyPrefixes": [],
-   "source": "freellmapi"
-  },
-  {
-   "id": "simplellm",
-   "name": "SimpleLLM",
-   "category": "llm",
-   "free": true,
-   "freeTier": "shared hourly and daily free quota",
-   "keyless": false,
-   "signupUrl": "https://app.simplellm.eu",
-   "docsUrl": "https://app.simplellm.eu",
-   "keyPrefixes": [],
-   "source": "freellmapi"
-  },
-  {
-   "id": "llmtr",
-   "name": "LLMTR",
-   "category": "llm",
-   "free": true,
-   "freeTier": "daily free-model quotas",
-   "keyless": false,
-   "signupUrl": "https://llmtr.com",
-   "docsUrl": "https://llmtr.com",
-   "keyPrefixes": [],
-   "source": "freellmapi"
-  },
-  {
-   "id": "gizmo",
-   "name": "Gizmo",
-   "category": "llm",
-   "free": true,
-   "freeTier": "monthly free-model requests",
-   "keyless": false,
-   "signupUrl": "https://gizmoplatforms.com/developers",
-   "docsUrl": "https://gizmoplatforms.com/developers",
-   "keyPrefixes": [],
-   "source": "freellmapi"
-  },
-  {
-   "id": "blockrun",
-   "name": "BlockRun",
-   "category": "llm",
-   "free": true,
-   "freeTier": "zero-priced models",
-   "keyless": false,
-   "signupUrl": "https://user.blockrun.ai/dashboard/keys",
-   "docsUrl": "https://user.blockrun.ai/dashboard/keys",
-   "keyPrefixes": [],
-   "source": "freellmapi"
-  },
-  {
-   "id": "moondream",
-   "name": "Moondream",
-   "category": "llm",
-   "free": true,
-   "freeTier": "$5 shared monthly credits",
-   "keyless": false,
-   "signupUrl": "https://moondream.ai/c/cloud/api-keys",
-   "docsUrl": "https://moondream.ai/c/cloud/api-keys",
-   "keyPrefixes": [],
-   "source": "freellmapi"
-  },
-  {
-   "id": "jamai",
-   "name": "JamAI Base",
-   "category": "llm",
-   "free": true,
-   "freeTier": "monthly ELLM allowance",
-   "keyless": false,
-   "signupUrl": "https://cloud.jamaibase.com",
-   "docsUrl": "https://cloud.jamaibase.com",
-   "keyPrefixes": [],
-   "source": "freellmapi"
-  },
-  {
-   "id": "nabh",
-   "name": "nabh.cloud",
-   "category": "llm",
-   "free": true,
-   "freeTier": "50 shared monthly credits",
-   "keyless": false,
-   "signupUrl": "https://app.nabh.cloud",
-   "docsUrl": "https://app.nabh.cloud",
-   "keyPrefixes": [],
-   "source": "freellmapi"
-  },
-  {
-   "id": "zro",
-   "name": "Zro / MoonMath.ai",
-   "category": "llm",
-   "free": true,
-   "freeTier": "shared daily free usage",
-   "keyless": false,
-   "signupUrl": "https://zro.moonmath.ai/api-keys",
-   "docsUrl": "https://zro.moonmath.ai/api-keys",
-   "keyPrefixes": [],
-   "source": "freellmapi"
-  },
-  {
-   "id": "novai",
-   "name": "NovAI",
-   "category": "llm",
-   "free": true,
-   "freeTier": "daily free chat + video quota",
-   "keyless": false,
-   "signupUrl": "https://aiapi-pro.com",
-   "docsUrl": "https://aiapi-pro.com",
-   "keyPrefixes": [],
-   "source": "freellmapi"
-  },
-  {
-   "id": "varosity",
-   "name": "Varosity",
-   "category": "llm",
-   "free": true,
-   "freeTier": "one-time $1.50 starter credit",
-   "keyless": false,
-   "signupUrl": "https://varosity.ai/app/keys/api-keys",
-   "docsUrl": "https://varosity.ai/app/keys/api-keys",
-   "keyPrefixes": [],
-   "source": "freellmapi"
-  },
-  {
-   "id": "rime",
-   "name": "Rime",
-   "category": "llm",
-   "free": true,
-   "freeTier": "shared monthly TTS / transcription credits",
-   "keyless": false,
-   "signupUrl": "https://app.rime.ai",
-   "docsUrl": "https://app.rime.ai",
-   "keyPrefixes": [],
-   "source": "freellmapi"
-  },
-  {
-   "id": "freetts",
-   "name": "FreeTTS",
-   "category": "llm",
-   "free": true,
-   "freeTier": "personal use only; watermarked TTS",
-   "keyless": false,
-   "signupUrl": "https://freetts.org/dashboard?section=api-keys",
-   "docsUrl": "https://freetts.org/dashboard?section=api-keys",
-   "keyPrefixes": [],
-   "source": "freellmapi"
-  },
-  {
-   "id": "freeinference",
-   "name": "FreeInference",
-   "category": "llm",
-   "free": true,
-   "freeTier": "research; requests logged",
-   "keyless": false,
-   "signupUrl": "https://freeinference.org",
-   "docsUrl": "https://freeinference.org",
-   "keyPrefixes": [],
-   "source": "freellmapi"
-  },
-  {
-   "id": "freemodel",
-   "name": "FreeModel",
-   "category": "llm",
-   "free": true,
-   "freeTier": "monthly allowance; Telegram verification",
-   "keyless": false,
-   "signupUrl": "https://freemodel.in/dashboard",
-   "docsUrl": "https://freemodel.in/dashboard",
-   "keyPrefixes": [],
-   "source": "freellmapi"
-  },
-  {
-   "id": "sail",
-   "name": "Sail Research",
-   "category": "llm",
-   "free": false,
-   "freeTier": "$5 monthly with payment method",
-   "keyless": false,
-   "signupUrl": "https://app.sailresearch.com",
-   "docsUrl": "https://app.sailresearch.com",
-   "keyPrefixes": [],
-   "source": "freellmapi"
-  },
-  {
-   "id": "electronhub",
-   "name": "ElectronHub",
-   "category": "llm",
-   "free": true,
-   "freeTier": "shared weekly credits",
-   "keyless": false,
-   "signupUrl": "https://app.electronhub.ai",
-   "docsUrl": "https://app.electronhub.ai",
-   "keyPrefixes": [],
-   "source": "freellmapi"
-  },
-  {
-   "id": "experiential",
-   "name": "Experiential Labs",
-   "category": "llm",
-   "free": true,
-   "freeTier": "shared monthly credits",
-   "keyless": false,
-   "signupUrl": "https://platform.experientiallabs.ai",
-   "docsUrl": "https://platform.experientiallabs.ai",
-   "keyPrefixes": [],
-   "source": "freellmapi"
-  },
-  {
-   "id": "router9",
-   "name": "Router9",
-   "category": "llm",
-   "free": true,
-   "freeTier": "shared monthly credits",
-   "keyless": false,
-   "signupUrl": "https://www.router9.com",
-   "docsUrl": "https://www.router9.com",
-   "keyPrefixes": [],
-   "source": "freellmapi"
-  },
-  {
-   "id": "septor",
-   "name": "Septor Labs",
-   "category": "llm",
-   "free": true,
-   "freeTier": "daily free-model quota",
-   "keyless": false,
-   "signupUrl": "https://septorlabs.com/dashboard",
-   "docsUrl": "https://septorlabs.com/dashboard",
-   "keyPrefixes": [],
-   "source": "freellmapi"
-  },
-  {
-   "id": "clod",
-   "name": "CLōD",
-   "category": "llm",
-   "free": true,
-   "freeTier": "shared daily free requests",
-   "keyless": false,
-   "signupUrl": "https://app.clod.io",
-   "docsUrl": "https://app.clod.io",
-   "keyPrefixes": [],
-   "source": "freellmapi"
-  },
-  {
-   "id": "speechify",
-   "name": "Speechify",
-   "category": "llm",
-   "free": true,
-   "freeTier": "monthly free TTS characters",
-   "keyless": false,
-   "signupUrl": "https://platform.speechify.ai",
-   "docsUrl": "https://platform.speechify.ai",
-   "keyPrefixes": [],
-   "source": "freellmapi"
-  },
-  {
-   "id": "freeai",
-   "name": "Free.ai",
-   "category": "llm",
-   "free": true,
-   "freeTier": "shared free speech / transcription quota",
-   "keyless": false,
-   "signupUrl": "https://free.ai/account/#api-keys",
-   "docsUrl": "https://free.ai/account/#api-keys",
-   "keyPrefixes": [],
-   "source": "freellmapi"
-  },
-  {
-   "id": "blaze",
-   "name": "BlazeAPI",
-   "category": "llm",
-   "free": true,
-   "freeTier": "daily free tokens; Discord verification",
-   "keyless": false,
-   "signupUrl": "https://blazeapi.org/dashboard",
-   "docsUrl": "https://blazeapi.org/dashboard",
-   "keyPrefixes": [],
-   "source": "freellmapi"
-  },
-  {
-   "id": "lucidity",
-   "name": "Lucidity Composite",
-   "category": "llm",
-   "free": true,
-   "freeTier": "daily free-model requests",
-   "keyless": false,
-   "signupUrl": "https://composite.lucidity.sh",
-   "docsUrl": "https://composite.lucidity.sh",
-   "keyPrefixes": [],
-   "source": "freellmapi"
-  },
-  {
-   "id": "airforce",
-   "name": "Api.Airforce",
-   "category": "llm",
-   "free": true,
-   "freeTier": "daily free requests; 1 per minute",
-   "keyless": false,
-   "signupUrl": "https://api.airforce",
-   "docsUrl": "https://api.airforce",
-   "keyPrefixes": [],
-   "source": "freellmapi"
-  },
-  {
-   "id": "dreamprompting",
-   "name": "DreamPrompting",
-   "category": "llm",
-   "free": true,
-   "freeTier": "rolling 24h free tokens and requests",
-   "keyless": false,
-   "signupUrl": "https://dreamprompting.com",
-   "docsUrl": "https://dreamprompting.com",
-   "keyPrefixes": [],
-   "source": "freellmapi"
-  },
-  {
-   "id": "logfare",
-   "name": "Logfare",
-   "category": "llm",
-   "free": true,
-   "freeTier": "fair-use free models",
-   "keyless": false,
-   "signupUrl": "https://logfare.ai",
-   "docsUrl": "https://logfare.ai",
-   "keyPrefixes": [],
-   "source": "freellmapi"
-  },
-  {
-   "id": "bai",
-   "name": "B.AI",
-   "category": "llm",
-   "free": true,
-   "freeTier": "promotional free model",
-   "keyless": false,
-   "signupUrl": "https://b.ai",
-   "docsUrl": "https://b.ai",
-   "keyPrefixes": [],
-   "source": "freellmapi"
-  },
-  {
-   "id": "radeon",
-   "name": "AMD Radeon Cloud",
-   "category": "llm",
-   "free": true,
-   "freeTier": "free shared models",
-   "keyless": false,
-   "signupUrl": "https://developer.amd.com.cn/radeon/tokenfactory",
-   "docsUrl": "https://developer.amd.com.cn/radeon/tokenfactory",
-   "keyPrefixes": [],
-   "source": "freellmapi"
-  },
-  {
-   "id": "kilo",
-   "name": "Kilo Gateway",
-   "category": "llm",
-   "free": true,
-   "freeTier": "no key needed",
-   "keyless": true,
-   "signupUrl": "https://app.kilo.ai",
-   "docsUrl": "https://app.kilo.ai",
-   "keyPrefixes": [],
-   "source": "freellmapi"
-  },
-  {
-   "id": "pollinations",
-   "name": "Pollinations",
-   "category": "llm",
-   "free": true,
-   "freeTier": "Free tier",
-   "keyless": false,
-   "signupUrl": "https://enter.pollinations.ai",
-   "docsUrl": "https://enter.pollinations.ai",
-   "keyPrefixes": [],
-   "source": "freellmapi"
-  },
-  {
-   "id": "ovh",
-   "name": "OVH AI Endpoints",
-   "category": "llm",
-   "free": true,
-   "freeTier": "no key needed",
-   "keyless": true,
-   "signupUrl": "https://endpoints.ai.cloud.ovh.net",
-   "docsUrl": "https://endpoints.ai.cloud.ovh.net",
-   "keyPrefixes": [],
-   "source": "freellmapi"
-  },
-  {
-   "id": "opencode",
-   "name": "OpenCode Zen",
-   "category": "llm",
-   "free": false,
-   "freeTier": "paid models only",
-   "keyless": false,
-   "signupUrl": "https://opencode.ai/auth",
-   "docsUrl": "https://opencode.ai/auth",
-   "keyPrefixes": [],
-   "source": "freellmapi"
-  },
-  {
-   "id": "agnes",
-   "name": "Agnes AI",
-   "category": "llm",
-   "free": true,
-   "freeTier": "free key",
-   "keyless": false,
-   "signupUrl": "https://platform.agnes-ai.com",
-   "docsUrl": "https://platform.agnes-ai.com",
-   "keyPrefixes": [],
-   "source": "freellmapi"
-  },
-  {
-   "id": "reka",
-   "name": "Reka",
-   "category": "llm",
-   "free": false,
-   "freeTier": "prepaid credits",
-   "keyless": false,
-   "signupUrl": "https://platform.reka.ai",
-   "docsUrl": "https://platform.reka.ai",
-   "keyPrefixes": [],
-   "source": "freellmapi"
-  },
-  {
-   "id": "siliconflow",
-   "name": "SiliconFlow",
-   "category": "llm",
-   "free": true,
-   "freeTier": "image + TTS",
-   "keyless": false,
-   "signupUrl": "https://siliconflow.com",
-   "docsUrl": "https://siliconflow.com",
-   "keyPrefixes": [],
-   "source": "freellmapi"
-  },
-  {
-   "id": "routeway",
-   "name": "Routeway",
-   "category": "llm",
-   "free": true,
-   "freeTier": "free key",
-   "keyless": false,
-   "signupUrl": "https://routeway.ai",
-   "docsUrl": "https://routeway.ai",
-   "keyPrefixes": [],
-   "source": "freellmapi"
-  },
-  {
-   "id": "bazaarlink",
-   "name": "BazaarLink",
-   "category": "llm",
-   "free": true,
-   "freeTier": "free key",
-   "keyless": false,
-   "signupUrl": "https://bazaarlink.ai",
-   "docsUrl": "https://bazaarlink.ai",
-   "keyPrefixes": [],
-   "source": "freellmapi"
-  },
-  {
-   "id": "ainative",
-   "name": "AINative Studio",
-   "category": "llm",
-   "free": true,
-   "freeTier": "free key",
-   "keyless": false,
-   "signupUrl": "https://ainative.studio",
-   "docsUrl": "https://ainative.studio",
-   "keyPrefixes": [],
-   "source": "freellmapi"
-  },
-  {
-   "id": "aion",
-   "name": "Aion Labs",
-   "category": "llm",
-   "free": true,
-   "freeTier": "free key",
-   "keyless": false,
-   "signupUrl": "https://www.aionlabs.ai",
-   "docsUrl": "https://www.aionlabs.ai",
-   "keyPrefixes": [],
-   "source": "freellmapi"
-  },
-  {
-   "id": "requesty",
-   "name": "Requesty",
-   "category": "llm",
-   "free": true,
-   "freeTier": "free key",
-   "keyless": false,
-   "signupUrl": "https://www.requesty.ai",
-   "docsUrl": "https://www.requesty.ai",
-   "keyPrefixes": [],
-   "source": "freellmapi"
-  },
-  {
-   "id": "navy",
-   "name": "NavyAI",
-   "category": "llm",
-   "free": true,
-   "freeTier": "free key",
-   "keyless": false,
-   "signupUrl": "https://api.navy",
-   "docsUrl": "https://api.navy",
-   "keyPrefixes": [],
-   "source": "freellmapi"
-  },
-  {
-   "id": "nara",
-   "name": "NaraRouter",
-   "category": "llm",
-   "free": true,
-   "freeTier": "free key",
-   "keyless": false,
-   "signupUrl": "https://router.bynara.id",
-   "docsUrl": "https://router.bynara.id",
-   "keyPrefixes": [],
-   "source": "freellmapi"
-  },
-  {
-   "id": "sealion",
-   "name": "SEA-LION",
-   "category": "llm",
-   "free": true,
-   "freeTier": "free key",
-   "keyless": false,
-   "signupUrl": "https://sea-lion.ai",
-   "docsUrl": "https://sea-lion.ai",
-   "keyPrefixes": [],
-   "source": "freellmapi"
-  },
-  {
-   "id": "orcarouter",
-   "name": "OrcaRouter",
-   "category": "llm",
-   "free": true,
-   "freeTier": "free key",
-   "keyless": false,
-   "signupUrl": "https://www.orcarouter.ai",
-   "docsUrl": "https://www.orcarouter.ai",
-   "keyPrefixes": [],
-   "source": "freellmapi"
-  },
-  {
-   "id": "unorouter",
-   "name": "UnoRouter",
-   "category": "llm",
-   "free": true,
-   "freeTier": "free key",
-   "keyless": false,
-   "signupUrl": "https://unorouter.com",
-   "docsUrl": "https://unorouter.com",
-   "keyPrefixes": [],
-   "source": "freellmapi"
-  },
-  {
-   "id": "xkiro",
-   "name": "xKiro",
-   "category": "llm",
-   "free": true,
-   "freeTier": "free key",
-   "keyless": false,
-   "signupUrl": "https://xkiro.com",
-   "docsUrl": "https://xkiro.com",
-   "keyPrefixes": [],
-   "source": "freellmapi"
-  },
-  {
-   "id": "anyapi",
-   "name": "AnyAPI",
-   "category": "llm",
-   "free": true,
-   "freeTier": "free key",
-   "keyless": false,
-   "signupUrl": "https://anyapi.ai",
-   "docsUrl": "https://anyapi.ai",
-   "keyPrefixes": [],
-   "source": "freellmapi"
-  },
-  {
-   "id": "powertokens",
-   "name": "PowerTokens",
-   "category": "llm",
-   "free": true,
-   "freeTier": "free: glm-4.7-flash",
-   "keyless": false,
-   "signupUrl": "https://www.powertokens.ai",
-   "docsUrl": "https://www.powertokens.ai",
-   "keyPrefixes": [],
-   "source": "freellmapi"
-  },
-  {
-   "id": "modelscope",
-   "name": "ModelScope",
-   "category": "llm",
-   "free": true,
-   "freeTier": "free key, needs Aliyun cn binding",
-   "keyless": false,
-   "signupUrl": "https://modelscope.cn/my/myaccesstoken",
-   "docsUrl": "https://modelscope.cn/my/myaccesstoken",
-   "keyPrefixes": [],
-   "source": "freellmapi"
-  },
-  {
-   "id": "aihorde",
-   "name": "AI Horde",
-   "category": "llm",
-   "free": true,
-   "freeTier": "no key needed, slow",
-   "keyless": true,
-   "signupUrl": "https://aihorde.net/register",
-   "docsUrl": "https://aihorde.net/register",
-   "keyPrefixes": [],
-   "source": "freellmapi"
-  },
-  {
-   "id": "qianfan",
-   "name": "Baidu Qianfan",
-   "category": "llm",
-   "free": true,
-   "freeTier": "free ERNIE, needs cn real-name",
-   "keyless": false,
-   "signupUrl": "https://console.bce.baidu.com/qianfan/overview",
-   "docsUrl": "https://console.bce.baidu.com/qianfan/overview",
-   "keyPrefixes": [],
-   "source": "freellmapi"
-  },
-  {
-   "id": "volcengine",
-   "name": "Volcengine Ark",
-   "category": "llm",
-   "free": true,
-   "freeTier": "free daily, needs cn real-name",
-   "keyless": false,
-   "signupUrl": "https://console.volcengine.com/ark",
-   "docsUrl": "https://console.volcengine.com/ark",
-   "keyPrefixes": [],
-   "source": "freellmapi"
-  },
-  {
-   "id": "longcat",
-   "name": "LongCat",
-   "category": "llm",
-   "free": true,
-   "freeTier": "free daily, email signup ok",
-   "keyless": false,
-   "signupUrl": "https://longcat.chat/platform",
-   "docsUrl": "https://longcat.chat/platform",
-   "keyPrefixes": [],
-   "source": "freellmapi"
-  },
-  {
-   "id": "xfyun",
-   "name": "iFlytek Spark",
-   "category": "llm",
-   "free": true,
-   "freeTier": "free Lite, needs cn real-name",
-   "keyless": false,
-   "signupUrl": "https://console.xfyun.cn",
-   "docsUrl": "https://console.xfyun.cn",
-   "keyPrefixes": [],
-   "source": "freellmapi"
-  }
- ]
+  ]
 }

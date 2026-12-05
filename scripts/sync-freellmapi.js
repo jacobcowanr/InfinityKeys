@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // Builds data/providers.json = curated providers (with health checks) + the
 // free-tier long tail from a local freellmapi clone (MIT, github.com/tashfeenahmed/freellmapi).
+// scripts/curated-providers.json is the source of truth: edit it, not data/providers.json. Community entries listed
+// there (source: 'freellmapi') carry addresses checked by hand and win over the clone's bare entries.
 // Usage: node scripts/sync-freellmapi.js [path-to-freellmapi]
 import fs from 'node:fs';
 import path from 'node:path';
@@ -29,7 +31,12 @@ if (fs.existsSync(sharedFile)) {
     have.add(id);
   }
 } else {
-  console.warn(`freellmapi not found at ${src}; writing curated providers only`);
+  // No clone: keep the community entries already shipped, so a sync never silently drops providers.
+  const have = new Set(curated.map(p => p.id));
+  let shipped = [];
+  try { shipped = JSON.parse(fs.readFileSync(path.join(root, 'data/providers.json'), 'utf8')).providers || []; } catch {}
+  for (const p of shipped) if (p.source === 'freellmapi' && !have.has(p.id)) { extra.push(p); have.add(p.id); }
+  console.warn(`freellmapi not found at ${src}; kept ${extra.length} community providers from data/providers.json`);
 }
 
 const out = {

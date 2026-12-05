@@ -1032,9 +1032,10 @@ async function loadReports() {
 
 // ---------------------------------------------------------------- modal
 // Custom keys and self-hosted gateways (OmniRoute) need to know where they are served, so the base URL sits up front for them.
-const needsBase = (prov, key) => !!key?.baseUrl || !prov || prov.id === 'custom' || !!prov.selfHosted;
+const needsBase = (prov, key) => !!key?.baseUrl || !prov || prov.id === 'custom' || !!prov.selfHosted || !!prov.baseUrlRequired;
 const baseHint = (prov) => prov?.selfHosted
   ? `Where your ${prov.name} runs. Blank uses ${prov.baseUrlHint || prov.openaiBaseUrl}, the address on this computer.`
+  : prov?.baseUrlRequired ? `Needed to use this key in the universal-key fallback chain: ${prov.baseUrlHint}, with your own account ID in place of <ACCOUNT_ID>.`
   : 'Optional. With it the key can be health-checked and used in the universal-key fallback chain.';
 
 function keyModal({ key = null, provider = '' } = {}) {

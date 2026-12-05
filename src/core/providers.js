@@ -12,7 +12,7 @@ function valid(feed) {
 // Fields that decide where a secret is sent or how a key is recognised. A remote
 // feed may describe providers (name, free tier, signup link) but must never be
 // able to redirect a key that is already trusted to a different host.
-export const SENSITIVE_FIELDS = ['check', 'openaiBaseUrl', 'anthropic', 'keyPrefixes', 'defaultModel', 'selfHosted'];
+export const SENSITIVE_FIELDS = ['check', 'openaiBaseUrl', 'anthropic', 'keyPrefixes', 'defaultModel', 'selfHosted', 'baseUrlRequired'];
 
 const isHttps = (u) => { try { return new URL(u).protocol === 'https:'; } catch { return false; } };
 

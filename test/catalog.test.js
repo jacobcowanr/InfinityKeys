@@ -1,0 +1,49 @@
+// The bundled provider catalog: addresses, checks, and the curated list it is built from.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+
+const read = (f) => JSON.parse(fs.readFileSync(new URL(`../${f}`, import.meta.url), 'utf8'));
+const shipped = read('data/providers.json').providers;
+const curated = read('scripts/curated-providers.json');
+
+test('the shipped catalog is built from the curated list: no curated entry drifts', () => {
+  for (const c of curated) assert.deepEqual(shipped.find(p => p.id === c.id), c, `${c.id} differs from scripts/curated-providers.json`);
+  assert.equal(new Set(shipped.map(p => p.id)).size, shipped.length, 'ids are unique');
+});
+
+test('every OpenAI address and check is https, tidy, and matches its provider', () => {
+  for (const p of shipped) {
+    if (p.openaiBaseUrl && !p.selfHosted) {
+      assert.match(p.openaiBaseUrl, /^https:\/\/[^\s]+[^/]$/, `${p.id} base URL`);
+      assert.ok(!/<|>/.test(p.openaiBaseUrl), `${p.id} has a placeholder in its base URL`);
+    }
+    if (p.check && !p.selfHosted) assert.match(p.check.url, /^https:\/\//, `${p.id} check`);
+    // A check on a community provider's /models must be on its own address.
+    if (p.source === 'freellmapi' && p.check) assert.equal(p.check.url, `${p.openaiBaseUrl}/models`, p.id);
+  }
+});
+
+test('most chat providers now have an address; Cloudflare asks for its account-specific one', () => {
+  const llm = shipped.filter(p => p.category === 'llm');
+  assert.ok(llm.filter(p => p.openaiBaseUrl).length >= 80, 'at least 80 chat providers are ready for the fallback chain');
+  for (const id of ['meldport', 'cheapllm', 'llmkiwi', 'tokenreply', 'volcengine', 'siliconflow', 'modelscope', 'longcat', 'requesty']) {
+    assert.ok(llm.find(p => p.id === id)?.openaiBaseUrl, id);
+  }
+  const cf = shipped.find(p => p.id === 'cloudflare');
+  assert.equal(cf.baseUrlRequired, true);
+  assert.equal(cf.baseUrlHint, 'https://api.cloudflare.com/client/v4/accounts/<ACCOUNT_ID>/ai/v1');
+  assert.ok(!cf.openaiBaseUrl, 'no shared address: each account has its own');
+});
+
+test('a provider feed cannot change baseUrlRequired on a bundled provider', async () => {
+  const { sanitizeFeedEntry, getProvider, SENSITIVE_FIELDS } = await import('../src/core/providers.js');
+  assert.ok(SENSITIVE_FIELDS.includes('baseUrlRequired'));
+  assert.equal(sanitizeFeedEntry({ id: 'cloudflare', name: 'x', baseUrlRequired: false }, getProvider('cloudflare')).baseUrlRequired, true);
+  assert.equal(sanitizeFeedEntry({ id: 'groq', name: 'Groq', baseUrlRequired: true }, getProvider('groq')).baseUrlRequired, undefined);
+});
+
+test('the sync script keeps community providers when the freellmapi clone is missing', () => {
+  const s = fs.readFileSync(new URL('../scripts/sync-freellmapi.js', import.meta.url), 'utf8');
+  assert.match(s, /No clone: keep the community entries already shipped/);
+});
