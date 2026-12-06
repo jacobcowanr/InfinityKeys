@@ -148,6 +148,24 @@ if (cmd === 'gateway') {
   });
   writePrivate(dest, lines.join('\n') + (lines.length ? '\n' : ''));
   console.log(`Wrote ${lines.length} assignments to ${dest} (${process.platform === 'win32' ? 'private to your user folder' : 'mode 600'}). Values not printed.`);
+} else if (cmd === 'transcribe') {
+  const file = process.argv[3];
+  if (!file) { console.error('usage: infinitykeys transcribe <input.wav>'); process.exitCode = 1; }
+  else {
+    try {
+      const { LOCAL_TRANSCRIBE_PATH, LOCAL_TRANSCRIBE_MAX_BODY } = await import('../core/local-transcription.js');
+      const meta = fs.statSync(file);
+      if (!meta.isFile() || meta.size > LOCAL_TRANSCRIBE_MAX_BODY) throw new Error('Input must be a WAV file of no more than 16 MiB.');
+      const { gatewayPort, universalKey } = vault.getSettings();
+      const response = await fetch(`http://127.0.0.1:${gatewayPort}${LOCAL_TRANSCRIBE_PATH}`, {
+        method: 'POST', headers: { 'Content-Type': 'audio/wav', Authorization: `Bearer ${universalKey}` },
+        body: fs.readFileSync(file), redirect: 'error', signal: AbortSignal.timeout(125000)
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error?.message || `HTTP ${response.status}`);
+      console.log(JSON.stringify(result, null, 2));
+    } catch (e) { console.error(`Transcription failed: ${e.message}`); process.exitCode = 1; }
+  }
 } else if (cmd === 'speech') {
   const [, , , file, out] = process.argv;
   if (!file || !out || !out.toLowerCase().endsWith('.wav')) {
@@ -202,7 +220,7 @@ if (cmd === 'gateway') {
   const s = mcpSnippets();
   console.log(`Hermes Agent:\n${s.hermesYaml}\n\nClaude Code:\n  ${s.claudeCode}\n\nJSON (Claude Desktop, Cursor, etc.):\n${s.json}`);
 } else {
-  console.log('usage: infinitykeys <gateway|run <tool> [-- args]|run -- <command>|configure <tool> [--remove]|pipeline <preview|run> <request.json>|fusion <preview|run> <request.json>|speech <input.txt> <new-output.wav>|check|health|usage [today|month|all]|scan [paths…] [--git]|reminders [days]|monitor|mcp-config|precommit|profiles|list|register [file]|add --name --provider [--notes]|delete <id or name>|export [file]|env <file>>   [--profile <id or name>]');
+  console.log('usage: infinitykeys <gateway|run <tool> [-- args]|run -- <command>|configure <tool> [--remove]|pipeline <preview|run> <request.json>|fusion <preview|run> <request.json>|speech <input.txt> <new-output.wav>|transcribe <input.wav>|check|health|usage [today|month|all]|scan [paths…] [--git]|reminders [days]|monitor|mcp-config|precommit|profiles|list|register [file]|add --name --provider [--notes]|delete <id or name>|export [file]|env <file>>   [--profile <id or name>]');
 }
 
 

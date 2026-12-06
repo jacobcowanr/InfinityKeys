@@ -23,6 +23,7 @@ import { responsesTranslatable, responsesToChatRequest, chatToResponsesResponse,
 import { cacheable, cacheKey, cacheGet, cachePut } from './cache.js';
 import { applyGuardrails, blockMessage } from './guardrails.js';
 import { LOCAL_SPEECH_PATH, LOCAL_SPEECH_MAX_BODY, speechText, isWav, renderLocalSpeech } from './local-speech.js';
+import { LOCAL_TRANSCRIBE_PATH, LOCAL_TRANSCRIBE_MAX_BODY, normalizeTranscriptionWav, transcribeLocalWav, TranscriptionUnavailable } from './local-transcription.js';
 import { LOCAL_PIPELINE_PATHS, LOCAL_PIPELINE_BODY_MAX, PipelineError, planLocalPipeline, summarizeLocalPipeline, runLocalPipeline } from './local-pipeline.js';
 import { appendAudit } from './audit.js';
 import { isRetired } from './lifecycle.js';
@@ -245,7 +246,7 @@ function safeErrorCode(text, secrets = []) {
   return c;
 }
 
-export function createGateway({ vault, fetchImpl = fetch, renderSpeech = process.platform === 'darwin' ? renderLocalSpeech : null, now = () => Date.now(), approver = null, approvalTimeoutMs = 60_000, ui = null, firstByteMs = FIRST_BYTE_MS, approvalLimiter = null }) {
+export function createGateway({ vault, fetchImpl = fetch, renderSpeech = process.platform === 'darwin' ? renderLocalSpeech : null, transcribe = process.platform === 'darwin' ? transcribeLocalWav : null, now = () => Date.now(), approver = null, approvalTimeoutMs = 60_000, ui = null, firstByteMs = FIRST_BYTE_MS, approvalLimiter = null }) {
   const limiter = approvalLimiter || createApprovalLimiter({ now });
   const cooldown = new Map();               // keyId -> until (ms)
   // Per-source bad-auth cool-off (defense in depth, F-2). Keyed by remote address.
@@ -927,6 +928,47 @@ export function createGateway({ vault, fetchImpl = fetch, renderSpeech = process
     return json(res, status, { error: { type, message } });
   }
 
+  let transcriptionBusy = false;
+  async function handleLocalTranscription(req, res, data, master, remote) {
+    const fail = (status, type, message) => json(res, status, { error: { type, message } });
+    if (!master || remote || req.headers.origin) return fail(403, 'infinitykeys_transcribe_access', 'Local transcription requires the universal key on this computer. Browser and scoped keys cannot use it.');
+    if (req.method !== 'POST') return fail(405, 'infinitykeys_transcribe_method', 'Use POST for local transcription.');
+    if (!transcribe) return fail(501, 'infinitykeys_transcribe_platform', 'Local transcription is available only on macOS.');
+    if (!/^audio\/wav(?:\s*;|$)/i.test(req.headers['content-type'] || '')) return fail(415, 'infinitykeys_transcribe_input', 'Upload the WAV bytes with Content-Type: audio/wav.');
+    const cap = capStatus(data.settings.caps);
+    if (cap.global.state === 'over' && cap.action === 'block') return fail(429, 'infinitykeys_transcribe_cap', 'The global cap is set to block requests.');
+    if (transcriptionBusy) return fail(429, 'infinitykeys_transcribe_busy', 'A transcription is already running.');
+    const controller = new AbortController();
+    const disconnected = () => controller.abort();
+    res.once('close', disconnected);
+    transcriptionBusy = true;
+    try {
+      const raw = await readBody(req, LOCAL_TRANSCRIBE_MAX_BODY);
+      let wav;
+      try { wav = normalizeTranscriptionWav(raw); }
+      catch (e) { return fail(400, 'infinitykeys_transcribe_input', e.message); }
+      const transcript = await transcribe(wav, { signal: controller.signal });
+      if (res.destroyed) return;
+      if (typeof transcript !== 'string' || Buffer.byteLength(transcript, 'utf8') > 256 * 1024) throw new Error('Invalid backend response.');
+      const secrets = [...data.keys.map(k => ({ value: k.secret })), { value: data.settings.universalKey }, { value: data.settings.network?.accessKey }];
+      const g = applyGuardrails({ messages: [{ role: 'user', content: transcript }] }, { ...data.settings.guardrails, secrets: 'block' }, { secrets });
+      if (g.blocked) {
+        log({ type: 'transcription_blocked', reason: g.blocked });
+        return fail(400, 'infinitykeys_transcribe_guardrail', 'A guardrail blocked this transcript. Matched text is not shown.');
+      }
+      log({ type: 'transcription_finished' });
+      return json(res, 200, { text: g.body.messages[0].content, language: 'en', provider: 'whisper-local' });
+    } catch (e) {
+      if (res.destroyed) return;
+      if (e.status === 413) return json(res, 413, { error: { type: 'infinitykeys_transcribe_input', message: 'The WAV file exceeds 16 MiB.' } }, { Connection: 'close' });
+      if (e instanceof TranscriptionUnavailable) return fail(503, 'infinitykeys_transcribe_engine', e.message);
+      return fail(502, 'infinitykeys_transcribe_backend', 'The offline engine could not transcribe the clip.');
+    } finally {
+      transcriptionBusy = false;
+      res.removeListener('close', disconnected);
+    }
+  }
+
   let speechBusy = false;
   async function handleLocalSpeech(req, res, data, master, remote) {
     const fail = (status, type, message) => json(res, status, { error: { type, message } });
@@ -1090,6 +1132,7 @@ export function createGateway({ vault, fetchImpl = fetch, renderSpeech = process
     }
     // A good request does not clear the count of bad ones: it expires with its window.
     const master = principal === MASTER;
+    if (p === LOCAL_TRANSCRIBE_PATH) return handleLocalTranscription(req, res, data, master, remote);
     if (p === LOCAL_SPEECH_PATH) return handleLocalSpeech(req, res, data, master, remote);
     if (LOCAL_PIPELINE_PATHS.has(p)) return handleLocalPipeline(req, res, p, data, master, remote);
     if (p === '/health') return json(res, 200, { ok: true });

@@ -229,6 +229,12 @@ Use `infinitykeys pipeline preview plan.json` with only a `stages` array of two 
 
 Run `infinitykeys speech input.txt new-output.wav` with the gateway running. It creates a WAV file using macOS's Samantha system voice and never sends text to a model provider. It refuses to overwrite an existing file or save audio inside a Git work tree. The equivalent API is `POST /infinitykeys/media/speech`, with JSON `{"input":"plain text"}` and the universal key on the local machine. Requests are limited to 1,600 UTF-8 bytes, one render at a time, with no speech markup. The gateway blocks recognized secrets, doesn't log the text or store the audio, and removes its temporary files. This endpoint is not available to network keys, scoped keys, browser pages, Windows, or Linux. It does not support voice cloning, transcription, or hosted voices.
 
+### Offline WAV transcription (macOS)
+
+Run `infinitykeys transcribe input.wav` with the gateway running. This version accepts mono, 16-bit PCM WAV (8–48 kHz, up to two minutes) and prints an English transcript as JSON. It normalizes the audio to 16 kHz locally. The equivalent API is `POST /infinitykeys/media/transcribe` with raw WAV bytes, `Content-Type: audio/wav`, and the universal key on this computer. No microphone access, cloud fallback, browser sessions, or network/scoped keys. Temporary audio and transcript files are removed, and the gateway does not log their contents.
+
+Install [whisper.cpp](https://formulae.brew.sh/formula/whisper.cpp) via Homebrew and place the [GGML tiny.en model](https://huggingface.co/ggerganov/whisper.cpp/blob/main/ggml-tiny.en.bin) at `~/.local/share/infinitykeys-whisper/ggml-tiny.en.bin`. InfinityKeys verifies SHA-256 `921e4cf8686fdd993dcd081a5da5b6c365bfde1162e72b08d75ac75289920b1f` before loading it. The model can mishear names or invent words in noisy or silent audio; review transcripts before relying on them.
+
 ### Direct TypeSafe (Jev) keys
 
 Choose **TypeSafe (Jev)** for a key issued by the TypeSafe console. InfinityKeys checks it with an authenticated `GET https://api.typesafe.ai/v1/models`, which does not run a model. Jev uses a decision API, not OpenAI Chat Completions, so a direct TypeSafe key does not go in the universal-key fallback chain. If you access TypeSafe models through OpenRouter instead, use a separate **OpenRouter** key.
