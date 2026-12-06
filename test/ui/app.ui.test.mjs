@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const { _electron } = createRequire(import.meta.url)('playwright-core');
@@ -472,4 +472,35 @@ test('a labeled token saves without guessing an API provider', async () => {
   } finally {
     await page.evaluate(() => document.querySelector('dialog[open]')?.close('cancel'));
   }
+});
+
+test('a flagged key can be edited directly from its recovery card', async () => {
+  const original = 'Incorrect provider fixture';
+  const updated = 'Corrected provider fixture';
+  const moduleUrl = pathToFileURL(path.join(root, 'src/core/vault.js')).href;
+  const fixtureId = execFileSync('node', ['--input-type=module', '-e', `
+    const { Vault } = await import(${JSON.stringify(moduleUrl)});
+    const vault = new Vault().init();
+    const key = vault.addKey({ name: ${JSON.stringify(original)}, provider: 'nous', secret: 'ik-fixture-flagged-card-not-a-credential' });
+    vault.setStatus(key.id, { state: 'invalid', httpStatus: 401, message: 'Invalid credentials' });
+    console.log(key.id);
+  `], { env: { ...process.env, INFINITYKEYS_HOME: home, INFINITYKEYS_KEYSTORE: 'file', INFINITYKEYS_PROFILE: workId }, encoding: 'utf8' }).trim();
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('state:changed', { what: 'keys' }));
+  await page.locator('button[data-view="vault"]').click();
+  await page.getByRole('tab', { name: 'Keys', exact: true }).click();
+  const card = page.locator('.swap-row', { hasText: original });
+  await card.getByRole('button', { name: 'Swap key', exact: true }).waitFor();
+  await card.getByRole('button', { name: 'Delete', exact: true }).waitFor();
+  await card.getByRole('button', { name: 'Edit', exact: true }).click({ timeout: 3500 });
+  await page.getByRole('heading', { name: 'Edit key', exact: true }).waitFor();
+  assert.equal(await page.inputValue('#fName'), original);
+  assert.equal(await page.inputValue('#fSecret'), '', 'never reveal the saved key in the edit form');
+  await page.selectOption('#fProvider', 'opencode');
+  await page.fill('#fName', updated);
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.locator('tr', { hasText: updated }).waitFor();
+  const key = (await ik('state:get')).d.keys.find(key => key.id === fixtureId);
+  assert.equal(key.provider, 'opencode');
+  assert.equal(key.name, updated, 'edit updates the same vault entry');
+  assert.equal(key.masked, 'ik-f…tial', 'blank key field retains the saved secret');
 });

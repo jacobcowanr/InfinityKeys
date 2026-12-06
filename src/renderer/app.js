@@ -319,12 +319,13 @@ const views = {
           ...(c.retired ? [['retired', 'Retired']] : [])]
           .map(([k, l]) => `<button type="button" class="card stat stat-filter stat-${k}${k !== 'total' && !(c[k] > 0) ? ' zero' : ''}${(vaultStateFilter === k || (k === 'total' && vaultStateFilter === 'all')) && state.keys.length ? ' active-filter' : ''}" data-vault-filter="${k === 'total' ? 'all' : k}" aria-pressed="${vaultStateFilter === k || (k === 'total' && vaultStateFilter === 'all')}"><div class="n ${k === 'total' ? '' : 's-' + k}">${c[k] ?? 0}</div><div class="l" data-i18n="${esc(l)}">${l}</div></button>`).join('')}
       </div>
-      ${state.health.brokenKeys.length ? `<div class="panel swap-panel"><div class="row" data-style="margin-bottom:10px"><h2 class="grow" data-style="margin:0">Keys to swap</h2><span class="small muted">Opens the provider's API-key page; paste the new key and it's re-checked instantly.</span></div>
+      ${state.health.brokenKeys.length ? `<div class="panel swap-panel"><div class="row" data-style="margin-bottom:10px"><h2 class="grow" data-style="margin:0">Keys to swap</h2><span class="small muted">Edit the key's setup, or swap in a new key and check it right away.</span></div>
         ${state.health.brokenKeys.map(b => `<div class="swap-row">
           <div class="grow"><b>${esc(b.name)}</b> ${keyMeta(b.name, b.provider, { inChain: !!b.chainPosition, chainPosition: b.chainPosition })}
             <div class="small muted status-msg">${badge(b.state, b.id)} ${checking.has(b.id) ? '' : esc(statusLine(b.message))}</div></div>
           ${looksOAuth(b.name) ? oauthGetBtn(b) : b.keyPageUrl ? `<button class="btn sm" data-open="${esc(b.keyPageUrl)}">${esc(provShort(b.provider))} key page ↗</button>` : '<span class="small muted">No key page known</span>'}
           ${looksOAuth(b.name) ? `<button class="btn sm primary" data-act="oauthFromKey" data-provider="${esc(oauthProviderFor(b.provider))}" data-name="${esc(b.name)}">Add as OAuth token</button>` : `<button class="btn sm primary" data-act="swap" data-id="${esc(b.id)}">Swap key</button>`}
+          <button class="btn sm" data-act="edit" data-id="${esc(b.id)}" data-i18n="Edit">Edit</button>
           <button class="btn sm danger" data-act="delete" data-id="${esc(b.id)}">Delete</button>
         </div>`).join('')}</div>` : ''}
       ${state.health.reminders?.length ? `<div class="panel swap-panel"><div class="row" data-style="margin-bottom:10px"><h2 class="grow" data-style="margin:0">Expiry &amp; rotation</h2><span class="small muted">Set dates under Edit → Rotation. You get a Mac notification ${esc(state.settings.reminderLeadDays ?? 7)} days ahead.</span></div>
