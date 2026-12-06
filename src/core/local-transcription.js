@@ -12,8 +12,8 @@ export const LOCAL_TRANSCRIBE_PATH = '/infinitykeys/media/transcribe';
 export const LOCAL_TRANSCRIBE_MAX_BODY = 16 * 1024 * 1024;
 const MAX_SECONDS = 120;
 const TARGET_HZ = 16000;
-const MODEL_SIZE = 77704715;
-const MODEL_HASH = '921e4cf8686fdd993dcd081a5da5b6c365bfde1162e72b08d75ac75289920b1f';
+const MODEL_SIZE = 147964211;
+const MODEL_HASH = 'a03779c86df3323075f5e796cb2ce5029f00ec8869eee3fdfb897afe36c6d002';
 const BINARIES = ['/opt/homebrew/bin/whisper-cli', '/usr/local/bin/whisper-cli'];
 const formatError = () => new Error('Use a mono 16-bit PCM WAV file, 8–48 kHz and no more than 2 minutes.');
 
@@ -68,7 +68,7 @@ async function verifiedEngine(signal) {
   for (const candidate of BINARIES) {
     try { await fs.access(candidate, constants.X_OK); binary = candidate; break; } catch {}
   }
-  const model = path.join(os.homedir(), '.local/share/infinitykeys-whisper/ggml-tiny.en.bin');
+  const model = path.join(os.homedir(), '.local/share/infinitykeys-whisper/ggml-base.en.bin');
   if (binary) {
     try {
       const meta = await fs.lstat(model);
@@ -79,7 +79,7 @@ async function verifiedEngine(signal) {
       }
     } catch {}
   }
-  throw new TranscriptionUnavailable('Install whisper.cpp and the verified tiny.en model before using local transcription.');
+  throw new TranscriptionUnavailable('Install whisper.cpp and the verified base.en model before using local transcription.');
 }
 
 export async function transcribeLocalWav(wav, { signal } = {}) {
@@ -91,7 +91,7 @@ export async function transcribeLocalWav(wav, { signal } = {}) {
     const input = path.join(dir, 'audio.wav'), output = path.join(dir, 'result');
     await fs.writeFile(input, wav, { mode: 0o600, flag: 'wx' });
     await run(binary, ['-m', model, '-f', input, '-l', 'en', '-t', '4', '-ng', '-nt', '-np', '-otxt', '-of', output], {
-      signal, timeout: 120000, maxBuffer: 256 * 1024
+      signal, timeout: 120000, maxBuffer: 256 * 1024, env: { PATH: '/usr/bin:/bin' }
     });
     const meta = await fs.stat(output + '.txt');
     if (!meta.isFile() || meta.size > 256 * 1024) throw new Error('Transcript exceeded the expected size.');

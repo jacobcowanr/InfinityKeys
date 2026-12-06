@@ -233,7 +233,7 @@ Run `infinitykeys speech input.txt new-output.wav` with the gateway running. It 
 
 Run `infinitykeys transcribe input.wav` with the gateway running. This version accepts mono, 16-bit PCM WAV (8–48 kHz, up to two minutes) and prints an English transcript as JSON. It normalizes the audio to 16 kHz locally. The equivalent API is `POST /infinitykeys/media/transcribe` with raw WAV bytes, `Content-Type: audio/wav`, and the universal key on this computer. No microphone access, cloud fallback, browser sessions, or network/scoped keys. Temporary audio and transcript files are removed, and the gateway does not log their contents.
 
-Install [whisper.cpp](https://formulae.brew.sh/formula/whisper.cpp) via Homebrew and place the [GGML tiny.en model](https://huggingface.co/ggerganov/whisper.cpp/blob/main/ggml-tiny.en.bin) at `~/.local/share/infinitykeys-whisper/ggml-tiny.en.bin`. InfinityKeys verifies SHA-256 `921e4cf8686fdd993dcd081a5da5b6c365bfde1162e72b08d75ac75289920b1f` before loading it. The model can mishear names or invent words in noisy or silent audio; review transcripts before relying on them.
+Install [whisper.cpp](https://formulae.brew.sh/formula/whisper.cpp) via Homebrew and place the [GGML base.en model](https://huggingface.co/ggerganov/whisper.cpp/blob/main/ggml-base.en.bin) at `~/.local/share/infinitykeys-whisper/ggml-base.en.bin`. InfinityKeys verifies SHA-256 `a03779c86df3323075f5e796cb2ce5029f00ec8869eee3fdfb897afe36c6d002` before loading it. The model can mishear names or invent words in noisy or silent audio; review transcripts before relying on them.
 
 ### Direct TypeSafe (Jev) keys
 
