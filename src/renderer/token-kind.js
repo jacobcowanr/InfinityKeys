@@ -8,16 +8,20 @@
 //      sk-ant-oat… / sk-ant-ort… value;
 //   2. a Discord bot token, by its value shape or a name saying "Discord bot";
 //   3. a Google Cloud setting (GOOGLE_CLOUD_PROJECT_ID, GCP_PROJECT…) whose value is not a Google API key;
-//   4. a plain token: a name that ends in TOKEN (DISCORD_BOT_TOKEN, SLACK_BOT_TOKEN, ..._TOKEN_PROD, botToken), when the value is NOT recognised as a
-//      key for a known API provider. GITHUB_TOKEN (ghp_…) and HF_TOKEN stay keys: GitHub Models and Hugging Face accept them
-//      as API keys and the app can health-check them.
+//   4. a GitHub token: a ghp_/gho_/ghu_/ghs_/ghr_/github_pat_ value, or a GITHUB_…TOKEN / GH_…TOKEN name. Jacob asked
+//      (2026-12-06) for these to live in Tokens. To route one to GitHub Models anyway, add it with "This is an API key";
+//   5. a plain token: a name that ends in TOKEN (DISCORD_BOT_TOKEN, SLACK_BOT_TOKEN, ..._TOKEN_PROD, botToken), when the value is NOT recognised as a
+//      key for a known API provider. HF_TOKEN and REPLICATE_API_TOKEN stay keys: those services take them as API keys.
 
 const OAUTH_NAME = /OAUTH/i, OAUTH_TOKENISH = /TOKEN|ACCESS|REFRESH/i;
 // ..._TOKEN, optionally followed by a number or environment word (DISCORD_BOT_TOKEN_2, _PROD), and camelCase (botToken).
 const TOKEN_NAME = /(^|[_\-\s.])TOKEN([_\-](\d+|PROD|PRODUCTION|DEV|STAGING|STAGE|TEST|LOCAL|OLD|NEW|BACKUP|PRIMARY|SECONDARY))*$/i;
 const CAMEL_TOKEN = /[a-z0-9]Token\d*$/;
 // Names of services whose "token" is really their API key (the app has a health check for them).
-const API_KEY_TOKENS = /GITHUB|(^|_)GH_|HUGGING|(^|_)HF(_|$)|REPLICATE/i;
+const API_KEY_TOKENS = /HUGGING|(^|_)HF(_|$)|REPLICATE/i;
+const GITHUB_TOKEN_VALUE = /^(gh[pousr]_|github_pat_)/;
+const GITHUB_NAME = /GITHUB|(^|[_\-\s.])GH[_\-]/i;
+const GITHUB_TOKEN_WORD = /(^|[_\-\s.])(TOKEN|PAT)([_\-\s.]|$)/i;   // any suffix: GITHUB_TOKEN_N8N, GH_PAT_CI
 // A Discord bot token has its own shape (base64 bot id . timestamp . HMAC), so it is a token whatever it was called,
 // e.g. a spreadsheet row "Discord bot" under an "API key" column. A name saying "Discord bot" is one too.
 const DISCORD_BOT_VALUE = /^[MNO][A-Za-z0-9_-]{23,27}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,38}$/;
@@ -55,13 +59,15 @@ export function classifyToken(name = '', value = '', { providerKnown = false } =
   const n = String(name).trim();
   if (DISCORD_BOT_VALUE.test(String(value).trim()) || DISCORD_BOT_NAME.test(n)) return { kind: 'token', provider: 'discord', field: 'accessToken' };
   if (GOOGLE_CLOUD_NAME.test(n) && !API_KEY_VALUE.test(String(value).trim())) return { kind: 'token', provider: 'google', field: 'accessToken' };
+  if (GITHUB_TOKEN_VALUE.test(String(value).trim()) || (GITHUB_NAME.test(n) && (GITHUB_TOKEN_WORD.test(n) || CAMEL_TOKEN.test(n))))
+    return { kind: 'token', provider: 'github', field: 'accessToken' };
   if ((TOKEN_NAME.test(n) || CAMEL_TOKEN.test(n)) && !providerKnown && !API_KEY_TOKENS.test(name))
     return { kind: 'token', provider: tokenProviderFor(name), field: 'accessToken' };
   return null;
 }
 
 // Shapes that are API keys whatever the key is called.
-const API_KEY_VALUE = /^(sk-|AIza|gsk_|csk-|xai-|r8_|hf_|gh[pousr]_|github_pat_|nvapi-|pplx-|fw_|tvly-|owk_live_|ow_wks_live_)/;
+const API_KEY_VALUE = /^(sk-|AIza|gsk_|csk-|xai-|r8_|hf_|nvapi-|pplx-|fw_|tvly-|owk_live_|ow_wks_live_)/;
 // A bot, session or webhook token is never an API key, whatever provider it was filed under.
 const NEVER_A_KEY = /(BOT|SESSION|WEBHOOK)[_\-]?TOKEN/i;
 
