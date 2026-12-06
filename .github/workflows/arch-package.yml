@@ -16,9 +16,22 @@ permissions:
 
 jobs:
   makepkg:
-    name: makepkg + namcap (x86_64)
-    runs-on: ubuntu-latest
-    container: archlinux:latest
+    name: makepkg + namcap (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-latest
+            image: archlinux:latest
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+            # Official Omarchy ARM builder; pin the published, architecture-checked image.
+            image: ghcr.io/omacom/omarchy-pkg-builder@sha256:ddc648548a715ce47df5dc16e484b9338e951512575cfb23e4e6ecb982e4d4e5
+    runs-on: ${{ matrix.runner }}
+    container:
+      image: ${{ matrix.image }}
+      options: --user 0
     steps:
       - name: Prepare Arch
         run: pacman -Syu --noconfirm --needed base-devel git nodejs npm namcap xorg-server-xvfb xorg-xauth
@@ -31,7 +44,7 @@ jobs:
 
       - name: .SRCINFO matches the PKGBUILD
         run: |
-          useradd -m builder
+          id builder >/dev/null 2>&1 || useradd -m builder
           cp -r packaging/arch /home/builder/pkg && chown -R builder /home/builder/pkg
           cd /home/builder/pkg
           runuser -u builder -- makepkg --printsrcinfo > /tmp/SRCINFO
@@ -59,7 +72,7 @@ jobs:
 
       - name: Start it with an Omarchy theme (Catppuccin Latte)
         run: |
-          useradd -m tester
+          id tester >/dev/null 2>&1 || useradd -m tester
           theme=/home/tester/.local/state/omarchy/current/theme
           install -d -o tester "$theme" /tmp/shots
           install -o tester test/fixtures/omarchy/catppuccin-latte.toml "$theme/colors.toml"
@@ -84,13 +97,14 @@ jobs:
             echo "Unexpected vault or credential files in package"
             exit 1
           fi
-          node -p 'require("/opt/InfinityKeys/resources/app/package.json").version' | grep -Fx 0.3.6
+          expected=$(sed -nE 's/^\s*pkgver = //p' /home/builder/pkg/.SRCINFO)
+          node -p 'require("/opt/InfinityKeys/resources/app/package.json").version' | grep -Fx "$expected"
           runuser -u tester -- env HOME=/home/tester INFINITYKEYS_HOME=/tmp/ik-fresh-cli \
               INFINITYKEYS_KEYSTORE=file infinitykeys-cli help | grep -i InfinityKeys
 
       - name: Export verified pacman package
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: InfinityKeys-Omarchy-x86_64
+          name: InfinityKeys-Omarchy-${{ matrix.arch }}
           path: /home/builder/pkg/infinitykeys-*.pkg.tar.zst
           if-no-files-found: error

@@ -56,14 +56,14 @@ The source is GitHub's tarball of a fixed commit. If GitHub ever regenerates tha
 ## Previous Omarchy testing
 
 - **Real Omarchy 4 (`aarch64`, with InfinityKeys 0.3.3):** Verified end-to-end on Omarchy 4 (`aarch64`, Try Omarchy VM) — `makepkg` builds and passes tests, `pacman` installs cleanly, the launcher entry and icon appear, live Omarchy theme sync and `no_screen_share` blackout work under Hyprland, both the CLI and `infinitykeys-mcp` (28 tools) work, and Hermes Agent runs through the local gateway with one `ik-` key, falling over from a dead key to a working one.
-- **CI (`x86_64`):** The workflow `.github/workflows/arch-package.yml` runs on every change here. In an `archlinux:latest` container it:
+- **CI (`x86_64` and `aarch64`):** The workflow `.github/workflows/arch-package.yml` runs on every change here. In native Arch and official Omarchy builder containers it:
   - checks that `.SRCINFO` matches the PKGBUILD;
   - runs `namcap` on the PKGBUILD and the package, and `makepkg` with tests;
   - installs the package with `pacman -U` and checks every linked library with `ldd`;
   - starts the app headless with an Omarchy theme in place and confirms it painted that theme;
   - confirms `infinitykeys-mcp` answers an MCP `initialize`.
 
-The official Arch CI container builds `x86_64`. The recipe supports `aarch64`; the 0.3.6 ARM package requires a separate native build and validation. The older real-VM result above is not a 0.3.6 test.
+The ARM CI build runs natively on an ARM64 runner with the official Omarchy builder image. The CI checks are headless; the older real-VM result above is not a 0.3.6 test.
 
 ## License
 
