@@ -94,6 +94,16 @@
     }
   },
   {
+    "id": "nous",
+    "name": "Nous Portal (Hermes)",
+    "category": "llm",
+    "free": false,
+    "freeTier": "API keys from Nous Portal use pay-as-you-go credits for inference. InfinityKeys stores this key without a network check or chat routing.",
+    "signupUrl": "https://portal.nousresearch.com/",
+    "docsUrl": "https://portal.nousresearch.com/api-docs",
+    "keyPrefixes": []
+  },
+  {
     "id": "openwhispr",
     "name": "OpenWhispr",
     "category": "media",

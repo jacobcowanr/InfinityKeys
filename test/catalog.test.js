@@ -56,7 +56,8 @@ test('the community providers that had no address: chat ones get theirs, speech/
   for (const id of ['varosity', 'rime', 'freetts', 'speechify', 'freeai']) assert.equal(by(id).category, 'media', id);
   for (const id of ['halx', 'aisense']) assert.equal(by(id).category, 'other', id);
   // APINex answers non-browser clients with a Cloudflare block page, so it can't serve the gateway.
-  assert.deepEqual(shipped.filter(p => p.category === 'llm' && !p.openaiBaseUrl).map(p => p.id).sort(), ['apinex', 'cloudflare']);
+  // Nous Portal is an LLM provider, but its catalog entry intentionally stores credentials only.
+  assert.deepEqual(shipped.filter(p => p.category === 'llm' && !p.openaiBaseUrl).map(p => p.id).sort(), ['apinex', 'cloudflare', 'nous']);
 });
 
 test('Cloudflare builds its address from an account ID; a feed can neither change nor add that template', async () => {

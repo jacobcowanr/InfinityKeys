@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { vaultFile, lockFile } from './paths.js';
 import { getDataKey, encrypt, decrypt } from './crypto.js';
-import { keyPageFor, getProvider, isDirectNonChatCredential, OPENWHISPR_VAULT_ONLY } from './providers.js';
+import { keyPageFor, getProvider, isDirectNonChatCredential, vaultOnlyNotice } from './providers.js';
 import { newCredential, normalizeCredential, publicCredential, CLOUD_FIELDS } from './cloud.js';
 import { newOAuthToken, normalizeOAuth, publicOAuth, OAUTH_FIELDS } from './oauth.js';
 import { LIFECYCLES, ENVIRONMENT_SUGGESTIONS, isRetired, regLabel } from './lifecycle.js';
@@ -189,7 +189,8 @@ export class Vault {
     if (!secret || typeof secret !== 'string') throw new Error('secret is required');
     if (!LIFECYCLES.includes(lifecycle)) throw new Error(`Status must be one of: ${LIFECYCLES.join(', ')}`);
     secret = secret.trim();
-    if (provider === 'openwhispr') { baseUrl = ''; check = null; }
+    const notice = vaultOnlyNotice(provider);
+    if (notice) { baseUrl = ''; check = null; }
     const now = new Date().toISOString();
     const key = {
       id: crypto.randomUUID(), name: (name || provider).trim(), provider, secret,
@@ -198,7 +199,7 @@ export class Vault {
       lifecycle, lifecycleAt: lifecycle === 'active' ? null : now, replacedBy: null,
       createdAt: now, updatedAt: now, rotatedAt: now,
       ...(isApiKey ? { isApiKey: true } : {}),   // the user said it is an API key: never treat it as a token
-      status: { state: 'unchecked', checkedAt: null, httpStatus: null, message: provider === 'openwhispr' ? OPENWHISPR_VAULT_ONLY : 'Not checked yet', latencyMs: null }
+      status: { state: 'unchecked', checkedAt: null, httpStatus: null, message: notice || 'Not checked yet', latencyMs: null }
     };
     return this.mutate(d => {
       if (d.keys.some(k => k.secret === secret)) throw new Error('That key is already in the vault');
@@ -220,7 +221,7 @@ export class Vault {
         prev.push({ secret: k.secret, at: new Date().toISOString() });
         if (prev.length > 20) k.history = prev.slice(-20);
       }
-      const switchingToOpenWhispr = patch.provider === 'openwhispr' && k.provider !== 'openwhispr';
+      const switchingToVaultOnly = !!vaultOnlyNotice(patch.provider) && k.provider !== patch.provider;
       const switchingToTypeSafe = patch.provider === 'typesafe' && k.provider !== 'typesafe';
       for (const f of allowed) if (patch[f] !== undefined) k[f] = f === 'notes' ? String(patch[f] ?? '').slice(0, 2000) : patch[f];
       if (k.provider === 'typesafe') {
@@ -231,10 +232,11 @@ export class Vault {
           k.status = { state: 'unchecked', checkedAt: null, httpStatus: null, message: 'Provider changed; check again', latencyMs: null };
         }
       }
-      if (k.provider === 'openwhispr') {
+      const notice = vaultOnlyNotice(k.provider);
+      if (notice) {
         k.baseUrl = ''; k.check = null; k.checkScanAt = null;
-        if (switchingToOpenWhispr) k.keyPageUrl = '';
-        k.status = { state: 'unchecked', checkedAt: null, httpStatus: null, message: OPENWHISPR_VAULT_ONLY, latencyMs: null };
+        if (switchingToVaultOnly) k.keyPageUrl = '';
+        k.status = { state: 'unchecked', checkedAt: null, httpStatus: null, message: notice, latencyMs: null };
       }
       if (isDirectNonChatCredential(k)) d.chain = d.chain.filter(c => c.keyId !== k.id);
       if (patch.rotateEveryDays !== undefined) k.rotateEveryDays = Math.max(0, Number(patch.rotateEveryDays) || 0);

@@ -34,6 +34,9 @@ export function sanitizeFeedEntry(p, bundledEntry) {
     for (const f of SENSITIVE_FIELDS) {
       if (f in bundledEntry) out[f] = bundledEntry[f]; else delete out[f];
     }
+    if (bundledEntry.id === 'nous') {
+      for (const f of ['name', 'free', 'freeTier', 'signupUrl', 'docsUrl']) out[f] = bundledEntry[f];
+    }
   } else {
     // New provider from the feed: only allow https endpoints.
     if (out.check && !isHttps(out.check.url)) delete out.check;
@@ -84,7 +87,11 @@ export const isTypeSafeCredential = (key) => key?.provider === 'typesafe' || isT
 // Known non-chat credentials are never sent through gateway routing, even if mislabeled or given a custom URL.
 export const isOpenWhisprSecret = (secret = '') => typeof secret === 'string' && /^(?:owk_live_|ow_wks_live_)[A-Za-z0-9_-]+$/.test(secret);
 export const isOpenWhisprCredential = (key) => key?.provider === 'openwhispr' || isOpenWhisprSecret(key?.secret);
-export const isDirectNonChatCredential = (key) => isOpenWhisprCredential(key) || isTypeSafeCredential(key);
+export const isDirectNonChatCredential = (key) => isOpenWhisprCredential(key) || isTypeSafeCredential(key) || key?.provider === 'nous';
+export const NOUS_VAULT_ONLY = 'Nous Portal (Hermes) keys are stored without automatic verification or chat routing. No request was sent.';
+export function vaultOnlyNotice(provider) {
+  return provider === 'openwhispr' ? OPENWHISPR_VAULT_ONLY : provider === 'nous' ? NOUS_VAULT_ONLY : '';
+}
 export const OPENWHISPR_VAULT_ONLY = 'OpenWhispr API keys are stored in the vault without automatic verification or chat routing. No request was sent.';
 
 export function detectProvider(secret = '') {

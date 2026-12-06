@@ -1,6 +1,6 @@
 // Key health checks. Each provider defines a cheap authenticated request; the
 // HTTP status tells us whether the key is good. Secrets never appear in output.
-import { getProvider, isTypeSafeCredential, isOpenWhisprCredential, isDirectNonChatCredential, OPENWHISPR_VAULT_ONLY } from './providers.js';
+import { getProvider, isTypeSafeCredential, isOpenWhisprCredential, isDirectNonChatCredential, vaultOnlyNotice } from './providers.js';
 import { secretSafeUrl, fetchSameOrigin, REDIRECT_REFUSED } from './net.js';
 import { isRetired } from './lifecycle.js';
 import { statusLine } from '../renderer/status-line.js';
@@ -43,9 +43,9 @@ const MESSAGES = {
 export async function checkKey(key, { fetchImpl = fetch, timeoutMs = 15000 } = {}) {
   const provider = getProvider(key.provider);
   const checkedAt = new Date().toISOString();
-  if (isOpenWhisprCredential(key)) {
-    const message = key.provider === 'openwhispr' ? OPENWHISPR_VAULT_ONLY
-      : 'This looks like an OpenWhispr key. Edit it and select OpenWhispr. No request was sent.';
+  const notice = vaultOnlyNotice(key.provider);
+  if (notice || isOpenWhisprCredential(key)) {
+    const message = notice || 'This looks like an OpenWhispr key. Edit it and select OpenWhispr. No request was sent.';
     return { state: 'unchecked', checkedAt, httpStatus: null, latencyMs: null, message };
   }
   if (key.provider !== 'typesafe' && isTypeSafeCredential(key)) {

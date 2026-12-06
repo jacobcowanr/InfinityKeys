@@ -157,6 +157,31 @@ test('OpenWhispr appears in the provider catalog and its keys can be saved witho
   await page.waitForSelector('#guardrailsPanel');
 });
 
+test('Hermes is searchable in the catalog and Nous Portal saves without routing', async () => {
+  await page.locator('[data-view="providers"]').click();
+  try {
+    await page.uncheck('#provFree');
+    await page.fill('#provQ', 'Hermes');
+    await page.locator('[data-act="insert"][data-provider="nous"]').click();
+    assert.equal(await page.locator('#fProvider option:checked').textContent(), 'Nous Portal (Hermes)');
+    await page.fill('#fSecret', 'ik-fixture-nous-ui-not-a-credential');
+    await page.fill('#fName', 'Nous Portal UI test');
+    assert.equal(await page.isChecked('#fChain'), false);
+    assert.equal(await page.locator('#fChain').isDisabled(), true);
+    assert.equal(await page.locator('#fCheck').isDisabled(), true);
+    await page.getByRole('button', { name: 'Add to vault', exact: true }).click();
+    await page.locator('#toast').filter({ hasText: 'Nous Portal key saved to vault' }).waitFor({ state: 'visible' });
+    await page.click('[data-view="vault"]');
+    const row = page.locator('tr', { hasText: 'Nous Portal UI test' });
+    await row.getByText(/No request was sent/).waitFor();
+  } finally {
+    await page.evaluate(() => document.querySelector('dialog[open]')?.close('cancel'));
+    await page.click('[data-view="providers"]');
+    await page.check('#provFree');
+    await page.click('[data-view="universal"]');
+  }
+});
+
 test('a Context fit combo can be created and edited in the desktop UI', async () => {
   execFileSync('node', ['--input-type=module', '-e', `
     const { Vault } = await import(${JSON.stringify(new URL('../../src/core/vault.js', import.meta.url).href)});

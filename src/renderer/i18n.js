@@ -3,6 +3,7 @@ export const LOCALE_KEY = 'infinitykeys.desktop-language';
 export const LANGUAGES = Object.freeze({ en: 'English', es: 'Español' });
 
 const spanish = Object.freeze({
+  "Nous Portal key saved to vault": "Clave de Nous Portal guardada en la bóveda",
   "Reveal": "Mostrar",
   "Off. Any process running as you can read the unencrypted vault key and open the vault. A passphrase encrypts that key. You enter it once at startup. The CLI and MCP server also need it (INFINITYKEYS_PASSPHRASE). If you forget it, only a recovery backup can restore your keys. Make one first.": "Desactivada. Cualquier proceso con tu usuario puede leer la clave sin cifrar y abrir la bóveda. La frase de contraseña cifra esa clave. Introdúcela una vez al iniciar la app. También la necesitan la CLI y el servidor MCP (INFINITYKEYS_PASSPHRASE). Si la olvidas, solo podrás recuperar las claves con una copia de seguridad. Crea una primero.",
   "Encrypted. You enter the passphrase once each time the app starts.": "Cifrada. Introduce la frase de contraseña una vez cada vez que se inicie la app.",

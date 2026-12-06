@@ -1213,6 +1213,7 @@ const accountOf = (prov, url) => {
   return /^[0-9a-f]{32}$/i.test(id) ? id : '';
 };
 
+const vaultOnlyProvider = id => id === 'openwhispr' || id === 'nous';
 function keyModal({ key = null, provider = '' } = {}) {
   const opts = providersAZ().map(p => `<option value="${esc(p.id)}" ${p.id === (key?.provider || provider) ? 'selected' : ''}>${esc(p.name)}</option>`).join('');
   const prov = providers.providers.find(p => p.id === (key?.provider || provider));
@@ -1275,10 +1276,10 @@ function keyModal({ key = null, provider = '' } = {}) {
     $('#fBaseWrap').hidden = !needsBase(p, key) && !$('#fBase').value;
     $('#fBase').placeholder = p?.baseUrlHint || 'https://api.example.com/v1';
     $('#fBaseHint').textContent = baseHint(p);
-    $('#fCheck').disabled = p?.id === 'openwhispr';
-    if ($('#fChain') && p?.id === 'openwhispr') $('#fModel').disabled = true;
-    if (!key) $('#fSave').textContent = tr(p?.id === 'openwhispr' ? 'Add to vault' : 'Add & check');
-    if (p?.id === 'typesafe' || p?.id === 'openwhispr') {
+    $('#fCheck').disabled = vaultOnlyProvider(p?.id);
+    if ($('#fChain') && vaultOnlyProvider(p?.id)) $('#fModel').disabled = true;
+    if (!key) $('#fSave').textContent = tr(vaultOnlyProvider(p?.id) ? 'Add to vault' : 'Add & check');
+    if (p?.id === 'typesafe' || vaultOnlyProvider(p?.id)) {
       $('#fBaseWrap').hidden = true;
       if ($('#fChain')) { $('#fChain').checked = false; $('#fChain').disabled = true; }
     } else if ($('#fChain') && !$('#fSecret').value) {
@@ -1317,7 +1318,7 @@ function keyModal({ key = null, provider = '' } = {}) {
     if (key) return;
     const tok = !!token && !asKey;
     const providerId = $('#fProvider').value;
-    if (chainEl && ['typesafe', 'openwhispr'].includes(providerId)) {
+    if (chainEl && (providerId === 'typesafe' || vaultOnlyProvider(providerId))) {
       chainEl.checked = false;
       chainEl.disabled = true;
       $('#fModel').disabled = true;
@@ -1326,7 +1327,7 @@ function keyModal({ key = null, provider = '' } = {}) {
       chainEl.disabled = tok; chainEl.checked = tok ? false : chainWas; $('#fModel').disabled = tok;
     }
     wasTok = tok;
-    $('#fSave').textContent = tr(tok ? 'Add to Tokens' : providerId === 'openwhispr' ? 'Add to vault' : 'Add & check');
+    $('#fSave').textContent = tr(tok ? 'Add to Tokens' : vaultOnlyProvider(providerId) ? 'Add to vault' : 'Add & check');
   };
   // fromPaste: the key itself changed, so a recognised shape may pick the provider. A provider you choose yourself is kept.
   const recheck = async ({ fillName = false, fromPaste = false } = {}) => {
@@ -1377,7 +1378,7 @@ function keyModal({ key = null, provider = '' } = {}) {
       }
     } else {
       const r = await safely(() => call('keys:add', { ...payload, secret, asKey, addToChain: $('#fChain').checked, model: $('#fModel').value.trim() }));
-      toast(r?.savedAsToken ? `Saved under Tokens: ${r.name}` : r?.provider === 'openwhispr' ? tr('OpenWhispr key saved to vault') : 'Key added — checking…');
+      toast(r?.savedAsToken ? `Saved under Tokens: ${r.name}` : r?.provider === 'nous' ? tr('Nous Portal key saved to vault') : r?.provider === 'openwhispr' ? tr('OpenWhispr key saved to vault') : 'Key added — checking…');
     }
     refresh();
   };
