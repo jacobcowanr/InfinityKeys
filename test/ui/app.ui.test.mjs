@@ -157,6 +157,34 @@ test('OpenWhispr appears in the provider catalog and its keys can be saved witho
   await page.waitForSelector('#guardrailsPanel');
 });
 
+test('Add Key and the provider catalog show provider names in alphabetical order', async () => {
+  const compare = (a, b) => a.localeCompare(b, 'en', { sensitivity: 'base', numeric: true });
+  const assertSorted = names => {
+    assert.ok(names.length > 10, 'the unfiltered view lists many providers');
+    assert.deepEqual(names, [...names].sort(compare));
+  };
+  await page.locator('[data-view="vault"]').click();
+  try {
+    await page.locator('[data-act="add"]').first().click();
+    const options = await page.locator('#fProvider option').evaluateAll(nodes =>
+      nodes.map(o => ({ id: o.value, name: o.textContent.trim() })));
+    assert.equal(options.at(-1)?.id, 'custom', 'keep the manual entry at the bottom');
+    assert.ok(options.some(o => o.id === 'nous' && o.name === 'Nous Portal (Hermes)'));
+    assertSorted(options.slice(0, -1).map(o => o.name));
+  } finally {
+    await page.evaluate(() => document.querySelector('dialog[open]')?.close('cancel'));
+  }
+  await page.locator('[data-view="providers"]').click();
+  try {
+    await page.uncheck('#provFree');
+    await page.fill('#provQ', '');
+    assertSorted(await page.locator('.card.prov:has([data-act="insert"]) .name').allTextContents());
+  } finally {
+    await page.check('#provFree');
+    await page.locator('[data-view="universal"]').click();
+  }
+});
+
 test('Hermes is searchable in the catalog and Nous Portal saves without routing', async () => {
   await page.locator('[data-view="providers"]').click();
   try {

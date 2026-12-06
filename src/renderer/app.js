@@ -428,7 +428,7 @@ const views = {
     if (storageOnly && !sPool.length) provFilter.cat = 'all';
     if (provFilter.cat !== 'all' && !storageOnly && !catCount[provFilter.cat]) provFilter.cat = 'all';
     const q = provFilter.q.toLowerCase();
-    const list = providers.providers.filter(p => p.id !== 'custom'
+    const list = providersAZ().filter(p => p.id !== 'custom'
       && (!provFilter.freeOnly || p.free)
       && (storageOnly || provFilter.cat === 'all' || p.category === provFilter.cat)
       && (!q || `${p.name} ${p.freeTier} ${p.id}`.toLowerCase().includes(q)));
