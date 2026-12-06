@@ -19,12 +19,12 @@ export function windowsUnlockMethod({ enabled, profiles, platform }) {
   return 'windows-hello';
 }
 
-export async function verifyWindowsHello({ addon, window, snapshot, stillCurrent }) {
+export async function verifyWindowsHello({ addon, window, snapshot, reason, stillCurrent }) {
   if (!addon || !window || window.isDestroyed()) return false;
   try {
     const hwnd = window.getNativeWindowHandle();
     if (hwnd.length !== 8 && hwnd.length !== 4) return false;
     const id = hwnd.length === 8 ? hwnd.readBigUInt64LE(0) : BigInt(hwnd.readUInt32LE(0));
-    return !!id && await addon.verify(id) === true && !window.isDestroyed() && stillCurrent(snapshot);
+    return !!id && await addon.verify(id, reason ? `Confirm to ${String(reason).slice(0, 140)}` : 'Unlock InfinityKeys') === true && !window.isDestroyed() && stillCurrent(snapshot);
   } catch { return false; }
 }

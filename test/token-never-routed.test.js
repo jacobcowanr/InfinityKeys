@@ -47,9 +47,9 @@ test('an ordinary key beside it still chains and routes', () => {
 });
 
 test('token names with a number or environment suffix, and camelCase, are tokens; look-alikes are not', () => {
-  for (const n of ['DISCORD_BOT_TOKEN_2', 'DISCORD_BOT_TOKEN_PROD', 'SLACK_TOKEN_DEV_2', 'botToken', 'discord.bot_token'])
+  for (const n of ['DISCORD_BOT_TOKEN_2', 'DISCORD_BOT_TOKEN_PROD', 'SLACK_TOKEN_DEV_2', 'botToken', 'discord.bot_token', 'GITHUB_TOKEN_N8N', 'GITHUB_TOKEN_PROD', 'GH_TOKEN'])
     assert.ok(classifyToken(n, 'x'.repeat(30)), n);
-  for (const n of ['GITHUB_TOKEN_N8N', 'GITHUB_TOKEN_PROD', 'HF_TOKEN', 'TOKEN_LIMIT', 'MAX_TOKENS', 'Tokenizer', 'OPENAI_API_KEY'])
+  for (const n of ['HF_TOKEN', 'TOKEN_LIMIT', 'MAX_TOKENS', 'Tokenizer', 'OPENAI_API_KEY'])
     assert.equal(classifyToken(n, 'x'.repeat(30)), null, n);
   for (const text of ['DISCORD_BOT_TOKEN_2=MTfake.fake.fake0000000000', 'DISCORD_BOT_TOKEN_PROD=MTfake.fake.fake0000000000']) assert.ok(importer.extractFromText(text, 'a.env').every(x => x.oauth), text);
   assert.ok(importer.extractFromText(JSON.stringify({ botToken: 'MTfake.fake.fake0000000000' }), 'a.json').every(x => x.oauth), 'camelCase json');

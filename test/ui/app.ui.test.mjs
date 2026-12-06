@@ -229,6 +229,25 @@ test('a Context fit combo can be created and edited in the desktop UI', async ()
   await page.evaluate(() => document.querySelector('dialog[open]')?.close('cancel'));
 });
 
+test('a key in Keys to swap can be edited, with a button to load the saved key for typo fixes', async () => {
+  // Nothing listens on 127.0.0.1:1, so the check fails and the key lands in Keys to swap.
+  const added = await ik('keys:add', { name: 'UI typo fixture', provider: 'custom', secret: 'fake-typo-fixture-data-0000000000', baseUrl: 'http://127.0.0.1:1/v1', addToChain: false });
+  assert.ok(added.ok, added.e);
+  await ik('keys:check', added.d.id);
+  await page.click('[data-view="universal"]');
+  await page.click('[data-view="vault"]');
+  const row = page.locator('.swap-panel .swap-row', { hasText: 'UI typo fixture' });
+  await row.locator('[data-act="edit"]').click();
+  try {
+    assert.equal((await page.locator('dialog[open] h2').first().textContent()).trim(), 'Edit key');
+    assert.equal(await page.locator('#fLoadSecret').isVisible(), true);
+    assert.equal(await page.inputValue('#fSecret'), '', 'the saved key is only shown after the user asks for it');
+  } finally {
+    await page.evaluate(() => document.querySelector('dialog[open]')?.close('cancel'));
+    await page.waitForTimeout(800);   // let the post-check refresh finish before the next test renders Settings
+  }
+});
+
 test('desktop language switches navigation, survives view changes and preserves unsaved settings edits', async () => {
   await page.click('button[data-view="settings"]');
   const originalPort = await page.inputValue('#setPort');
