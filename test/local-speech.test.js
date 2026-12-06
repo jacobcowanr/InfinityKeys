@@ -51,3 +51,14 @@ test('speech is local and explicit, blocks secrets, does not call a provider, an
   assert.doesNotMatch(JSON.stringify(readGatewayLog()),/Private example phrase|Hold request|Second request/);
   assert.ok(!JSON.stringify(readGatewayLog()).includes(key));
 });
+
+test('the private WAV writer refuses existing files and leaves no temporary copy', async t => {
+  const dir = fs.mkdtempSync((await import('node:os')).tmpdir() + '/ik-speech-output-');
+  t.after(() => fs.rmSync(dir,{recursive:true,force:true}));
+  const {writePrivate}=await import('../src/core/exporter.js');
+  const dest=dir+'/output.wav';
+  writePrivate(dest,Buffer.from([0,1,2]),{replace:false});
+  assert.throws(()=>writePrivate(dest,Buffer.from([3,4]),{replace:false}), /already exists/);
+  assert.deepEqual(fs.readFileSync(dest),Buffer.from([0,1,2]));
+  assert.deepEqual(fs.readdirSync(dir),['output.wav']);
+});

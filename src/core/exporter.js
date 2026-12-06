@@ -136,14 +136,14 @@ export function importExport(vault, payload) {
 }
 
 /**
- * Write text so only the owner can read it, whether or not the file already exists.
- * The text goes into a new temporary file that is created owner-only (O_EXCL, mode 600) before any byte is
+ * Write text or bytes so only the owner can read them.
+ * The data goes into a new temporary file that is created owner-only (O_EXCL, mode 600) before any byte is
  * written, then replaces the destination in one rename. An existing file's looser permissions are never
- * reused, and no reader can catch the text in a file that is still readable by others.
+ * reused, and no reader can catch data in a file that is still readable by others. With replace=false, a hard link installs the complete file only if the destination does not already exist.
  * On macOS and Linux the result is checked and removed if group or others could read it. Windows has no
  * mode bits: the file takes the folder's access list, so pick a folder in your own profile.
  */
-export function writePrivate(file, text, { platform = process.platform } = {}) {
+export function writePrivate(file, text, { platform = process.platform, replace = true } = {}) {
   const dest = path.resolve(file);
   const dir = path.dirname(dest);
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -162,7 +162,15 @@ export function writePrivate(file, text, { platform = process.platform } = {}) {
       fs.chmodSync(tmp, 0o600);   // a umask can't loosen it, but be explicit
       if (fs.statSync(tmp).mode & 0o077) throw new Error(`Could not make ${path.basename(dest)} private (mode 600). Nothing was written.`);
     }
-    fs.renameSync(tmp, dest);
+    if (replace) fs.renameSync(tmp, dest);
+    else {
+      try { fs.linkSync(tmp, dest); }
+      catch (e) {
+        if (e.code === 'EEXIST') throw new Error('Output already exists; choose a new filename.');
+        throw e;
+      }
+      fs.unlinkSync(tmp);
+    }
   } catch (e) {
     fs.rmSync(tmp, { force: true });
     throw e;

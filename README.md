@@ -227,7 +227,7 @@ Use `infinitykeys pipeline preview plan.json` with only a `stages` array of two 
 
 ### Local text-to-speech (macOS)
 
-Run `infinitykeys speech input.txt new-output.wav` with the gateway running. It creates a WAV file using macOS's Samantha system voice and never sends text to a model provider. It refuses to overwrite an existing file. The equivalent API is `POST /infinitykeys/media/speech`, with JSON `{"input":"plain text"}` and the universal key on the local machine. Requests are limited to 1,600 UTF-8 bytes, one render at a time, with no speech markup. The gateway blocks recognized secrets, doesn't log the text or store the audio, and removes its temporary files. This endpoint is not available to network keys, scoped keys, browser pages, Windows, or Linux. It does not support voice cloning, transcription, or hosted voices.
+Run `infinitykeys speech input.txt new-output.wav` with the gateway running. It creates a WAV file using macOS's Samantha system voice and never sends text to a model provider. It refuses to overwrite an existing file or save audio inside a Git work tree. The equivalent API is `POST /infinitykeys/media/speech`, with JSON `{"input":"plain text"}` and the universal key on the local machine. Requests are limited to 1,600 UTF-8 bytes, one render at a time, with no speech markup. The gateway blocks recognized secrets, doesn't log the text or store the audio, and removes its temporary files. This endpoint is not available to network keys, scoped keys, browser pages, Windows, or Linux. It does not support voice cloning, transcription, or hosted voices.
 
 ### Direct TypeSafe (Jev) keys
 

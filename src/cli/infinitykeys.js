@@ -160,6 +160,7 @@ if (cmd === 'gateway') {
       if (!info.isFile() || info.size > LOCAL_SPEECH_MAX_TEXT) throw new Error('Input must be a text file of 1600 bytes or less.');
       const input = speechText({ input: fs.readFileSync(file, 'utf8') });
       if (fs.existsSync(out)) throw new Error('Output already exists; choose a new .wav filename.');
+      if (gitWorkTreeOf(path.dirname(path.resolve(out)))) throw new Error('Choose an audio output path outside the Git work tree.');
       const { gatewayPort, universalKey } = vault.getSettings();
       const response = await fetch(`http://127.0.0.1:${gatewayPort}${LOCAL_SPEECH_PATH}`, {
         method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${universalKey}` },
@@ -168,7 +169,7 @@ if (cmd === 'gateway') {
       if (!response.ok) throw new Error((await response.json()).error?.message || `HTTP ${response.status}`);
       const wav = Buffer.from(await response.arrayBuffer());
       if (!isWav(wav)) throw new Error('The gateway did not return WAV audio.');
-      fs.writeFileSync(out, wav, { mode: 0o600, flag: 'wx' });
+      writePrivate(out, wav, { replace: false });
       console.log(`Wrote WAV audio to ${out}`);
     } catch (e) { console.error(`Speech failed: ${e.message}`); process.exitCode = 1; }
   }
