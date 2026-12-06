@@ -35,16 +35,23 @@ Center account) — nothing here publishes automatically.
 
 4. Put those exact values in `package.json` under `build.appx`
    (`identityName`, `publisher`, `publisherDisplayName`,
-   `applicationId`). The values currently in the repo are placeholders:
+   `applicationId`). Done for the reserved InfinityKeys app — the values
+   currently in the repo are the real Partner Center values (from the
+   Product identity page, 2026-12-06; Partner Center does not assign a
+   separate Application Id for MSIX/PWA products, so `InfinityKeys` is
+   kept in the manifest):
 
    ```json
    "appx": {
      "identityName": "JacobCowan.InfinityKeys",
      "applicationId": "InfinityKeys",
-     "publisher": "CN=Jacob Cowan, O=Jacob Cowan, C=US",
+     "publisher": "CN=000B55E8-3E67-4E00-A26B-05D63CCBFE12",
      "publisherDisplayName": "Jacob Cowan"
    }
    ```
+
+   Store ID: `9N3FQNF6026R`
+   (https://apps.microsoft.com/detail/9N3FQNF6026R)
 
    Partner Center rejects the upload if the package identity/publisher do
    not match the reserved app exactly.
