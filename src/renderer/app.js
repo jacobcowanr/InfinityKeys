@@ -678,6 +678,8 @@ const views = {
           .map(([v, l]) => `<option value="${v}" ${Number(s.security?.autoLockMin || 0) === v ? 'selected' : ''} data-i18n="${l}">${l}</option>`).join('')}</select><span class="small muted" data-i18n="Hides keys until you unlock. The gateway keeps running.">Hides keys until you unlock. The gateway keeps running.</span></div>
         ${onMac() ? `<div class="muted small">Touch ID</div><div><label class="check" data-style="margin:0"><input type="checkbox" id="setTouch" ${s.security?.touchId ? 'checked' : ''}> <span data-i18n="Ask for Touch ID (or the app passcode) before showing or copying a secret">Ask for Touch ID (or the app passcode) before showing or copying a secret</span></label>
           <div class="small muted">${state.touchIdAvailable ? 'Turning security down (Touch ID off, longer auto-lock, agent secret access on, network access) always asks for Touch ID.' : (s.security?.appPass ? `${ThisMachine()} has no Touch ID, so the app passcode is used instead.` : `⚠ ${ThisMachine()} has no Touch ID and no app passcode is set, so the lock and this setting check nothing. Set an app passcode below.`)}</div></div>` : ''}
+        ${state.platform === 'win32' ? `<div class="muted small">Windows Hello</div><div><label class="check" data-style="margin:0"><input type="checkbox" id="setHello" ${s.security?.windowsHello ? 'checked' : ''} ${!s.security?.windowsHello && (!state.windowsHelloIncluded || !s.security?.appPass || state.profiles.length > 1) ? 'disabled' : ''}> <span data-i18n="Use Windows Hello to unlock InfinityKeys">Use Windows Hello to unlock InfinityKeys</span></label>
+          <div class="small muted">${esc(tr(state.profiles.length > 1 ? 'Multiple profiles use their own app passcodes.' : !state.windowsHelloIncluded ? 'Windows Hello is unavailable in this build. Use an app passcode.' : !s.security?.appPass ? 'Set an app passcode below first. It is your fallback if Windows Hello is unavailable.' : 'Requires Windows 11 with Windows Hello set up. Your app passcode still works as a fallback.'))}</div></div>` : ''}
         <div class="muted small">App passcode</div><div class="row"><input type="password" id="appPass" data-i18n-placeholder="${s.security?.appPass ? 'Change app passcode' : 'Set an app passcode (8+ characters)'}" autocomplete="new-password" data-style="max-width:240px">${pwShow('appPass')}
           <button class="btn sm" data-act="appPassSet" data-i18n="Save passcode">Save passcode</button>${s.security?.appPass ? '<button class="btn sm danger" data-act="appPassClear" data-i18n="Remove">Remove</button>' : ''}
           <span class="small muted">Used to unlock and to approve security changes${onMac() ? ' when Touch ID isn\'t available' : ''}.</span></div>
@@ -1615,7 +1617,7 @@ document.addEventListener('click', async (e) => {
     case 'togglePw': { const f = document.getElementById(b.dataset.for); if (!f) return; const show = f.type === 'password'; f.spellcheck = false; f.type = show ? 'text' : 'password'; b.dataset.i18n = show ? 'Hide' : 'Show'; b.textContent = tr(b.dataset.i18n); b.setAttribute('aria-pressed', String(show)); b.dataset.i18nTitle = show ? 'Hide what you typed' : 'Show what you typed'; b.title = tr(b.dataset.i18nTitle); f.focus(); return; }
     case 'appPassSet': { const v = $('#appPass').value; await safely(() => call('security:setAppPasscode', v), 'App passcode saved').catch(() => {}); return refresh(); }
     case 'appPassClear': if (!confirm(tr('Remove the app passcode?'))) return; await safely(() => call('security:clearAppPasscode'), 'App passcode removed').catch(() => {}); return refresh();
-    case 'unlock': await safely(() => call('lock:unlock')); return refresh();
+    case 'unlock': await safely(() => call('lock:unlock', b.dataset.method)); return refresh();
     case 'removeAll': return removeAllModal();
     case 'vaultUnlock': {
       const v = $('#vaultPass').value; if (!v) { $('#vaultPass').focus(); return; }
@@ -1654,7 +1656,7 @@ document.addEventListener('click', async (e) => {
       await safely(() => call('profiles:create', { name, switchTo: $('#profNewSwitch').checked }), $('#profNewSwitch').checked ? 'Profile created. Unlock it to continue.' : 'Profile created').catch(() => {});
       return refresh();
     }
-    case 'saveSecurity': await safely(() => call('settings:upgrade', { autoLockMin: Number($('#setLock').value), touchId: $('#setTouch').checked, clipboardWatch: $('#setClip').checked, clipboardClearSec: Number($('#setClipClear')?.value), ...($('#setHook')?.value ? { webhookUrl: $('#setHook').value } : {}) }), 'Security settings saved'); return refresh();
+    case 'saveSecurity': await safely(() => call('settings:upgrade', { autoLockMin: Number($('#setLock').value), ...($('#setTouch') ? { touchId: $('#setTouch').checked } : {}), ...($('#setHello') && !$('#setHello').disabled ? { windowsHello: $('#setHello').checked } : {}), clipboardWatch: $('#setClip').checked, clipboardClearSec: Number($('#setClipClear')?.value), ...($('#setHook')?.value ? { webhookUrl: $('#setHook').value } : {}) }), 'Security settings saved'); return refresh();
     case 'hookRemove': await safely(() => call('settings:upgrade', { webhookUrl: '' }), 'Alert webhook removed'); return refresh();
     case 'backupCreate': {
       const p = $('#bkPass').value;
@@ -2358,7 +2360,8 @@ function renderLock() {
   el.innerHTML = `<div>${ikMark('ik-mark ik-mark-lg')}<h2 data-i18n="InfinityKeys is locked">InfinityKeys is locked</h2>
     ${multi ? `<div class="lock-profile"><label class="small muted" for="lockProfileSel" data-i18n="Profile">Profile</label> <select id="lockProfileSel" class="profile-sel">${profileOptions(false)}</select></div>` : ''}
     <p class="muted small">${esc(tr(multi ? "The gateway keeps serving agents for the active profile." : "The gateway keeps serving agents."))}</p>
-    <button class="btn primary" data-act="unlock">${esc(tr(state.unlockWith === "touchid" ? "Unlock with Touch ID" : state.unlockWith === "passcode" ? "Unlock with passcode" : "Unlock"))}</button></div>`;
+    <button class="btn primary" data-act="unlock">${esc(tr(state.unlockWith === "windows-hello" ? "Unlock with Windows Hello" : state.unlockWith === "touchid" ? "Unlock with Touch ID" : state.unlockWith === "passcode" ? "Unlock with passcode" : "Unlock"))}</button>
+    ${state.unlockWith === 'windows-hello' ? '<button class="btn" data-act="unlock" data-method="passcode" data-i18n="Use app passcode">Use app passcode</button>' : ''}</div>`;
 }
 
 // ---- fallback-chain picker: only providers that already have saved keys

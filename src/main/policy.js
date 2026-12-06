@@ -33,6 +33,7 @@ export function securityLowering(channel, args = [], settings = {}) {
     }
     case 'settings:upgrade': {
       if (a.touchId === false && sec.touchId) return 'turn Touch ID off';
+      if (a.windowsHello === false && sec.windowsHello === true) return 'turn Windows Hello off';
       if (a.autoLockMin !== undefined) {
         const cur = Number(sec.autoLockMin) || 0; const next = Number(a.autoLockMin) || 0;
         if (cur > 0 && (next === 0 || next > cur)) return 'relax auto-lock';
@@ -70,7 +71,7 @@ export function securityLowering(channel, args = [], settings = {}) {
 export const PASSCODE_REQUIRED = 'PASSCODE_REQUIRED';
 
 /** Is a lock set up on this vault: an app passcode, Touch ID, or auto-lock? */
-const lockConfigured = (sec = {}) => !!sec.appPass?.hash || !!sec.touchId || Number(sec.autoLockMin) > 0;
+const lockConfigured = (sec = {}) => !!sec.appPass?.hash || !!sec.touchId || sec.windowsHello === true || Number(sec.autoLockMin) > 0;
 
 /**
  * Should the app open locked? Otherwise quitting and reopening would walk straight past the lock.
@@ -95,9 +96,9 @@ export function rendererSettings(s = {}) {
 }
 
 /** Everything the page gets while locked: enough to draw the lock screen and switch profile, nothing from the vault. */
-export function lockedState({ unlockWith, version, update, platform, profile, profiles = [], gateway = {}, touchIdAvailable = false, signedBuild = false, keyProtection = 'keychain' } = {}) {
+export function lockedState({ unlockWith, version, update, platform, profile, profiles = [], gateway = {}, touchIdAvailable = false, windowsHelloIncluded = false, signedBuild = false, keyProtection = 'keychain' } = {}) {
   return {
-    locked: true, unlockWith, version, update, platform, profile, profiles, touchIdAvailable, signedBuild, keyProtection,
+    locked: true, unlockWith, version, update, platform, profile, profiles, touchIdAvailable, windowsHelloIncluded, signedBuild, keyProtection,
     keys: [], chain: [], chainPruned: 0, settings: null, health: null, checking: [],
     gateway: { running: !!gateway.running, port: gateway.port ?? null, error: null, stats: null },
     network: { enabled: false, bound: [] }

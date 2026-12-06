@@ -337,6 +337,15 @@ test('desktop language switches navigation, survives view changes and preserves 
   await page.getByRole('heading', { name: 'Settings', exact: true }).waitFor();
 });
 
+test('Windows settings save without Touch ID and keep app-passcode fallback', { skip: process.platform !== 'win32' }, async () => {
+  await page.click('button[data-view="settings"]');
+  const setting = page.locator('#setHello');
+  assert.equal(await setting.isDisabled(), true, 'do not enable unavailable Hello in a dev build');
+  assert.equal(await page.locator('#setTouch').count(), 0);
+  await page.getByRole('button', { name: 'Save security settings', exact: true }).click();
+  await page.locator('#toast').filter({ hasText: 'Security settings saved' }).waitFor({ state: 'visible' });
+});
+
 test('the fallback screen previews both free hosted catalogs without enabling routing', async () => {
   await app.evaluate(({ ipcMain }) => {
     ipcMain.removeHandler('hosted:catalog');

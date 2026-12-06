@@ -62,8 +62,11 @@ jobs:
           GH_TOKEN: ""
         run: npx electron-builder ${{ matrix.flag }} --publish never
 
-      - name: Keep the packages as workflow artifacts
-        if: always()
+      - name: Verify Windows Hello is packaged for both architectures
+        if: runner.os == 'Windows'
+        run: node build/windows-hello/check-packed.cjs
+
+      - name: Keep the verified packages as workflow artifacts
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: InfinityKeys-${{ matrix.name }}

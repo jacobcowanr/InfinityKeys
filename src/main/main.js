@@ -23,6 +23,7 @@ import { detectInterfaces, isTailscaleIp } from '../core/net.js';
 import { createRemoteUI, hashPasscode, verifyPasscode } from '../core/remoteui.js';
 import { LOCKED_ALLOWED, securityLowering, PASSCODE_REQUIRED, lockAtLaunch, revealNeedsAuth, rendererSettings, lockedState } from './policy.js';
 import { refusedLaunchSwitch } from './launch-guard.js';
+import { packagedWindowsHello, windowsUnlockMethod, verifyWindowsHello } from './windows-hello.js';
 import { sendAlert, validWebhookUrl } from '../core/alerts.js';
 import { CLOUD_PROVIDERS, CLOUD_FIELDS, cloudSnippets, maskedForSnippets, publicCredential, endpointFor } from '../core/cloud.js';
 import { agentSnippets, agentSnippet } from '../core/agents.js';
@@ -58,6 +59,7 @@ let leakScanRunning = false;
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 let win = null;
+const windowsHello = packagedWindowsHello({ platform: process.platform, packaged: app.isPackaged, resources: process.resourcesPath });
 let vault;
 let gateway;
 let gatewayError = null;
@@ -440,7 +442,7 @@ function registerIpc() {
       version: app.getVersion(), update: updateState, platform: process.platform,
       profile: { id: profileId(), name: getProfile(profileId())?.name || profileId() },
       profiles: listProfiles().profiles.map(p => ({ id: p.id, name: p.name, hasPasscode: !!p.hasPasscode, keyCount: p.keyCount })),
-      touchIdAvailable: !!systemPreferences.canPromptTouchID?.(), signedBuild: app.isPackaged ? isDeveloperIdSigned() : false
+      touchIdAvailable: !!systemPreferences.canPromptTouchID?.(), windowsHelloIncluded: !!windowsHello, signedBuild: app.isPackaged ? isDeveloperIdSigned() : false
     });
     // A sealed (passphrase-wrapped, not-yet-unlocked) profile can't read the vault at all.
     if (sealed()) return { ...lockedState({ ...who(), unlockWith: 'passphrase', keyProtection: 'passphrase' }), sealed: true };
@@ -836,6 +838,20 @@ app.on('before-quit', () => { gateway?.stop(); });
 let tray = null;
 let locked = false;
 let authOkUntil = 0;   // a real Touch ID / passcode check happened in the last minute
+let lockRevision = 0;
+let switchingProfile = false;
+let helloPending = false;
+function lockApp() { locked = true; authOkUntil = 0; lockRevision++; }
+async function confirmWindowsHello() {
+  if (helloPending || switchingProfile) return false;
+  const owner = win;
+  const snapshot = { id: profileId(), revision: lockRevision };
+  helloPending = true;
+  try {
+    return await verifyWindowsHello({ addon: windowsHello, window: owner, snapshot,
+      stillCurrent: x => win === owner && !switchingProfile && x.id === profileId() && x.revision === lockRevision });
+  } finally { helloPending = false; }
+}
 const passFails = new Map();   // profile id -> recent wrong-passcode times (kept across switches)
 
 /** Non-secret facts for the profile picker: key count and whether a passcode guards the profile. */
@@ -846,9 +862,13 @@ function noteFacts() {
 /** Profiles that share this Mac: Touch ID belongs to the Mac, so with several profiles a passcode wins. */
 function unlockMethod() {
   try { if (!keyAvailable() && keyProtection() === 'passphrase') return 'passphrase'; } catch {}
-  const hasPass = !!vault.getSettings().security?.appPass?.hash;
+  const security = vault.getSettings().security || {};
+  const hasPass = !!security.appPass?.hash;
+  const profiles = listProfiles().profiles.length;
+  const hello = windowsUnlockMethod({ enabled: security.windowsHello, profiles, platform: process.platform });
+  if (hello) return hello;
   const touch = !!systemPreferences.canPromptTouchID?.();
-  if (hasPass && (!touch || listProfiles().profiles.length > 1)) return 'passcode';
+  if (hasPass && (!touch || profiles > 1)) return 'passcode';
   return touch ? 'touchid' : 'none';
 }
 
@@ -865,8 +885,14 @@ function withProfile(id, fn) {
  * the new profile opens locked.
  */
 async function switchToProfile(id) {
+  if (switchingProfile) throw new Error('Wait for the profile switch to finish.');
+  switchingProfile = true;
+  try { return await changeProfile(id); }
+  finally { switchingProfile = false; }
+}
+async function changeProfile(id) {
   if (!getProfile(id)) throw new Error('Profile not found');
-  locked = true; authOkUntil = 0;
+  lockApp();
   scans.clear(); leakScans.clear(); clipPending = null;
   if (id === profileId()) { send('state:changed', { what: 'lock' }); updateTray(); return listProfiles(); }
   const prev = profileId();
@@ -943,11 +969,19 @@ async function requireUnlock(reason) {
 function autoLockTick() {
   const min = Number(vault.getSettings().security?.autoLockMin) || 0;
   if (!min || locked) return;
-  if (powerMonitor.getSystemIdleTime() >= min * 60) { locked = true; authOkUntil = 0; send('state:changed', { what: 'lock' }); updateTray(); }
+  if (powerMonitor.getSystemIdleTime() >= min * 60) { lockApp(); send('state:changed', { what: 'lock' }); updateTray(); }
 }
 
 function lockOnSleep() {
-  const lock = () => { if ((Number(vault.getSettings().security?.autoLockMin) || 0) > 0 && !locked) { locked = true; authOkUntil = 0; send('state:changed', { what: 'lock' }); updateTray(); } };
+  const lock = () => {
+    if (sealed()) return;
+    const sec = vault.getSettings().security || {};
+    if (Number(sec.autoLockMin) > 0 || (process.platform === 'win32' && sec.windowsHello === true)) {
+      const wasLocked = locked;
+      lockApp();
+      if (!wasLocked) { send('state:changed', { what: 'lock' }); updateTray(); }
+    }
+  };
   try { powerMonitor.on('suspend', lock); powerMonitor.on('lock-screen', lock); } catch {}
 }
 
@@ -971,7 +1005,7 @@ function updateTray() {
     ...(gateway?.hosts?.length > 1 ? [{ label: `Network: ${gateway.hosts.filter(h => h !== '127.0.0.1').join(', ')}`, enabled: false }] : []),
     { type: 'separator' },
     { label: 'Copy universal key', enabled: !locked, click: async () => { try { await requireUnlock('copy the universal key'); copyThenClear(vault.getSettings().universalKey); notify('InfinityKeys', 'Universal key copied.'); } catch (e) { if (e.message === PASSCODE_REQUIRED) { notify('InfinityKeys', 'Open InfinityKeys to copy the universal key: it needs your passcode.'); openView('universal'); } } } },
-    { label: locked ? 'Locked' : 'Lock now', enabled: !locked, click: () => { locked = true; authOkUntil = 0; send('state:changed', { what: 'lock' }); updateTray(); } },
+    { label: locked ? 'Locked' : 'Lock now', enabled: !locked, click: () => { lockApp(); send('state:changed', { what: 'lock' }); updateTray(); } },
     { label: 'Open InfinityKeys', click: () => openView('vault') },
     { label: 'Check all keys', click: () => runChecks('manual').catch(() => {}) },
     { type: 'separator' },
@@ -1024,15 +1058,28 @@ function registerUpgradeIpc() {
 
   // ---- lock / Touch ID / app passcode
   handle('lock:state', () => ({ locked, touchIdAvailable: !!systemPreferences.canPromptTouchID?.(), hasAppPasscode: !!vault.getSettings().security?.appPass?.hash }));
-  handle('lock:now', () => { locked = true; authOkUntil = 0; updateTray(); send('state:changed', { what: 'lock' }); return true; });
-  handle('lock:unlock', async () => {
+  handle('lock:now', () => { lockApp(); updateTray(); send('state:changed', { what: 'lock' }); return true; });
+  handle('lock:unlock', async method => {
+    if (switchingProfile) throw new Error('Wait for the profile switch to finish.');
+    if (!locked) return true;
     const how = unlockMethod();
-    if (how === 'passcode') { if (Date.now() >= authOkUntil) throw new Error(PASSCODE_REQUIRED); }
-    else if (how === 'touchid') { await systemPreferences.promptTouchID(`unlock the InfinityKeys profile "${getProfile(profileId())?.name || profileId()}"`); authOkUntil = Date.now() + 60_000; }
-    // No Touch ID and no app passcode: nothing to check. Settings says so and offers to set a passcode.
+    if (how === 'passphrase') throw new Error('Enter the vault passphrase first.');
+    if (how === 'passcode' || (how === 'windows-hello' && method === 'passcode')) {
+      if (!vault.getSettings().security?.appPass?.hash || Date.now() >= authOkUntil) throw new Error(PASSCODE_REQUIRED);
+    } else if (how === 'windows-hello') {
+      if (!await confirmWindowsHello()) throw new Error('Windows Hello did not verify. Try again or use your app passcode.');
+      authOkUntil = Date.now() + 60_000;
+    } else if (how === 'touchid') {
+      const revision = lockRevision;
+      await systemPreferences.promptTouchID(`unlock the InfinityKeys profile "${getProfile(profileId())?.name || profileId()}"`);
+      if (revision !== lockRevision || switchingProfile) throw new Error('The active lock changed. Try again.');
+      authOkUntil = Date.now() + 60_000;
+    }
+    lockRevision++; // concurrent authentication from this old lock cannot be reused
     locked = false; updateTray(); return true;
   });
   handle('auth:passcode', async pass => {
+    if (switchingProfile) throw new Error('Wait for the profile switch to finish.');
     const t = Date.now(); const pid = profileId();
     const fails = (passFails.get(pid) || []).filter(x => t - x < 5 * 60_000); passFails.set(pid, fails);
     if (fails.length >= 5) throw new Error('Too many wrong passcodes. Try again in a few minutes.');
@@ -1086,7 +1133,10 @@ function registerUpgradeIpc() {
     vault.updateSettings({ security: { appPass: hashPasscode(String(pass || '')) } });
     authOkUntil = 0; noteFacts(); return true;
   });
-  handle('security:clearAppPasscode', async () => { vault.updateSettings({ security: { appPass: null } }); noteFacts(); return true; });
+  handle('security:clearAppPasscode', async () => {
+    if (vault.getSettings().security?.windowsHello === true) throw new Error('Turn off Windows Hello before removing its fallback app passcode.');
+    vault.updateSettings({ security: { appPass: null } }); noteFacts(); return true;
+  });
 
   // ---- profiles (one install, several people; each profile is its own vault, settings and lock)
   handle('profiles:list', () => ({ ...listProfiles(), current: profileId() }));
@@ -1320,6 +1370,13 @@ function registerUpgradeIpc() {
   // ---- extra settings
   handle('settings:upgrade', async patch => {
     const s = vault.getSettings();
+    if (patch.windowsHello !== undefined && process.platform !== 'win32') throw new Error('Windows Hello is only available on Windows.');
+    if (patch.windowsHello === true && s.security?.windowsHello !== true) {
+      if (!s.security?.appPass?.hash) throw new Error('Set an app passcode before turning on Windows Hello.');
+      if (listProfiles().profiles.length > 1) throw new Error('Use per-profile app passcodes when more than one profile shares this account.');
+      if (!await confirmWindowsHello() || locked || !vault.getSettings().security?.appPass?.hash)
+        throw new Error('Windows Hello did not verify. Check Windows Settings → Accounts → Sign-in options and try again.');
+    }
     const next = {};
     if (patch.spreadLoad !== undefined) next.gateway = { ...(s.gateway || {}), spreadLoad: !!patch.spreadLoad };
     for (const f of ['firstByteStreamSec', 'firstBytePlainSec', 'localFirstByteSec']) {
@@ -1329,10 +1386,11 @@ function registerUpgradeIpc() {
     }
     if (patch.clipboardWatch !== undefined) next.clipboardWatch = !!patch.clipboardWatch;
     if (patch.webhookUrl !== undefined) next.alerts = { ...(s.alerts || {}), webhookUrl: validWebhookUrl(String(patch.webhookUrl || '').slice(0, 500)) };
-    if (patch.autoLockMin !== undefined || patch.touchId !== undefined || patch.clipboardClearSec !== undefined) {
-      next.security = { ...(s.security || {}), ...(next.security || {}) };
+    if (patch.autoLockMin !== undefined || patch.touchId !== undefined || patch.windowsHello !== undefined || patch.clipboardClearSec !== undefined) {
+      next.security = { ...(vault.getSettings().security || {}), ...(next.security || {}) };
       if (patch.autoLockMin !== undefined) next.security.autoLockMin = Math.max(0, Math.min(240, Number(patch.autoLockMin) || 0));
       if (patch.touchId !== undefined) next.security.touchId = !!patch.touchId;
+      if (patch.windowsHello !== undefined) next.security.windowsHello = patch.windowsHello === true;
       if (patch.clipboardClearSec !== undefined) next.security.clipboardClearSec = Math.max(0, Math.min(600, Number(patch.clipboardClearSec) || 0));
     }
     if (patch.monitorUseGateway !== undefined) next.monitorUseGateway = !!patch.monitorUseGateway;
