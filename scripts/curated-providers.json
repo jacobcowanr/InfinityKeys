@@ -94,6 +94,19 @@
     }
   },
   {
+    "id": "openwhispr",
+    "name": "OpenWhispr",
+    "category": "media",
+    "free": true,
+    "freeTier": "Personal and workspace API keys for OpenWhispr. Free-plan API limits apply; saved in the vault only, without an automatic health check or chat routing.",
+    "signupUrl": "https://openwhispr.com/",
+    "docsUrl": "https://github.com/OpenWhispr/openwhispr/blob/main/agent-skills/openwhispr-api/SKILL.md#authentication",
+    "keyPrefixes": [
+      "owk_live_",
+      "ow_wks_live_"
+    ]
+  },
+  {
     "id": "typesafe",
     "name": "TypeSafe (Jev)",
     "category": "other",

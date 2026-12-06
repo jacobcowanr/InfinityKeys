@@ -1,6 +1,6 @@
 // Key health checks. Each provider defines a cheap authenticated request; the
 // HTTP status tells us whether the key is good. Secrets never appear in output.
-import { getProvider, isTypeSafeCredential } from './providers.js';
+import { getProvider, isTypeSafeCredential, isOpenWhisprCredential, isDirectNonChatCredential, OPENWHISPR_VAULT_ONLY } from './providers.js';
 import { secretSafeUrl, fetchSameOrigin, REDIRECT_REFUSED } from './net.js';
 import { isRetired } from './lifecycle.js';
 import { statusLine } from '../renderer/status-line.js';
@@ -43,6 +43,11 @@ const MESSAGES = {
 export async function checkKey(key, { fetchImpl = fetch, timeoutMs = 15000 } = {}) {
   const provider = getProvider(key.provider);
   const checkedAt = new Date().toISOString();
+  if (isOpenWhisprCredential(key)) {
+    const message = key.provider === 'openwhispr' ? OPENWHISPR_VAULT_ONLY
+      : 'This looks like an OpenWhispr key. Edit it and select OpenWhispr. No request was sent.';
+    return { state: 'unchecked', checkedAt, httpStatus: null, latencyMs: null, message };
+  }
   if (key.provider !== 'typesafe' && isTypeSafeCredential(key)) {
     return { state: 'unchecked', checkedAt, httpStatus: null, latencyMs: null, message: 'This looks like a TypeSafe key. Edit it and select TypeSafe (Jev), then check again. No request was sent.' };
   }
@@ -91,7 +96,7 @@ async function discoverAndCheck(vault, k, { fetchImpl, timeoutMs, force = false 
     return { state: 'unchecked', checkedAt: new Date().toISOString(), httpStatus: null, latencyMs: null, message: 'This is a token, not an API key, so it is not health-checked. Move it to Tokens.' };
   const status = await checkKey(k, { fetchImpl, timeoutMs });
   // Scan when there is no check at all, or when the only check was a guess from the base URL ("<base>/models") and that path does not exist.
-  if (isTypeSafeCredential(k)) return status;
+  if (isDirectNonChatCredential(k)) return status;
   const guessed = !k.check?.url && !getProvider(k.provider)?.check;
   const pathMissing = guessed && status.state === 'error' && [404, 405, 410].includes(status.httpStatus);
   if (!status.noCheck && !pathMissing) return status;

@@ -1176,7 +1176,10 @@ function keyModal({ key = null, provider = '' } = {}) {
     $('#fBaseWrap').hidden = !needsBase(p, key) && !$('#fBase').value;
     $('#fBase').placeholder = p?.baseUrlHint || 'https://api.example.com/v1';
     $('#fBaseHint').textContent = baseHint(p);
-    if (p?.id === 'typesafe') {
+    $('#fCheck').disabled = p?.id === 'openwhispr';
+    if ($('#fChain') && p?.id === 'openwhispr') $('#fModel').disabled = true;
+    if (!key) $('#fSave').textContent = p?.id === 'openwhispr' ? 'Add to vault' : 'Add & check';
+    if (p?.id === 'typesafe' || p?.id === 'openwhispr') {
       $('#fBaseWrap').hidden = true;
       if ($('#fChain')) { $('#fChain').checked = false; $('#fChain').disabled = true; }
     } else if ($('#fChain') && !$('#fSecret').value) {
@@ -1214,8 +1217,8 @@ function keyModal({ key = null, provider = '' } = {}) {
   const showKind = () => {
     if (key) return;
     const tok = !!token && !asKey;
-    const typeSafe = $('#fProvider').value === 'typesafe';
-    if (chainEl && typeSafe) {
+    const providerId = $('#fProvider').value;
+    if (chainEl && ['typesafe', 'openwhispr'].includes(providerId)) {
       chainEl.checked = false;
       chainEl.disabled = true;
       $('#fModel').disabled = true;
@@ -1224,7 +1227,7 @@ function keyModal({ key = null, provider = '' } = {}) {
       chainEl.disabled = tok; chainEl.checked = tok ? false : chainWas; $('#fModel').disabled = tok;
     }
     wasTok = tok;
-    $('#fSave').textContent = tok ? 'Add to Tokens' : 'Add & check';
+    $('#fSave').textContent = tok ? 'Add to Tokens' : providerId === 'openwhispr' ? 'Add to vault' : 'Add & check';
   };
   // fromPaste: the key itself changed, so a recognised shape may pick the provider. A provider you choose yourself is kept.
   const recheck = async ({ fillName = false, fromPaste = false } = {}) => {
@@ -1275,7 +1278,7 @@ function keyModal({ key = null, provider = '' } = {}) {
       }
     } else {
       const r = await safely(() => call('keys:add', { ...payload, secret, asKey, addToChain: $('#fChain').checked, model: $('#fModel').value.trim() }));
-      toast(r?.savedAsToken ? `Saved under Tokens: ${r.name}` : 'Key added — checking…');
+      toast(r?.savedAsToken ? `Saved under Tokens: ${r.name}` : r?.provider === 'openwhispr' ? 'OpenWhispr key saved to vault' : 'Key added — checking…');
     }
     refresh();
   };

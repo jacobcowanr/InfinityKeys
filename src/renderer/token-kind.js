@@ -61,7 +61,7 @@ export function classifyToken(name = '', value = '', { providerKnown = false } =
 }
 
 // Shapes that are API keys whatever the key is called.
-const API_KEY_VALUE = /^(sk-|AIza|gsk_|csk-|xai-|r8_|hf_|gh[pousr]_|github_pat_|nvapi-|pplx-|fw_|tvly-)/;
+const API_KEY_VALUE = /^(sk-|AIza|gsk_|csk-|xai-|r8_|hf_|gh[pousr]_|github_pat_|nvapi-|pplx-|fw_|tvly-|owk_live_|ow_wks_live_)/;
 // A bot, session or webhook token is never an API key, whatever provider it was filed under.
 const NEVER_A_KEY = /(BOT|SESSION|WEBHOOK)[_\-]?TOKEN/i;
 

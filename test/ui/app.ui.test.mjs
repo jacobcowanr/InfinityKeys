@@ -139,6 +139,23 @@ test('the TypeSafe provider is selectable and cannot be added as a chat fallback
   await page.evaluate(() => document.querySelector('dialog[open]')?.close('cancel'));
 });
 
+test('OpenWhispr appears in the provider catalog and its keys can be saved without chat routing', async () => {
+  await page.locator('[data-view="providers"]').click();
+  await page.fill('#provQ', 'OpenWhispr');
+  await page.locator('[data-act="insert"][data-provider="openwhispr"]').click();
+  await page.waitForSelector('#fProvider', { state: 'visible' });
+  assert.equal(await page.inputValue('#fProvider'), 'openwhispr');
+  await page.fill('#fSecret', 'owk_live_' + 'ui-synthetic-openwhispr-test-only');
+  await page.fill('#fName', 'OpenWhispr UI test');
+  assert.equal(await page.locator('#fChain').isDisabled(), true);
+  assert.equal(await page.locator('#fCheck').isDisabled(), true);
+  assert.equal(await page.locator('#fSave').textContent(), 'Add to vault');
+  await page.click('#fSave');
+  await page.locator('#toast').filter({ hasText: 'OpenWhispr key saved' }).waitFor({ state: 'visible' });
+  await page.locator('[data-view="universal"]').click();
+  await page.waitForSelector('#guardrailsPanel');
+});
+
 test('a Context fit combo can be created and edited in the desktop UI', async () => {
   execFileSync('node', ['--input-type=module', '-e', `
     const { Vault } = await import(${JSON.stringify(new URL('../../src/core/vault.js', import.meta.url).href)});

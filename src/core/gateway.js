@@ -9,7 +9,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { Readable, Transform } from 'node:stream';
-import { getProvider, isTypeSafeCredential } from './providers.js';
+import { getProvider, isDirectNonChatCredential } from './providers.js';
 import { gatewayLogFile, profileId } from './paths.js';
 import { secretSafeUrl, allowedGatewayHost, allowedHostFor, isLoopbackAddress, isLocalHost } from './net.js';
 import { usageFromJson, SseUsage, promptChars, estimateTokens, recordUsage, capStatus, spent } from './usage.js';
@@ -348,7 +348,7 @@ export function createGateway({ vault, fetchImpl = fetch, renderSpeech = process
 
   function candidates(data, route, dsh = false) {
     // Retired keys (superseded / revoked in the register) are never sent upstream. Neither is a token stored as an API key.
-    const sendable = (k) => !isRetired(k) && !isTokenKey(k) && !isTypeSafeCredential(k);
+    const sendable = (k) => !isRetired(k) && !isTokenKey(k) && !isDirectNonChatCredential(k);
     const byId = new Map(data.keys.filter(sendable).map(k => [k.id, k]));
     if (route === 'anthropic' && dsh) {
       // DeepSeek Harness speaks DeepSeek's dialect of the Messages API: DeepSeek keys get it as sent (on DeepSeek's
