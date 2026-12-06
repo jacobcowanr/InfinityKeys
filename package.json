@@ -17,7 +17,7 @@
     "providers:sync": "node scripts/sync-freellmapi.js",
     "dist": "electron-builder --mac",
     "dist:win": "electron-builder --win --x64 --arm64",
-    "dist:store": "electron-builder --win appx --x64 --arm64",
+    "dist:store": "electron-builder --win appx --x64",
     "dist:linux": "electron-builder --linux --x64 --arm64",
     "dist:all": "electron-builder -mwl",
     "dist:local": "electron-builder --mac -c.directories.output=Backups/dist",

@@ -68,14 +68,17 @@ npm ci
 npm run dist:store
 ```
 
-This builds x64 and ARM64 AppX packages into `dist/`
-(`InfinityKeys-<version>-x64.appx`, `InfinityKeys-<version>-arm64.appx`).
+This builds the x64 AppX package into `dist/`
+(`InfinityKeys-<version>.appx`). The Store submission is x64-only for now:
+electron-builder 26 cannot cross-build an ARM64 AppX from an x64 Windows
+host (its ARM64 `makeappx` fails to spawn), verified in CI 2026-12-06. Add
+ARM64 later from an ARM64 runner or after the builder/MSIX upgrade.
 
 Or in GitHub Actions: run the **release** workflow manually
-(`workflow_dispatch`) or push a `v*` tag. The `store` job builds both
-architectures on `windows-latest` and keeps them as the
+(`workflow_dispatch`) or push a `v*` tag. The `store` job builds the x64
+package on `windows-latest` and keeps it as the
 `InfinityKeys-MicrosoftStore` workflow artifact. Download the `.appx`
-files from that artifact.
+file from that artifact.
 
 Tile/logo assets live in `build/appx/` (generated from `build/icon.png`).
 electron-builder substitutes sample assets if a file is missing — the
@@ -83,7 +86,7 @@ files in that folder are the real InfinityKeys tiles, keep them.
 
 ## Submission checklist
 
-1. Upload both `.appx` packages (x64 and ARM64) to the submission.
+1. Upload the x64 `.appx` package to the submission.
 2. Store listing:
    - Description: start from the `description` in `package.json` and the
      README. Keep it factual — local encrypted vault, health checks,

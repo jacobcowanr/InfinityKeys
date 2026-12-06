@@ -102,9 +102,9 @@ jobs:
           # from inferring one from the CI token, which crashes the update-info step.
           GITHUB_TOKEN: ""
           GH_TOKEN: ""
-        run: npx electron-builder --win appx --x64 --arm64 --publish never
+        run: npx electron-builder --win appx --x64 --publish never
 
-      - name: Verify Windows Hello is packaged for both architectures
+      - name: Verify Windows Hello is packaged
         run: node build/windows-hello/check-packed.cjs
 
       - name: Keep the Store packages as workflow artifacts
