@@ -45,7 +45,7 @@ test('wiring: IPC handler, Free Providers page section, Add credential preset', 
   assert.match(main, /handle\('storage:list', \(\) => loadStorage\(\)\)/);
   const app = fs.readFileSync(path.join(ROOT, 'src/renderer/app.js'), 'utf8');
   assert.match(app, /storageSection\(q, sList\)/);
-  assert.match(app, /value="storage" \$\{storageOnly \? 'selected' : ''\}>cloud storage \(\$\{sPool\.length\}\)/, 'cloud storage is a category in the dropdown');
+  assert.match(app, /value="storage" \$\{storageOnly \? 'selected' : ''\}>\$\{esc\(tr\('cloud storage'\)\)\} \(\$\{sPool\.length\}\)/, 'cloud storage is a category in the dropdown');
   assert.match(app, /Free cloud storage/);
   assert.match(app, /case 'cloudAddFor': return cloudModal\(null, b\.dataset\.cloud\)/);
   assert.match(app, /const prov = c\?\.provider \|\| preset \|\| 'cloudflare-r2'/);

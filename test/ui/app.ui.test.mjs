@@ -122,7 +122,7 @@ test('Guardrails panel saves tightened modes through the protected IPC', async (
   await page.selectOption('#guard-secrets', 'block');
   await page.selectOption('#guard-pii', 'redact');
   await page.click('[data-act="saveGuardrails"]');
-  await page.waitForFunction(() => document.querySelector('#toast').textContent.includes('Guardrails saved'));
+  await page.locator('#toast').filter({ hasText: 'Guardrails saved' }).waitFor({ state: 'visible' });
   assert.deepEqual((await ik('guardrails:get')).d, { secrets: 'block', pii: 'redact', injection: 'log' });
 });
 
@@ -168,7 +168,7 @@ test('a Context fit combo can be created and edited in the desktop UI', async ()
   await page.fill('[data-cmb-model]', 'fixture-model');
   await page.fill('[data-cmb-context]', '32768');
   await page.click('[data-act="comboSave"]');
-  await page.waitForFunction(() => document.querySelector('#combosPanel').textContent.includes('ui-context-combo'));
+  await page.locator('#combosPanel').getByText('ui-context-combo', { exact: true }).first().waitFor({ state: 'visible' });
   const view = await ik('combos:get');
   assert.equal(view.d.combos.find(c => c.name === 'ui-context-combo').targets[0].contextTokens, 32768);
   await page.locator('[data-act="comboEdit"]').first().click();
@@ -202,7 +202,25 @@ test('desktop language switches navigation, survives view changes and preserves 
     assert.equal(await page.inputValue('#skPeriod'), 'monthly');
     assert.equal(await page.locator('#skPeriod option[value="monthly"]').textContent(), 'Mensual');
     assert.equal(await page.isChecked('#skLocalWorkflows'), false);
+    await page.getByRole('button', { name: 'Proveedores gratuitos', exact: true }).click();
+    await page.getByPlaceholder('Buscar proveedores', { exact: true }).fill('OpenWhispr');
+    const insert = page.locator('[data-act="insert"][data-provider="openwhispr"]');
+    await insert.getByText('Añadir', { exact: true }).click();
+    await page.getByRole('heading', { name: 'Añadir clave', exact: true }).waitFor();
+    await page.getByLabel('Proveedor', { exact: true }).waitFor();
+    await page.getByText('Rotación', { exact: true }).click();
+    await page.getByLabel('Caduca el', { exact: true }).waitFor();
+    assert.equal(await page.inputValue('#fProvider'), 'openwhispr');
+    assert.equal(await page.locator('#fChain').isDisabled(), true);
+    assert.equal(await page.locator('#fSave').textContent(), 'Añadir a la bóveda');
+    await page.getByRole('button', { name: 'Cancelar', exact: true }).click();
+    await page.getByRole('button', { name: 'Bóveda', exact: true }).click();
+    await page.locator('tr', { hasText: 'OpenWhispr UI test' }).locator('[data-act="edit"]').click();
+    await page.getByRole('heading', { name: 'Editar clave', exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Guardar', exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Cancelar', exact: true }).click();
   } finally {
+    await page.evaluate(() => document.querySelector('dialog[open]')?.close('cancel'));
     await page.click('button[data-view="settings"]');
     await page.selectOption('#desktopLanguage', 'en');
   }

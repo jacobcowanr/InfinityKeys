@@ -1,16 +1,46 @@
-// Offline OCR only. The gateway supplies one bounded raster via stdin, never a path or URL.
+// Offline Vision operations only. The gateway supplies one bounded raster via stdin, never a path or URL.
 #import <Foundation/Foundation.h>
 #import <ImageIO/ImageIO.h>
 #import <CoreML/CoreML.h>
 #import <Vision/Vision.h>
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
 static const size_t maxBytes = 8 * 1024 * 1024;
 
+static BOOL pinRequestToCPU(VNRequest *request) {
+    // Avoid per-process Neural Engine compilation; keep execution on this machine's CPU.
+    if (@available(macOS 14.0, *)) {
+        NSDictionary<VNComputeStage, NSArray<id<MLComputeDeviceProtocol>> *> *stages =
+            [request supportedComputeStageDevicesAndReturnError:NULL];
+        if (!stages.count) return NO;
+        for (VNComputeStage stage in stages) {
+            id<MLComputeDeviceProtocol> cpu = nil;
+            for (id<MLComputeDeviceProtocol> device in stages[stage]) {
+                if ([(id)device isKindOfClass:[MLCPUComputeDevice class]]) { cpu = device; break; }
+            }
+            if (!cpu) return NO;
+            [request setComputeDevice:cpu forComputeStage:stage];
+        }
+    } else {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+        request.usesCPUOnly = YES;
+#pragma clang diagnostic pop
+    }
+    return YES;
+}
+
+static int writeJSON(NSDictionary *result) {
+    NSData *json = [NSJSONSerialization dataWithJSONObject:result options:0 error:NULL];
+    return json && fwrite(json.bytes, 1, json.length, stdout) == json.length ? 0 : 70;
+}
+
 int main(int argc, const char *argv[]) {
     @autoreleasepool {
-        if (argc != 2) return 65;
+        BOOL labels = argc == 3 && !strcmp(argv[2], "labels");
+        if (argc != 2 && !labels) return 65;
         NSString *type = !strcmp(argv[1], "png") ? @"public.png" :
                          !strcmp(argv[1], "jpeg") ? @"public.jpeg" : nil;
         if (!type) return 65;
@@ -46,28 +76,30 @@ int main(int argc, const char *argv[]) {
         unsigned int o = [props[(__bridge NSString *)kCGImagePropertyOrientation] unsignedIntValue];
         CGImagePropertyOrientation orientation = o >= 1 && o <= 8 ? o : kCGImagePropertyOrientationUp;
         VNImageRequestHandler *handler = [[VNImageRequestHandler alloc] initWithCGImage:image orientation:orientation options:@{}];
+        if (labels) {
+            VNClassifyImageRequest *classification = [[VNClassifyImageRequest alloc] init];
+            BOOL success = pinRequestToCPU(classification) && [handler performRequests:@[classification] error:NULL];
+            CGImageRelease(image);
+            if (!success) return 70;
+            NSMutableArray<NSDictionary *> *matches = [NSMutableArray array];
+            NSMutableSet<NSString *> *seen = [NSMutableSet set];
+            // Vision returns results in descending confidence order. These are not calibrated probabilities.
+            for (VNClassificationObservation *observation in classification.results) {
+                float score = observation.confidence;
+                NSString *label = observation.identifier;
+                if (!isfinite(score) || score > 1 || score < 0.15f ||
+                    !label.length || [label lengthOfBytesUsingEncoding:NSUTF8StringEncoding] > 128 ||
+                    [label rangeOfCharacterFromSet:[NSCharacterSet controlCharacterSet]].location != NSNotFound ||
+                    [seen containsObject:label]) continue;
+                [matches addObject:@{ @"label": label, @"score": @((double)score) }];
+                [seen addObject:label];
+                if (matches.count == 8) break;
+            }
+            return writeJSON(@{ @"labels": matches, @"width": @(width), @"height": @(height) });
+        }
         VNRecognizeTextRequest *request = [[VNRecognizeTextRequest alloc] init];
         request.recognitionLevel = VNRequestTextRecognitionLevelFast;
-        // Avoid per-process Neural Engine compilation and keep the small one-shot task predictable.
-        if (@available(macOS 14.0, *)) {
-            NSDictionary<VNComputeStage, NSArray<id<MLComputeDeviceProtocol>> *> *stages =
-                [request supportedComputeStageDevicesAndReturnError:NULL];
-            if (!stages.count) { CGImageRelease(image); return 70; }
-            for (VNComputeStage stage in stages) {
-                id<MLComputeDeviceProtocol> cpu = nil;
-                for (id<MLComputeDeviceProtocol> device in stages[stage]) {
-                    if ([(id)device isKindOfClass:[MLCPUComputeDevice class]]) { cpu = device; break; }
-                }
-                if (!cpu) { CGImageRelease(image); return 70; }
-                [request setComputeDevice:cpu forComputeStage:stage];
-            }
-        } else {
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-            request.usesCPUOnly = YES;
-#pragma clang diagnostic pop
-        }
-        BOOL success = [handler performRequests:@[request] error:NULL];
+        BOOL success = pinRequestToCPU(request) && [handler performRequests:@[request] error:NULL];
         CGImageRelease(image);
         if (!success) return 70;
         NSMutableArray<NSString *> *lines = [NSMutableArray array];
@@ -79,8 +111,6 @@ int main(int argc, const char *argv[]) {
             if (total > 64 * 1024) return 65;
             [lines addObject:line];
         }
-        NSDictionary *result = @{ @"text": [lines componentsJoinedByString:@"\n"], @"width": @(width), @"height": @(height) };
-        NSData *json = [NSJSONSerialization dataWithJSONObject:result options:0 error:NULL];
-        return json && fwrite(json.bytes, 1, json.length, stdout) == json.length ? 0 : 70;
+        return writeJSON(@{ @"text": [lines componentsJoinedByString:@"\n"], @"width": @(width), @"height": @(height) });
     }
 }

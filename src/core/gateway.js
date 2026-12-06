@@ -24,6 +24,7 @@ import { cacheable, cacheKey, cacheGet, cachePut } from './cache.js';
 import { applyGuardrails, blockMessage } from './guardrails.js';
 import { LOCAL_SPEECH_PATH, LOCAL_SPEECH_MAX_BODY, speechText, isWav, renderLocalSpeech } from './local-speech.js';
 import { LOCAL_VIDEO_TEXT_PATH, LOCAL_VIDEO_TEXT_MAX_BODY, localVideoTextFormat, validateLocalVideo, recognizeLocalVideoText, validVideoTextResult, InvalidOcrVideo, VideoTextUnavailable } from './local-video-text.js';
+import { LOCAL_IMAGE_LABELS_PATH, IMAGE_LABELS_MAX_BYTES, imageLabelsFormat, validateImageLabelsInput, recognizeLocalImageLabels, validImageLabelsResult, InvalidLabelImage, ImageLabelsUnavailable } from './local-image-labels.js';
 import { LOCAL_IMAGE_TEXT_PATH, IMAGE_MAX_BYTES, imageTextFormat, validateImageTextInput, validImageTextResult, recognizeLocalImageText, InvalidOcrImage, ImageTextUnavailable } from './local-image-text.js';
 import { LOCAL_TRANSCRIBE_PATH, LOCAL_TRANSCRIBE_MAX_BODY, normalizeTranscriptionAudio, localTranscriptionFormat, transcribeLocalWav, TranscriptionUnavailable } from './local-transcription.js';
 import { LOCAL_PIPELINE_PATHS, LOCAL_PIPELINE_BODY_MAX, PipelineError, planLocalPipeline, summarizeLocalPipeline, runLocalPipeline } from './local-pipeline.js';
@@ -260,7 +261,7 @@ function safeErrorCode(text, secrets = []) {
   return c;
 }
 
-export function createGateway({ vault, fetchImpl = fetch, renderSpeech = process.platform === 'darwin' ? renderLocalSpeech : null, transcribe = process.platform === 'darwin' ? transcribeLocalWav : null, recognizeImage = process.platform === 'darwin' ? recognizeLocalImageText : null, recognizeVideo = process.platform === 'darwin' ? recognizeLocalVideoText : null, now = () => Date.now(), approver = null, approvalTimeoutMs = 60_000, ui = null, firstByteMs = FIRST_BYTE_MS, approvalLimiter = null }) {
+export function createGateway({ vault, fetchImpl = fetch, renderSpeech = process.platform === 'darwin' ? renderLocalSpeech : null, transcribe = process.platform === 'darwin' ? transcribeLocalWav : null, recognizeImage = process.platform === 'darwin' ? recognizeLocalImageText : null, recognizeVideo = process.platform === 'darwin' ? recognizeLocalVideoText : null, labelImage = process.platform === 'darwin' ? recognizeLocalImageLabels : null, now = () => Date.now(), approver = null, approvalTimeoutMs = 60_000, ui = null, firstByteMs = FIRST_BYTE_MS, approvalLimiter = null }) {
   const limiter = approvalLimiter || createApprovalLimiter({ now });
   const cooldown = new Map();               // keyId -> until (ms)
   // Per-source bad-auth cool-off (defense in depth, F-2). Keyed by remote address.
@@ -985,6 +986,50 @@ export function createGateway({ vault, fetchImpl = fetch, renderSpeech = process
     }
   }
 
+  async function handleLocalImageLabels(req, res, data, master, remote) {
+    const fail = (status, type, message, headers) => json(res, status, { error: { type: 'infinitykeys_image_labels_' + type, message } }, headers);
+    if (!master || remote || req.headers.origin) return fail(403, 'access', 'Image labeling requires the universal key on this computer, outside a browser.');
+    if (req.method !== 'POST') return fail(405, 'method', 'Use POST for image labeling.');
+    if (!labelImage) return fail(501, 'platform', 'Offline image labeling requires macOS.');
+    const format = imageLabelsFormat(req.headers['content-type']);
+    if (!format) return fail(415, 'input', 'Send raw PNG or JPEG bytes with their matching Content-Type.');
+    const cap = capStatus(data.settings.caps);
+    if (cap.global.state === 'over' && cap.action === 'block') return fail(429, 'cap', 'The global cap is set to block requests.');
+    if (visualTextBusy) return fail(429, 'busy', 'Image or video analysis is already running.');
+    const controller = new AbortController();
+    const disconnect = () => controller.abort();
+    res.once('close', disconnect);
+    visualTextBusy = true;
+    try {
+      let raw;
+      const uploadTimeout = AbortSignal.timeout(10000);
+      try { raw = await readBody(req, IMAGE_LABELS_MAX_BYTES, AbortSignal.any([controller.signal, uploadTimeout])); }
+      catch (e) {
+        if (uploadTimeout.aborted && !res.destroyed) return fail(408, 'timeout', 'The image upload timed out.', { Connection: 'close' });
+        throw e;
+      }
+      if (!validateImageLabelsInput(raw, format)) throw new InvalidLabelImage();
+      const result = await labelImage(raw, { format, signal: controller.signal });
+      if (res.destroyed) return;
+      if (!validImageLabelsResult(result)) throw new Error('Invalid image label result.');
+      const secrets = [...data.keys.map(k => ({ value: k.secret })), { value: data.settings.universalKey }, { value: data.settings.network?.accessKey }];
+      const g = applyGuardrails({ messages: result.labels.map(l => ({ role: 'user', content: l.label })) },
+        { ...data.settings.guardrails, secrets: 'block' }, { secrets });
+      if (g.blocked) return fail(400, 'guardrail', 'A guardrail blocked an image label. Matched text is not shown.');
+      const labels = result.labels.map(({ score }, index) => ({ label: g.body.messages[index].content, score }));
+      return json(res, 200, { width: result.width, height: result.height, labels, provider: 'apple-vision-local' });
+    } catch (e) {
+      if (res.destroyed) return;
+      if (e.status === 413) return fail(413, 'input', 'The image exceeds 8 MiB.', { Connection: 'close' });
+      if (e instanceof InvalidLabelImage) return fail(400, 'input', 'Use a complete, still PNG or JPEG, at most 4096 pixels per side and 12 megapixels.');
+      if (e instanceof ImageLabelsUnavailable) return fail(503, 'engine', 'The local image-labeling helper is unavailable.');
+      return fail(502, 'backend', 'The offline engine could not label the image.');
+    } finally {
+      visualTextBusy = false;
+      res.removeListener('close', disconnect);
+    }
+  }
+
   async function handleLocalVideoText(req, res, data, master, remote) {
     const fail = (status, type, message, headers) => json(res, status, { error: { type: 'infinitykeys_video_' + type, message } }, headers);
     if (!master || remote || req.headers.origin) return fail(403, 'access', 'Video text recognition requires the universal key on this computer, outside a browser.');
@@ -1257,6 +1302,7 @@ export function createGateway({ vault, fetchImpl = fetch, renderSpeech = process
     // A good request does not clear the count of bad ones: it expires with its window.
     const master = principal === MASTER;
     if (p === LOCAL_VIDEO_TEXT_PATH) return handleLocalVideoText(req, res, data, master, remote);
+    if (p === LOCAL_IMAGE_LABELS_PATH) return handleLocalImageLabels(req, res, data, master, remote);
     if (p === LOCAL_IMAGE_TEXT_PATH) return handleLocalImageText(req, res, data, master, remote);
     if (p === LOCAL_TRANSCRIBE_PATH) return handleLocalTranscription(req, res, data, master, remote);
     if (p === LOCAL_SPEECH_PATH) return handleLocalSpeech(req, res, data, master, remote);

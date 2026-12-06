@@ -347,7 +347,7 @@ test('the (Testing) bundle self-configures: env defaults applied before anything
 test('key version history is wired: masked history from the vault, restore action in the edit dialog', () => {
   const app = read('src/renderer/app.js');
   const main = read('src/main/main.js');
-  assert.match(app, /<summary>History \(\$\{key\.history\.length\}\)<\/summary>/, 'the edit dialog has a History section');
+  assert.match(app, /<summary><span data-i18n="History">History<\/span> \(\$\{key\.history\.length\}\)<\/summary>/, 'the edit dialog has a History section');
   assert.match(app, /data-act="verRestore" data-id="\$\{esc\(key\.id\)\}" data-at="\$\{esc\(h\.at\)\}"/, 'each version row offers Restore');
   assert.match(app, /case 'verRestore':/, 'the restore action is handled');
   assert.match(app, /call\('keys:restore', id, b\.dataset\.at\)/);

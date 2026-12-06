@@ -434,22 +434,22 @@ const views = {
     const shown = storageOnly ? sList.length : list.length;
     const have = new Set(state.keys.map(k => k.provider));
     return `
-      <div class="head"><div><h1 data-i18n="Free Providers">Free Providers</h1><p class="sub">${providers.providers.filter(p => p.free).length} providers with free API keys. Click <b>Get key</b> to open the signup page, then <b>Insert</b> to store it. Free tiers change, so confirm terms on each site. Providers marked <b>unverified third party</b> come from a community list and were not reviewed: some are small resellers or proxies, and your prompts and key pass through them. List version ${esc(providers.version)} (${esc(providers.origin)}).</p></div>
-        <button class="btn" data-act="provUpdate">Update list</button></div>
+      <div class="head"><div><h1 data-i18n="Free Providers">Free Providers</h1><p class="sub">${providers.providers.filter(p => p.free).length} providers with free API keys. Click <b>Get key</b> to open the signup page, then <b data-i18n="Insert">Insert</b> to store it. Free tiers change, so confirm terms on each site. Providers marked <b data-i18n="unverified third party">unverified third party</b> come from a community list and were not reviewed: some are small resellers or proxies, and your prompts and key pass through them. List version ${esc(providers.version)} (${esc(providers.origin)}).</p></div>
+        <button class="btn" data-act="provUpdate" data-i18n="Update list">Update list</button></div>
       <div class="row" data-style="margin-bottom:14px">
-        <input type="text" class="search" id="provQ" placeholder="Search providers" value="${esc(provFilter.q)}">
-        <select id="provCat" data-style="width:auto"><option value="all">All categories (${pool.length + (sPool.length || 0)})</option>${cats.map(c => `<option value="${esc(c)}" ${c === provFilter.cat ? 'selected' : ''}>${esc(c)} (${catCount[c]})</option>`).join('')}${sPool.length ? `<option value="storage" ${storageOnly ? 'selected' : ''}>cloud storage (${sPool.length})</option>` : ''}</select>
-        <label class="check" data-style="margin:0"><input type="checkbox" id="provFree" ${provFilter.freeOnly ? 'checked' : ''}> Free only</label>
-        <span class="muted small">${shown} shown</span>
+        <input type="text" class="search" id="provQ" placeholder="Search providers" data-i18n-placeholder="Search providers" value="${esc(provFilter.q)}">
+        <select id="provCat" data-style="width:auto"><option value="all">${esc(tr('All categories'))} (${pool.length + (sPool.length || 0)})</option>${cats.map(c => `<option value="${esc(c)}" ${c === provFilter.cat ? 'selected' : ''}>${esc(c)} (${catCount[c]})</option>`).join('')}${sPool.length ? `<option value="storage" ${storageOnly ? 'selected' : ''}>${esc(tr('cloud storage'))} (${sPool.length})</option>` : ''}</select>
+        <label class="check" data-style="margin:0"><input type="checkbox" id="provFree" ${provFilter.freeOnly ? 'checked' : ''}> <span data-i18n="Free only">Free only</span></label>
+        <span class="muted small">${shown} <span data-i18n="shown">shown</span></span>
       </div>
-      ${storageOnly || list.length ? '' : `<div class="empty">No providers match${provFilter.freeOnly ? ' with <b>Free only</b> on. Untick it to include paid providers' : ''}.</div>`}
+      ${storageOnly || list.length ? '' : `<div class="empty"><span data-i18n="No providers match">No providers match</span>${provFilter.freeOnly ? ' with <b data-i18n="Free only">Free only</b> on. Untick it to include paid providers' : ''}.</div>`}
       ${storageOnly ? '' : `<div class="grid">${list.map(p => `
         <div class="card prov">
-          <div class="row"><span class="name grow">${esc(p.name)}</span>${have.has(p.id) ? '<span class="pill">in vault</span>' : ''}</div>
-          <div class="row small"><span class="tag">${esc(p.category)}</span>${p.openaiBaseUrl ? '<span class="tag">chain-ready</span>' : ''}${p.check ? '<span class="tag">health check</span>' : ''}${p.keyless ? '<span class="tag">no key needed</span>' : ''}${p.source === 'freellmapi' ? '<span class="tag warn" title="Listed from the community freellmapi list and not reviewed by InfinityKeys. Your prompts and key go to this company.">unverified third party</span>' : ''}</div>
+          <div class="row"><span class="name grow">${esc(p.name)}</span>${have.has(p.id) ? '<span class="pill" data-i18n="in vault">in vault</span>' : ''}</div>
+          <div class="row small"><span class="tag">${esc(p.category)}</span>${p.openaiBaseUrl ? '<span class="tag" data-i18n="chain-ready">chain-ready</span>' : ''}${p.check ? '<span class="tag" data-i18n="health check">health check</span>' : ''}${p.keyless ? '<span class="tag" data-i18n="no key needed">no key needed</span>' : ''}${p.source === 'freellmapi' ? '<span class="tag warn" title="Listed from the community freellmapi list and not reviewed by InfinityKeys. Your prompts and key go to this company." data-i18n-title="Listed from the community freellmapi list and not reviewed by InfinityKeys. Your prompts and key go to this company." data-i18n="unverified third party">unverified third party</span>' : ''}</div>
           <div class="small muted">${esc(p.freeTier || '')}</div>
-          <div class="actions">${p.signupUrl ? `<button class="btn sm" data-open="${esc(p.signupUrl)}">Get key ↗</button>` : ''}
-            <button class="btn sm primary" data-act="insert" data-provider="${esc(p.id)}">Insert</button></div>
+          <div class="actions">${p.signupUrl ? `<button class="btn sm" data-open="${esc(p.signupUrl)}" data-i18n="Get key ↗">Get key ↗</button>` : ''}
+            <button class="btn sm primary" data-act="insert" data-provider="${esc(p.id)}" data-i18n="Insert">Insert</button></div>
         </div>`).join('')}</div>`}
       ${storageOnly || provFilter.cat === 'all' ? storageSection(q, sList) : ''}`;
   },
@@ -1118,56 +1118,56 @@ function keyModal({ key = null, provider = '' } = {}) {
   const opts = providersAZ().map(p => `<option value="${esc(p.id)}" ${p.id === (key?.provider || provider) ? 'selected' : ''}>${esc(p.name)}</option>`).join('');
   const prov = providers.providers.find(p => p.id === (key?.provider || provider));
   modalForm.innerHTML = `
-    <h2>${key ? 'Edit key' : 'Add key'}</h2>
+    <h2>${esc(tr(key ? 'Edit key' : 'Add key'))}</h2>
     ${prov?.signupUrl && !key ? `<p class="small muted">Need a key? <a href="#" data-open="${esc(prov.signupUrl)}">Get one from ${esc(prov.name)} ↗</a></p>` : ''}
-    <label for="fSecret">API key${key ? ' (leave blank to keep current)' : ''}</label>
-    <input type="password" id="fSecret" autocomplete="off" spellcheck="false" ${key ? '' : 'required'} placeholder="Paste the key; formatting is fixed and provider detected automatically">
+    <label for="fSecret">${esc(tr('API key'))}${key ? esc(tr(' (leave blank to keep current)')) : ''}</label>
+    <input type="password" id="fSecret" autocomplete="off" spellcheck="false" ${key ? '' : 'required'} placeholder="Paste the key; formatting is fixed and provider detected automatically" data-i18n-placeholder="Paste the key; formatting is fixed and provider detected automatically">
     <div id="fFix" class="small"></div>
-    <label for="fProvider">Provider</label><select id="fProvider">${opts}</select>
+    <label for="fProvider" data-i18n="Provider">Provider</label><select id="fProvider">${opts}</select>
     <div class="small muted" data-style="margin-top:4px">Not listed? Pick <b>Custom API key</b> at the bottom of the list.</div>
     <div id="fAcctWrap" ${prov?.accountBaseUrl ? '' : 'hidden'}>
-      <label for="fAcct">Account ID</label><input type="text" id="fAcct" autocomplete="off" spellcheck="false" value="${esc(accountOf(prov, key?.baseUrl))}" placeholder="32 letters and digits">
+      <label for="fAcct" data-i18n="Account ID">Account ID</label><input type="text" id="fAcct" autocomplete="off" spellcheck="false" value="${esc(accountOf(prov, key?.baseUrl))}" placeholder="32 letters and digits" data-i18n-placeholder="32 letters and digits">
       <div class="small muted" id="fAcctHint" data-style="margin-top:4px">${esc(prov?.accountIdHint || '')}</div>
     </div>
     <div id="fBaseWrap" ${needsBase(prov, key) ? '' : 'hidden'}>
-      <label for="fBase">Base URL (the provider's OpenAI-compatible /v1 address)</label><input type="url" id="fBase" value="${esc(key?.baseUrl || '')}" placeholder="${esc(prov?.baseUrlHint || 'https://api.example.com/v1')}">
+      <label for="fBase" data-i18n="Base URL (the provider's OpenAI-compatible /v1 address)">Base URL (the provider's OpenAI-compatible /v1 address)</label><input type="url" id="fBase" value="${esc(key?.baseUrl || '')}" placeholder="${esc(prov?.baseUrlHint || 'https://api.example.com/v1')}">
       <div class="small muted" id="fBaseHint" data-style="margin-top:4px">${esc(baseHint(prov))}</div>
     </div>
-    <label for="fName">Name</label><input type="text" id="fName" value="${esc(key?.name || '')}" placeholder="e.g. Groq personal">
-    <label for="fTags">Tags (comma separated)</label><input type="text" id="fTags" value="${esc((key?.tags || []).join(', '))}">
-    ${key ? '' : `<label class="check" data-style="margin-top:14px"><input type="checkbox" id="fChain" ${prov?.openaiBaseUrl ? 'checked' : ''}> Add to universal-key fallback chain</label>
+    <label for="fName" data-i18n="Name">Name</label><input type="text" id="fName" value="${esc(key?.name || '')}" placeholder="e.g. Groq personal">
+    <label for="fTags" data-i18n="Tags (comma separated)">Tags (comma separated)</label><input type="text" id="fTags" value="${esc((key?.tags || []).join(', '))}">
+    ${key ? '' : `<label class="check" data-style="margin-top:14px"><input type="checkbox" id="fChain" ${prov?.openaiBaseUrl ? 'checked' : ''}> <span data-i18n="Add to universal-key fallback chain">Add to universal-key fallback chain</span></label>
       <input type="text" id="fModel" placeholder="Model for the chain (blank = ${esc(prov?.defaultModel || 'provider default')})" data-style="margin-top:6px">`}
-    <details ${key?.expiresAt || key?.rotateEveryDays ? 'open' : ''}><summary>Rotation</summary>
+    <details ${key?.expiresAt || key?.rotateEveryDays ? 'open' : ''}><summary data-i18n="Rotation">Rotation</summary>
       <div class="formgrid">
-        <div><label for="fExpires">Expires on</label><input type="date" id="fExpires" value="${esc(key?.expiresAt ? key.expiresAt.slice(0, 10) : '')}"></div>
-        <div><label for="fRotate">Rotate every (days, 0 = never)</label><input type="number" id="fRotate" min="0" max="3650" value="${esc(key?.rotateEveryDays || 0)}"></div>
+        <div><label for="fExpires" data-i18n="Expires on">Expires on</label><input type="date" id="fExpires" value="${esc(key?.expiresAt ? key.expiresAt.slice(0, 10) : '')}"></div>
+        <div><label for="fRotate" data-i18n="Rotate every (days, 0 = never)">Rotate every (days, 0 = never)</label><input type="number" id="fRotate" min="0" max="3650" value="${esc(key?.rotateEveryDays || 0)}"></div>
       </div>
-      ${key?.rotatedAt ? `<div class="small muted" data-style="margin-top:6px">Last rotated ${esc(dateOnly(key.rotatedAt))}</div>` : ''}
+      ${key?.rotatedAt ? `<div class="small muted" data-style="margin-top:6px"><span data-i18n="Last rotated">Last rotated</span> ${esc(dateOnly(key.rotatedAt))}</div>` : ''}
     </details>
-    <details ${key?.purpose || key?.environment || key?.issuedAt || isRetired(key) ? 'open' : ''}><summary>Register${key?.regNo ? ` · ${esc(regLabel(key.regNo))}` : ''}</summary>
-      <p class="small muted" data-style="margin:6px 0 0">For the key register (Settings → Export → Key register). Superseded and revoked keys leave the fallback chain and are never used or checked.</p>
-      <label for="fPurpose">Purpose (which app or agent uses it)</label><input type="text" id="fPurpose" maxlength="200" value="${esc(key?.purpose || '')}" placeholder="e.g. Hermes research crew">
+    <details ${key?.purpose || key?.environment || key?.issuedAt || isRetired(key) ? 'open' : ''}><summary><span data-i18n="Register">Register</span>${key?.regNo ? ` · ${esc(regLabel(key.regNo))}` : ''}</summary>
+      <p class="small muted" data-style="margin:6px 0 0" data-i18n="For the key register (Settings → Export → Key register). Superseded and revoked keys leave the fallback chain and are never used or checked.">For the key register (Settings → Export → Key register). Superseded and revoked keys leave the fallback chain and are never used or checked.</p>
+      <label for="fPurpose" data-i18n="Purpose (which app or agent uses it)">Purpose (which app or agent uses it)</label><input type="text" id="fPurpose" maxlength="200" value="${esc(key?.purpose || '')}" placeholder="e.g. Hermes research crew">
       <div class="formgrid">
-        <div><label for="fEnv">Environment</label><input type="text" id="fEnv" list="envList" maxlength="40" value="${esc(key?.environment || '')}" placeholder="personal / school / work / prod / test">
+        <div><label for="fEnv" data-i18n="Environment">Environment</label><input type="text" id="fEnv" list="envList" maxlength="40" value="${esc(key?.environment || '')}" placeholder="personal / school / work / prod / test">
           <datalist id="envList">${['personal', 'school', 'work', 'prod', 'test'].map(e => `<option value="${e}">`).join('')}</datalist></div>
-        <div><label for="fIssued">Issued by the provider on</label><input type="date" id="fIssued" value="${esc(key?.issuedAt || '')}"></div>
+        <div><label for="fIssued" data-i18n="Issued by the provider on">Issued by the provider on</label><input type="date" id="fIssued" value="${esc(key?.issuedAt || '')}"></div>
       </div>
       ${key ? `<div class="formgrid">
         <div><label for="fLife">Status</label><select id="fLife">${['active', 'superseded', 'revoked'].map(l => `<option value="${l}" ${(key.lifecycle || 'active') === l ? 'selected' : ''}>${LIFE_LABEL[l]}</option>`).join('')}</select></div>
-        <div><label for="fReplaced">Replaced by</label><select id="fReplaced"><option value="">—</option>${state.keys.filter(x => x.id !== key.id).map(x => `<option value="${esc(x.id)}" ${key.replacedBy === x.id ? 'selected' : ''}>${esc(regLabel(x.regNo) ? `${regLabel(x.regNo)} · ` : '')}${esc(x.name)}</option>`).join('')}</select></div>
+        <div><label for="fReplaced" data-i18n="Replaced by">Replaced by</label><select id="fReplaced"><option value="">—</option>${state.keys.filter(x => x.id !== key.id).map(x => `<option value="${esc(x.id)}" ${key.replacedBy === x.id ? 'selected' : ''}>${esc(regLabel(x.regNo) ? `${regLabel(x.regNo)} · ` : '')}${esc(x.name)}</option>`).join('')}</select></div>
       </div>` : ''}
     </details>
-    <details><summary>Advanced</summary>
-      <label for="fKeyPage">API key page URL (used by Swap)</label><input type="url" id="fKeyPage" value="${esc(key?.keyPageUrl || '')}" placeholder="${esc(prov?.signupUrl || 'https://provider.example/api-keys')}">
-      <label for="fCheck">Custom health-check URL</label><input type="url" id="fCheck" value="${esc(key?.check?.url || '')}" placeholder="GET request; key sent as Bearer token">
-      <label for="fNotes">Notes</label><textarea id="fNotes" rows="2">${esc(key?.notes || '')}</textarea>
+    <details><summary data-i18n="Advanced">Advanced</summary>
+      <label for="fKeyPage" data-i18n="API key page URL (used by Swap)">API key page URL (used by Swap)</label><input type="url" id="fKeyPage" value="${esc(key?.keyPageUrl || '')}" placeholder="${esc(prov?.signupUrl || 'https://provider.example/api-keys')}">
+      <label for="fCheck" data-i18n="Custom health-check URL">Custom health-check URL</label><input type="url" id="fCheck" value="${esc(key?.check?.url || '')}" placeholder="GET request; key sent as Bearer token" data-i18n-placeholder="GET request; key sent as Bearer token">
+      <label for="fNotes" data-i18n="Notes">Notes</label><textarea id="fNotes" rows="2">${esc(key?.notes || '')}</textarea>
     </details>
-    ${key?.history?.length ? `<details><summary>History (${key.history.length})</summary>
-      <p class="small muted" data-style="margin:6px 0 6px">Earlier secrets of this key, newest first (up to 20 are kept). Restoring archives the current secret, so a restore can be undone the same way. A replaced secret may still work at the provider: revoke it there, and delete old versions you no longer need.</p>
-      ${[...key.history].reverse().map(h => `<div class="ver-row"><span class="small muted">${esc(dateOnly(h.at))} ${esc(new Date(h.at).toLocaleTimeString())}</span><span class="mono small">${esc(h.masked)}</span><button type="button" class="btn sm" data-act="verRestore" data-id="${esc(key.id)}" data-at="${esc(h.at)}">Restore</button></div>`).join('')}
-      <button type="button" class="btn sm danger" data-act="verClear" data-id="${esc(key.id)}">Delete old versions</button>
+    ${key?.history?.length ? `<details><summary><span data-i18n="History">History</span> (${key.history.length})</summary>
+      <p class="small muted" data-style="margin:6px 0 6px" data-i18n="Earlier secrets of this key, newest first (up to 20 are kept). Restoring archives the current secret, so a restore can be undone the same way. A replaced secret may still work at the provider: revoke it there, and delete old versions you no longer need.">Earlier secrets of this key, newest first (up to 20 are kept). Restoring archives the current secret, so a restore can be undone the same way. A replaced secret may still work at the provider: revoke it there, and delete old versions you no longer need.</p>
+      ${[...key.history].reverse().map(h => `<div class="ver-row"><span class="small muted">${esc(dateOnly(h.at))} ${esc(new Date(h.at).toLocaleTimeString())}</span><span class="mono small">${esc(h.masked)}</span><button type="button" class="btn sm" data-act="verRestore" data-id="${esc(key.id)}" data-at="${esc(h.at)}" data-i18n="Restore">Restore</button></div>`).join('')}
+      <button type="button" class="btn sm danger" data-act="verClear" data-id="${esc(key.id)}" data-i18n="Delete old versions">Delete old versions</button>
     </details>` : ''}
-    <div class="foot"><button class="btn" value="cancel" formnovalidate>Cancel</button><button class="btn primary" value="save" id="fSave">${key ? 'Save' : 'Add & check'}</button></div>`;
+    <div class="foot"><button class="btn" value="cancel" formnovalidate data-i18n="Cancel">Cancel</button><button class="btn primary" value="save" id="fSave">${esc(tr(key ? 'Save' : 'Add & check'))}</button></div>`;
   const secretEl = $('#fSecret');
   const syncBase = () => {
     const p = providers.providers.find(x => x.id === $('#fProvider').value);
@@ -1178,7 +1178,7 @@ function keyModal({ key = null, provider = '' } = {}) {
     $('#fBaseHint').textContent = baseHint(p);
     $('#fCheck').disabled = p?.id === 'openwhispr';
     if ($('#fChain') && p?.id === 'openwhispr') $('#fModel').disabled = true;
-    if (!key) $('#fSave').textContent = p?.id === 'openwhispr' ? 'Add to vault' : 'Add & check';
+    if (!key) $('#fSave').textContent = tr(p?.id === 'openwhispr' ? 'Add to vault' : 'Add & check');
     if (p?.id === 'typesafe' || p?.id === 'openwhispr') {
       $('#fBaseWrap').hidden = true;
       if ($('#fChain')) { $('#fChain').checked = false; $('#fChain').disabled = true; }
@@ -1227,7 +1227,7 @@ function keyModal({ key = null, provider = '' } = {}) {
       chainEl.disabled = tok; chainEl.checked = tok ? false : chainWas; $('#fModel').disabled = tok;
     }
     wasTok = tok;
-    $('#fSave').textContent = tok ? 'Add to Tokens' : providerId === 'openwhispr' ? 'Add to vault' : 'Add & check';
+    $('#fSave').textContent = tr(tok ? 'Add to Tokens' : providerId === 'openwhispr' ? 'Add to vault' : 'Add & check');
   };
   // fromPaste: the key itself changed, so a recognised shape may pick the provider. A provider you choose yourself is kept.
   const recheck = async ({ fillName = false, fromPaste = false } = {}) => {
@@ -1278,7 +1278,7 @@ function keyModal({ key = null, provider = '' } = {}) {
       }
     } else {
       const r = await safely(() => call('keys:add', { ...payload, secret, asKey, addToChain: $('#fChain').checked, model: $('#fModel').value.trim() }));
-      toast(r?.savedAsToken ? `Saved under Tokens: ${r.name}` : r?.provider === 'openwhispr' ? 'OpenWhispr key saved to vault' : 'Key added — checking…');
+      toast(r?.savedAsToken ? `Saved under Tokens: ${r.name}` : r?.provider === 'openwhispr' ? tr('OpenWhispr key saved to vault') : 'Key added — checking…');
     }
     refresh();
   };
@@ -1327,18 +1327,18 @@ async function swapModal(id, { alreadyOpened = false } = {}) {
   if (k.keyPage && !alreadyOpened) call('keys:openKeyPage', id).catch(() => {});
   modal.classList.remove('wide');
   modalForm.innerHTML = `
-    <h2>Swap ${esc(k.name)}</h2>
+    <h2><span data-i18n="Swap">Swap</span> ${esc(k.name)}</h2>
     <div class="small muted" data-style="margin-bottom:6px">${badge(k.status?.state, k.id)} ${checking.has(k.id) ? '' : esc(statusLine(k.status?.message))}</div>
     <ol class="steps">
-      <li>${k.keyPage ? `${esc(provName(k.provider))}'s API-key page is open in your browser. <a href="#" data-open="${esc(k.keyPage)}">Open it again ↗</a>`
+      <li>${k.keyPage ? `${esc(provName(k.provider))}'s API-key page is open in your browser. <a href="#" data-open="${esc(k.keyPage)}" data-i18n="Open it again ↗">Open it again ↗</a>`
         : `No key page is known for this provider. Set one under Edit → Advanced.`}</li>
       <li>Create a new key there and <b>copy it</b>. InfinityKeys picks it up from your clipboard automatically, or paste it below.</li>
-      <li>Save. The new key is fixed up, stored and health-checked right away.</li>
+      <li data-i18n="Save. The new key is fixed up, stored and health-checked right away.">Save. The new key is fixed up, stored and health-checked right away.</li>
     </ol>
-    <label for="sSecret">New key</label>
+    <label for="sSecret" data-i18n="New key">New key</label>
     <input type="password" id="sSecret" autocomplete="off" spellcheck="false" required placeholder="Paste the new ${esc(provShort(k.provider))} key">
     <div id="sFix" class="small"></div>
-    <div class="foot"><button class="btn" value="cancel" formnovalidate>Cancel</button><button class="btn primary" value="save" id="sSave">Save &amp; check</button></div>`;
+    <div class="foot"><button class="btn" value="cancel" formnovalidate data-i18n="Cancel">Cancel</button><button class="btn primary" value="save" id="sSave" data-i18n="Save &amp; check">Save &amp; check</button></div>`;
   const input = $('#sSecret');
   const showFix = async (from) => {
     if (!input.value) { $('#sFix').innerHTML = ''; return; }

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { MAX_PROMPT_BYTES, evaluatePromptCandidate, previewPromptBudget } from '../src/core/prompt-budget.js';
+import { MAX_PROMPT_BYTES, diagnosePromptBudget, evaluatePromptCandidate, previewPromptBudget } from '../src/core/prompt-budget.js';
 
 const chunk = (role, text) => ({ role, text });
 
@@ -95,4 +95,46 @@ test('candidate reports negative savings and makes no guarantees for unflagged s
   assert.equal(report.flagged, false);
   assert.equal(report.reviewRequired, true);
   assert.match(report.limitations, /do not verify meaning/);
+});
+
+test('budget diagnosis ranks plain context, breaks ties by source order, and proposes only what is needed', () => {
+  const segments = [chunk('context', 'aaaa'), chunk('instruction', 'Keep'), chunk('context', 'aaaa bbb'),
+    chunk('context', 'cccc ddd'), chunk('request', 'Go')];
+  const original = JSON.stringify(segments);
+  const report = diagnosePromptBudget({ segments, contextWindow: 9, reservedOutput: 3, targetInputTokens: 7 });
+  assert.deepEqual(report.rankedContext, [
+    { index: 2, estimatedTokens: 2 }, { index: 3, estimatedTokens: 2 }, { index: 0, estimatedTokens: 1 }
+  ]);
+  assert.deepEqual(report.proposal, {
+    effectiveInputTarget: 6, estimatedTokensToRemove: 1, removeIndexes: [2], estimatedTokensSaved: 2,
+    estimatedInputTokensAfter: 5, estimatedShortfall: 0, estimatedTargetMet: true
+  });
+  assert.equal(report.applied, false);
+  assert.equal(report.reviewRequired, true);
+  assert.equal(JSON.stringify(segments), original);
+  assert.doesNotMatch(JSON.stringify(report), /aaaa bbb|cccc ddd|Keep/);
+});
+
+test('budget diagnosis protects all non-context, context metadata, and designated context indexes', () => {
+  const segments = [chunk('instruction', 'a'), chunk('history', 'b'), chunk('request', 'c'), chunk('tool', 'd'),
+    { ...chunk('context', 'e'), preserve: ['e'] }, { ...chunk('context', 'f'), protected: true },
+    chunk('context', 'g'), chunk('context', 'h')];
+  const report = diagnosePromptBudget({ segments, targetInputTokens: 0, protectedIndexes: [6] });
+  assert.deepEqual(report.protectedSegments.map(x => x.reason),
+    ['non-context', 'non-context', 'non-context', 'non-context', 'context-metadata', 'context-metadata', 'explicit']);
+  assert.deepEqual(report.proposal.removeIndexes, [7]);
+  assert.equal(report.proposal.estimatedShortfall, 7);
+  assert.equal(report.proposal.estimatedTargetMet, false);
+});
+
+test('budget diagnosis can rank without a target, report satisfied targets, and flag impossible output reserves', () => {
+  const segments = [chunk('context', 'aaaa')];
+  assert.equal(diagnosePromptBudget({ segments }).proposal, null);
+  assert.deepEqual(diagnosePromptBudget({ segments, targetInputTokens: 1 }).proposal.removeIndexes, []);
+  const report = diagnosePromptBudget({ segments, contextWindow: 2, reservedOutput: 3 });
+  assert.equal(report.proposal.effectiveInputTarget, -1);
+  assert.equal(report.proposal.estimatedShortfall, 1);
+  assert.equal(report.proposal.estimatedTargetMet, false);
+  assert.throws(() => diagnosePromptBudget({ segments, targetInputTokens: -1 }), /target/);
+  assert.throws(() => diagnosePromptBudget({ segments, protectedIndexes: [1] }), /Protected indexes/);
 });

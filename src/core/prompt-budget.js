@@ -5,7 +5,9 @@ export const MAX_PROMPT_BYTES = 256 * 1024;
 export const MAX_CONTEXT_WINDOW = 16_000_000;
 export const PROMPT_COMPRESSION = ['none', 'adjacent-context-duplicates'];
 
-const isPlainContext = segment => segment?.role === 'context' && Object.keys(segment).length === 2
+const estimatePlainTextTokens = bytes => Math.ceil(bytes / 4);
+
+const isPlainContext = segment => segment?.role === 'context' && Reflect.ownKeys(segment).length === 2
   && Object.hasOwn(segment, 'role') && Object.hasOwn(segment, 'text');
 
 const duplicateContext = (segment, previous) => isPlainContext(segment) && isPlainContext(previous) && segment.text === previous.text;
@@ -28,7 +30,6 @@ export function previewPromptBudget({ segments, contextWindow, reservedOutput = 
     throw new Error('Invalid context window or output reserve.');
   }
 
-  const estimate = bytes => Math.ceil(bytes / 4);
   const byRole = Object.fromEntries(PROMPT_ROLES.map(role => [role, { segments: 0, estimatedTokens: 0 }]));
   let totalBytes = 0, inputTokens = 0, savedTokens = 0, duplicateSegments = 0;
   let previous;
@@ -41,7 +42,7 @@ export function previewPromptBudget({ segments, contextWindow, reservedOutput = 
     const bytes = Buffer.byteLength(segment.text, 'utf8');
     totalBytes += bytes;
     if (totalBytes > MAX_PROMPT_BYTES) throw new Error('Prompt exceeds the 256 KiB preview limit.');
-    const tokens = estimate(bytes);
+    const tokens = estimatePlainTextTokens(bytes);
     inputTokens += tokens;
     byRole[segment.role].segments++;
     byRole[segment.role].estimatedTokens += tokens;
@@ -158,4 +159,72 @@ export function evaluatePromptCandidate({ segments, contextWindow, reservedOutpu
     limitations: 'Checks are literal heuristics only. They do not verify meaning, facts, order, code, or instructions. Unflagged candidates still need review. No text is returned, sent, rewritten, or applied.',
     applied: false
   };
+}
+
+// Rank whole-segment removals for human review; the returned report is never a revised plan.
+export function diagnosePromptBudget({ segments, contextWindow, reservedOutput, targetInputTokens, protectedIndexes = [] } = {}) {
+  const baseline = previewPromptBudget({ segments, contextWindow, reservedOutput });
+  if (targetInputTokens !== undefined &&
+      (!Number.isInteger(targetInputTokens) || targetInputTokens < 0 || targetInputTokens > MAX_CONTEXT_WINDOW)) {
+    throw new Error('Invalid input token target.');
+  }
+  if (!Array.isArray(protectedIndexes) || protectedIndexes.length > segments.length) {
+    throw new Error('Protected indexes must be a list of unique existing segment indexes.');
+  }
+  const explicitlyProtected = new Set();
+  for (const index of protectedIndexes) {
+    if (!Number.isInteger(index) || index < 0 || index >= segments.length || explicitlyProtected.has(index)) {
+      throw new Error('Protected indexes must be a list of unique existing segment indexes.');
+    }
+    explicitlyProtected.add(index);
+  }
+
+  const protectedSegments = [], rankedContext = [];
+  for (const [index, segment] of segments.entries()) {
+    const estimatedTokens = estimatePlainTextTokens(Buffer.byteLength(segment.text, 'utf8'));
+    const reason = explicitlyProtected.has(index) ? 'explicit' : segment.role !== 'context' ? 'non-context' :
+      !isPlainContext(segment) ? 'context-metadata' : null;
+    if (reason) protectedSegments.push({ index, role: segment.role, estimatedTokens, reason });
+    else if (estimatedTokens > 0) rankedContext.push({ index, estimatedTokens });
+  }
+  // Largest first yields the fewest whole removals; ties follow source order.
+  rankedContext.sort((a, b) => b.estimatedTokens - a.estimatedTokens || a.index - b.index);
+
+  const report = {
+    method: baseline.method,
+    estimatedInputTokens: baseline.estimatedInputTokens,
+    reservedOutputTokens: baseline.reservedOutputTokens,
+    ...(contextWindow === undefined ? {} : { contextWindowTokens: contextWindow }),
+    ...(targetInputTokens === undefined ? {} : { targetInputTokens }),
+    rankedContext,
+    protectedSegments,
+    estimatedRemovableTokens: rankedContext.reduce((sum, item) => sum + item.estimatedTokens, 0),
+    proposal: null,
+    limitations: 'Suggestions rank size, not importance. Removing context can change results. Review the listed indexes before editing your own plan. No text is returned, sent, or changed.',
+    reviewRequired: true,
+    applied: false
+  };
+  if (contextWindow === undefined && targetInputTokens === undefined) return report;
+
+  const limit = Math.min(targetInputTokens ?? Infinity, contextWindow === undefined ? Infinity :
+    contextWindow - baseline.reservedOutputTokens);
+  const needed = Math.max(0, baseline.estimatedInputTokens - limit);
+  const removeIndexes = [];
+  let saved = 0;
+  for (const { index, estimatedTokens } of rankedContext) {
+    if (saved >= needed) break;
+    saved += estimatedTokens;
+    removeIndexes.push(index);
+  }
+  report.proposal = {
+    // A negative effective limit means the output reserve alone exceeds the context window.
+    effectiveInputTarget: limit,
+    estimatedTokensToRemove: needed,
+    removeIndexes,
+    estimatedTokensSaved: saved,
+    estimatedInputTokensAfter: baseline.estimatedInputTokens - saved,
+    estimatedShortfall: Math.max(0, needed - saved),
+    estimatedTargetMet: saved >= needed
+  };
+  return report;
 }
