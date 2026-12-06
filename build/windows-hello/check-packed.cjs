@@ -11,6 +11,7 @@ const machines = new Map();
 for (const dir of payloads) {
   const resources = path.resolve(dir, 'resources');
   const addon = path.join(resources, 'infinitykeys-hello.node');
+  assert.ok(fs.statSync(path.join(resources, 'infinitykeys-tray.png')).size > 0, 'Windows tray icon is packaged');
   const image = fs.readFileSync(addon);
   assert.equal(image.readUInt16LE(0), 0x5a4d);
   const pe = image.readUInt32LE(0x3c);

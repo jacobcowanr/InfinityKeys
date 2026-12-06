@@ -71,7 +71,7 @@ test('import adds only missing keys (encrypted and plain), keeps notes; .env exp
 test('main wires export/import with a save dialog, confirmation for plain exports, and audit entries', () => {
   const src = read('src/main/main.js');
   assert.match(src, /handle\('export:keys'/); assert.match(src, /handle\('export:import'/);
-  assert.match(src, /confirm !== 'EXPORT'/); assert.match(src, /promptTouchID\('export every key without encryption'\)/);
+  assert.match(src, /confirm !== 'EXPORT'/); assert.match(src, /confirmForSensitiveAction\('export every key without encryption'\)/);
   assert.match(src, /showSaveDialog\(win, \{ title: format === 'encrypted'/);
   assert.match(src, /event: 'keys_exported'/); assert.match(src, /event: 'keys_imported'/);
 });

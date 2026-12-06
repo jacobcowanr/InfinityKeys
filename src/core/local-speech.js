@@ -1,4 +1,4 @@
-// Generate WAV audio with a fixed installed macOS voice. No cloud route, shell, or user-supplied flags.
+// Generate WAV audio with installed system voices only, no cloud route or user-supplied flags.
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import fs from 'node:fs/promises';
@@ -26,8 +26,21 @@ export function isWav(audio) {
     && audio.readUInt32LE(4) === audio.length - 8;
 }
 
+// Fixed PowerShell program sent directly to the OS binary. Only our temporary
+// paths are in the child environment; request text is read as UTF-8 data, never code.
+const windowsSpeechProgram = Buffer.from(`
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Speech
+$speaker = New-Object System.Speech.Synthesis.SpeechSynthesizer
+try {
+  $speaker.SetOutputToWaveFile($env:IK_SPEECH_OUT)
+  $speaker.Speak([System.IO.File]::ReadAllText($env:IK_SPEECH_IN, [System.Text.Encoding]::UTF8))
+  $speaker.SetOutputToNull()
+} finally { $speaker.Dispose() }
+`, 'utf16le').toString('base64');
+
 export async function renderLocalSpeech(input, { signal } = {}) {
-  if (process.platform !== 'darwin') throw new Error('This backend requires macOS.');
+  if (!['darwin', 'win32'].includes(process.platform)) throw new Error('Local speech requires macOS or Windows.');
   speechText({ input });
   signal?.throwIfAborted();
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'infinitykeys-speech-'));
@@ -35,8 +48,16 @@ export async function renderLocalSpeech(input, { signal } = {}) {
     const src = path.join(dir, 'text.txt'), out = path.join(dir, 'speech.wav');
     await fs.writeFile(src, input, { mode: 0o600, flag: 'wx' });
     // Input text is never put in argv, run as code, or passed to a selectable destination.
-    await run('/usr/bin/say', ['-v', 'Samantha', '-r', '200', '-f', src, '-o', out, '--file-format=WAVE', '--data-format=LEI16@22050'],
-      { signal, timeout: 45000, maxBuffer: 64 * 1024 });
+    const options = { signal, timeout: 45000, maxBuffer: 64 * 1024 };
+    if (process.platform === 'win32') {
+      const systemRoot = process.env.SystemRoot || 'C:\\Windows';
+      await run(path.join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
+        ['-NoProfile', '-NoLogo', '-NonInteractive', '-EncodedCommand', windowsSpeechProgram],
+        { ...options, windowsHide: true, env: { SystemRoot: systemRoot, WINDIR: systemRoot, TEMP: dir, TMP: dir, IK_SPEECH_IN: src, IK_SPEECH_OUT: out } });
+    } else {
+      await run('/usr/bin/say', ['-v', 'Samantha', '-r', '200', '-f', src, '-o', out, '--file-format=WAVE', '--data-format=LEI16@22050'],
+        options);
+    }
     const st = await fs.stat(out);
     if (!st.isFile() || st.size > LOCAL_SPEECH_MAX_AUDIO) throw new Error('The generated audio exceeds the supported size.');
     const wav = await fs.readFile(out);

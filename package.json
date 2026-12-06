@@ -1,7 +1,7 @@
 {
   "name": "infinitykeys",
   "productName": "InfinityKeys",
-  "version": "0.3.5",
+  "version": "0.3.6",
   "description": "Local, encrypted API key vault for macOS, Windows, and Linux: health checks, one universal key with automatic provider failover through a local gateway, an MCP server for agents, encrypted export and backup, and an AI Agent Monitor.",
   "type": "module",
   "main": "src/main/main.js",
@@ -56,6 +56,12 @@
     "publish": null,
     "asar": false,
     "afterPack": "./build/pack-native.cjs",
+    "extraResources": [
+      {
+        "from": "build/icon.png",
+        "to": "infinitykeys-tray.png"
+      }
+    ],
     "electronFuses": {
       "enableNodeOptionsEnvironmentVariable": false,
       "enableNodeCliInspectArguments": false,

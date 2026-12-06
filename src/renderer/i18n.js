@@ -203,7 +203,7 @@ const spanish = Object.freeze({
   "Unlock with Touch ID": "Desbloquear con Touch ID",
   "Unlock with Windows Hello": "Desbloquear con Windows Hello",
   "Use app passcode": "Usar el código de la aplicación",
-  "Use Windows Hello to unlock InfinityKeys": "Usar Windows Hello para desbloquear InfinityKeys",
+  "Use Windows Hello to unlock InfinityKeys": "Usar Windows Hello para desbloquear InfinityKeys y aprobar acciones sensibles",
   "Multiple profiles use their own app passcodes.": "Cada perfil usa su propio código de la aplicación.",
   "Windows Hello is unavailable in this build. Use an app passcode.": "Windows Hello no está disponible en esta versión. Usa un código de la aplicación.",
   "Set an app passcode below first. It is your fallback if Windows Hello is unavailable.": "Primero configura un código de la aplicación. Podrás usarlo si Windows Hello no está disponible.",
