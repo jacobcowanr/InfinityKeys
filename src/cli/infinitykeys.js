@@ -333,13 +333,27 @@ async function agentCommand(which) {
   const dd = rest.indexOf('--');
   const own = dd >= 0 ? rest.slice(0, dd) : rest; const extra = dd >= 0 ? rest.slice(dd + 1) : [];
   const opt = (f) => { const i = own.indexOf(f); return i >= 0 ? own[i + 1] || '' : ''; };
-  const name = own.find((a, i) => !a.startsWith('-') && own[i - 1] !== '--model');
+  const name = own.find((a, i) => !a.startsWith('-') && !['--model', '--local-model'].includes(own[i - 1]));
   const tool = name ? toolId(name) : null;
   const list = Object.entries(TOOLS).filter(([, t]) => which === 'run' || t.configure).map(([id]) => id).join(', ');
   const st = vault.getSettings();
   const baseUrl = `http://127.0.0.1:${st.gatewayPort}`;
   const key = st.universalKey; const masked = maskKey(key);
   const model = opt('--model') || 'auto';
+  let localDshEndpoint;
+  if (own.includes('--local-model')) {
+    try {
+      if (which !== 'run' || tool !== 'dsh' || own.includes('--model') || own.filter(a => a === '--local-model').length !== 1)
+        throw new Error('--local-model applies only to infinitykeys run dsh, and cannot be combined with --model.');
+      const { localDshPath } = await import('../core/local-dsh.js');
+      localDshEndpoint = baseUrl + localDshPath(opt('--local-model'));
+      if (!own.includes('--print')) {
+        const { inspectLocalModel } = await import('../core/local-models.js');
+        const found = await inspectLocalModel(opt('--local-model'));
+        if (!found.tools) throw new Error('Choose an installed Ollama model that advertises tool support for DSH.');
+      }
+    } catch (e) { console.error(e.message); process.exitCode = 1; return; }
+  }
   if (name && !tool) { console.error(`Unknown tool "${name}". Known: ${list}${which === 'run' ? '. For any other program: infinitykeys run -- <command> [args]' : ''}`); process.exitCode = 1; return; }
   if (which === 'configure') {
     if (!tool) { console.error(`usage: infinitykeys configure <${list}> [--model <model>] [--default] [--remove] [--print]`); process.exitCode = 1; return; }
@@ -378,6 +392,11 @@ async function agentCommand(which) {
     process.exitCode = 1; return;
   }
   const plan = launchPlan(tool || 'other', { baseUrl, key, model, args: extra });
+  if (localDshEndpoint) {
+    plan.env.set.DEEPSEEK_BASE_URL = localDshEndpoint;
+    plan.env.set.DSH_TELEMETRY_DISABLED = '1';
+    plan.note = `Pinned to installed local Ollama model ${opt('--local-model')}. No provider fallback. DSH tools still follow your DSH permissions.`;
+  }
   if (own.includes('--print')) { console.log(describePlan(plan, key, masked)); return; }
   const notReady = tool === 'gemini' ? geminiSignIn() : null;
   if (notReady) { console.error(`InfinityKeys: ${notReady}`); process.exitCode = 1; return; }

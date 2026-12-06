@@ -395,7 +395,63 @@ async function forceAuth(reason) {
   throw new Error(`To ${reason}, first set an app passcode in Settings → Security (Touch ID isn't available on this device).`);
 }
 
+let modelCaptionBusy = false;
+
+async function pickAndCaptionLocalImage(model) {
+  if (modelCaptionBusy) throw new Error('Image captioning is already running.');
+  const { captionLocalImage, IMAGE_CAPTION_MAX_BYTES, validLocalModelName } = await import('../core/local-models.js');
+  if (!validLocalModelName(model)) throw new Error('Choose an exact installed vision model.');
+  const activeProfile = profileId();
+  const ensureActive = () => {
+    if (locked || profileId() !== activeProfile) throw new Error('Unlock the same profile and try again.');
+  };
+  ensureActive();
+  modelCaptionBusy = true;
+  try {
+    const selection = await dialog.showOpenDialog(win, {
+      title: 'Choose a PNG or JPEG for local captioning', properties: ['openFile'],
+      filters: [{ name: 'Still images', extensions: ['png', 'jpg', 'jpeg'] }]
+    });
+    if (selection.canceled || selection.filePaths.length !== 1) return null;
+    ensureActive();
+    const file = selection.filePaths[0];
+    const ext = path.extname(file).toLowerCase();
+    if (!['.png', '.jpg', '.jpeg'].includes(ext)) throw new Error('Choose a PNG or JPEG image.');
+    const fd = await fs.promises.open(file, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK | fs.constants.O_NOFOLLOW);
+    let raw;
+    try {
+      const info = await fd.stat();
+      if (!info.isFile() || !info.size || info.size > IMAGE_CAPTION_MAX_BYTES) throw new Error('Choose an image file no larger than 8 MiB.');
+      raw = Buffer.alloc(info.size);
+      for (let at = 0; at < raw.length;) {
+        const { bytesRead } = await fd.read(raw, at, raw.length - at, at);
+        if (!bytesRead) throw new Error('The image changed while it was being read.');
+        at += bytesRead;
+      }
+      if ((await fd.read(Buffer.alloc(1), 0, 1, raw.length)).bytesRead) throw new Error('The image changed while it was being read.');
+    } finally { await fd.close(); }
+    ensureActive();
+    const current = vault.read();
+    const { applyGuardrails } = await import('../core/guardrails.js');
+    const secrets = [...current.keys.map(k => ({ value: k.secret })), { value: current.settings.universalKey }, { value: current.settings.network?.accessKey }];
+    const result = await captionLocalImage(raw, { model, format: ext === '.png' ? 'png' : 'jpeg' });
+    ensureActive();
+    const g = applyGuardrails({ messages: [{ role: 'user', content: result.caption }] },
+      { ...current.settings.guardrails, secrets: 'block' }, { secrets });
+    if (g.blocked) throw new Error('A guardrail blocked the generated caption.');
+    return { model: result.model, text: g.body.messages[0].content };
+  } finally { modelCaptionBusy = false; }
+}
+
 function registerIpc() {
+  handle('local-models:list', async () => {
+    const { listLocalModels } = await import('../core/local-models.js');
+    const result = await listLocalModels();
+    return { models: result.map(entry => ({
+      name: entry.name, size: entry.sizeBytes, capabilities: [entry.vision && 'vision', entry.tools && 'tools'].filter(Boolean)
+    })), truncated: result.truncated === true };
+  });
+  handle('local-models:caption', pickAndCaptionLocalImage);
   handle('state:get', () => {
     const who = () => ({
       version: app.getVersion(), update: updateState, platform: process.platform,

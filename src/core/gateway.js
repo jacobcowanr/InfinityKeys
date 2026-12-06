@@ -23,6 +23,7 @@ import { responsesTranslatable, responsesToChatRequest, chatToResponsesResponse,
 import { cacheable, cacheKey, cacheGet, cachePut } from './cache.js';
 import { applyGuardrails, blockMessage } from './guardrails.js';
 import { LOCAL_SPEECH_PATH, LOCAL_SPEECH_MAX_BODY, speechText, isWav, renderLocalSpeech } from './local-speech.js';
+import { LOCAL_DSH_PREFIX, LOCAL_DSH_BODY_LIMIT, parseLocalDshPath, planLocalDsh, runLocalDsh } from './local-dsh.js';
 import { LOCAL_VIDEO_TEXT_PATH, LOCAL_VIDEO_TEXT_MAX_BODY, localVideoTextFormat, validateLocalVideo, recognizeLocalVideoText, validVideoTextResult, InvalidOcrVideo, VideoTextUnavailable } from './local-video-text.js';
 import { LOCAL_IMAGE_LABELS_PATH, IMAGE_LABELS_MAX_BYTES, imageLabelsFormat, validateImageLabelsInput, recognizeLocalImageLabels, validImageLabelsResult, InvalidLabelImage, ImageLabelsUnavailable } from './local-image-labels.js';
 import { LOCAL_IMAGE_TEXT_PATH, IMAGE_MAX_BYTES, imageTextFormat, validateImageTextInput, validImageTextResult, recognizeLocalImageText, InvalidOcrImage, ImageTextUnavailable } from './local-image-text.js';
@@ -261,7 +262,7 @@ function safeErrorCode(text, secrets = []) {
   return c;
 }
 
-export function createGateway({ vault, fetchImpl = fetch, renderSpeech = process.platform === 'darwin' ? renderLocalSpeech : null, transcribe = process.platform === 'darwin' ? transcribeLocalWav : null, recognizeImage = process.platform === 'darwin' ? recognizeLocalImageText : null, recognizeVideo = process.platform === 'darwin' ? recognizeLocalVideoText : null, labelImage = process.platform === 'darwin' ? recognizeLocalImageLabels : null, now = () => Date.now(), approver = null, approvalTimeoutMs = 60_000, ui = null, firstByteMs = FIRST_BYTE_MS, approvalLimiter = null }) {
+export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, renderSpeech = process.platform === 'darwin' ? renderLocalSpeech : null, transcribe = process.platform === 'darwin' ? transcribeLocalWav : null, recognizeImage = process.platform === 'darwin' ? recognizeLocalImageText : null, recognizeVideo = process.platform === 'darwin' ? recognizeLocalVideoText : null, labelImage = process.platform === 'darwin' ? recognizeLocalImageLabels : null, now = () => Date.now(), approver = null, approvalTimeoutMs = 60_000, ui = null, firstByteMs = FIRST_BYTE_MS, approvalLimiter = null }) {
   const limiter = approvalLimiter || createApprovalLimiter({ now });
   const cooldown = new Map();               // keyId -> until (ms)
   // Per-source bad-auth cool-off (defense in depth, F-2). Keyed by remote address.
@@ -947,6 +948,64 @@ export function createGateway({ vault, fetchImpl = fetch, renderSpeech = process
     return json(res, status, { error: { type, message } });
   }
 
+  let localDshBusy = false;
+  async function handleLocalDsh(req, res, p, data, master, remote) {
+    const fail = (status, type, message, headers) => json(res, status, { type: 'error', error: { type, message } }, headers);
+    if (!master || remote || req.headers.origin) return fail(403, 'permission_error', 'Local DSH requires the universal key on this computer, outside a browser.');
+    const route = parseLocalDshPath(p);
+    if (!route || req.method !== 'POST') return fail(404, 'not_found_error', 'Local DSH supports POST /v1/messages and /v1/messages/count_tokens.');
+    if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] || '')) return fail(415, 'invalid_request_error', 'Send a JSON Messages request.');
+    if (localDshBusy) return fail(429, 'rate_limit_error', 'Another local DSH request is running.');
+    const cap = capStatus(data.settings.caps);
+    if (cap.global.state === 'over' && cap.action === 'block') return fail(429, 'rate_limit_error', 'The global cap is set to block requests.');
+    const controller = new AbortController();
+    const disconnect = () => controller.abort();
+    res.once('close', disconnect);
+    localDshBusy = true;
+    try {
+      let body, plan;
+      const uploadTimeout = AbortSignal.timeout(8000);
+      let raw;
+      try { raw = await readBody(req, LOCAL_DSH_BODY_LIMIT, AbortSignal.any([controller.signal, uploadTimeout])); }
+      catch (e) {
+        if (uploadTimeout.aborted && !res.destroyed) return fail(408, 'invalid_request_error', 'The local DSH request timed out during upload.', { Connection: 'close' });
+        throw e;
+      }
+      try {
+        body = JSON.parse(raw.toString('utf8'));
+        plan = planLocalDsh(body, route.model);
+      } catch { return fail(400, 'invalid_request_error', 'Local DSH accepts a bounded text conversation and function tools, not files or images.'); }
+      if (route.countTokens) return json(res, 200, { input_tokens: estimateInputTokens(body) }, { 'x-infinitykeys-estimate': 'true' });
+      const secrets = [...data.keys.map(k => ({ value: k.secret })), { value: data.settings.universalKey }, { value: data.settings.network?.accessKey }];
+      // Keep real vault credentials out of the local daemon, but respect the user's pattern-scanning mode.
+      // Treating every key-like pattern as an exact secret breaks DSH on ordinary temp filenames or tool IDs.
+      const known = secrets.map(s => s.value).filter(v => typeof v === 'string' && v.length >= 12);
+      const queue = [plan];
+      while (queue.length) {
+        const value = queue.pop();
+        if (typeof value === 'string' && known.some(key => value.includes(key)))
+          return fail(400, 'invalid_request_error', 'A local DSH guardrail blocked a saved credential.');
+        if (value && typeof value === 'object') for (const item of Object.values(value)) queue.push(item);
+      }
+      const guarded = applyGuardrails(plan, data.settings.guardrails, { secrets });
+      if (guarded.blocked) return fail(400, 'invalid_request_error', 'A local DSH guardrail blocked the request.');
+      const result = await runLocalDsh(guarded.body, { signal: controller.signal, fetchImpl: localFetchImpl });
+      if (res.destroyed) return;
+      if (body.stream === true) {
+        res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store' });
+        return res.end(anthropicMessageToSse(result));
+      }
+      return json(res, 200, result);
+    } catch (e) {
+      if (res.destroyed) return;
+      if (e.status === 413) return fail(413, 'invalid_request_error', 'The local DSH request exceeds 256 KiB.', { Connection: 'close' });
+      return fail(503, 'overloaded_error', 'The pinned local Ollama model could not complete the request. No cloud fallback was attempted.');
+    } finally {
+      localDshBusy = false;
+      res.removeListener('close', disconnect);
+    }
+  }
+
   let visualTextBusy = false;
   async function handleLocalImageText(req, res, data, master, remote) {
     const fail = (status, type, message, headers) => json(res, status, { error: { type: 'infinitykeys_image_' + type, message } }, headers);
@@ -1305,6 +1364,7 @@ export function createGateway({ vault, fetchImpl = fetch, renderSpeech = process
     }
     // A good request does not clear the count of bad ones: it expires with its window.
     const master = principal === MASTER;
+    if (p.startsWith(LOCAL_DSH_PREFIX)) return handleLocalDsh(req, res, p, data, master, remote);
     if (p === LOCAL_VIDEO_TEXT_PATH) return handleLocalVideoText(req, res, data, master, remote);
     if (p === LOCAL_IMAGE_LABELS_PATH) return handleLocalImageLabels(req, res, data, master, remote);
     if (p === LOCAL_IMAGE_TEXT_PATH) return handleLocalImageText(req, res, data, master, remote);

@@ -236,3 +236,45 @@ test('desktop language switches navigation, survives view changes and preserves 
   }
   await page.getByRole('heading', { name: 'Settings', exact: true }).waitFor();
 });
+
+test('Local Models shows capabilities and a copy-only command, and handles caption results safely', async () => {
+  // This fixture isolates renderer behavior; production picker and Ollama transport are covered separately.
+  await app.evaluate(({ ipcMain }) => {
+    let loads = 0, captions = 0;
+    ipcMain.removeHandler('local-models:list');
+    ipcMain.removeHandler('local-models:caption');
+    ipcMain.handle('local-models:list', () => {
+      if (++loads > 1) return { ok: false, error: 'Fixture: local Ollama unavailable' };
+      return { ok: true, data: { models: [
+        { name: 'fixture/vision:latest', size: 1_250_000_000, capabilities: ['vision'] },
+        { name: 'fixture/tools:latest', size: 345_000_000, capabilities: ['tools'] },
+        { name: 'invalid;model', size: 0, capabilities: ['tools'] }
+      ], truncated: true } };
+    });
+    ipcMain.handle('local-models:caption', (_event, model) => {
+      if (model !== 'fixture/vision:latest') throw new Error('Wrong model selected');
+      return { ok: true, data: ++captions === 1 ? null : { text: '<b id="caption-injected">Fixture caption</b>', model } };
+    });
+  });
+  await page.getByRole('button', { name: 'Local Models', exact: true }).click();
+  const models = page.locator('#localModelsResults');
+  await models.getByRole('heading', { name: 'fixture/vision:latest', exact: true }).waitFor();
+  const vision = models.locator('article', { hasText: 'fixture/vision:latest' });
+  const tools = models.locator('article', { hasText: 'fixture/tools:latest' });
+  const invalid = models.locator('article', { hasText: 'invalid;model' });
+  assert.equal(await vision.getByRole('button', { name: 'Copy command' }).count(), 0);
+  assert.equal(await tools.getByRole('button', { name: 'Caption an image' }).count(), 0);
+  assert.equal(await invalid.getByRole('button', { name: 'Copy command' }).count(), 0);
+  assert.equal(await tools.getByRole('button', { name: 'Copy command' }).getAttribute('data-copy'), "infinitykeys run dsh --local-model 'fixture/tools:latest' -- --profile headless");
+  await models.getByText('Only part of the installed model list is shown.', { exact: true }).waitFor();
+  await vision.getByRole('button', { name: 'Caption an image' }).click();
+  await page.locator('#localCaptionPanel').waitFor({ state: 'hidden' });
+  await vision.getByRole('button', { name: 'Caption an image' }).click();
+  await page.getByRole('heading', { name: 'Image caption', exact: true }).waitFor();
+  assert.equal(await page.locator('#localCaptionPanel .codebox').textContent(), '<b id="caption-injected">Fixture caption</b>');
+  assert.equal(await page.locator('#caption-injected').count(), 0);
+  await page.getByRole('button', { name: 'Clear caption' }).click();
+  await page.locator('#localCaptionPanel').waitFor({ state: 'hidden' });
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await models.getByText('Local Ollama is unavailable.', { exact: false }).waitFor();
+});

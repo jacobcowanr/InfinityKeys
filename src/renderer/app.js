@@ -628,6 +628,15 @@ const views = {
       <div class="panel" id="auditList"><div class="muted">Loading…</div></div>`;
   },
 
+  localmodels() {
+    return `
+      <div class="head"><div><h1 data-i18n="Local Models">Local Models</h1>
+        <p class="sub" data-i18n="Use models already installed in your trusted local Ollama. This screen does not download models.">Use models already installed in your trusted local Ollama. This screen does not download models.</p></div>
+        <button type="button" class="btn" id="localModelsRefresh" data-act="localModelsRefresh" data-i18n="Refresh">Refresh</button></div>
+      <div class="panel" id="localModelsResults" aria-live="polite"></div>
+      <section class="panel" id="localCaptionPanel" aria-live="polite" hidden></section>`;
+  },
+
   diagnostics() {
     return `
       <div class="head"><div><h1 data-i18n="Diagnostics">Diagnostics</h1><p class="sub">Local health only. Gateway log lines never include secrets.</p></div>
@@ -741,6 +750,7 @@ function render() {
   }
   // A sealed (passphrase-protected, not yet unlocked) profile has no vault data to draw any view from.
   // Nothing is drawn behind the lock screen, and nothing else is loaded or asked for while locked.
+  if (view !== 'localmodels' || state.sealed || state.locked) clearLocalModels();
   if (state.sealed || state.locked) { main.innerHTML = ''; renderLock(); return; }
   const focusId = document.activeElement?.id; const pos = document.activeElement?.selectionStart;
   if (!views[view]) view = 'vault';
@@ -750,6 +760,10 @@ function render() {
   if (view === 'universal') { loadLog(); loadAgents(); }
   if (view === 'vault') loadCloud();
   if (view === 'tokens') loadOAuth();
+  if (view === 'localmodels') {
+    if (!localModels.listing) loadLocalModels();
+    else drawLocalModels();
+  }
   if (view === 'settings') { decoratePreviews(); loadNetwork(); }
   renderLock();
   if (view === 'agents') loadMcp();
@@ -762,6 +776,91 @@ function render() {
   if (view === 'leaks' && !leak.roots) call('leaks:defaults').then(r => { leak.roots = r.roots; leak.includeICloud = r.includeICloud; if (view === 'leaks') render(); });
   if (view === 'audit') loadAudit();
   if (view === 'diagnostics') loadDiagnostics();
+}
+
+// Local inventory is read-only; DSH is copied as a command, never executed by the renderer.
+const localModels = { listId: 0, listing: false, loading: false, models: [], truncated: false, listError: false, captionId: 0, caption: null };
+function clearLocalModels() {
+  if (!localModels.listing && !localModels.caption) return;
+  localModels.listId++; localModels.captionId++;
+  Object.assign(localModels, { listing: false, loading: false, models: [], truncated: false, listError: false, caption: null });
+}
+function sizeOfLocalModel(size) {
+  if (!Number.isFinite(size) || size <= 0) return '—';
+  const unit = size >= 1e9 ? ['GB', 1e9] : size >= 1e6 ? ['MB', 1e6] : size >= 1e3 ? ['kB', 1e3] : ['B', 1];
+  return `${new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(size / unit[1])} ${unit[0]}`;
+}
+function localDshCommand(model) {
+  // Use a conservative grammar as well as quoting for shell/argument safety.
+  return /^[A-Za-z0-9][A-Za-z0-9./_:-]{0,254}$/.test(model)
+    ? `infinitykeys run dsh --local-model '${model}' -- --profile headless` : '';
+}
+function drawLocalModels() {
+  const el = $('#localModelsResults'); if (!el) return;
+  $('#localModelsRefresh').disabled = localModels.loading;
+  if (localModels.loading) { el.innerHTML = '<p class="small muted" data-i18n="Loading…">Loading…</p>'; }
+  else if (localModels.listError) {
+    el.innerHTML = '<p class="small warnline" data-i18n="Local Ollama is unavailable. Start it on this computer, then refresh.">Local Ollama is unavailable. Start it on this computer, then refresh.</p>';
+  } else if (!localModels.models.length) {
+    el.innerHTML = '<p class="small muted" data-i18n="No installed models found. Manage your models in Ollama, then refresh.">No installed models found. Manage your models in Ollama, then refresh.</p>';
+  } else {
+    el.innerHTML = `${localModels.truncated ? '<p class="small muted" data-i18n="Only part of the installed model list is shown.">Only part of the installed model list is shown.</p>' : ''}
+      <div class="grid">${localModels.models.map((m, idx) => {
+        const caps = Array.isArray(m.capabilities) ? m.capabilities : [];
+        const command = caps.includes('tools') ? localDshCommand(m.name) : '';
+        return `<article class="card prov"><h2 class="name mono">${esc(m.name)}</h2>
+          <div class="row small"><span class="muted">${esc(sizeOfLocalModel(m.size))}</span>
+          ${caps.length ? caps.map(cap => `<span class="tag">${esc(cap)}</span>`).join(' ') : '<span class="muted" data-i18n="Capabilities not reported">Capabilities not reported</span>'}</div>
+          ${caps.includes('vision') ? `<div class="actions"><button type="button" class="btn sm" data-act="localCaption" data-i="${idx}"${localModels.caption?.pending ? ' disabled' : ''} data-i18n="Caption an image">Caption an image</button></div>` : ''}
+          ${command ? `<div class="small muted" data-i18n="DeepSeek Harness command">DeepSeek Harness command</div>
+            <div class="codebox">${esc(command)}</div><div class="actions"><button type="button" class="btn sm" data-copy="${esc(command)}" data-i18n="Copy command">Copy command</button></div>` : ''}
+        </article>`;
+      }).join('')}</div>`;
+  }
+  const out = $('#localCaptionPanel');
+  const result = localModels.caption;
+  out.hidden = !result;
+  if (!result) { out.replaceChildren(); return; }
+  if (result.pending) out.innerHTML = '<p class="small muted" data-i18n="Waiting for image selection or caption…">Waiting for image selection or caption…</p>';
+  else if (result.error) out.innerHTML = '<p class="small warnline" data-i18n="Could not caption the image. Check that Ollama and the vision model are available, then try again.">Could not caption the image. Check that Ollama and the vision model are available, then try again.</p>';
+  else out.innerHTML = `<div class="row"><h2 class="grow" data-i18n="Image caption">Image caption</h2><span class="mono small">${esc(result.model)}</span>
+    <button type="button" class="btn sm" data-act="localCaptionClear" data-i18n="Clear caption">Clear caption</button></div>
+    <div class="codebox">${esc(result.text)}</div>`;
+}
+async function loadLocalModels() {
+  if (localModels.loading || view !== 'localmodels' || state.locked || state.sealed) return;
+  const request = ++localModels.listId;
+  Object.assign(localModels, { listing: true, loading: true, listError: false });
+  drawLocalModels();
+  try {
+    const data = await call('local-models:list');
+    if (request !== localModels.listId) return;
+    localModels.models = Array.isArray(data?.models) ? data.models.filter(m => typeof m?.name === 'string') : [];
+    localModels.truncated = !!data?.truncated;
+  } catch {
+    if (request !== localModels.listId) return;
+    localModels.listError = true;
+  } finally {
+    if (request === localModels.listId) { localModels.loading = false; drawLocalModels(); }
+  }
+}
+async function captionLocalModel(index) {
+  if (view !== 'localmodels' || state.locked || state.sealed || localModels.caption?.pending) return;
+  const m = localModels.models[index];
+  if (!Array.isArray(m?.capabilities) || !m.capabilities.includes('vision')) return;
+  const request = ++localModels.captionId;
+  localModels.caption = { pending: true };
+  drawLocalModels();
+  try {
+    const data = await call('local-models:caption', m.name);
+    if (request !== localModels.captionId) return;
+    localModels.caption = data ? { text: data.text, model: data.model || m.name } : null;
+  } catch {
+    if (request !== localModels.captionId) return;
+    localModels.caption = { error: true };
+  } finally {
+    if (request === localModels.captionId) drawLocalModels();
+  }
 }
 
 async function loadDiagnostics() {
@@ -787,7 +886,7 @@ async function loadDiagnostics() {
 const PALETTE = [
   ['vault', 'Vault'], ['tokens', 'Vault › Tokens'], ['leaks', 'Vault › Leak Scan'], ['universal', 'Universal Key'], ['spend', 'Spend'], ['agentkeys', 'Unique Keys'], ['team', 'Team Members'],
   ['audit', 'Keys Audit'], ['providers', 'Free Providers'], ['agents', 'Agents & MCP'],
-  ['monitor', 'Agent Monitor'], ['diagnostics', 'Diagnostics'], ['settings', 'Settings'],
+  ['monitor', 'Agent Monitor'], ['localmodels', 'Local Models'], ['diagnostics', 'Diagnostics'], ['settings', 'Settings'],
   ['settings#networkPanel', 'Settings › Tailscale Settings'], ['settings#exportPanel', 'Settings › Export & Import Keys'], ['settings#appearancePanel', 'Settings › Appearance']
 ];
 function openPalette() {
@@ -1495,6 +1594,9 @@ document.addEventListener('click', async (e) => {
     case 'cloudCopyField': return safely(() => call('cloud:copyField', id, b.dataset.field), 'Copied');
     case 'cloudCopySnippet': return safely(() => call('cloud:copySnippet', id, b.dataset.snippet), 'Copied with real values (clipboard clears in 60s)');
     case 'agentCopy': return safely(() => call('agents:copy', { id: b.dataset.agent, baseUrl: agentBase }), 'Setup copied with the key filled in');
+    case 'localModelsRefresh': return loadLocalModels();
+    case 'localCaption': return captionLocalModel(i);
+    case 'localCaptionClear': localModels.caption = null; drawLocalModels(); return;
     case 'models': return pickModels(i, id, b);
     case 'netCopy': return safely(() => call('network:copyKey'), 'Network access key copied');
     case 'netRotate': if (!confirm('Rotate the network access key? Agents on other machines need the new one.')) return; await safely(() => call('network:rotateKey'), 'Network key rotated'); return loadNetwork();

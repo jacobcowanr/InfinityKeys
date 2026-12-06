@@ -3,6 +3,20 @@ export const LOCALE_KEY = 'infinitykeys.desktop-language';
 export const LANGUAGES = Object.freeze({ en: 'English', es: 'Español' });
 
 const spanish = Object.freeze({
+  "Local Models": "Modelos locales",
+  "Use models already installed in your trusted local Ollama. This screen does not download models.": "Usa los modelos ya instalados en tu instancia local de confianza de Ollama. Esta pantalla no descarga modelos.",
+  "Refresh": "Actualizar",
+  "Local Ollama is unavailable. Start it on this computer, then refresh.": "Ollama local no está disponible. Inícialo en este equipo y actualiza la lista.",
+  "No installed models found. Manage your models in Ollama, then refresh.": "No se encontraron modelos instalados. Gestiona tus modelos en Ollama y actualiza la lista.",
+  "Only part of the installed model list is shown.": "Solo se muestra una parte de los modelos instalados.",
+  "Capabilities not reported": "No se han indicado las capacidades",
+  "Caption an image": "Describir una imagen",
+  "DeepSeek Harness command": "Comando de DeepSeek Harness",
+  "Copy command": "Copiar comando",
+  "Waiting for image selection or caption…": "Esperando la selección o descripción de la imagen…",
+  "Could not caption the image. Check that Ollama and the vision model are available, then try again.": "No se pudo describir la imagen. Comprueba que Ollama y el modelo de visión estén disponibles y vuelve a intentarlo.",
+  "Image caption": "Descripción de la imagen",
+  "Clear caption": "Borrar descripción",
   "New combo": "Nueva combinación",
   "Edit combo": "Editar combinación",
   "No combos yet.": "Aún no hay combinaciones.",
