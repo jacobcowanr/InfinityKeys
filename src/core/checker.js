@@ -1,6 +1,6 @@
 // Key health checks. Each provider defines a cheap authenticated request; the
 // HTTP status tells us whether the key is good. Secrets never appear in output.
-import { getProvider, isTypeSafeCredential, isOpenWhisprCredential, isDirectNonChatCredential, vaultOnlyNotice } from './providers.js';
+import { getProvider, isTypeSafeCredential, isOpenWhisprCredential, isDirectNonChatCredential, vaultOnlyNotice, noCheckNotice } from './providers.js';
 import { secretSafeUrl, fetchSameOrigin, REDIRECT_REFUSED } from './net.js';
 import { isRetired } from './lifecycle.js';
 import { statusLine } from '../renderer/status-line.js';
@@ -48,6 +48,9 @@ export async function checkKey(key, { fetchImpl = fetch, timeoutMs = 15000 } = {
     const message = notice || 'This looks like an OpenWhispr key. Edit it and select OpenWhispr. No request was sent.';
     return { state: 'unchecked', checkedAt, httpStatus: null, latencyMs: null, message };
   }
+  // No noCheck flag: a key-less /models would "find" a check that passes any key, so no scan either.
+  const noCheck = !key.check?.url && noCheckNotice(key.provider);
+  if (noCheck) return { state: 'unchecked', checkedAt, httpStatus: null, latencyMs: null, message: noCheck };
   if (key.provider !== 'typesafe' && isTypeSafeCredential(key)) {
     return { state: 'unchecked', checkedAt, httpStatus: null, latencyMs: null, message: 'This looks like a TypeSafe key. Edit it and select TypeSafe (Jev), then check again. No request was sent.' };
   }

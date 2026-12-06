@@ -4,6 +4,7 @@ User-facing changes, newest first.
 
 ### Unreleased (0.3.6)
 
+- **Nous Portal (Hermes) keys can join the fallback chain.** They route to `https://inference-api.nousresearch.com/v1` (default model `deepseek/deepseek-v4-flash`). Nous is pay-as-you-go, so every request routed there spends Nous credits. Nous has no free authenticated endpoint, so its keys are not health-checked; the first request through the chain shows whether a key works.
 - Windows Hello covers vault unlock, revealing or copying protected secrets, unencrypted exports, and security changes. The app passcode remains an alternative, and separate profiles still use their own passcodes.
 - Windows **Settings → Check for updates** detects newer official installers and opens GitHub for manual download; it never installs an unsigned update.
 - Local text-to-speech can render WAV audio with the installed Windows system voice, without a cloud provider.
