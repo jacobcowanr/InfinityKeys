@@ -219,8 +219,10 @@ test('app policy: profile list/switch work while locked; create needs unlock; de
 
 test('app wiring: switching locks, drops secret-holding scans, restarts gateway + dashboard on the new vault', () => {
   const main = fs.readFileSync(path.join(ROOT, 'src/main/main.js'), 'utf8');
-  const sw = main.slice(main.indexOf('async function switchToProfile'), main.indexOf('async function switchToProfile') + 1400);
-  assert.match(sw, /locked = true; authOkUntil = 0;/);
+  const sw = main.slice(main.indexOf('async function switchToProfile'), main.indexOf('let remoteUi = null', main.indexOf('async function switchToProfile')));
+  assert.match(sw, /lockApp\(\);/);
+  assert.match(main, /function lockApp\(\) \{ locked = true; authOkUntil = 0; lockRevision\+\+; \}/);
+  assert.match(sw, /if \(switchingProfile\) throw[\s\S]*?finally \{ switchingProfile = false; \}/);
   assert.match(sw, /scans\.clear\(\); leakScans\.clear\(\);/);
   assert.match(sw, /recordActiveProfile\(id\); resetKeyCache\(\); vault = new Vault\(\)\.init\(\);/);
   assert.match(sw, /remoteUi = null;/);

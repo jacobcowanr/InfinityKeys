@@ -49,8 +49,8 @@ test('main process routes every IPC call through the lock check and never hands 
   assert.ok(!main.includes("handle('clipboard:readText'"), 'renderer has no raw clipboard read');
   assert.match(main, /handle\('clipboard:scanPaste'/);
   assert.match(main, /if \(sec\.appPass\?\.hash\) throw new Error\(PASSCODE_REQUIRED\)/, 'no Touch ID: the app passcode stands in');
-  assert.match(main, /if \(how === 'passcode'\) \{ if \(Date\.now\(\) >= authOkUntil\) throw new Error\(PASSCODE_REQUIRED\)/, 'unlock needs the passcode when that is the method');
-  assert.match(main, /if \(hasPass && \(!touch \|\| listProfiles\(\)\.profiles\.length > 1\)\) return 'passcode'/, 'no Touch ID, or several profiles: the passcode unlocks');
+  assert.match(main, /if \(how === 'passcode' \|\| \(how === 'windows-hello' && method === 'passcode'\)\) \{\s+if \(!vault\.getSettings\(\)\.security\?\.appPass\?\.hash \|\| Date\.now\(\) >= authOkUntil\) throw new Error\(PASSCODE_REQUIRED\)/, 'unlock needs the passcode when that is the method');
+  assert.match(main, /if \(hasPass && \(!touch \|\| profiles > 1\)\) return 'passcode'/, 'no Touch ID, or several profiles: the passcode unlocks');
   assert.match(main, /if \(!isDeveloperIdSigned\(\)\)/, 'unsigned builds never auto-update');
   assert.ok(!read('src/renderer/app.js').includes("call('clipboard:readText')"));
 });
