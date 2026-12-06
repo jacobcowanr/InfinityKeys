@@ -62,3 +62,36 @@ test('OpenRouter preview does not expose transport errors or accept unbounded bo
     });
   }
 });
+
+test('both hosted catalogs are inspected without keys, prompts or execution permissions', async () => {
+  const { listHostedFreeCandidates } = await import('../src/core/hosted-workflow.js');
+  const entry = id => ({ id, pricing: freePricing, architecture: { input_modalities: ['text'], output_modalities: ['text'] },
+    supported_parameters: ['max_tokens'] });
+  for (const [provider, endpoint] of [
+    ['nous', 'https://inference-api.nousresearch.com/v1/models'],
+    ['openrouter', 'https://openrouter.ai/api/v1/models']
+  ]) {
+    const seen = [];
+    const price = await listHostedFreeCandidates(provider, { fetchImpl: async (url, opts) => {
+      seen.push(url);
+      assert.equal(opts.method, 'GET');
+      assert.equal(opts.redirect, 'error');
+      assert.equal(opts.credentials, 'omit');
+      assert.deepEqual(opts.headers, { Accept: 'application/json' });
+      assert.equal(opts.body, undefined);
+      return Response.json({ data: [entry('vendor/yes:free'), entry('vendor/no-alias'), entry('openrouter/unpinned:free'),
+        entry('vendor/duplicate:free'), entry('vendor/duplicate:free'),
+        { ...entry('vendor/unbounded:free'), supported_parameters: [] },
+        { ...entry('vendor/paid-feature:free'), pricing: { ...freePricing, image: '0.01' } },
+        { ...entry('vendor/no-text:free'), architecture: { input_modalities: ['image'], output_modalities: ['text'] } }] });
+    } });
+    assert.deepEqual(seen, [endpoint]);
+    assert.deepEqual(price.models, ['vendor/yes:free']);
+    assert.equal(price.catalogPricingVerified, true);
+    assert.equal(price.executionAvailable, false);
+  }
+  await assert.rejects(listHostedFreeCandidates('https://example.invalid', { fetchImpl: () => assert.fail() }), /Select nous/);
+  assert.deepEqual(await listHostedFreeCandidates('nous', { fetchImpl: () => { throw Error('sensitive'); } }), {
+    provider: 'nous', models: [], catalogPricingVerified: false, executionAvailable: false, reason: 'catalog-unavailable'
+  });
+});

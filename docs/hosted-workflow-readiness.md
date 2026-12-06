@@ -17,3 +17,10 @@
 - [Provider selection and max prices](https://openrouter.ai/docs/guides/routing/provider-selection#max-price) and [fallback behavior](https://openrouter.ai/docs/guides/routing/provider-selection#disabling-fallbacks).
 - [Current-key metadata](https://openrouter.ai/docs/api/api-reference/api-keys/get-current-api-key), [BYOK](https://openrouter.ai/docs/guides/overview/auth/byok), [BYOK credentials listing](https://openrouter.ai/docs/api/api-reference/byok/list-byok-keys), [workspace scope](https://openrouter.ai/docs/guides/features/workspaces/overview), and [private endpoint visibility and billing](https://openrouter.ai/blog/announcements/private-endpoints/).
 - [Guardrails](https://openrouter.ai/docs/guides/features/guardrails/overview) and [plans and payment options](https://openrouter.ai/pricing).
+
+
+## Nous and OpenRouter free fallback candidates
+
+Use the read-only **Check free hosted models** control or `infinitykeys hosted-catalog [nous|openrouter]`. It lists only unique, exact `:free` text models with explicit zero prices for all listed categories and an output-token cap. It excludes promotional aliases, paid variants, unknown pricing, and tool-only entries. No keys, prompts, or inference calls are used. Catalog failure yields an empty list for that provider.
+
+To enable a hosted fallback, require a provider-enforced no-spend policy that still permits free inference. A Nous Portal inference key uses pay-as-you-go credits, and its public catalog doesn't expose an enforceable zero-price request filter. Keep its hosted route disabled without proof of a no-spend policy. For OpenRouter, an exact model and zero price filter aren't enough without proof that BYOK, private endpoints, and paid request extras cannot charge the account. An exhausted key limit can also block free usage. Keep the user's verified local fallback in place unless the hosted prerequisites are met.

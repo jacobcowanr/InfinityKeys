@@ -309,6 +309,23 @@ test('desktop language switches navigation, survives view changes and preserves 
   await page.getByRole('heading', { name: 'Settings', exact: true }).waitFor();
 });
 
+test('the fallback screen previews both free hosted catalogs without enabling routing', async () => {
+  await app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler('hosted:catalog');
+    ipcMain.handle('hosted:catalog', () => ({ ok: true, data: [
+      { provider: 'nous', catalogPricingVerified: true, executionAvailable: false, models: ['fixture/nous:free'] },
+      { provider: 'openrouter', catalogPricingVerified: false, executionAvailable: false, models: [] }
+    ] }));
+  });
+  await page.click('[data-view="universal"]');
+  await page.getByRole('button', { name: 'Check free hosted models' }).click();
+  const results = page.locator('#hostedCatalogResults');
+  await results.getByText('fixture/nous:free', { exact: true }).waitFor();
+  await results.getByText(/Could not verify catalog pricing/).waitFor();
+  await results.getByText(/not enabled for routing/).waitFor();
+  assert.equal(await results.getByRole('button').count(), 0);
+});
+
 test('Local Models shows capabilities and a copy-only command, and handles caption results safely', async () => {
   // This fixture isolates renderer behavior; production picker and Ollama transport are covered separately.
   await app.evaluate(({ ipcMain }) => {

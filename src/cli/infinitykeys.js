@@ -30,6 +30,19 @@ if (cmd === 'profiles') {
   process.exit(0);
 }
 
+// Catalog inspection needs neither vault access nor the active profile's passphrase.
+if (cmd === 'hosted-catalog') {
+  const args = process.argv.slice(3);
+  if (args.length > 1 || args.some(x => !['nous', 'openrouter'].includes(x))) {
+    console.error('Usage: infinitykeys hosted-catalog [nous|openrouter]');
+    process.exit(1);
+  }
+  const { listHostedFreeCandidates } = await import('../core/hosted-workflow.js');
+  const results = await Promise.all((args.length ? args : ['nous', 'openrouter']).map(p => listHostedFreeCandidates(p)));
+  console.log(JSON.stringify(results, null, 2));
+  process.exit(results.every(x => x.catalogPricingVerified) ? 0 : 1);
+}
+
 if (cmd === 'precommit') {
   // Called by the git pre-commit hook InfinityKeys installs. Blocks the commit if staged files contain an API key.
   const { scanStaged } = await import('../core/hooks.js');
@@ -332,7 +345,7 @@ if (cmd === 'gateway') {
   const s = mcpSnippets();
   console.log(`Hermes Agent:\n${s.hermesYaml}\n\nClaude Code:\n  ${s.claudeCode}\n\nJSON (Claude Desktop, Cursor, etc.):\n${s.json}`);
 } else {
-  console.log('usage: infinitykeys <gateway|run <tool> [-- args]|run -- <command>|configure <tool> [--remove]|pipeline <preview|run> <request.json>|fusion <preview|run> <request.json>|speech <input.txt> <new-output.wav>|transcribe <input.wav|input.mp3|input.aiff>|image-text <input.png|input.jpg>|image-labels <input.png|input.jpg>|image-caption <input.png|input.jpg> --model <tag>|video-text <input.avi|input.mp4|input.mov> [--plain]|prompt-budget|hosted-preview <model> <model> [model]|network-doctor|check|health|usage [today|month|all]|scan [paths…] [--git]|reminders [days]|monitor|mcp-config|precommit|profiles|list|register [file]|add --name --provider [--notes]|delete <id or name>|export [file]|env <file>>   [--profile <id or name>]');
+  console.log('usage: infinitykeys <gateway|run <tool> [-- args]|run -- <command>|configure <tool> [--remove]|pipeline <preview|run> <request.json>|fusion <preview|run> <request.json>|speech <input.txt> <new-output.wav>|transcribe <input.wav|input.mp3|input.aiff>|image-text <input.png|input.jpg>|image-labels <input.png|input.jpg>|image-caption <input.png|input.jpg> --model <tag>|video-text <input.avi|input.mp4|input.mov> [--plain]|prompt-budget|hosted-preview <model> <model> [model]|hosted-catalog [nous|openrouter]|network-doctor|check|health|usage [today|month|all]|scan [paths…] [--git]|reminders [days]|monitor|mcp-config|precommit|profiles|list|register [file]|add --name --provider [--notes]|delete <id or name>|export [file]|env <file>>   [--profile <id or name>]');
 }
 
 

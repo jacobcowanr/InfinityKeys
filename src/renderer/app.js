@@ -379,6 +379,8 @@ const views = {
       <div class="panel">
         <div class="row" data-style="margin-bottom:6px"><h2 class="grow" data-style="margin:0" data-i18n="Fallback chain">Fallback chain</h2>
           <button class="btn sm primary" data-act="chainPick" data-i18n="Add from saved keys">Add from saved keys</button></div>
+        <div class="row" data-style="margin-top:8px"><button class="btn sm" data-act="hostedCatalog" data-i18n="Check free hosted models">Check free hosted models</button></div>
+        <div id="hostedCatalogResults" aria-live="polite"></div>
         <p class="small muted" data-style="margin:0 0 12px" data-i18n="The universal key tries these in order. When a key is out of credits, tokens or quota, rate-limited, rejected or down, the same request moves straight to the next key, even on a different provider. Only keys you have already saved can be added. Drag rows or use ↑ ↓ to reorder.">The universal key tries these in order. When a key is out of credits, tokens or quota, rate-limited, rejected or down, the same request moves straight to the next key, even on a different provider. Only keys you have already saved can be added. Drag rows or use ↑ ↓ to reorder.</p>
         ${state.chainPruned ? `<div class="chain-notice row"><span class="grow small">${state.chainPruned} chain entr${state.chainPruned === 1 ? 'y' : 'ies'} pointed at a key that no longer exists and ${state.chainPruned === 1 ? 'was' : 'were'} removed.</span><button class="btn sm" data-act="chainPrunedOk">OK</button></div>` : ''}
         ${state.chain.length ? state.chain.map((c, i) => `
@@ -1730,6 +1732,26 @@ document.addEventListener('click', async (e) => {
       const k = state.keys.find(x => x.id === id);
       if (!confirm(`Delete "${k.name}"? This removes it from the vault and the fallback chain. It cannot be undone.`)) return;
       await safely(() => call('keys:remove', id), 'Key deleted'); return refresh();
+    }
+    case 'hostedCatalog': {
+      const out = $('#hostedCatalogResults'); if (!out || b.disabled) return;
+      b.disabled = true;
+      out.textContent = tr('Checking public catalogs…');
+      try {
+        const catalog = await call('hosted:catalog');
+        if (!out.isConnected) return;
+        out.innerHTML = '<p class="small muted">' + esc(tr('Prices are listed as $0. These models are not enabled for routing. No keys or prompts were sent.')) + '</p>' +
+          catalog.map(({ provider, catalogPricingVerified, models }) => {
+            const label = provider === 'nous' ? 'Nous Portal' : 'OpenRouter';
+            const note = !catalogPricingVerified ? 'Could not verify catalog pricing.' :
+              models.length ? (provider === 'nous' ? 'A no-spend limit on Nous API credits could not be verified.' : 'A no-spend policy including BYOK could not be verified.') :
+              'No exact free text models found.';
+            return '<div class="small"><b>' + esc(label) + '</b> · ' + esc(tr(note)) + '</div>' +
+              (catalogPricingVerified && models.length ? '<div class="row">' + models.map(id => '<span class="tag mono">' + esc(id) + '</span>').join('') + '</div>' : '');
+          }).join('');
+      } catch { if (out.isConnected) out.textContent = tr('Could not verify catalog pricing.'); }
+      finally { b.disabled = false; }
+      return;
     }
     case 'chainPick': return chainPickModal();
     case 'resReset': await safely(() => call('gateway:resetResilience', {}), 'Provider health reset'); return loadResilience();

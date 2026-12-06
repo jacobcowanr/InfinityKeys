@@ -3,6 +3,13 @@ export const LOCALE_KEY = 'infinitykeys.desktop-language';
 export const LANGUAGES = Object.freeze({ en: 'English', es: 'Español' });
 
 const spanish = Object.freeze({
+  "Check free hosted models": "Consultar modelos alojados gratuitos",
+  "Checking public catalogs…": "Consultando catálogos públicos…",
+  "Prices are listed as $0. These models are not enabled for routing. No keys or prompts were sent.": "Los precios publicados son de $0. Estos modelos no están habilitados. No se enviaron claves ni instrucciones.",
+  "Could not verify catalog pricing.": "No se pudieron verificar los precios del catálogo.",
+  "No exact free text models found.": "No se encontraron variantes de texto gratuitas.",
+  "A no-spend limit on Nous API credits could not be verified.": "No se pudo verificar un límite de gasto cero para los créditos de la API de Nous.",
+  "A no-spend policy including BYOK could not be verified.": "No se pudo verificar una política de gasto cero que incluyera BYOK.",
   "Nous Portal key saved to vault": "Clave de Nous Portal guardada en la bóveda",
   "Reveal": "Mostrar",
   "Off. Any process running as you can read the unencrypted vault key and open the vault. A passphrase encrypts that key. You enter it once at startup. The CLI and MCP server also need it (INFINITYKEYS_PASSPHRASE). If you forget it, only a recovery backup can restore your keys. Make one first.": "Desactivada. Cualquier proceso con tu usuario puede leer la clave sin cifrar y abrir la bóveda. La frase de contraseña cifra esa clave. Introdúcela una vez al iniciar la app. También la necesitan la CLI y el servidor MCP (INFINITYKEYS_PASSPHRASE). Si la olvidas, solo podrás recuperar las claves con una copia de seguridad. Crea una primero.",

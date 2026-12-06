@@ -567,6 +567,10 @@ function registerIpc() {
     applyAppearanceNative();
     return next;
   });
+  handle('hosted:catalog', async () => {
+    const { listHostedFreeCandidates } = await import('../core/hosted-workflow.js');
+    return Promise.all(['nous', 'openrouter'].map(provider => listHostedFreeCandidates(provider)));
+  });
   handle('chain:options', () => vault.chainOptions());
   handle('chain:add', ({ keyIds, model } = {}) => { const n = vault.addToChain(Array.isArray(keyIds) ? keyIds.map(String) : [], model); updateTray(); return n; });
   handle('chain:remove', keyId => vault.removeFromChain(String(keyId)));
