@@ -78,8 +78,8 @@ test('main wires export/import with a save dialog, confirmation for plain export
 
 test('"Monitor" is renamed to "Agent Monitor" in the UI', () => {
   const html = read('src/renderer/index.html'); const app = read('src/renderer/app.js');
-  assert.match(html, />Agent Monitor<\/button>/);
-  assert.doesNotMatch(html, />Monitor<\/button>/);
+  assert.match(html, /<button data-view="monitor">[^\n]*<span data-i18n="Agent Monitor">Agent Monitor<\/span><\/button>/);
+  assert.doesNotMatch(html, /data-i18n="Monitor">Monitor<\/span>/);
   assert.match(app, /<h1 data-i18n="Agent Monitor">Agent Monitor<\/h1>/);
   assert.match(app, /\['monitor', 'Agent Monitor'\]/);
 });
