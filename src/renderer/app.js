@@ -1,3 +1,4 @@
+import { FREE_LAUNCH_TOOLS, freeLaunchModels, freeLaunchCommand } from './free-agent-launch.js';
 import { LANGUAGES, readLocale, translate, writeLocale } from './i18n.js';
 import { statusLine, providerBit, visibleTags, shortProviderName } from './status-line.js';
 // InfinityKeys renderer. All data comes from the main process over window.ik.
@@ -1817,7 +1818,7 @@ document.addEventListener('click', async (e) => {
     case 'comboDelete': {
       const c = comboCache.combos[i]; if (!c) return;
       if (!await confirmModal({ title: tr('Delete combo "%s"?').replace('%s', () => c.name), body: tr('Agents that send this name as the model will get an error from the provider instead.'), confirmLabel: tr('Delete'), danger: true })) return;
-      await safely(() => call('combos:delete', c.name), tr('Combo deleted')); return loadCombos();
+      await safely(() => call('combos:delete', c.name), tr('Combo deleted')); return Promise.all([loadCombos(), loadAgents()]);
     }
     case 'comboAddTarget': case 'comboUp': case 'comboDown': case 'comboDel': {
       if (!comboDraft) return;
@@ -1834,7 +1835,7 @@ document.addEventListener('click', async (e) => {
       const { previousName, name, strategy, targets, createOnly } = comboDraft;
       try { await call('combos:save', { previousName, createOnly, combo: { name, strategy, targets } }); }
       catch (err) { return toast(err.message); }
-      toast(tr('Combo %s saved').replace('%s', () => name.trim())); modal.close('saved'); return loadCombos();
+      toast(tr('Combo %s saved').replace('%s', () => name.trim())); modal.close('saved'); return Promise.all([loadCombos(), loadAgents()]);
     }
     case 'appTheme': return setAppearance({ theme: b.dataset.themeId });
     case 'appSet': return setAppearance({ [b.dataset.key]: b.dataset.val });
@@ -2341,17 +2342,45 @@ async function oauthModal(id = null, preset = {}) {
 }
 
 // ---- Connect an agent
+let freeLaunchTool = 'opencode', freeLaunchModel = 'ik:free';
+function renderFreeLaunch(el, combos) {
+  const models = freeLaunchModels(combos);
+  if (!models.includes(freeLaunchModel)) freeLaunchModel = 'ik:free';
+  const command = freeLaunchCommand(freeLaunchTool, freeLaunchModel, combos);
+  el.innerHTML = `<h3 data-i18n="Launch a coding agent on a free route">Launch a coding agent on a free route</h3>
+    <p class="small muted" data-i18n="On this computer only. Keep InfinityKeys running and have both terminal commands installed. This launch does not change saved agent settings or copy a key.">On this computer only. Keep InfinityKeys running and have both terminal commands installed. This launch does not change saved agent settings or copy a key.</p>
+    <div class="formgrid">
+      <div><label for="freeAgentTool" data-i18n="Coding agent">Coding agent</label><select id="freeAgentTool">${Object.entries(FREE_LAUNCH_TOOLS).map(([id, label]) => `<option value="${esc(id)}"${id === freeLaunchTool ? ' selected' : ''}>${esc(label)}</option>`).join('')}</select></div>
+      <div><label for="freeAgentModel" data-i18n="Free route">Free route</label><select id="freeAgentModel">${models.map(m => `<option value="${esc(m)}"${m === freeLaunchModel ? ' selected' : ''}>${esc(m)}</option>`).join('')}</select></div>
+    </div>
+    <div class="codebox small-code" id="freeAgentCommand" aria-live="polite">${esc(command)}</div>
+    <button type="button" class="btn sm primary" data-copy="${esc(command)}" data-i18n="Copy launch command">Copy launch command</button>
+    <p class="small muted" data-i18n="No free model available? Add an eligible OpenRouter key, or save the Free coding preset in Combos. This route does not try paid models.">No free model available? Add an eligible OpenRouter key, or save the Free coding preset in Combos. This route does not try paid models.</p>`;
+  const toolEl = $('#freeAgentTool', el), modelEl = $('#freeAgentModel', el);
+  const update = () => {
+    const next = freeLaunchCommand(toolEl.value, modelEl.value, combos);
+    if (!next) return;
+    freeLaunchTool = toolEl.value; freeLaunchModel = modelEl.value;
+    $('#freeAgentCommand', el).textContent = next;
+    el.querySelector('[data-copy]').dataset.copy = next;
+  };
+  toolEl.addEventListener('change', update);
+  modelEl.addEventListener('change', update);
+  applyLocale(el);
+}
 async function loadAgents() {
   const el = $('#agentsPanel'); if (!el) return;
-  const r = await call('agents:list', { baseUrl: agentBase });
-  if (!$('#agentsPanel')) return;
+  const [r, comboData] = await Promise.all([call('agents:list', { baseUrl: agentBase }), call('combos:get').catch(() => ({ combos: [] }))]);
+  if ($('#agentsPanel') !== el) return;
   agentBase = r.baseUrl;
   el.innerHTML = `<div class="row" data-style="margin-bottom:10px"><h2 class="grow" data-style="margin:0" data-i18n="Connect an agent">Connect an agent</h2>
       <label class="small muted" for="agentBase" data-i18n="Reach the gateway at">Reach the gateway at</label>
       <select id="agentBase" data-style="width:auto">${r.baseUrls.map(u => `<option value="${esc(u.url)}" ${u.url === r.baseUrl ? 'selected' : ''}>${esc(u.label)} · ${esc(u.url)}</option>`).join('')}</select></div>
+    <section class="panel" id="freeAgentLaunch"></section>
     <p class="small muted">Copy puts the setup on your clipboard with the real ${esc(r.keyKind)} filled in; it is shown masked here.${r.baseUrls.length === 1 ? ' Turn on network access in Settings → Tailscale Settings to get LAN or Tailscale URLs for your VM.' : ''}</p>
     <div class="agent-grid">${r.agents.map(a => `<div class="agent-card"><div class="row"><b class="grow">${esc(a.name)}</b><button class="btn sm primary" data-act="agentCopy" data-agent="${esc(a.id)}" data-i18n="Copy">Copy</button></div>
       <div class="small muted">${esc(a.where)}</div><div class="codebox small-code">${esc(a.text)}</div>${a.note ? `<div class="small muted">${esc(a.note)}</div>` : ''}</div>`).join('')}</div>`;
+  renderFreeLaunch($('#freeAgentLaunch', el), comboData.combos);
 }
 
 // ---- Network / Tailscale / remote dashboard

@@ -292,6 +292,8 @@ Hermes Agent can use your InfinityKeys gateway as a custom endpoint. To make a n
 
 ### Agent setup from the terminal
 
+In the desktop app, go to **Universal Key → Connect an agent → Launch a coding agent on a free route**. Choose **OpenCode** or **Codex CLI** and select `ik:free` or a saved **Free only** combo. Copy the command and run it in a terminal on this computer with InfinityKeys open. Install the InfinityKeys CLI and the selected agent first; both must be on your PATH. The preview contains no API key, starts nothing by itself, and does not write agent settings. The selected route applies to requests using that model through InfinityKeys; it does not limit separate sessions or other services.
+
 Start a coding agent on the universal key with one command. The app (or `infinitykeys gateway`) must be running.
 
 ```bash

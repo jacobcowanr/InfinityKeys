@@ -527,3 +527,26 @@ test('Free coding preset previews eligible saved keys and saves only on confirma
   assert.equal(saved.combos.find(c => c.name === 'free-coding').strategy, 'free-priority');
   assert.equal(saved.freeCoding.name, 'free-coding-2');
 });
+
+test('Connect an agent copies the selected free Combo command without a key', async () => {
+  await page.locator('button[data-view="universal"]').click();
+  const panel = page.locator('#freeAgentLaunch');
+  await panel.getByRole('heading', { name: 'Launch a coding agent on a free route', exact: true }).waitFor();
+  const picker = panel.getByLabel('Free route');
+  const options = await picker.locator('option').allTextContents();
+  assert.deepEqual(options, ['ik:free', 'free-coding']);
+  await picker.selectOption('free-coding');
+  await panel.getByLabel('Coding agent').selectOption('codex');
+  const cmd = 'infinitykeys run codex --model free-coding';
+  assert.equal(await panel.locator('#freeAgentCommand').textContent(), cmd);
+  await app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler('clipboard:write');
+    ipcMain.handle('clipboard:write', (_event, data) => {
+      globalThis.ikUiFixtureCopy = data;
+      return { ok: true, data: true };
+    });
+  });
+  await panel.getByRole('button', { name: 'Copy launch command', exact: true }).click();
+  await page.locator('#toast').waitFor();
+  assert.equal(await app.evaluate(() => globalThis.ikUiFixtureCopy), cmd);
+});
