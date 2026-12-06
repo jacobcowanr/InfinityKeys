@@ -5,7 +5,7 @@ name: arch-package
 
 on:
   push:
-    branches: [omarchy]
+    branches: [omarchy, "omarchy-0.3.6"]
     paths:
       - "packaging/arch/**"
       - ".github/workflows/arch-package.yml"
@@ -75,3 +75,22 @@ jobs:
             | runuser -u tester -- env HOME=/home/tester INFINITYKEYS_KEYSTORE=file timeout 30 infinitykeys-mcp > /tmp/mcp.out || true
           cat /tmp/mcp.out
           grep -q '"serverInfo"' /tmp/mcp.out
+
+
+      - name: Verify the installed CLI and no bundled vault data
+        run: |
+          if find /opt/InfinityKeys -type f \
+               \( -name vault.enc -o -name master.key -o -name .env -o -name '*.ikbackup' \) | grep -q .; then
+            echo "Unexpected vault or credential files in package"
+            exit 1
+          fi
+          node -p 'require("/opt/InfinityKeys/resources/app/package.json").version' | grep -Fx 0.3.6
+          runuser -u tester -- env HOME=/home/tester INFINITYKEYS_HOME=/tmp/ik-fresh-cli \
+              INFINITYKEYS_KEYSTORE=file infinitykeys-cli help | grep -i InfinityKeys
+
+      - name: Export verified pacman package
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: InfinityKeys-Omarchy-x86_64
+          path: /home/builder/pkg/infinitykeys-*.pkg.tar.zst
+          if-no-files-found: error
