@@ -61,7 +61,7 @@ test('the preview names keys and flags deleted or retired ones, never secrets', 
 // ---- Strategies ----
 
 test('every strategy is known and gives back every target exactly once', () => {
-  assert.equal(STRATEGY_IDS.length, 11);
+  assert.equal(STRATEGY_IDS.length, 12);
   const s = createComboState();
   const list = [cand('a', 'm1'), cand('b', 'm2'), cand('c', 'm3'), cand('ant', 'm4')];
   for (const strategy of STRATEGY_IDS) {

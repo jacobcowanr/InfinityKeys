@@ -200,6 +200,8 @@ Override any alias in **Universal Key → Smart routing** or via MCP `set_model_
 
 ### Combos
 
+In **Universal Key → Combos**, choose **Free coding preset** to review and save a `free-coding` combo. It uses saved OpenRouter keys on the official endpoint, puts explicitly pinned `:free` models first, and uses `openrouter/free` as the fallback. Copy the saved combo name into your coding agent's model selector. The **Free only** strategy enforces the same restrictions as `ik:free`, makes no request while you create the combo, and never changes the default fallback chain. If all free targets fail, it stops rather than trying a paid target.
+
 A combo is your own named list of saved keys and models. Send its name as the `model` on `/v1`, `/anthropic` or `/gemini` and its strategy picks which target goes first; the others take over in the same request if it fails. On `/anthropic`, Anthropic keys in a combo are used directly and the rest are translated; on `/gemini`, Google keys are.
 
 Strategies: priority, round robin, weighted, random, shuffled deck (each target once before any repeats), least used, cheapest first, fastest first, last known good, and best of two (samples two targets, starts with the better success rate and speed).

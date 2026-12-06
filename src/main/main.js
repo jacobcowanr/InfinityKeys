@@ -9,7 +9,7 @@ import { cacheStats, cacheClear } from '../core/cache.js';
 import { guardrailSettings, GUARD_KINDS, GUARD_MODES } from '../core/guardrails.js';
 import { normalizeAppearance, effectiveTheme, WINDOW_BG, FONT_SIZES, LIGHT_THEMES } from '../core/appearance.js';
 import { previewRoutes, cleanRouteEntries, ALIASES } from '../core/routing.js';
-import { previewCombos, upsertCombo, removeCombo, STRATEGIES } from '../core/combos.js';
+import { previewCombos, previewFreeCodingCombo, findCombo, upsertCombo, removeCombo, STRATEGIES } from '../core/combos.js';
 import { dueKeys, reminderText, takeUnnotified } from '../core/reminders.js';
 import { scanForLeaks, publicFinding, defaultRoots, ICLOUD_OBSIDIAN } from '../core/leakscan.js';
 import { searchAudit, appendAudit } from '../core/audit.js';
@@ -730,10 +730,15 @@ function registerIpc() {
     return previewRoutes(d, d.settings.pricingOverrides);
   });
   // Combos: named model lists sent as the "model", each with a routing strategy (src/core/combos.js).
-  const comboView = () => ({ combos: previewCombos(vault.read()), strategies: STRATEGIES });
+  const comboView = () => {
+    const d = vault.read();
+    return { combos: previewCombos(d), strategies: STRATEGIES, freeCoding: previewFreeCodingCombo(d) };
+  };
   handle('combos:get', () => comboView());
-  handle('combos:save', ({ combo, previousName } = {}) => {
-    const next = upsertCombo(vault.getSettings().combos, combo, vault.read().keys, typeof previousName === 'string' ? previousName : '');
+  handle('combos:save', ({ combo, previousName, createOnly } = {}) => {
+    const existing = vault.getSettings().combos;
+    if (createOnly === true && findCombo(existing, String(combo?.name || '').trim())) throw new Error('That combo name is already in use. Choose a new name.');
+    const next = upsertCombo(existing, combo, vault.read().keys, typeof previousName === 'string' ? previousName : '');
     vault.updateSettings({ combos: next });
     return comboView();
   });

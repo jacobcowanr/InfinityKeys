@@ -1082,7 +1082,7 @@ async function loadCombos() {
   comboCache = r;
   const el = $('#combosPanel'); if (!el || view !== 'universal') return;
   el.innerHTML = `<div class="row" data-style="margin-bottom:6px"><h2 class="grow" data-style="margin:0" data-i18n="Combos">Combos</h2>
-      <button class="btn sm primary" data-act="comboNew" data-i18n="New combo">New combo</button></div>
+      <button class="btn sm" data-act="comboFreeCoding" data-i18n="Free coding preset">Free coding preset</button><button class="btn sm primary" data-act="comboNew" data-i18n="New combo">New combo</button></div>
     <p class="small muted" data-style="margin:0 0 12px">${locale === 'es' ? 'Una combinación es una lista de claves y modelos que tú nombras. Envía el nombre como <span class="mono">model</span> (en <span class="mono">/v1</span> o <span class="mono">/anthropic</span>). La estrategia elige la primera opción; si falla, las demás se prueban en la misma solicitud.' : 'A combo is your own list of keys and models with a name. Send the name as the <span class="mono">model</span> (on <span class="mono">/v1</span> or <span class="mono">/anthropic</span>) and its strategy picks which one goes first; the others take over in the same request if it fails.'}</p>
     ${r.combos.length ? r.combos.map((c, ci) => `<div class="route-row combo-row"><div><span class="pill mono">${esc(c.name)}</span></div><div>
       <div class="row small"><b>${esc(tr(c.strategyLabel))}</b><span class="muted grow">${esc(tr(r.strategies[c.strategy]?.about || ''))}</span>
@@ -1104,11 +1104,11 @@ function comboSync() {
     weight: Number(row.querySelector('[data-cmb-weight]').value) || 1,
     contextTokens: row.querySelector('[data-cmb-context]')?.value || undefined }));
 }
-async function comboModal(existing = null) {
+async function comboModal(existing = null, preset = null) {
   const groups = await safely(() => call('chain:options')); if (!groups) return;
   comboDraft = existing
     ? { previousName: existing.name, name: existing.name, strategy: existing.strategy, targets: existing.targets.filter(t => !t.missing).map(t => ({ keyId: t.keyId, model: t.model, weight: t.weight, contextTokens: t.contextTokens })), groups }
-    : { previousName: '', name: '', strategy: 'priority', targets: [], groups };
+    : { previousName: '', name: preset?.name || '', strategy: preset?.strategy || 'priority', targets: preset?.targets.map(t => ({ ...t })) || [], groups, createOnly: !!preset };
   if (modal.open) modal.close('cancel');
   modal.classList.add('wide');
   renderComboModal();
@@ -1808,6 +1808,11 @@ document.addEventListener('click', async (e) => {
     case 'resResetCircuit': await safely(() => call('gateway:resetResilience', { circuit: id }), 'Provider reset'); return loadResilience();
     case 'resResetLock': await safely(() => call('gateway:resetResilience', { keyId: id, model: b.dataset.model }), 'Model unlocked'); return loadResilience();
     case 'comboNew': return comboModal();
+    case 'comboFreeCoding': {
+      const preset = comboCache.freeCoding;
+      if (!preset) return toast(tr('Add an OpenRouter key on its official endpoint to use the free coding preset.'));
+      return comboModal(null, preset);
+    }
     case 'comboEdit': return comboModal(comboCache.combos[i]);
     case 'comboDelete': {
       const c = comboCache.combos[i]; if (!c) return;
@@ -1826,8 +1831,8 @@ document.addEventListener('click', async (e) => {
     case 'comboSave': {
       if (!comboDraft) return;
       comboSync();
-      const { previousName, name, strategy, targets } = comboDraft;
-      try { await call('combos:save', { previousName, combo: { name, strategy, targets } }); }
+      const { previousName, name, strategy, targets, createOnly } = comboDraft;
+      try { await call('combos:save', { previousName, createOnly, combo: { name, strategy, targets } }); }
       catch (err) { return toast(err.message); }
       toast(tr('Combo %s saved').replace('%s', () => name.trim())); modal.close('saved'); return loadCombos();
     }

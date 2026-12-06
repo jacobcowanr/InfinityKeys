@@ -504,3 +504,26 @@ test('a flagged key can be edited directly from its recovery card', async () => 
   assert.equal(key.name, updated, 'edit updates the same vault entry');
   assert.equal(key.masked, 'ik-f…tial', 'blank key field retains the saved secret');
 });
+
+
+test('Free coding preset previews eligible saved keys and saves only on confirmation', async () => {
+  const moduleUrl = pathToFileURL(path.join(root, 'src/core/vault.js')).href;
+  execFileSync('node', ['--input-type=module', '-e', `
+    const { Vault } = await import(${JSON.stringify(moduleUrl)});
+    const v = new Vault().init();
+    v.addKey({ name: 'Free preset OpenRouter fixture', provider: 'openrouter', secret: 'sk-or-v1-fixtureNotARealCredentialOnlyForLocalTests' });
+  `], { env: { ...process.env, INFINITYKEYS_HOME: home, INFINITYKEYS_KEYSTORE: 'file', INFINITYKEYS_PROFILE: workId }, encoding: 'utf8' });
+  await page.locator('button[data-view="universal"]').click();
+  const before = (await ik('combos:get')).d;
+  await page.getByRole('button', { name: 'Free coding preset', exact: true }).click();
+  await page.getByRole('heading', { name: 'New combo', exact: true }).waitFor();
+  assert.equal(await page.inputValue('#cmbName'), 'free-coding');
+  assert.equal(await page.inputValue('#cmbStrategy'), 'free-priority');
+  assert.deepEqual(await page.locator('[data-cmb-model]').evaluateAll(nodes => nodes.map(n => n.value)), ['openrouter/free']);
+  assert.deepEqual((await ik('combos:get')).d.combos, before.combos, 'opening a preset cannot save it');
+  await page.getByRole('button', { name: 'Save combo', exact: true }).click();
+  await page.locator('#combosPanel').getByText('free-coding', { exact: true }).waitFor();
+  const saved = (await ik('combos:get')).d;
+  assert.equal(saved.combos.find(c => c.name === 'free-coding').strategy, 'free-priority');
+  assert.equal(saved.freeCoding.name, 'free-coding-2');
+});

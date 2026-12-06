@@ -2,11 +2,15 @@
 // targets (a saved key plus a model) is tried first; the rest follow as fallbacks in the same request.
 // Stored in settings.combos = [{ name, strategy, targets: [{ keyId, model, weight }] }], replaced whole on save.
 import { getProvider, isDirectNonChatCredential } from './providers.js';
+import { isStrictFreeRoute } from './routing.js';
 import { priceFor } from './pricing.js';
 import { isRetired } from './lifecycle.js';
 import { isTokenKey } from '../renderer/token-kind.js';
 
+export const FREE_COMBO_STRATEGY = 'free-priority';
+export const isFreeCodingName = name => typeof name === 'string' && /^free-coding(?:-[0-9]+)?$/i.test(name.trim());
 export const STRATEGIES = {
+  [FREE_COMBO_STRATEGY]: { label: 'Free only', about: 'Tries eligible OpenRouter free models in order. Never falls back to paid models.' },
   'priority': { label: 'Priority', about: 'Always in the order listed. The next one is used only when one fails.' },
   'round-robin': { label: 'Round robin', about: 'Takes turns: each request starts at the next target in the list.' },
   'weighted': { label: 'Weighted', about: 'Picks the first target at random, in proportion to each target\'s weight.' },
@@ -54,6 +58,7 @@ export function cleanCombo(input, keys, others = []) {
   if (name.toLowerCase() === 'auto') throw new Error('"auto" is taken: it means the fallback chain.');
   if (findCombo(others, name)) throw new Error(`There is already a combo called "${name}".`);
   const strategy = String(input?.strategy || 'priority');
+  if (isFreeCodingName(name) && strategy !== FREE_COMBO_STRATEGY) throw new Error('Free coding preset names require the Free only strategy.');
   if (!STRATEGIES[strategy]) throw new Error(`Unknown strategy "${strategy}". Use one of: ${STRATEGY_IDS.join(', ')}.`);
   const byId = new Map((keys || []).map(k => [k.id, k]));
   const targets = []; const seen = new Set();
@@ -65,6 +70,9 @@ export function cleanCombo(input, keys, others = []) {
     const r = keyRoutes(k);
     if (!r.openai && !r.anthropic) throw new Error(`"${k.name}" has no API address InfinityKeys can send requests to. Give it a base URL first.`);
     const model = String(t?.model || '').trim().slice(0, 200);
+    if (strategy === FREE_COMBO_STRATEGY && !isStrictFreeRoute(k, model)) {
+      throw new Error('Free only needs an OpenRouter key on the official endpoint and an explicit openrouter/free or provider/model:free target.');
+    }
     const tag = `${k.id}|${model.toLowerCase()}`; if (seen.has(tag)) continue; seen.add(tag);
     const weight = Math.min(100, Math.max(1, Math.round(Number(t?.weight) || 1)));
     const contextTokens = t.contextTokens === '' || t.contextTokens == null ? null : Number(t.contextTokens);
@@ -99,6 +107,28 @@ export function removeCombo(combos, name) {
   const c = findCombo(list, name);
   if (!c) throw new Error(`No combo called "${name}".`);
   return list.filter(x => x !== c);
+}
+
+/** Draft a named preset from saved keys only. No requests, changes to the chain, or secret values. */
+export function previewFreeCodingCombo(data) {
+  const pricing = data.settings?.pricingOverrides;
+  const keys = data.keys.filter(k => sendable(k) && isStrictFreeRoute(k, 'openrouter/free', pricing));
+  const byId = new Map(keys.map(k => [k.id, k]));
+  const rows = [];
+  const tags = new Set();
+  const add = (key, model) => {
+    if (!key || !isStrictFreeRoute(key, model, pricing)) return;
+    const tag = key.id + '|' + model.toLowerCase();
+    if (tags.has(tag) || rows.length >= MAX_TARGETS) return;
+    tags.add(tag);
+    rows.push({ keyId: key.id, model, weight: 1 });
+  };
+  for (const { keyId, model } of data.chain) if (model?.toLowerCase().endsWith(':free')) add(byId.get(keyId), model);
+  for (const key of keys) add(key, 'openrouter/free');
+  if (!rows.length) return null;
+  let name = 'free-coding';
+  for (let suffix = 2; findCombo(data.settings?.combos, name); suffix++) name = 'free-coding-' + suffix;
+  return { name, strategy: FREE_COMBO_STRATEGY, targets: rows };
 }
 
 /** For the app and MCP: each combo with its targets' key names and states. Never secrets. */
@@ -209,7 +239,7 @@ export function comboCandidates(combo, data, route) {
     const k = byId.get(t.keyId); if (!k) continue;
     const r = keyRoutes(k);
     const model = t.model || chainModel.get(k.id) || getProvider(k.provider)?.defaultModel || '';
-    if (!model) continue;
+    if (!model || (combo.strategy === FREE_COMBO_STRATEGY && (!t.model || !isStrictFreeRoute(k, model, data.settings?.pricingOverrides)))) continue;
     const c = { key: k, model, weight: t.weight || 1, combo: combo.name, ...(t.contextTokens == null ? {} : { contextTokens: t.contextTokens }) };
     if (route === 'deepseek') {   // DeepSeek Harness: DeepSeek keys natively, the rest translated
       if (r.deepseek) out.push({ ...c, dshNative: true });

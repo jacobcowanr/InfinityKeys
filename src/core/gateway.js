@@ -15,7 +15,7 @@ import { secretSafeUrl, allowedGatewayHost, allowedHostFor, isLoopbackAddress, i
 import { usageFromJson, SseUsage, promptChars, estimateTokens, recordUsage, capStatus, spent } from './usage.js';
 import { estimateCost, isFree, priceFor, listPriceCost } from './pricing.js';
 import { isAlias, isStrictFreeRoute, resolveAlias, anthropicModelFor, ALIASES } from './routing.js';
-import { findCombo, comboCandidates, createComboState, contextRequirement } from './combos.js';
+import { findCombo, comboCandidates, createComboState, contextRequirement, FREE_COMBO_STRATEGY, isFreeCodingName } from './combos.js';
 import { createResilience, modelUnavailable } from './breaker.js';
 import { anthropicToOpenAIRequest, openAIToAnthropicResponse, openAIErrorToAnthropic, OpenAIToAnthropicStream, anthropicMessageToSse, estimateInputTokens } from './translate.js';
 import { parseGeminiPath, geminiPathFor, withoutKeyParam, geminiToOpenAIRequest, openAIToGeminiResponse, openAIErrorToGemini, OpenAIToGeminiStream, geminiToSse, estimateGeminiTokens } from './gemini.js';
@@ -546,11 +546,17 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
     const modelText = typeof requested === 'string' ? requested.trim() : requested;
     const alias = isAlias(modelText) ? modelText.toLowerCase() : null;
     if (alias && !ALIASES.includes(alias)) return json(res, 400, { error: { type: 'infinitykeys_alias', message: `Unknown alias ${requested}. Use ${ALIASES.join(', ')}.` } });
-    const strictFree = alias === 'ik:free';
+    // Named combos opt into the same execution-time policy as the free alias.
+    const combo = !alias && modelText && modelText !== 'auto' ? findCombo(settings.combos, modelText) : null;
+    if (isFreeCodingName(modelText) && combo?.strategy !== FREE_COMBO_STRATEGY) {
+      return deny(503, 'infinitykeys_no_free_route', 'That free coding combo is not configured. Create it in InfinityKeys → Universal Key → Combos. No paid fallback was attempted.');
+    }
+    const strictFree = alias === 'ik:free' || combo?.strategy === FREE_COMBO_STRATEGY;
+    const freePolicy = combo?.strategy === FREE_COMBO_STRATEGY ? 'The Free only combo' : 'ik:free';
     if (strictFree) {
       // No paid router fallbacks, hosted add-ons, or arbitrary inference endpoints under an explicit free policy.
       if (req.method !== 'POST' || (route === 'openai' && !/^\/(chat\/completions|responses)$/.test(subPath)) || (route === 'gemini' && !gem?.translatable)) {
-        return deny(400, 'infinitykeys_free_options', 'ik:free supports chat, Responses, Messages and Gemini generation requests only.');
+        return deny(400, 'infinitykeys_free_options', `${freePolicy} supports chat, Responses, Messages and Gemini generation requests only.`);
       }
       const extra = parsed && ['models', 'route', 'provider', 'plugins', 'web_search_options', 'transforms', 'audio'].some(k => Object.hasOwn(parsed, k));
       const nonText = Array.isArray(parsed?.modalities) && parsed.modalities.some(m => m !== 'text');
@@ -565,10 +571,8 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
         items.some(item => ['file', 'input_file', 'input_audio', 'audio'].includes(item?.type) ||
           (Array.isArray(item?.content) && item.content.some(part => ['file', 'input_file', 'input_audio', 'audio'].includes(part?.type)))));
       if (extra || nonText || hostedTool || filePart) return deny(400, 'infinitykeys_free_options',
-        'ik:free does not allow hosted add-ons, alternate model lists, files, audio, non-text output or provider overrides. Remove them or choose a different policy.');
+        `${freePolicy} does not allow hosted add-ons, alternate model lists, files, audio, non-text output or provider overrides. Remove them or choose a different policy.`);
     }
-    // A combo name sent as the model: its targets, in the order its strategy picks.
-    const combo = !alias && requested && requested !== 'auto' ? findCombo(settings.combos, requested) : null;
 
     // Scoped-key limits
     if (sk) {
