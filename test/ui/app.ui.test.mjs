@@ -229,6 +229,17 @@ test('desktop language switches navigation, survives view changes and preserves 
     await page.getByRole('heading', { name: 'Editar clave', exact: true }).waitFor();
     await page.getByRole('button', { name: 'Guardar', exact: true }).waitFor();
     await page.getByRole('button', { name: 'Cancelar', exact: true }).click();
+    await page.getByRole('button', { name: 'Agentes y MCP', exact: true }).click();
+    await page.getByRole('heading', { name: 'Acceso a secretos sin ocultar', exact: true }).waitFor();
+    assert.equal(await page.locator('#secretMode option[value="off"]').textContent(), 'Denegar siempre');
+    await page.getByRole('heading', { name: 'Conectar un agente', exact: true }).waitFor();
+    assert.match(await page.locator('#mcpPanel [data-copy]').last().getAttribute('data-copy'), /mcpServers/);
+    await page.getByRole('button', { name: 'Diagnóstico', exact: true }).click();
+    await page.getByRole('heading', { name: 'Eventos recientes de la pasarela', exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Uso', exact: true }).click();
+    await page.getByRole('heading', { name: 'Límites de uso', exact: true }).waitFor();
+    assert.equal(await page.locator('#spendPeriod option[value="month"]').textContent(), 'Este mes');
+    assert.equal(await page.locator('#capAction option[value="block"]').textContent(), 'Bloquear solicitudes');
   } finally {
     await page.evaluate(() => document.querySelector('dialog[open]')?.close('cancel'));
     await page.click('button[data-view="settings"]');

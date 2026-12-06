@@ -169,22 +169,26 @@ if (cmd === 'gateway') {
 } else if (cmd === 'prompt-budget') {
   const [operation, file, out, extra] = process.argv.slice(3);
   try {
-    if (!file || !['preview','compact','evaluate','diagnose'].includes(operation) || extra || (operation === 'compact' ? !out : out)) {
-      throw new Error('Usage: infinitykeys prompt-budget <preview|evaluate|diagnose> <plan.json> or prompt-budget compact <plan.json> <new-file.json>.');
+    if (!file || !['preview','compact','evaluate','diagnose','compare'].includes(operation) || extra || (operation === 'compact' ? !out : out)) {
+      throw new Error('Usage: infinitykeys prompt-budget <preview|evaluate|diagnose|compare> <plan.json> or prompt-budget compact <plan.json> <new-file.json>.');
     }
-    const meta = fs.statSync(file);
-    if (!meta.isFile() || meta.size > 2 * 1024 * 1024) throw new Error('Provide a JSON file of 2 MiB or less.');
+    const raw = readBoundedMediaFile(file, 2 * 1024 * 1024, 'Provide a JSON file of 2 MiB or less.');
     let payload;
-    try { payload = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { throw new Error('The prompt plan is not valid JSON.'); }
-    const { previewPromptBudget, compactPromptContext, evaluatePromptCandidate, diagnosePromptBudget } = await import('../core/prompt-budget.js');
-    if (operation !== 'compact') {
-      const inspect = { preview: previewPromptBudget, evaluate: evaluatePromptCandidate, diagnose: diagnosePromptBudget }[operation];
-      console.log(JSON.stringify(inspect(payload), null, 2));
+    try { payload = JSON.parse(raw.toString('utf8')); } catch { throw new Error('The prompt plan is not valid JSON.'); }
+    if (operation === 'compare') {
+      const { evaluateLocalPromptAnswers } = await import('../core/local-prompt-evaluation.js');
+      console.log(JSON.stringify(await evaluateLocalPromptAnswers(payload), null, 2));
     } else {
-      if (gitWorkTreeOf(path.dirname(path.resolve(out)))) throw new Error('Choose an output path outside Git; the result contains your original text.');
-      const { plan, summary } = compactPromptContext(payload);
-      writePrivate(out, JSON.stringify(plan, null, 2) + '\n', { replace: false });
-      console.log(JSON.stringify(summary, null, 2));
+      const { previewPromptBudget, compactPromptContext, evaluatePromptCandidate, diagnosePromptBudget } = await import('../core/prompt-budget.js');
+      if (operation !== 'compact') {
+        const inspect = { preview: previewPromptBudget, evaluate: evaluatePromptCandidate, diagnose: diagnosePromptBudget }[operation];
+        console.log(JSON.stringify(inspect(payload), null, 2));
+      } else {
+        if (gitWorkTreeOf(path.dirname(path.resolve(out)))) throw new Error('Choose an output path outside Git; the result contains your original text.');
+        const { plan, summary } = compactPromptContext(payload);
+        writePrivate(out, JSON.stringify(plan, null, 2) + '\n', { replace: false });
+        console.log(JSON.stringify(summary, null, 2));
+      }
     }
   } catch (e) { console.error(`Prompt budget: ${e.message}`); process.exitCode = 1; }
 } else if (cmd === 'hosted-preview') {
@@ -225,6 +229,16 @@ if (cmd === 'gateway') {
       }
     } else console.log(JSON.stringify(result, null, 2));
   } catch (e) { console.error(`Video text recognition failed: ${e.message}`); process.exitCode = 1; }
+} else if (cmd === 'image-caption') {
+  try {
+    const [file, option, model, extra] = process.argv.slice(3);
+    if (!file || option !== '--model' || !model || extra) throw new Error('Usage: infinitykeys image-caption <photo.png|photo.jpg> --model <installed-vision-tag>');
+    const { captionLocalImageFile } = await import('../core/local-caption-workflow.js');
+    const current = vault.read();
+    const secrets = [...current.keys.map(k => ({ value: k.secret })), { value: current.settings.universalKey }, { value: current.settings.network?.accessKey }];
+    const answer = await captionLocalImageFile(file, { model, guardrails: current.settings.guardrails, secrets });
+    console.log(JSON.stringify(answer, null, 2));
+  } catch (e) { console.error(`Image captioning failed: ${e.message}`); process.exitCode = 1; }
 } else if (cmd === 'image-text' || cmd === 'image-labels') {
   try {
     const [file, extra] = process.argv.slice(3);
@@ -318,7 +332,7 @@ if (cmd === 'gateway') {
   const s = mcpSnippets();
   console.log(`Hermes Agent:\n${s.hermesYaml}\n\nClaude Code:\n  ${s.claudeCode}\n\nJSON (Claude Desktop, Cursor, etc.):\n${s.json}`);
 } else {
-  console.log('usage: infinitykeys <gateway|run <tool> [-- args]|run -- <command>|configure <tool> [--remove]|pipeline <preview|run> <request.json>|fusion <preview|run> <request.json>|speech <input.txt> <new-output.wav>|transcribe <input.wav|input.mp3|input.aiff>|image-text <input.png|input.jpg>|image-labels <input.png|input.jpg>|video-text <input.avi|input.mp4|input.mov> [--plain]|prompt-budget|hosted-preview <model> <model> [model]|network-doctor|check|health|usage [today|month|all]|scan [paths…] [--git]|reminders [days]|monitor|mcp-config|precommit|profiles|list|register [file]|add --name --provider [--notes]|delete <id or name>|export [file]|env <file>>   [--profile <id or name>]');
+  console.log('usage: infinitykeys <gateway|run <tool> [-- args]|run -- <command>|configure <tool> [--remove]|pipeline <preview|run> <request.json>|fusion <preview|run> <request.json>|speech <input.txt> <new-output.wav>|transcribe <input.wav|input.mp3|input.aiff>|image-text <input.png|input.jpg>|image-labels <input.png|input.jpg>|image-caption <input.png|input.jpg> --model <tag>|video-text <input.avi|input.mp4|input.mov> [--plain]|prompt-budget|hosted-preview <model> <model> [model]|network-doctor|check|health|usage [today|month|all]|scan [paths…] [--git]|reminders [days]|monitor|mcp-config|precommit|profiles|list|register [file]|add --name --provider [--notes]|delete <id or name>|export [file]|env <file>>   [--profile <id or name>]');
 }
 
 

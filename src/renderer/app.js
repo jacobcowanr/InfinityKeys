@@ -456,15 +456,15 @@ const views = {
 
   agents() {
     return `
-      <div class="head"><div><h1 data-i18n="Agents &amp; MCP">Agents &amp; MCP</h1><p class="sub">InfinityKeys ships an MCP server, so any MCP-capable agent (Claude Code, Claude Desktop, Cursor, Hermes…) can list keys, check health, add keys and get the universal endpoint. It reads the same encrypted vault and works even when this window is closed.</p></div></div>
+      <div class="head"><div><h1 data-i18n="Agents &amp; MCP">Agents &amp; MCP</h1><p class="sub" data-i18n="InfinityKeys ships an MCP server, so any MCP-capable agent (Claude Code, Claude Desktop, Cursor, Hermes…) can list keys, check health, add keys and get the universal endpoint. It reads the same encrypted vault and works even when this window is closed.">InfinityKeys ships an MCP server, so any MCP-capable agent (Claude Code, Claude Desktop, Cursor, Hermes…) can list keys, check health, add keys and get the universal endpoint. It reads the same encrypted vault and works even when this window is closed.</p></div></div>
       <div class="panel">
-        <h2>Raw secret access</h2>
-        <label for="secretMode">When an agent calls <span class="mono">get_secret</span></label>
+        <h2 data-i18n="Raw secret access">Raw secret access</h2>
+        <label for="secretMode"><span data-i18n="When an agent calls">When an agent calls</span> <span class="mono">get_secret</span></label>
         <select id="secretMode" data-style="width:auto">${[['ask', 'Ask me every time (recommended)'], ['off', 'Always refuse'], ['on', 'Always allow']]
-          .map(([v, l]) => `<option value="${v}" ${state.settings.secretAccess === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
-        <p class="small muted"><b>Ask</b> shows an Allow / Deny dialog on ${thisMachine()} for each request, and denies it if you don't answer within 60 seconds. It only works while InfinityKeys is open. Every request is written to the audit trail. Agents can usually use the universal key or a scoped key instead and never see a real key.</p>
+          .map(([v, l]) => `<option value="${v}" ${state.settings.secretAccess === v ? 'selected' : ''} data-i18n="${esc(l)}">${esc(l)}</option>`).join('')}</select>
+        <p class="small muted">${locale === 'es' ? `<b>Preguntarme siempre</b> muestra un cuadro de diálogo para permitir o denegar cada solicitud en este equipo. Si no respondes en 60 segundos, la solicitud se deniega. Solo funciona mientras InfinityKeys está abierto. Cada solicitud se registra en la auditoría. Los agentes suelen poder usar la clave universal o una clave con permisos limitados sin ver ningún secreto.` : `<b>Ask</b> shows an Allow / Deny dialog on ${thisMachine()} for each request, and denies it if you don't answer within 60 seconds. It only works while InfinityKeys is open. Every request is written to the audit trail. Agents can usually use the universal key or a scoped key instead and never see a real key.`}</p>
       </div>
-      <div class="panel" id="mcpPanel"><div class="muted">Loading MCP config…</div></div>`;
+      <div class="panel" id="mcpPanel"><div class="muted" data-i18n="Loading MCP config…">Loading MCP config…</div></div>`;
   },
 
   monitor() {
@@ -494,9 +494,9 @@ const views = {
 
   spend() {
     return `
-      <div class="head"><div><h1 data-i18n="Usage">Usage</h1><p class="sub">Tokens and estimated cost from every request that goes through the gateway, by provider, model, key and agent. Costs use approximate list prices (free-tier providers count as $0), so treat them as estimates, not a bill.</p></div>
-        <div class="row"><select id="spendPeriod" data-style="width:auto">${[['today', 'Today'], ['month', 'This month'], ['all', 'All time']].map(([v, l]) => `<option value="${v}" ${spendPeriod === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div></div>
-      <div id="spendBody"><div class="panel muted">Loading…</div></div>`;
+      <div class="head"><div><h1 data-i18n="Usage">Usage</h1><p class="sub" data-i18n="Tokens and estimated cost from every request that goes through the gateway, by provider, model, key and agent. Costs use approximate list prices (free-tier providers count as $0), so treat them as estimates, not a bill.">Tokens and estimated cost from every request that goes through the gateway, by provider, model, key and agent. Costs use approximate list prices (free-tier providers count as $0), so treat them as estimates, not a bill.</p></div>
+        <div class="row"><select id="spendPeriod" data-style="width:auto">${[['today', 'Today'], ['month', 'This month'], ['all', 'All time']].map(([v, l]) => `<option value="${v}" ${spendPeriod === v ? 'selected' : ''} data-i18n="${esc(l)}">${esc(l)}</option>`).join('')}</select></div></div>
+      <div id="spendBody"><div class="panel muted" data-i18n="Loading…">Loading…</div></div>`;
   },
 
   team() {
@@ -639,9 +639,9 @@ const views = {
 
   diagnostics() {
     return `
-      <div class="head"><div><h1 data-i18n="Diagnostics">Diagnostics</h1><p class="sub">Local health only. Gateway log lines never include secrets.</p></div>
-        <button class="btn" data-act="diagRefresh">Refresh</button></div>
-      <div class="panel" id="diagBody"><div class="muted">Loading…</div></div>`;
+      <div class="head"><div><h1 data-i18n="Diagnostics">Diagnostics</h1><p class="sub" data-i18n="Local health only. Gateway log lines never include secrets.">Local health only. Gateway log lines never include secrets.</p></div>
+        <button class="btn" data-act="diagRefresh" data-i18n="Refresh">Refresh</button></div>
+      <div class="panel" id="diagBody"><div class="muted" data-i18n="Loading…">Loading…</div></div>`;
   },
 
   settings() {
@@ -869,18 +869,18 @@ async function loadDiagnostics() {
   const c = d.health.counts || {};
   const agents = Object.entries(d.usage?.byAgent || {});
   el.innerHTML = `<div class="kv">
-      <div class="muted small">Gateway</div><div>${d.gateway.running ? `on :${esc(d.gateway.port)}` : `off${d.gateway.error ? ` — ${esc(d.gateway.error)}` : ''}`}</div>
-      <div class="muted small">Keystore</div><div class="mono">${esc(d.keystore)}</div>
-      <div class="muted small">Clipboard auto-clear</div><div>${esc(d.clipboardClearSec)}s</div>
-      <div class="muted small">Alert webhook</div><div>${d.webhook ? 'set' : 'off'}</div>
+      <div class="muted small" data-i18n="Gateway">Gateway</div><div>${d.gateway.running ? `${esc(tr('on'))} :${esc(d.gateway.port)}` : `${esc(tr('off'))}${d.gateway.error ? ` — ${esc(d.gateway.error)}` : ''}`}</div>
+      <div class="muted small" data-i18n="Keystore">Keystore</div><div class="mono">${esc(d.keystore)}</div>
+      <div class="muted small" data-i18n="Clipboard auto-clear">Clipboard auto-clear</div><div>${esc(d.clipboardClearSec)}s</div>
+      <div class="muted small" data-i18n="Alert webhook">Alert webhook</div><div>${esc(tr(d.webhook ? 'set' : 'off'))}</div>
     </div>
     <div class="cards" data-style="margin-top:16px">${[['total','Keys'],['valid','Valid'],['invalid','Invalid'],['provider_down','Provider down'],['no_credits','No credits']].map(([k,l]) => `<div class="card stat"><div class="n">${c[k] ?? 0}</div><div class="l" data-i18n="${esc(l)}">${l}</div></div>`).join('')}</div>
     ${d.health.issues?.length ? `<ul class="issues small">${d.health.issues.map(i => `<li>${esc(i)}</li>`).join('')}</ul>` : ''}
-    <h2>Usage today by agent</h2>
-    ${agents.length ? `<table class="mini"><thead><tr><th>Agent</th><th class="num">Requests</th><th class="num">Est. cost</th></tr></thead><tbody>
-      ${agents.map(([id, b]) => `<tr><td>${esc(id)}</td><td class="num">${fmtInt(b.requests)}</td><td class="num">${money(b.cost)}</td></tr>`).join('')}</tbody></table>` : '<p class="small muted">No gateway traffic today.</p>'}
-    <h2>Recent gateway events</h2>
-    ${(d.log || []).length ? `<div class="log">${d.log.map(e => `<div class="small"><span class="muted">${esc(e.at || '')}</span> ${esc(e.type || '')} ${esc(e.key || '')} ${esc(e.status || '')}</div>`).join('')}</div>` : '<p class="small muted">No events yet.</p>'}`;
+    <h2 data-i18n="Usage today by agent">Usage today by agent</h2>
+    ${agents.length ? `<table class="mini"><thead><tr><th data-i18n="Agent">Agent</th><th class="num" data-i18n="Requests">Requests</th><th class="num" data-i18n="Est. cost">Est. cost</th></tr></thead><tbody>
+      ${agents.map(([id, b]) => `<tr><td>${esc(id)}</td><td class="num">${fmtInt(b.requests)}</td><td class="num">${money(b.cost)}</td></tr>`).join('')}</tbody></table>` : '<p class="small muted" data-i18n="No gateway traffic today.">No gateway traffic today.</p>'}
+    <h2 data-i18n="Recent gateway events">Recent gateway events</h2>
+    ${(d.log || []).length ? `<div class="log">${d.log.map(e => `<div class="small"><span class="muted">${esc(e.at || '')}</span> ${esc(e.type || '')} ${esc(e.key || '')} ${esc(e.status || '')}</div>`).join('')}</div>` : '<p class="small muted" data-i18n="No events yet.">No events yet.</p>'}`;
 }
 
 const PALETTE = [
@@ -915,10 +915,10 @@ document.addEventListener('click', e => {
 
 function breakdown(title, map, names = {}) {
   const rows = Object.entries(map || {}).sort((a, b) => b[1].cost - a[1].cost || b[1].requests - a[1].requests).slice(0, 25);
-  return `<div class="panel"><h2>${esc(title)}</h2>${rows.length ? `<div class="tablewrap"><table class="mini"><thead><tr><th></th><th class="num">Requests</th><th class="num">Tokens in</th><th class="num">Tokens out</th><th class="num">Est. cost</th></tr></thead><tbody>
-    ${rows.map(([id, b]) => `<tr><td>${esc(names[id] || id)}${b.unpriced ? ` <span class="tag" title="Requests with no known price">${b.unpriced} unpriced</span>` : ''}${b.cached ? ` <span class="tag">${b.cached} cached</span>` : ''}</td>
+  return `<div class="panel"><h2>${esc(tr(title))}</h2>${rows.length ? `<div class="tablewrap"><table class="mini"><thead><tr><th></th><th class="num" data-i18n="Requests">Requests</th><th class="num" data-i18n="Tokens in">Tokens in</th><th class="num" data-i18n="Tokens out">Tokens out</th><th class="num" data-i18n="Est. cost">Est. cost</th></tr></thead><tbody>
+    ${rows.map(([id, b]) => `<tr><td>${esc(names[id] || id)}${b.unpriced ? ` <span class="tag" title="Requests with no known price" data-i18n-title="Requests with no known price">${b.unpriced} <span data-i18n="unpriced">unpriced</span></span>` : ''}${b.cached ? ` <span class="tag">${b.cached} <span data-i18n="cached">cached</span></span>` : ''}</td>
       <td class="num">${fmtInt(b.requests)}</td><td class="num">${fmtInt(b.tokensIn)}</td><td class="num">${fmtInt(b.tokensOut)}</td><td class="num">${money(b.cost)}</td></tr>`).join('')}
-  </tbody></table></div>` : '<div class="muted small">No requests in this period.</div>'}</div>`;
+  </tbody></table></div>` : '<div class="muted small" data-i18n="No requests in this period.">No requests in this period.</div>'}</div>`;
 }
 
 function capMeter(label, st, period) {
@@ -926,19 +926,19 @@ function capMeter(label, st, period) {
   if (!cap) return '';
   const pct = Math.min(100, (sp / cap) * 100);
   const cls = sp >= cap ? 'over' : pct >= (state._warnAt || 80) ? 'warn' : '';
-  return `<div class="small"><div class="row"><span class="grow">${esc(label)} · ${period}</span><span class="num">${money(sp)} / ${money(cap)}</span></div><div class="meter ${cls}"><span data-style="width:${pct.toFixed(1)}%"></span></div></div>`;
+  return `<div class="small"><div class="row"><span class="grow">${esc(label)} · ${esc(tr(period))}</span><span class="num">${money(sp)} / ${money(cap)}</span></div><div class="meter ${cls}"><span data-style="width:${pct.toFixed(1)}%"></span></div></div>`;
 }
 
 const ms = (v) => (v == null ? '—' : v < 1000 ? `${v} ms` : `${(v / 1000).toFixed(v < 10000 ? 1 : 0)} s`);
 
 /** Response times per provider: median and p95, until the first byte and for the whole answer. */
 function speedPanel(speed = [], names = {}) {
-  return `<div class="panel" id="speedPanel"><h2>Response times</h2>
-    ${speed.length ? `<table class="mini"><thead><tr><th>Provider</th><th class="num">Answers timed</th><th class="num">First byte, median</th><th class="num">First byte, p95</th><th class="num">Whole answer, median</th><th class="num">Whole answer, p95</th></tr></thead><tbody>
+  return `<div class="panel" id="speedPanel"><h2 data-i18n="Response times">Response times</h2>
+    ${speed.length ? `<table class="mini"><thead><tr><th data-i18n="Provider">Provider</th><th class="num" data-i18n="Answers timed">Answers timed</th><th class="num" data-i18n="First byte, median">First byte, median</th><th class="num" data-i18n="First byte, p95">First byte, p95</th><th class="num" data-i18n="Whole answer, median">Whole answer, median</th><th class="num" data-i18n="Whole answer, p95">Whole answer, p95</th></tr></thead><tbody>
       ${speed.map(r => `<tr><td>${esc(names[r.provider] || r.provider)}</td><td class="num">${fmtInt(r.measured)}</td><td class="num">${ms(r.firstByteMs.p50)}</td><td class="num">${ms(r.firstByteMs.p95)}</td><td class="num">${ms(r.totalMs.p50)}</td><td class="num">${ms(r.totalMs.p95)}</td></tr>`).join('')}
     </tbody></table>
-    <p class="small muted">p95: 95% of answers came at least this fast. First byte is how long until the provider starts answering; whole answer includes streaming the reply. Successful, uncached gateway requests only.</p>`
-    : '<div class="small muted">No timed gateway requests in this period yet.</div>'}</div>`;
+    <p class="small muted" data-i18n="p95: 95% of answers came at least this fast. First byte is how long until the provider starts answering; whole answer includes streaming the reply. Successful, uncached gateway requests only.">p95: 95% of answers came at least this fast. First byte is how long until the provider starts answering; whole answer includes streaming the reply. Successful, uncached gateway requests only.</p>`
+    : '<div class="small muted" data-i18n="No timed gateway requests in this period yet.">No timed gateway requests in this period yet.</div>'}</div>`;
 }
 
 async function loadSpend() {
@@ -949,46 +949,46 @@ async function loadSpend() {
   const hit = c.stats.hits + c.stats.misses ? `${Math.round(c.stats.hitRate * 100)}%` : '—';
   el.innerHTML = `
     <div class="cards cards-spend">
-      <div class="card stat"><div class="n">${money(s.total.cost)}</div><div class="l">Est. cost</div></div>
-      <div class="card stat"><div class="n">${fmtInt(s.total.requests)}</div><div class="l">Requests</div></div>
+      <div class="card stat"><div class="n">${money(s.total.cost)}</div><div class="l" data-i18n="Est. cost">Est. cost</div></div>
+      <div class="card stat"><div class="n">${fmtInt(s.total.requests)}</div><div class="l" data-i18n="Requests">Requests</div></div>
       <div class="card stat"><div class="n">${fmtInt(s.total.tokensIn + s.total.tokensOut)}</div><div class="l">Tokens</div></div>
-      <div class="card stat"><div class="n ${s.total.errors ? 's-invalid' : ''}">${fmtInt(s.total.errors)}</div><div class="l">Failed</div></div>
-      <div class="card stat"><div class="n">${hit}</div><div class="l">Cache hit rate</div></div>
-      <div class="card stat" title="Cache: what cache hits would have cost. Free tiers: what free answers would have cost at the same model's list price, where one is known."><div class="n">${money(s.saved?.total || 0)}</div><div class="l">Saved</div><div class="small muted">cache ${money(s.saved?.cache || 0)} · free tiers ${money(s.saved?.freeTier || 0)}</div></div>
+      <div class="card stat"><div class="n ${s.total.errors ? 's-invalid' : ''}">${fmtInt(s.total.errors)}</div><div class="l" data-i18n="Failed">Failed</div></div>
+      <div class="card stat"><div class="n">${hit}</div><div class="l" data-i18n="Cache hit rate">Cache hit rate</div></div>
+      <div class="card stat" title="Cache: what cache hits would have cost. Free tiers: what free answers would have cost at the same model's list price, where one is known."><div class="n">${money(s.saved?.total || 0)}</div><div class="l" data-i18n="Saved">Saved</div><div class="small muted"><span data-i18n="cache">cache</span> ${money(s.saved?.cache || 0)} · <span data-i18n="free tiers">free tiers</span> ${money(s.saved?.freeTier || 0)}</div></div>
     </div>
-    <div class="panel"><div class="row" data-style="margin-bottom:8px"><h2 class="grow" data-style="margin:0">Usage caps</h2>
-      ${caps.global.state === 'over' ? `<span class="badge s-invalid">cap reached · ${caps.action === 'block' ? 'paid requests blocked' : 'free keys only'}</span>` : caps.global.state === 'warn' ? '<span class="badge s-rate_limited">near cap</span>' : ''}</div>
-      <div class="split" data-style="margin-bottom:12px">${capMeter('All keys', caps.global, 'daily')}${capMeter('All keys', caps.global, 'monthly')}
+    <div class="panel"><div class="row" data-style="margin-bottom:8px"><h2 class="grow" data-style="margin:0" data-i18n="Usage caps">Usage caps</h2>
+      ${caps.global.state === 'over' ? `<span class="badge s-invalid">${esc(tr('cap reached'))} · ${esc(tr(caps.action === 'block' ? 'paid requests blocked' : 'free keys only'))}</span>` : caps.global.state === 'warn' ? '<span class="badge s-rate_limited" data-i18n="near cap">near cap</span>' : ''}</div>
+      <div class="split" data-style="margin-bottom:12px">${capMeter(tr('All keys'), caps.global, 'daily')}${capMeter(tr('All keys'), caps.global, 'monthly')}
         ${Object.entries(caps.keys).map(([id, st]) => capMeter(u.keyNames[id] || id, st, 'daily') + capMeter(u.keyNames[id] || id, st, 'monthly')).join('')}</div>
       <div class="formgrid">
-        <div><label for="capDaily">Daily cap, all keys (USD, 0 = none)</label><input type="number" id="capDaily" min="0" step="0.5" value="${esc(cfg.dailyUsd || 0)}"></div>
-        <div><label for="capMonthly">Monthly cap, all keys (USD)</label><input type="number" id="capMonthly" min="0" step="1" value="${esc(cfg.monthlyUsd || 0)}"></div>
-        <div><label for="capWarn">Warn at (% of cap)</label><input type="number" id="capWarn" min="1" max="100" value="${esc(cfg.warnAtPct || 80)}"></div>
-        <div><label for="capAction">When a cap is hit</label><select id="capAction"><option value="fallback" ${cfg.action !== 'block' ? 'selected' : ''}>Use free-tier keys only</option><option value="block" ${cfg.action === 'block' ? 'selected' : ''}>Block requests</option></select></div>
+        <div><label for="capDaily" data-i18n="Daily cap, all keys (USD, 0 = none)">Daily cap, all keys (USD, 0 = none)</label><input type="number" id="capDaily" min="0" step="0.5" value="${esc(cfg.dailyUsd || 0)}"></div>
+        <div><label for="capMonthly" data-i18n="Monthly cap, all keys (USD)">Monthly cap, all keys (USD)</label><input type="number" id="capMonthly" min="0" step="1" value="${esc(cfg.monthlyUsd || 0)}"></div>
+        <div><label for="capWarn" data-i18n="Warn at (% of cap)">Warn at (% of cap)</label><input type="number" id="capWarn" min="1" max="100" value="${esc(cfg.warnAtPct || 80)}"></div>
+        <div><label for="capAction" data-i18n="When a cap is hit">When a cap is hit</label><select id="capAction"><option value="fallback" ${cfg.action !== 'block' ? 'selected' : ''} data-i18n="Use free-tier keys only">Use free-tier keys only</option><option value="block" ${cfg.action === 'block' ? 'selected' : ''} data-i18n="Block requests">Block requests</option></select></div>
       </div>
-      <details ${Object.keys(cfg.perKey || {}).length ? 'open' : ''}><summary>Per-key caps</summary>
-        ${state.keys.length ? `<table class="mini"><thead><tr><th data-i18n="Key">Key</th><th>Daily USD</th><th>Monthly USD</th></tr></thead><tbody>${state.keys.map(k => `<tr><td>${esc(k.name)}${providerBit(k.name, provName(k.provider)) ? ` <span class="muted small">${esc(providerBit(k.name, provName(k.provider)))}</span>` : ''}</td>
+      <details ${Object.keys(cfg.perKey || {}).length ? 'open' : ''}><summary data-i18n="Per-key caps">Per-key caps</summary>
+        ${state.keys.length ? `<table class="mini"><thead><tr><th data-i18n="Key">Key</th><th data-i18n="Daily USD">Daily USD</th><th data-i18n="Monthly USD">Monthly USD</th></tr></thead><tbody>${state.keys.map(k => `<tr><td>${esc(k.name)}${providerBit(k.name, provName(k.provider)) ? ` <span class="muted small">${esc(providerBit(k.name, provName(k.provider)))}</span>` : ''}</td>
           <td><input type="number" min="0" step="0.5" data-capkey="${esc(k.id)}" data-capfield="dailyUsd" value="${esc(cfg.perKey?.[k.id]?.dailyUsd || 0)}" data-style="width:110px" aria-label="Daily cap for ${esc(k.name)}"></td>
-          <td><input type="number" min="0" step="1" data-capkey="${esc(k.id)}" data-capfield="monthlyUsd" value="${esc(cfg.perKey?.[k.id]?.monthlyUsd || 0)}" data-style="width:110px" aria-label="Monthly cap for ${esc(k.name)}"></td></tr>`).join('')}</tbody></table>` : '<div class="small muted">Add keys first.</div>'}
+          <td><input type="number" min="0" step="1" data-capkey="${esc(k.id)}" data-capfield="monthlyUsd" value="${esc(cfg.perKey?.[k.id]?.monthlyUsd || 0)}" data-style="width:110px" aria-label="Monthly cap for ${esc(k.name)}"></td></tr>`).join('')}</tbody></table>` : '<div class="small muted" data-i18n="Add keys first.">Add keys first.</div>'}
       </details>
-      <div class="row" data-style="margin-top:14px"><button class="btn primary" data-act="saveCaps">Save caps</button><span class="small muted">You get a Mac notification at the warning level and again when a cap is reached.</span></div>
+      <div class="row" data-style="margin-top:14px"><button class="btn primary" data-act="saveCaps" data-i18n="Save caps">Save caps</button><span class="small muted" data-i18n="You get a Mac notification at the warning level and again when a cap is reached.">You get a Mac notification at the warning level and again when a cap is reached.</span></div>
     </div>
     <div class="split">${breakdown('By provider', s.byProvider, Object.fromEntries(providers.providers.map(p => [p.id, p.name])))}${breakdown('By model', s.byModel)}</div>
     ${speedPanel(s.speed, Object.fromEntries(providers.providers.map(p => [p.id, p.name])))}
     <div class="split">${breakdown('By key', s.byKey, u.keyNames)}${breakdown('By agent', s.byAgent, u.agentNames)}</div>
-    <div class="panel"><h2>Response cache</h2>
+    <div class="panel"><h2 data-i18n="Response cache">Response cache</h2>
       <div class="formgrid">
-        <div><label class="check" data-style="margin:0"><input type="checkbox" id="cacheOn" ${c.settings?.enabled ? 'checked' : ''}> Cache identical requests</label></div>
-        <div><label for="cacheTtl">Keep for (seconds)</label><input type="number" id="cacheTtl" min="10" value="${esc(c.settings?.ttlSeconds || 3600)}"></div>
-        <div><label for="cacheMax">Size limit (MB)</label><input type="number" id="cacheMax" min="1" value="${esc(c.settings?.maxMb || 50)}"></div>
+        <div><label class="check" data-style="margin:0"><input type="checkbox" id="cacheOn" ${c.settings?.enabled ? 'checked' : ''}> <span data-i18n="Cache identical requests">Cache identical requests</span></label></div>
+        <div><label for="cacheTtl" data-i18n="Keep for (seconds)">Keep for (seconds)</label><input type="number" id="cacheTtl" min="10" value="${esc(c.settings?.ttlSeconds || 3600)}"></div>
+        <div><label for="cacheMax" data-i18n="Size limit (MB)">Size limit (MB)</label><input type="number" id="cacheMax" min="1" value="${esc(c.settings?.maxMb || 50)}"></div>
       </div>
-      <p class="small muted">Off by default. Only identical, non-streaming requests from the same agent are reused, and cached answers cost $0. A client can skip the cache for one request with <span class="mono">Cache-Control: no-store</span> or <span class="mono">x-infinitykeys-cache: off</span>. Now: ${fmtInt(c.stats.entries)} entries, ${(c.stats.bytes / 1048576).toFixed(1)} MB, ${fmtInt(c.stats.hits)} hits / ${fmtInt(c.stats.misses)} misses.</p>
-      <div class="row"><button class="btn primary" data-act="saveCache">Save cache settings</button><button class="btn danger" data-act="clearCache">Clear cache</button></div>
+      <p class="small muted">${locale === 'es' ? `Desactivada por defecto. Solo se reutilizan solicitudes idénticas sin transmisión del mismo agente. Las respuestas en caché cuestan $0. Un cliente puede omitir la caché para una solicitud con <span class="mono">Cache-Control: no-store</span> o <span class="mono">x-infinitykeys-cache: off</span>. Ahora: ${fmtInt(c.stats.entries)} entradas, ${(c.stats.bytes / 1048576).toFixed(1)} MB, ${fmtInt(c.stats.hits)} aciertos / ${fmtInt(c.stats.misses)} fallos.` : `Off by default. Only identical, non-streaming requests from the same agent are reused, and cached answers cost $0. A client can skip the cache for one request with <span class="mono">Cache-Control: no-store</span> or <span class="mono">x-infinitykeys-cache: off</span>. Now: ${fmtInt(c.stats.entries)} entries, ${(c.stats.bytes / 1048576).toFixed(1)} MB, ${fmtInt(c.stats.hits)} hits / ${fmtInt(c.stats.misses)} misses.`}</p>
+      <div class="row"><button class="btn primary" data-act="saveCache" data-i18n="Save cache settings">Save cache settings</button><button class="btn danger" data-act="clearCache" data-i18n="Clear cache">Clear cache</button></div>
     </div>
-    <div class="panel"><h2>Price overrides</h2>
-      <p class="small muted">Estimates use approximate list prices in USD per 1M tokens. Override any model by name prefix, optionally as <span class="mono">provider/model</span>. Example: <span class="mono">{"gpt-5": {"in": 1.25, "out": 10}}</span></p>
+    <div class="panel"><h2 data-i18n="Price overrides">Price overrides</h2>
+      <p class="small muted">${locale === 'es' ? `Las estimaciones se basan en precios de lista aproximados en USD por millón de tokens. Puedes fijar un precio por prefijo del nombre del modelo, opcionalmente con el formato <span class="mono">provider/model</span>. Ejemplo: <span class="mono">{"gpt-5": {"in": 1.25, "out": 10}}</span>` : `Estimates use approximate list prices in USD per 1M tokens. Override any model by name prefix, optionally as <span class="mono">provider/model</span>. Example: <span class="mono">{"gpt-5": {"in": 1.25, "out": 10}}</span>`}</p>
       <textarea id="priceOverrides" rows="4" class="mono small">${esc(JSON.stringify(state.settings.pricingOverrides || {}, null, 2))}</textarea>
-      <div class="row" data-style="margin-top:8px"><button class="btn" data-act="savePrices">Save prices</button></div>
+      <div class="row" data-style="margin-top:8px"><button class="btn" data-act="savePrices" data-i18n="Save prices">Save prices</button></div>
     </div>`;
 }
 
@@ -1168,15 +1168,15 @@ async function loadMcp() {
   const info = await call('mcp:info');
   const el = $('#mcpPanel'); if (!el) return;
   el.innerHTML = `
-    <h2>Connect an agent</h2>
-    <label>Hermes Agent (~/.hermes/config.yaml; copy it in yourself, InfinityKeys never edits Hermes's config)</label>
-    <div class="codebox">${esc(info.snippets.hermesYaml)}<button class="btn sm" data-copy="${esc(info.snippets.hermesYaml)}">Copy</button></div>
-    <label>Claude Code (one command)</label>
-    <div class="codebox">${esc(info.snippets.claudeCode)}<button class="btn sm" data-copy="${esc(info.snippets.claudeCode)}">Copy</button></div>
+    <h2 data-i18n="Connect an agent">Connect an agent</h2>
+    <label data-i18n="Hermes Agent (~/.hermes/config.yaml; copy it in yourself, InfinityKeys never edits Hermes's config)">Hermes Agent (~/.hermes/config.yaml; copy it in yourself, InfinityKeys never edits Hermes's config)</label>
+    <div class="codebox">${esc(info.snippets.hermesYaml)}<button class="btn sm" data-copy="${esc(info.snippets.hermesYaml)}" data-i18n="Copy">Copy</button></div>
+    <label data-i18n="Claude Code (one command)">Claude Code (one command)</label>
+    <div class="codebox">${esc(info.snippets.claudeCode)}<button class="btn sm" data-copy="${esc(info.snippets.claudeCode)}" data-i18n="Copy">Copy</button></div>
     <label>Claude Desktop, Cursor, Windsurf, Hermes (mcpServers JSON)</label>
-    <div class="codebox">${esc(info.snippets.json)}<button class="btn sm" data-copy="${esc(info.snippets.json)}">Copy</button></div>
-    <p class="small muted">A ready-made config also lives at <span class="mono">${esc(info.configPath)}</span>.</p>
-    <label>Tools exposed</label>
+    <div class="codebox">${esc(info.snippets.json)}<button class="btn sm" data-copy="${esc(info.snippets.json)}" data-i18n="Copy">Copy</button></div>
+    <p class="small muted"><span data-i18n="A ready-made config also lives at">A ready-made config also lives at</span> <span class="mono">${esc(info.configPath)}</span>.</p>
+    <label data-i18n="Tools exposed">Tools exposed</label>
     <div class="row small">${['list_keys', 'get_universal_endpoint', 'get_secret', 'add_key', 'check_key', 'check_all_keys', 'get_fallback_chain', 'set_fallback_chain', 'list_free_providers', 'import_keys_from_text', 'health_report', 'gateway_activity', 'gateway_doctor',
       'usage_summary', 'list_scoped_keys', 'create_scoped_key', 'revoke_scoped_key', 'scan_for_leaks', 'import_leaked_key', 'key_reminders', 'set_key_rotation', 'get_model_routes', 'set_model_routes', 'list_combos', 'set_combo', 'delete_combo', 'cache_stats', 'configure_cache', 'configure_guardrails', 'search_audit', 'import_keys_from_file', 'list_cloud_credentials', 'get_cloud_credential']
       .map(t => `<span class="tag mono">${t}</span>`).join(' ')}</div>`;
@@ -1794,14 +1794,14 @@ document.addEventListener('click', async (e) => {
     case 'saveCaps': {
       const perKey = {};
       for (const inp of document.querySelectorAll('[data-capkey]')) { (perKey[inp.dataset.capkey] ||= {})[inp.dataset.capfield] = Number(inp.value) || 0; }
-      await safely(() => call('caps:set', { dailyUsd: $('#capDaily').value, monthlyUsd: $('#capMonthly').value, warnAtPct: $('#capWarn').value, action: $('#capAction').value, perKey }), 'Caps saved');
+      await safely(() => call('caps:set', { dailyUsd: $('#capDaily').value, monthlyUsd: $('#capMonthly').value, warnAtPct: $('#capWarn').value, action: $('#capAction').value, perKey }), tr('Caps saved'));
       return refresh();
     }
-    case 'saveCache': await safely(() => call('cache:set', { enabled: $('#cacheOn').checked, ttlSeconds: $('#cacheTtl').value, maxMb: $('#cacheMax').value }), 'Cache settings saved'); return loadSpend();
-    case 'clearCache': if (!confirm('Clear every cached response and reset the hit rate?')) return; await safely(() => call('cache:clear'), 'Cache cleared'); return loadSpend();
+    case 'saveCache': await safely(() => call('cache:set', { enabled: $('#cacheOn').checked, ttlSeconds: $('#cacheTtl').value, maxMb: $('#cacheMax').value }), tr('Cache settings saved')); return loadSpend();
+    case 'clearCache': if (!confirm(tr('Clear every cached response and reset the hit rate?'))) return; await safely(() => call('cache:clear'), tr('Cache cleared')); return loadSpend();
     case 'savePrices': {
-      let po; try { po = JSON.parse($('#priceOverrides').value || '{}'); } catch { return toast('Price overrides must be valid JSON'); }
-      await safely(() => call('settings:update', { pricingOverrides: po }), 'Prices saved'); return refresh();
+      let po; try { po = JSON.parse($('#priceOverrides').value || '{}'); } catch { return toast(tr('Price overrides must be valid JSON')); }
+      await safely(() => call('settings:update', { pricingOverrides: po }), tr('Prices saved')); return refresh();
     }
     case 'mintKey': {
       const label = $('#skLabel').value.trim(); if (!label) return toast(tr('Give the key a label'));
@@ -1894,7 +1894,7 @@ document.addEventListener('change', async (e) => {
     await safely(() => call('chain:model', { keyId: t.dataset.model, model: t.value }), 'Model saved'); return refresh();
   }
   if (t.dataset.pickProv !== undefined) return updatePickCount();
-  if (t.id === 'secretMode') { await safely(() => call('settings:update', { secretAccess: t.value }), { ask: 'Agents must ask first', off: 'Raw secret access off', on: 'Agents can read raw secrets' }[t.value]); return refresh(); }
+  if (t.id === 'secretMode') { await safely(() => call('settings:update', { secretAccess: t.value }), tr({ ask: 'Agents must ask first', off: 'Raw secret access off', on: 'Agents can read raw secrets' }[t.value])); return refresh(); }
   if (t.id === 'spendPeriod') { spendPeriod = t.value; return loadSpend(); }
   if (t.id === 'leakFilter') { leak.filter = t.value; return render(); }
   if (t.dataset.leakSel !== undefined) { const n = Number(t.dataset.leakSel); if (t.checked) leak.selected.add(n); else leak.selected.delete(n); return render(); }
