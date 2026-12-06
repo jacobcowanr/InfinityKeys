@@ -102,8 +102,8 @@ test('scoped keys: allowed providers and models, budget, revoke, expiry; master 
 test('ik: aliases pick healthy keys and rewrite the model', async () => {
   const r = await post('/v1/chat/completions', { model: 'ik:free', messages: [] });
   const j = await r.json();
-  assert.equal(r.headers.get('x-infinitykeys-key'), 'free-groq');
-  assert.equal(j.model, 'llama-3.3-70b-versatile');
+  assert.equal(r.status, 503);
+  assert.equal(j.error.type, 'infinitykeys_no_free_route');
   vault.updateSettings({ routes: { 'ik:fast': [{ provider: 'openai', model: 'gpt-4.1-nano' }] } });
   const f = await (await post('/v1/chat/completions', { model: 'ik:fast', messages: [] })).json();
   assert.equal(f.model, 'gpt-4.1-nano');

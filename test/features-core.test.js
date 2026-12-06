@@ -85,12 +85,14 @@ test('routing aliases: free first, cheapest, fastest, best, and custom overrides
     settings: { routes: {} }
   };
   const ids = (a) => routing.resolveAlias(a, data).map(c => c.key.id);
-  assert.deepEqual(ids('ik:free'), ['gq', 'gg']);
+  assert.deepEqual(ids('ik:free'), [], 'generic free-tier labels do not qualify');
+  data.keys.push(k('or', 'openrouter'));
+  assert.deepEqual(ids('ik:free'), ['or']);
   assert.deepEqual(ids('ik:cheap').slice(0, 2), ['gq', 'gg']);
   assert.equal(ids('ik:fast')[0], 'gq');
   const best = ids('ik:best');
   assert.ok(best.indexOf('oa') < best.indexOf('gq') && best.indexOf('oa') < best.indexOf('gg'), 'gpt-4o ranks above free llama/gemini-flash');
-  assert.equal(routing.resolveAlias('ik:free', data).find(c => c.key.id === 'gq').model, 'llama-3.3-70b-versatile', 'provider default model');
+  assert.equal(routing.resolveAlias('ik:free', data).find(c => c.key.id === 'or').model, 'openrouter/free', 'provider default model');
   data.settings.routes['ik:fast'] = routing.parseRouteText('google/gemini-2.5-flash-lite, openai/gpt-4o-mini');
   assert.deepEqual(routing.resolveAlias('ik:fast', data).map(c => `${c.key.id}:${c.model}`), ['gg:gemini-2.5-flash-lite', 'oa:gpt-4o-mini']);
   assert.equal(routing.routeText(data.settings.routes['ik:fast']), 'google/gemini-2.5-flash-lite, openai/gpt-4o-mini');

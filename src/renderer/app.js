@@ -1042,7 +1042,7 @@ async function loadRoutes() {
   routeCache = routes;
   const el = $('#routesPanel'); if (!el || view !== 'universal') return;
   const provOpts = groups.map(g => `<option value="${esc(g.provider)}">${esc(g.providerName)} (${g.keys.length} key${g.keys.length === 1 ? '' : 's'})</option>`).join('');
-  const desc = { 'ik:free': 'Free-tier keys only', 'ik:cheap': 'Lowest estimated price first', 'ik:fast': 'Free tiers first, then the fastest providers', 'ik:best': 'Most capable models first, free tiers win ties' };
+  const desc = { 'ik:free': 'OpenRouter free models only; no paid fallback', 'ik:cheap': 'Lowest estimated price first', 'ik:fast': 'Free tiers first, then the fastest providers', 'ik:best': 'Most capable models first, free tiers win ties' };
   el.innerHTML = `<h2>Smart routing</h2>
     <p class="small muted">Send one of these as the <span class="mono">model</span> and the gateway picks a healthy key and model for you, then falls back down the list like the chain does. Leave an alias on automatic, or pick providers you have saved keys for, in the order you want.</p>
     ${routes.map(r => `<div class="route-row"><div><span class="pill mono">${esc(r.alias)}</span></div><div>

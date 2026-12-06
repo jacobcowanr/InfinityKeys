@@ -14,7 +14,7 @@ const METHODS = ['generateContent', 'streamGenerateContent', 'countTokens'];
  */
 export function parseGeminiPath(subPath = '') {
   const [p, q = ''] = String(subPath).split('?');
-  const m = p.match(/^\/(v1beta|v1alpha|v1)\/models\/([^/:]+):([A-Za-z]+)$/);
+  const m = p.match(/^\/(v1beta|v1alpha|v1)\/models\/([^/]+):([A-Za-z]+)$/);
   if (!m) return null;
   let model;
   try { model = decodeURIComponent(m[2]); } catch { return null; }

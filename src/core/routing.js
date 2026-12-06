@@ -2,7 +2,7 @@
 // your healthy keys and models. Free tiers come first. Each alias can be
 // overridden in settings.routes as an ordered list of { provider, model }.
 import { getProvider, isDirectNonChatCredential } from './providers.js';
-import { priceFor } from './pricing.js';
+import { isFree, priceFor } from './pricing.js';
 import { isRetired } from './lifecycle.js';
 import { isTokenKey } from '../renderer/token-kind.js';
 
@@ -29,6 +29,15 @@ export function parseRouteText(text = '') {
 }
 export const routeText = (entries = []) => entries.map(e => (e.model ? `${e.provider}/${e.model}` : e.provider)).join(', ');
 
+// Do not use provider-level 'free tier' labels or user estimates as proof that a route is free.
+// OpenRouter documents these identifiers on its official endpoint; a custom relay is not the same service.
+export function isStrictFreeRoute(key, model, overrides = {}) {
+  return key.provider === 'openrouter'
+    && (!key.baseUrl || /^https:\/\/openrouter\.ai\/api\/v1\/?$/.test(key.baseUrl))
+    && (/^openrouter\/free$/i.test(model) || /^[a-z0-9_.-]+\/[a-z0-9_.-]+:free$/i.test(model))
+    && isFree(key.provider, model, overrides);
+}
+
 /**
  * Ordered { key, model } candidates for an alias on the OpenAI route.
  * data = vault.read(); settings.routes[alias] = [{ provider, model }] overrides the automatic order.
@@ -46,7 +55,7 @@ export function resolveAlias(alias, data, overrides = {}) {
     for (const e of custom) {
       for (const k of keys.filter(k => k.provider === e.provider || k.id === e.keyId)) out.push({ key: k, model: modelFor(k, e.model) });
     }
-    return out.filter(c => c.model);
+    return out.filter(c => c.model && (a !== 'ik:free' || isStrictFreeRoute(c.key, c.model, overrides)));
   }
 
   // Automatic: chain keys first (in chain order), then any other chain-ready keys.
@@ -57,7 +66,7 @@ export function resolveAlias(alias, data, overrides = {}) {
     .map(c => ({ ...c, price: priceFor(c.key.provider, c.model, overrides) }));
   const free = (c) => (c.price && cost(c.price) === 0 ? 0 : 1);
   let list;
-  if (a === 'ik:free') list = pool.filter(c => free(c) === 0);
+  if (a === 'ik:free') list = pool.filter(c => isStrictFreeRoute(c.key, c.model, overrides));
   else if (a === 'ik:cheap') list = [...pool].sort((x, y) => cost(x.price) - cost(y.price) || x.i - y.i);
   else if (a === 'ik:fast') list = [...pool].sort((x, y) => free(x) - free(y) || rankFast(x) - rankFast(y) || x.i - y.i);
   else if (a === 'ik:best') list = [...pool].sort((x, y) => bestRank(x.model) - bestRank(y.model) || free(x) - free(y) || x.i - y.i);
@@ -86,6 +95,7 @@ export function cleanRouteEntries(entries, keys) {
 /** Model to use for an alias on the Anthropic route (settings.routes may hold an anthropic entry). */
 export function anthropicModelFor(alias, settings = {}) {
   const a = String(alias).toLowerCase();
+  if (a === 'ik:free') return null;
   const custom = (settings.routes?.[a] || []).find(e => e.provider === 'anthropic' && e.model);
   return custom?.model || DEFAULT_ANTHROPIC[a] || null;
 }

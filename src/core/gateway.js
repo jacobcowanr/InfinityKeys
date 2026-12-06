@@ -14,7 +14,7 @@ import { gatewayLogFile, profileId } from './paths.js';
 import { secretSafeUrl, allowedGatewayHost, allowedHostFor, isLoopbackAddress, isLocalHost } from './net.js';
 import { usageFromJson, SseUsage, promptChars, estimateTokens, recordUsage, capStatus, spent } from './usage.js';
 import { estimateCost, isFree, priceFor, listPriceCost } from './pricing.js';
-import { isAlias, resolveAlias, anthropicModelFor, ALIASES } from './routing.js';
+import { isAlias, isStrictFreeRoute, resolveAlias, anthropicModelFor, ALIASES } from './routing.js';
 import { findCombo, comboCandidates, createComboState, contextRequirement } from './combos.js';
 import { createResilience, modelUnavailable } from './breaker.js';
 import { anthropicToOpenAIRequest, openAIToAnthropicResponse, openAIErrorToAnthropic, OpenAIToAnthropicStream, anthropicMessageToSse, estimateInputTokens } from './translate.js';
@@ -543,8 +543,30 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
     const requested = gem ? gem.model : parsed?.model || '';
     const wantStream = gem ? gem.stream : !!parsed?.stream;
     const gemSse = !!(gem?.stream && gem.sse);   // streamed as events; a stream without alt=sse is one JSON array
-    const alias = isAlias(requested) ? requested.toLowerCase() : null;
+    const modelText = typeof requested === 'string' ? requested.trim() : requested;
+    const alias = isAlias(modelText) ? modelText.toLowerCase() : null;
     if (alias && !ALIASES.includes(alias)) return json(res, 400, { error: { type: 'infinitykeys_alias', message: `Unknown alias ${requested}. Use ${ALIASES.join(', ')}.` } });
+    const strictFree = alias === 'ik:free';
+    if (strictFree) {
+      // No paid router fallbacks, hosted add-ons, or arbitrary inference endpoints under an explicit free policy.
+      if (req.method !== 'POST' || (route === 'openai' && !/^\/(chat\/completions|responses)$/.test(subPath)) || (route === 'gemini' && !gem?.translatable)) {
+        return deny(400, 'infinitykeys_free_options', 'ik:free supports chat, Responses, Messages and Gemini generation requests only.');
+      }
+      const extra = parsed && ['models', 'route', 'provider', 'plugins', 'web_search_options', 'transforms', 'audio'].some(k => Object.hasOwn(parsed, k));
+      const nonText = Array.isArray(parsed?.modalities) && parsed.modalities.some(m => m !== 'text');
+      const tools = parsed?.tools;
+      const hostedTool = Array.isArray(tools) && tools.some(tool => {
+        if (route === 'gemini') return !Array.isArray(tool?.functionDeclarations) || Object.keys(tool).some(k => k !== 'functionDeclarations');
+        if (route === 'anthropic') return !!tool?.type && tool.type !== 'custom';
+        return tool?.type !== 'function';
+      });
+      // Responses/Messages adapters handle their own file blocks; do not send OpenRouter's hosted file parsers.
+      const filePart = route === 'openai' && [parsed?.messages, parsed?.input].some(items => Array.isArray(items) &&
+        items.some(item => ['file', 'input_file', 'input_audio', 'audio'].includes(item?.type) ||
+          (Array.isArray(item?.content) && item.content.some(part => ['file', 'input_file', 'input_audio', 'audio'].includes(part?.type)))));
+      if (extra || nonText || hostedTool || filePart) return deny(400, 'infinitykeys_free_options',
+        'ik:free does not allow hosted add-ons, alternate model lists, files, audio, non-text output or provider overrides. Remove them or choose a different policy.');
+    }
     // A combo name sent as the model: its targets, in the order its strategy picks.
     const combo = !alias && requested && requested !== 'auto' ? findCombo(settings.combos, requested) : null;
 
@@ -578,16 +600,13 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
         // ik:free is an explicit request, not permission to prepend native DeepSeek or use a priced override.
         const native = alias === 'ik:free' ? [] : list.filter(c => c.dshNative);
         const routes = resolveAlias(alias, data, settings.pricingOverrides);
-        const eligible = alias === 'ik:free'
-          ? routes.filter(c => isFree(c.key.provider, c.model) && isFree(c.key.provider, c.model, settings.pricingOverrides))
-          : routes;
-        list = [...native, ...translatedFrom(eligible, native.map(c => c.key), 'deepseek')];
+        list = [...native, ...translatedFrom(routes, native.map(c => c.key), 'deepseek')];
       } else if (route === 'anthropic' && alias) {
         // Anthropic keys with the alias's Anthropic model (when one is set), then the alias's own keys, translated.
         anthropicModel = anthropicModelFor(alias, settings);
         const native = anthropicModel ? list.filter(c => !c.translate) : [];
         list = [...native, ...translatedFrom(resolveAlias(alias, data, settings.pricingOverrides), native.map(c => c.key))];
-        if (!list.length && !anthropicModel) return json(res, 400, { error: { type: 'infinitykeys_alias', message: `${requested} has no Anthropic model and no keys. Set one in InfinityKeys → Universal Key → Smart routing.` } });
+        if (!list.length && !anthropicModel && !strictFree) return json(res, 400, { error: { type: 'infinitykeys_alias', message: `${requested} has no Anthropic model and no keys. Set one in InfinityKeys → Universal Key → Smart routing.` } });
       } else if (route === 'gemini' && alias) {
         // The alias's own keys: Google ones natively with the alias's model, the rest translated.
         const aliasList = resolveAlias(alias, data, settings.pricingOverrides);
@@ -616,6 +635,7 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
       list = list.filter(c => priceFor(c.key.provider, effModel(c), settings.pricingOverrides));
       if (!list.length) return deny(403, 'infinitykeys_budget_unpriced', `No price is known for this model, so unique key "${sk.label}" (which has a budget) can't use it. Pick a priced model, or add its price in InfinityKeys → Usage.`);
     }
+    if (strictFree) list = list.filter(c => isStrictFreeRoute(c.key, effModel(c), settings.pricingOverrides));
     if (freeOnly) list = list.filter(c => isFree(c.key.provider, effModel(c), settings.pricingOverrides));
     // Size screening is opt-in. Check only already-authorized and priced candidates, before cache and dispatch.
     const contextFit = combo?.strategy === 'context-fit';
@@ -630,6 +650,7 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
 
     if (!list.length) {
       stats.failed++;
+      if (strictFree) return deny(503, 'infinitykeys_no_free_route', 'No eligible free route. Add an OpenRouter key with openrouter/free or an explicit :free model, and check your route and key permissions. No paid fallback was attempted.');
       if (freeOnly) return deny(429, 'infinitykeys_cap', 'Usage cap reached and no free-tier key is available. Add a free provider or raise the cap.');
       if (before) return deny(403, 'infinitykeys_scope', 'No key is allowed for this request (key limits or per-key usage caps).');
       log({ type: 'no_candidates', route, path: subPath });
@@ -643,7 +664,7 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
     // Response cache (opt-in)
     const cacheCfg = settings.cache || {};
     const useCache = !contextFit && !!cacheCfg.enabled && cacheable({ method: req.method, headers: req.headers, body: gem?.stream && parsed ? { ...parsed, stream: true } : parsed });
-    const ck = useCache ? cacheKey({ scope: principal.agent, route: dsh ? 'deepseek' : route, path: subPath, body: parsed }) : null;
+    const ck = useCache ? cacheKey({ scope: strictFree ? `strict-free-v1:${principal.agent}` : principal.agent, route: dsh ? 'deepseek' : route, path: subPath, body: parsed }) : null;
     if (useCache) {
       const hit = cacheGet(ck, Number(cacheCfg.ttlSeconds) || 3600, now());
       if (hit) {
@@ -724,6 +745,10 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
       const up = upstreamFor(cand.translate ? 'openai' : route, cand, cand.translate || rsp ? '/chat/completions' : nativePath, req.headers);
       if (up && (cand.translate || rsp)) up.headers['Content-Type'] = 'application/json';
       if (up && shared) up.headers['Content-Type'] = 'application/json';
+      if (strictFree && up?.url !== 'https://openrouter.ai/api/v1/chat/completions') {
+        attempts.push({ key: cand.key.name, provider: cand.key.provider, error: 'not an eligible free route' });
+        continue;
+      }
       if (!up) { attempts.push({ key: cand.key.name, provider: cand.key.provider, error: 'no usable base URL (missing, or plain http to a public host)' }); continue; }
       let body = shared || rewritten ? Buffer.from(JSON.stringify(parsed)) : raw;   // re-serialised: no duplicate-key tricks past the checks
       if (parsed && route === 'openai' && (alias || combo || cand.model || !parsed.model || parsed.model === 'auto')) {

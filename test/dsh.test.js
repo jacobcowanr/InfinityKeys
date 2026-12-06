@@ -14,10 +14,11 @@ test('DSH routes native DeepSeek and same-request OpenRouter free-model fallback
     : { body: { choices: [{ message: { content: 'fallback OK' }, finish_reason: 'stop' }] } });
   const vault = new Vault().init();
   vault.addKey({ name: 'DeepSeek fixture', provider: 'deepseek', secret: keyDeepSeek });
-  vault.addKey({ name: 'Backup fixture', provider: 'openrouter', secret: keyBackup, baseUrl: upstream.url });
+  vault.addKey({ name: 'Backup fixture', provider: 'openrouter', secret: keyBackup });
   const deep = vault.getKey('DeepSeek fixture'), backup = vault.getKey('Backup fixture');
   vault.setChain([{ keyId: deep.id, model: 'deepseek-flash' }, { keyId: backup.id, model: 'openrouter/free' }]);
   const gw = createGateway({ vault, fetchImpl: async (url, opts) => {
+    if (url === 'https://openrouter.ai/api/v1/chat/completions') return fetch(upstream.url + '/chat/completions', opts);
     if (url.startsWith(upstream.url + '/')) return fetch(url, opts);
     native.push({ url, headers: opts.headers, body: JSON.parse(opts.body) });
     return failNative ? Response.json({ error: { type: 'authentication_error' } }, { status: 401 }) :
