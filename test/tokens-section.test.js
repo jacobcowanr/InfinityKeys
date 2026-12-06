@@ -111,7 +111,7 @@ test('Add key form: a token is told apart from an API key as you type, and saved
   assert.match(main, /handle\('keys:normalize', input =>[\s\S]{0,1200}classifyKey\(/);
   assert.match(main, /handle\('keys:add', async \(\{ addToChain, model, asKey = false[\s\S]{0,1200}addOAuthToken\([\s\S]{0,400}savedAsToken: true/);
   // renderer: re-checks on key, name and provider; the override; save button and chain follow the verdict
-  assert.match(app, /call\('keys:normalize', \{ secret: secretEl\.value, name: \$\('#fName'\)\.value, provider: \$\('#fProvider'\)\.value \}\)/);
+  assert.match(app, /call\('keys:normalize', \{ secret: secretEl\.value, name: nameEl\.value === suggestedName \? '' : nameEl\.value, provider: providerEl\.value \}\)/);
   assert.match(app, /id="fAsKey"/); assert.match(app, /'Add to Tokens'/); assert.match(app, /savedAsToken/);
 });
 

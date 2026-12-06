@@ -170,7 +170,9 @@ test('Add Key and the provider catalog show provider names in alphabetical order
       nodes.map(o => ({ id: o.value, name: o.textContent.trim() })));
     assert.equal(options.at(-1)?.id, 'custom', 'keep the manual entry at the bottom');
     assert.ok(options.some(o => o.id === 'nous' && o.name === 'Nous Portal (Hermes)'));
-    assertSorted(options.slice(0, -1).map(o => o.name));
+    assert.equal(options[0].id, '', 'do not preselect a provider');
+    assert.ok(options.some(o => o.id === 'opencode' && o.name === 'OpenCode'));
+    assertSorted(options.slice(1, -1).map(o => o.name));
   } finally {
     await page.evaluate(() => document.querySelector('dialog[open]')?.close('cancel'));
   }
@@ -182,6 +184,36 @@ test('Add Key and the provider catalog show provider names in alphabetical order
   } finally {
     await page.check('#provFree');
     await page.locator('[data-view="universal"]').click();
+  }
+});
+
+test('OpenCode is visible in the full catalog and pasted keys only fill trusted catalog defaults', async () => {
+  await page.click('[data-view="providers"]');
+  await page.uncheck('#provFree');
+  await page.fill('#provQ', 'OpenCode');
+  await page.locator('.prov', { hasText: 'OpenCode' }).locator('[data-provider="opencode"]').waitFor();
+  await page.click('[data-view="vault"]');
+  await page.locator('[data-act="add"]').first().click();
+  try {
+    const unknown = 'sk-' + 'q7'.repeat(23);
+    await page.fill('#fSecret', 'OPENCODE_API_KEY=' + unknown);
+    await page.waitForFunction(() => document.querySelector('#fProvider').value === 'opencode');
+    assert.equal(await page.inputValue('#fName'), 'OpenCode');
+    assert.match(await page.locator('#fProviderHint').textContent(), /https:\/\/opencode.ai\/inference\/openai\/v1/);
+    assert.match(await page.getAttribute('#fModel', 'placeholder'), /deepseek/);
+    assert.equal(await page.isChecked('#fChain'), false, 'paid fallback requires an explicit choice');
+    await page.fill('#fSecret', unknown);
+    await page.waitForFunction(() => document.querySelector('#fProvider').value === '');
+    assert.equal(await page.locator('#fSave').isDisabled(), true, 'an ambiguous key cannot be sent to a default provider');
+    await page.selectOption('#fProvider', 'nous');
+    await page.waitForFunction(() => !document.querySelector('#fSave').disabled);
+    assert.match(await page.inputValue('#fName'), /Nous Portal/);
+    await page.fill('#fSecret', 'sk-or-v1-' + '7'.repeat(45));
+    await page.getByRole('status').filter({ hasText: 'This key looks like OpenRouter' }).waitFor();
+    assert.equal(await page.locator('#fSave').isDisabled(), true, 'a mismatched paste is not sent');
+    assert.equal(await page.inputValue('#fProvider'), 'nous', 'do not silently replace an explicitly selected provider');
+  } finally {
+    await page.evaluate(() => document.querySelector('dialog[open]')?.close('cancel'));
   }
 });
 
@@ -199,6 +231,7 @@ test('Hermes is searchable in the catalog and a Nous Portal key can join the cha
     await page.getByRole('button', { name: 'Add & check', exact: true }).click();
     await page.locator('#toast').filter({ hasText: 'Nous Portal key added' }).waitFor({ state: 'visible' });
     await page.click('[data-view="vault"]');
+    await page.getByRole('tab', { name: 'Keys', exact: true }).click();
     const row = page.locator('tr', { hasText: 'Nous Portal UI test' });
     await row.getByText(/No request was sent/).waitFor();
   } finally {
@@ -300,7 +333,7 @@ test('desktop language switches navigation, survives view changes and preserves 
     assert.equal(await page.inputValue('#skPeriod'), 'monthly');
     assert.equal(await page.locator('#skPeriod option[value="monthly"]').textContent(), 'Mensual');
     assert.equal(await page.isChecked('#skLocalWorkflows'), false);
-    await page.getByRole('button', { name: 'Proveedores gratuitos', exact: true }).click();
+    await page.getByRole('button', { name: 'Catálogo de proveedores', exact: true }).click();
     await page.getByPlaceholder('Buscar proveedores', { exact: true }).fill('OpenWhispr');
     const insert = page.locator('[data-act="insert"][data-provider="openwhispr"]');
     await insert.getByText('Añadir', { exact: true }).click();
@@ -402,4 +435,19 @@ test('Local Models shows capabilities and a copy-only command, and handles capti
   await page.locator('#localCaptionPanel').waitFor({ state: 'hidden' });
   await page.getByRole('button', { name: 'Refresh', exact: true }).click();
   await models.getByText('Local Ollama is unavailable.', { exact: false }).waitFor();
+});
+
+test('a labeled token saves without guessing an API provider', async () => {
+  await page.click('[data-view="vault"]');
+  await page.locator('[data-act="add"]').first().click();
+  try {
+    await page.fill('#fSecret', 'SLACK_BOT_TOKEN=xoxb-' + '77'.repeat(18));
+    const save = page.getByRole('button', { name: 'Add to Tokens', exact: true });
+    await save.waitFor();
+    assert.equal(await page.inputValue('#fProvider'), '');
+    await save.click();
+    await page.locator('#toast').filter({ hasText: 'Saved under Tokens: SLACK_BOT_TOKEN' }).waitFor();
+  } finally {
+    await page.evaluate(() => document.querySelector('dialog[open]')?.close('cancel'));
+  }
 });

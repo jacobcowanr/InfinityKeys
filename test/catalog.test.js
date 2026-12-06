@@ -71,7 +71,7 @@ test('Cloudflare builds its address from an account ID; a feed can neither chang
 
 test('OpenCode is listed by name, routes to its documented inference endpoint, and has a key check', () => {
   const oc = shipped.find(p => p.id === 'opencode');
-  assert.equal(oc.name, 'OpenCode (Zen)');
+  assert.equal(oc.name, 'OpenCode');
   assert.equal(oc.free, false, 'OpenCode free models only work inside OpenCode, so routed requests are paid');
   assert.equal(oc.openaiBaseUrl, 'https://opencode.ai/inference/openai/v1');
   assert.equal(oc.check.url, 'https://opencode.ai/inference/openai/v1/models', 'answers 401 for a wrong key');

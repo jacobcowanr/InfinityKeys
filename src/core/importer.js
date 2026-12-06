@@ -105,6 +105,22 @@ export function normalizeSecret(raw) {
   return { value: v, fixes, warnings, placeholder, varName };
 }
 
+// Only use an explicit, recognized environment variable label. A bare sk- key is ambiguous.
+const PASTED_KEY_LABELS = new Map([
+  ['OPENCODE_API_KEY', 'opencode'], ['OPENCODE_ZEN_API_KEY', 'opencode'],
+  ['NOUS_API_KEY', 'nous'], ['NOUS_PORTAL_API_KEY', 'nous'], ['NOUS_RESEARCH_API_KEY', 'nous'],
+  ['OPENAI_API_KEY', 'openai'], ['OPENROUTER_API_KEY', 'openrouter'],
+  ['ANTHROPIC_API_KEY', 'anthropic'], ['GEMINI_API_KEY', 'google'], ['GOOGLE_API_KEY', 'google'],
+  ['GROQ_API_KEY', 'groq'], ['CEREBRAS_API_KEY', 'cerebras'], ['DEEPSEEK_API_KEY', 'deepseek'],
+]);
+
+export function normalizeKeyPaste(raw) {
+  const n = normalizeSecret(raw);
+  const fromShape = n.placeholder ? null : detectProvider(n.value);
+  const fromLabel = n.placeholder ? null : (PASTED_KEY_LABELS.get(n.varName.toUpperCase()) || null);
+  return { ...n, provider: fromShape || fromLabel, fromShape, fromLabel };
+}
+
 function providerFromName(name = '') {
   const up = name.toUpperCase();
   return NAME_HINTS.find(([, re]) => re.test(up))?.[0] || null;

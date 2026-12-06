@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-05",
+  "version": "2026-12-06",
   "note": "Free tiers change often. Verify terms on each provider site before relying on them.",
   "providers": [
     {
@@ -1150,13 +1150,13 @@
     },
     {
       "id": "opencode",
-      "name": "OpenCode (Zen)",
+      "name": "OpenCode",
       "category": "llm",
       "free": false,
-      "freeTier": "Pay-as-you-go from your OpenCode balance. OpenCode’s free models work only inside OpenCode, so requests routed here use paid models.",
+      "freeTier": "OpenCode Console API (formerly Zen). Routing may use your OpenCode balance or plan; not a free fallback.",
       "keyless": false,
       "signupUrl": "https://opencode.ai/auth",
-      "docsUrl": "https://opencode.ai/docs/zen/",
+      "docsUrl": "https://opencode.ai/docs/console/api/",
       "keyPrefixes": [],
       "source": "freellmapi",
       "openaiBaseUrl": "https://opencode.ai/inference/openai/v1",

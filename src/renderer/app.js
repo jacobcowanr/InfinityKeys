@@ -98,7 +98,7 @@ let state = null;
 let providers = { providers: [] };
 let storageList = { storage: [] };
 let view = 'vault';
-let provFilter = { q: '', cat: 'all', freeOnly: true };
+let provFilter = { q: '', cat: 'all', freeOnly: false };
 let monitorLive = '';
 let spendPeriod = 'today';
 let vaultQuery = '';
@@ -436,7 +436,7 @@ const views = {
     const shown = storageOnly ? sList.length : list.length;
     const have = new Set(state.keys.map(k => k.provider));
     return `
-      <div class="head"><div><h1 data-i18n="Free Providers">Free Providers</h1><p class="sub">${providers.providers.filter(p => p.free).length} providers with free API keys. Click <b>Get key</b> to open the signup page, then <b data-i18n="Insert">Insert</b> to store it. Free tiers change, so confirm terms on each site. Providers marked <b data-i18n="unverified third party">unverified third party</b> come from a community list and were not reviewed: some are small resellers or proxies, and your prompts and key pass through them. List version ${esc(providers.version)} (${esc(providers.origin)}).</p></div>
+      <div class="head"><div><h1 data-i18n="Provider Catalog">Provider Catalog</h1><p class="sub">${providers.providers.filter(p => p.free).length} providers with free API keys. Click <b>Get key</b> to open the signup page, then <b data-i18n="Insert">Insert</b> to store it. Free tiers change, so confirm terms on each site. Providers marked <b data-i18n="unverified third party">unverified third party</b> come from a community list and were not reviewed: some are small resellers or proxies, and your prompts and key pass through them. List version ${esc(providers.version)} (${esc(providers.origin)}).</p></div>
         <button class="btn" data-act="provUpdate" data-i18n="Update list">Update list</button></div>
       <div class="row" data-style="margin-bottom:14px">
         <input type="text" class="search" id="provQ" placeholder="Search providers" data-i18n-placeholder="Search providers" value="${esc(provFilter.q)}">
@@ -890,7 +890,7 @@ async function loadDiagnostics() {
 
 const PALETTE = [
   ['vault', 'Vault'], ['tokens', 'Vault › Tokens'], ['leaks', 'Vault › Leak Scan'], ['universal', 'Universal Key'], ['spend', 'Spend'], ['agentkeys', 'Unique Keys'], ['team', 'Team Members'],
-  ['audit', 'Keys Audit'], ['providers', 'Free Providers'], ['agents', 'Agents & MCP'],
+  ['audit', 'Keys Audit'], ['providers', 'Provider Catalog'], ['agents', 'Agents & MCP'],
   ['monitor', 'Agent Monitor'], ['localmodels', 'Local Models'], ['diagnostics', 'Diagnostics'], ['settings', 'Settings'],
   ['settings#networkPanel', 'Settings › Tailscale Settings'], ['settings#exportPanel', 'Settings › Export & Import Keys'], ['settings#appearancePanel', 'Settings › Appearance']
 ];
@@ -1226,9 +1226,10 @@ function keyModal({ key = null, provider = '' } = {}) {
     <h2>${esc(tr(key ? 'Edit key' : 'Add key'))}</h2>
     ${prov?.signupUrl && !key ? `<p class="small muted">Need a key? <a href="#" data-open="${esc(prov.signupUrl)}">Get one from ${esc(prov.name)} ↗</a></p>` : ''}
     <label for="fSecret">${esc(tr('API key'))}${key ? esc(tr(' (leave blank to keep current)')) : ''}</label>
-    <input type="password" id="fSecret" autocomplete="off" spellcheck="false" ${key ? '' : 'required'} placeholder="Paste the key; formatting is fixed and provider detected automatically" data-i18n-placeholder="Paste the key; formatting is fixed and provider detected automatically">
+    <input type="password" id="fSecret" autocomplete="off" spellcheck="false" ${key ? '' : 'required'} placeholder="Paste an API key or a labeled environment variable" data-i18n-placeholder="Paste an API key or a labeled environment variable">
     <div id="fFix" class="small"></div>
-    <label for="fProvider" data-i18n="Provider">Provider</label><select id="fProvider">${opts}</select>
+    <label for="fProvider" data-i18n="Provider">Provider</label><select id="fProvider" required><option value="" ${key?.provider || provider ? '' : 'selected'} data-i18n="Choose a provider">Choose a provider</option>${opts}</select>
+    <div id="fProviderHint" class="small muted" role="status"></div>
     <div class="small muted" data-style="margin-top:4px">Not listed? Pick <b>Custom API key</b> at the bottom of the list.</div>
     <div id="fAcctWrap" ${prov?.accountBaseUrl ? '' : 'hidden'}>
       <label for="fAcct" data-i18n="Account ID">Account ID</label><input type="text" id="fAcct" autocomplete="off" spellcheck="false" value="${esc(accountOf(prov, key?.baseUrl))}" placeholder="32 letters and digits" data-i18n-placeholder="32 letters and digits">
@@ -1274,15 +1275,23 @@ function keyModal({ key = null, provider = '' } = {}) {
     </details>` : ''}
     <div class="foot"><button class="btn" value="cancel" formnovalidate data-i18n="Cancel">Cancel</button><button class="btn primary" value="save" id="fSave">${esc(tr(key ? 'Save' : 'Add & check'))}</button></div>`;
   const secretEl = $('#fSecret');
+  const providerEl = $('#fProvider'), nameEl = $('#fName');
+  let explicitProvider = !!(key?.provider || provider), suggestedName = '', detected = null, pending = false, mismatch = false;
+  let lastProvider = providerEl.value;
   const syncBase = () => {
-    const p = providers.providers.find(x => x.id === $('#fProvider').value);
+    const p = providers.providers.find(x => x.id === providerEl.value);
+    if (!key && lastProvider !== providerEl.value) {
+      // An address or health-check override belongs only to the provider it was entered for.
+      for (const id of ['#fBase', '#fAcct', '#fCheck', '#fKeyPage', '#fModel']) $(id).value = '';
+      lastProvider = providerEl.value;
+    }
     $('#fAcctWrap').hidden = !p?.accountBaseUrl;
     $('#fAcctHint').textContent = p?.accountIdHint || '';
-    $('#fBaseWrap').hidden = !needsBase(p, key) && !$('#fBase').value;
+    $('#fBaseWrap').hidden = !p || (!needsBase(p, key) && !$('#fBase').value);
     $('#fBase').placeholder = p?.baseUrlHint || 'https://api.example.com/v1';
     $('#fBaseHint').textContent = baseHint(p);
     $('#fCheck').disabled = vaultOnlyProvider(p?.id);
-    if ($('#fChain') && vaultOnlyProvider(p?.id)) $('#fModel').disabled = true;
+    if ($('#fModel')) $('#fModel').placeholder = `Model for the chain (blank = ${p?.defaultModel || 'provider default'})`;
     if (!key) $('#fSave').textContent = tr(vaultOnlyProvider(p?.id) ? 'Add to vault' : 'Add & check');
     if (p?.id === 'typesafe' || vaultOnlyProvider(p?.id)) {
       $('#fBaseWrap').hidden = true;
@@ -1292,7 +1301,6 @@ function keyModal({ key = null, provider = '' } = {}) {
       $('#fModel').disabled = false;
     }
   };
-  $('#fProvider').addEventListener('change', syncBase);
   syncBase();
   // Account ID -> base URL. A pasted dashboard address works: the ID is the 32-character part of it.
   let chainTouched = false;
@@ -1314,35 +1322,61 @@ function keyModal({ key = null, provider = '' } = {}) {
       hint.className = raw ? 'small warnline' : 'small muted';
     }
   });
-  let corrected = '';
   // Adding: is it an API key or a token? Re-checked when the key, its name or the provider changes. A token is saved under
   // Tokens (never health-checked or chained) unless "It is an API key" is ticked.
-  let token = null, asKey = false, seq = 0, wasTok = false, chainWas = false;
+  let token = null, asKey = false, seq = 0;
   const chainEl = $('#fChain');
-  const showKind = () => {
-    if (key) return;
-    const tok = !!token && !asKey;
-    const providerId = $('#fProvider').value;
-    if (chainEl && (providerId === 'typesafe' || vaultOnlyProvider(providerId))) {
-      chainEl.checked = false;
-      chainEl.disabled = true;
-      $('#fModel').disabled = true;
-    } else if (chainEl && (tok !== wasTok || (chainEl.disabled && !tok))) {   // only when the verdict flips, so the user's own tick is kept
-      if (tok) chainWas = chainEl.checked;
-      chainEl.disabled = tok; chainEl.checked = tok ? false : chainWas; $('#fModel').disabled = tok;
-    }
-    wasTok = tok;
-    $('#fSave').textContent = tr(tok ? 'Add to Tokens' : vaultOnlyProvider(providerId) ? 'Add to vault' : 'Add & check');
+  const updateHint = () => {
+    const p = providers.providers.find(x => x.id === providerEl.value);
+    const choices = [];
+    if (mismatch) choices.push(`This key looks like ${provShort(detected)}. Choose that provider before saving it.`);
+    else if (!p && secretEl.value && !(token && !asKey)) choices.push('Provider not recognized. Choose it yourself; no request has been sent.');
+    else if (p && !explicitProvider) choices.push(`Detected ${p.name}.`);
+    if (p?.openaiBaseUrl) choices.push(`Default endpoint: ${p.openaiBaseUrl}.`);
+    $('#fProviderHint').textContent = choices.join(' ');
   };
-  // fromPaste: the key itself changed, so a recognised shape may pick the provider. A provider you choose yourself is kept.
-  const recheck = async ({ fillName = false, fromPaste = false } = {}) => {
+  const showKind = () => {
+    const tokenOnly = !!token && !asKey && !key;
+    const p = providers.providers.find(x => x.id === providerEl.value);
+    const canChain = p && !vaultOnlyProvider(p.id) && p.id !== 'typesafe' && !tokenOnly;
+    if (chainEl) {
+      chainEl.disabled = !canChain;
+      $('#fModel').disabled = !canChain;
+      if (!chainTouched) chainEl.checked = !!canChain && p.free === true &&
+        ((!!p.openaiBaseUrl && !p.baseUrlRequired) || !!accountOf(p, $('#fBase').value));
+    }
+    providerEl.required = !tokenOnly;
+    $('#fSave').disabled = pending || (!tokenOnly && (!p || mismatch));
+    if (!key) $('#fSave').textContent = tr(tokenOnly ? 'Add to Tokens' : vaultOnlyProvider(p?.id) ? 'Add to vault' : 'Add & check');
+    updateHint();
+  };
+  const fillName = () => {
+    if (key || (nameEl.value && nameEl.value !== suggestedName)) return;
+    suggestedName = providerEl.value ? provShort(providerEl.value) : '';
+    nameEl.value = suggestedName;
+  };
+  const recheck = async ({ fromPaste = false } = {}) => {
     const mine = ++seq;
-    const n = await call('keys:normalize', { secret: secretEl.value, name: $('#fName').value, provider: $('#fProvider').value });
-    if (mine !== seq) return;   // a newer keystroke already answered
-    corrected = n.value;
-    if (fromPaste && n.provider && n.provider !== $('#fProvider').value) { $('#fProvider').value = n.provider; syncBase(); }
-    if (fillName && !$('#fName').value && (n.varName || n.provider)) $('#fName').value = n.varName || provShort(n.provider);
+    pending = true; showKind();
+    let n;
+    try {
+      n = await call('keys:normalize', { secret: secretEl.value, name: nameEl.value === suggestedName ? '' : nameEl.value, provider: providerEl.value });
+    } catch {
+      if (mine === seq) {
+        $('#fProviderHint').textContent = 'Key detection could not finish. Paste the key again.';
+      }
+      return;
+    }
+    if (mine !== seq) return;
+    pending = false;
+    detected = n.provider;
     token = key ? null : n.token;
+    if (!key && !explicitProvider && (fromPaste || !providerEl.value)) {
+      providerEl.value = (token && !asKey) ? '' : (detected || '');
+      syncBase();
+    }
+    mismatch = !!(n.fromShape && providerEl.value && n.fromShape !== providerEl.value && !(token && !asKey));
+    if (fromPaste || !key) fillName();
     $('#fFix').innerHTML = !secretEl.value ? ''
       : `${n.fixes.length ? `<div class="fixline">✦ Will fix: ${n.fixes.map(esc).join(' · ')} → <span class="mono">${esc(n.value.slice(0, 6))}…${esc(n.value.slice(-4))}</span></div>` : ''}${
         n.warnings.map(w => `<div class="warnline">⚠ ${esc(w)}</div>`).join('')}${
@@ -1350,17 +1384,28 @@ function keyModal({ key = null, provider = '' } = {}) {
           <label class="check"><input type="checkbox" id="fAsKey" ${asKey ? 'checked' : ''}> It is an API key: save it as a key</label>` : ''}`;
     showKind();
   };
-  secretEl.addEventListener('input', () => recheck({ fillName: true, fromPaste: true }));
+  secretEl.addEventListener('input', () => recheck({ fromPaste: true }));
+  providerEl.addEventListener('change', () => {
+    explicitProvider = !!providerEl.value;
+    syncBase();
+    fillName();
+    if (secretEl.value) recheck();
+    else { mismatch = false; showKind(); }
+  });
   if (!key) {
-    $('#fName').addEventListener('input', () => { if (secretEl.value) recheck(); });
-    $('#fProvider').addEventListener('change', () => { if (secretEl.value) recheck(); });
-    $('#fFix').addEventListener('change', e => { if (e.target.id === 'fAsKey') { asKey = e.target.checked; showKind(); } });
+    nameEl.addEventListener('input', () => { if (secretEl.value) recheck(); });
+    $('#fFix').addEventListener('change', e => {
+      if (e.target.id !== 'fAsKey') return;
+      asKey = e.target.checked;
+      recheck({ fromPaste: true });
+    });
   }
+  showKind();
   modal.classList.remove('wide');
   modal.showModal();
   modal.onclose = async () => {
-    if (modal.returnValue !== 'save') return;
-    const secret = corrected || secretEl.value.trim();
+    if (modal.returnValue !== 'save' || pending || $('#fSave').disabled) return;
+    const secret = secretEl.value.trim();
     const payload = {
       provider: $('#fProvider').value, name: $('#fName').value.trim(),
       tags: $('#fTags').value.split(',').map(s => s.trim()).filter(Boolean),

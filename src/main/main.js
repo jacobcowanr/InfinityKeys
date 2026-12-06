@@ -43,7 +43,7 @@ import os from 'node:os';
 import QRCode from 'qrcode';
 import { home, profileId, setActiveProfile } from '../core/paths.js';
 import { ensureIndex, listProfiles, getProfile, createProfile, renameProfile, deleteProfile, switchProfile as recordActiveProfile, noteProfileFacts } from '../core/profiles.js';
-import { scanFiles, scanUploads, publicCandidate, normalizeSecret } from '../core/importer.js';
+import { scanFiles, scanUploads, publicCandidate, normalizeSecret, normalizeKeyPaste } from '../core/importer.js';
 import crypto from 'node:crypto';
 import { installPipeGuards, log } from './safe-log.js';
 // A closed stdout (detached launch) must never crash the app; other uncaught errors still show Electron's usual dialog.
@@ -471,8 +471,8 @@ function registerIpc() {
   // TOKEN (OAuth, bot, cloud setting) rather than an API key, by the same rules as a stored key.
   handle('keys:normalize', input => {
     const { secret, name = '', provider: picked = '' } = typeof input === 'object' && input ? input : { secret: input };
-    const n = normalizeSecret(secret);
-    const provider = detectProvider(n.value);
+    const n = normalizeKeyPaste(secret);
+    const { provider } = n;
     const tok = n.value ? classifyKey({ name: String(name).trim() || n.varName, provider: provider || picked || 'custom', secret: n.value }) : null;
     return { ...n, provider, token: tok ? { provider: tok.provider, providerName: oauthProvider(tok.provider).name, field: tok.field } : null };
   });
@@ -515,9 +515,12 @@ function registerIpc() {
     return { added: added.length, errors };
   });
   handle('keys:add', async ({ addToChain, model, asKey = false, ...input }) => {
-    input.secret = normalizeSecret(input.secret).value;
+    const normalized = normalizeKeyPaste(input.secret);
+    input.secret = normalized.value;
+    if (!input.name && normalized.varName) input.name = normalized.varName;
     // A token is never an API key: it goes to the Tokens section, unchecked and unchained, unless the user says it is a key.
     const tok = asKey ? null : classifyKey({ name: input.name, provider: input.provider || 'custom', secret: input.secret });
+    if (!tok && !input.provider) throw new Error('Choose the provider before saving this API key.');
     if (asKey) input.isApiKey = true;
     if (tok) return { ...vault.addOAuthToken({ provider: tok.provider, name: input.name, fields: { [tok.field]: input.secret }, notes: input.notes || '' }), savedAsToken: true };
     const k = vault.addKey(input);

@@ -34,7 +34,7 @@ export function sanitizeFeedEntry(p, bundledEntry) {
     for (const f of SENSITIVE_FIELDS) {
       if (f in bundledEntry) out[f] = bundledEntry[f]; else delete out[f];
     }
-    if (bundledEntry.id === 'nous') {
+    if (['nous', 'opencode'].includes(bundledEntry.id)) {
       for (const f of ['name', 'free', 'freeTier', 'signupUrl', 'docsUrl']) out[f] = bundledEntry[f];
     }
   } else {
