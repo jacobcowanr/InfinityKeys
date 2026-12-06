@@ -1,0 +1,3 @@
+#!/bin/sh
+# InfinityKeys MCP server (stdio), run with the app's own Electron as Node. Agents call this.
+ELECTRON_RUN_AS_NODE=1 exec /opt/InfinityKeys/infinitykeys /opt/InfinityKeys/resources/app/src/mcp/server.js "$@"

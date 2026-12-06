@@ -1,5 +1,7 @@
 <div align="center">
 
+> **Arch Linux / Omarchy:** This branch carries the InfinityKeys 0.3.6 desktop feature set and adds Omarchy theme following and an optional Hyprland screen-sharing rule. See the [native package instructions](packaging/arch/README.md). The [standard Linux releases](https://infinitykeys.app/download#linux) remain available.
+
 <img src="docs/assets/logo-3d.jpg" alt="InfinityKeys logo" width="72" />
 
 # InfinityKeys

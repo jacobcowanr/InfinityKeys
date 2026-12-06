@@ -1,0 +1,4 @@
+#!/bin/sh
+# Headless InfinityKeys CLI (gateway, check, health, usage, scan, reminders, monitor, mcp-config),
+# run with the app's own Electron as Node. `infinitykeys-cli help` lists the commands.
+ELECTRON_RUN_AS_NODE=1 exec /opt/InfinityKeys/infinitykeys /opt/InfinityKeys/resources/app/src/cli/infinitykeys.js "$@"

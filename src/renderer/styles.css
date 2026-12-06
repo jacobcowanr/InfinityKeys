@@ -813,3 +813,10 @@ html[data-effects="off"][data-theme="graphite"] :is(.sidebar, main > .head) { ba
 
 /* Settings → Universal Key: inline first-byte wait fields */
 input[type=number].fbwait { width: 5.5em; display: inline-block; padding: 2px 6px; margin: 2px 2px; }
+
+/* Omarchy theme card: a live swatch of the active Omarchy theme (colors set from JS in decoratePreviews). */
+.tp-oma { background: #1a1b26; }
+.tp-oma .tp-oma-side { position: absolute; left: 0; top: 0; bottom: 0; width: 22%; background: #24283b; }
+.tp-oma .tp-oma-text { position: absolute; left: 30%; top: 16%; font: 700 1.5rem/1 var(--display); color: #a9b1d6; }
+.tp-oma .tp-oma-chips { position: absolute; left: 30%; right: 8%; bottom: 16%; display: flex; gap: 6%; }
+.tp-oma .tp-oma-chips b { flex: 1; aspect-ratio: 1; max-width: 22px; border-radius: 50%; background: #7aa2f7; }
