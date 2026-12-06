@@ -235,6 +235,10 @@ Run `infinitykeys transcribe input.wav` (or `input.mp3` / `input.aiff`) with the
 
 Install [whisper.cpp](https://formulae.brew.sh/formula/whisper.cpp) via Homebrew and place the [GGML base.en model](https://huggingface.co/ggerganov/whisper.cpp/blob/main/ggml-base.en.bin) at `~/.local/share/infinitykeys-whisper/ggml-base.en.bin`. InfinityKeys verifies SHA-256 `a03779c86df3323075f5e796cb2ce5029f00ec8869eee3fdfb897afe36c6d002` before loading it. The model can mishear names or invent words in noisy or silent audio; review transcripts before relying on them.
 
+### Offline image text recognition (macOS)
+
+With the desktop gateway running, use `infinitykeys image-text screenshot.png` to extract visible text as JSON. It accepts one still PNG or JPEG, up to 8 MiB, 4,096 pixels per side, and 12 megapixels. The local API is `POST /infinitykeys/media/image-text` with raw image bytes, matching `Content-Type: image/png` or `image/jpeg`, and the universal key from the same computer. The bundled macOS helper uses Apple Vision, with no model download, cloud provider, browser or scoped-key access. The gateway does not save images or recognized text. This is OCR, not general image descriptions or video analysis. Review the output before relying on it, particularly with small text or unusual fonts.
+
 ### Prompt budget and private remote diagnostics
 
 - `infinitykeys prompt-budget preview plan.json` or MCP `preview_prompt_budget` estimates plain-text tokens by role from an explicitly supplied plan. Use a `segments` array of objects with `role` (instruction, history, context, request, or tool) and `text`. Optional fields: `contextWindow`, `reservedOutput`, and `compression: "adjacent-context-duplicates"`. The MCP host can retain its own tool arguments; don't send secrets to it.

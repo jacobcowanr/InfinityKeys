@@ -55,6 +55,7 @@
     "productName": "InfinityKeys",
     "publish": null,
     "asar": false,
+    "afterPack": "./build/pack-native.cjs",
     "electronFuses": {
       "enableNodeOptionsEnvironmentVariable": false,
       "enableNodeCliInspectArguments": false,

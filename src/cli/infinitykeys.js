@@ -175,6 +175,36 @@ if (cmd === 'gateway') {
 } else if (cmd === 'network-doctor') {
   const { inspectRemoteAccess } = await import('../core/network-doctor.js');
   console.log(JSON.stringify(inspectRemoteAccess(vault.getSettings().network, os.networkInterfaces()), null, 2));
+} else if (cmd === 'image-text') {
+  try {
+    const [file, extra] = process.argv.slice(3);
+    const type = file && new Map([['.png', 'image/png'], ['.jpg', 'image/jpeg'], ['.jpeg', 'image/jpeg']]).get(path.extname(file).toLowerCase());
+    if (!type || extra) throw new Error('Usage: infinitykeys image-text <input.png|input.jpg>');
+    const { LOCAL_IMAGE_TEXT_PATH, IMAGE_MAX_BYTES } = await import('../core/local-image-text.js');
+    const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
+    let raw;
+    try {
+      const meta = fs.fstatSync(fd);
+      if (!meta.isFile() || meta.size > IMAGE_MAX_BYTES) throw new Error('Input must be an image file of no more than 8 MiB.');
+      const buffer = Buffer.alloc(IMAGE_MAX_BYTES + 1);
+      let length = 0;
+      while (length < buffer.length) {
+        const read = fs.readSync(fd, buffer, length, buffer.length - length, null);
+        if (!read) break;
+        length += read;
+      }
+      if (length > IMAGE_MAX_BYTES) throw new Error('The image exceeds 8 MiB.');
+      raw = buffer.subarray(0, length);
+    } finally { fs.closeSync(fd); }
+    const { gatewayPort, universalKey } = vault.getSettings();
+    const response = await fetch(`http://127.0.0.1:${gatewayPort}${LOCAL_IMAGE_TEXT_PATH}`, {
+      method: 'POST', headers: { 'Content-Type': type, Authorization: `Bearer ${universalKey}` },
+      body: raw, redirect: 'error', signal: AbortSignal.timeout(35000)
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error?.message || `HTTP ${response.status}`);
+    console.log(JSON.stringify(result, null, 2));
+  } catch (e) { console.error(`Image text recognition failed: ${e.message}`); process.exitCode = 1; }
 } else if (cmd === 'transcribe') {
   const file = process.argv[3];
   if (!file) { console.error('usage: infinitykeys transcribe <input.wav|input.mp3|input.aiff>'); process.exitCode = 1; }
@@ -250,7 +280,7 @@ if (cmd === 'gateway') {
   const s = mcpSnippets();
   console.log(`Hermes Agent:\n${s.hermesYaml}\n\nClaude Code:\n  ${s.claudeCode}\n\nJSON (Claude Desktop, Cursor, etc.):\n${s.json}`);
 } else {
-  console.log('usage: infinitykeys <gateway|run <tool> [-- args]|run -- <command>|configure <tool> [--remove]|pipeline <preview|run> <request.json>|fusion <preview|run> <request.json>|speech <input.txt> <new-output.wav>|transcribe <input.wav|input.mp3|input.aiff>|prompt-budget|hosted-preview <model> <model> [model]|network-doctor|check|health|usage [today|month|all]|scan [paths…] [--git]|reminders [days]|monitor|mcp-config|precommit|profiles|list|register [file]|add --name --provider [--notes]|delete <id or name>|export [file]|env <file>>   [--profile <id or name>]');
+  console.log('usage: infinitykeys <gateway|run <tool> [-- args]|run -- <command>|configure <tool> [--remove]|pipeline <preview|run> <request.json>|fusion <preview|run> <request.json>|speech <input.txt> <new-output.wav>|transcribe <input.wav|input.mp3|input.aiff>|image-text <input.png|input.jpg>|prompt-budget|hosted-preview <model> <model> [model]|network-doctor|check|health|usage [today|month|all]|scan [paths…] [--git]|reminders [days]|monitor|mcp-config|precommit|profiles|list|register [file]|add --name --provider [--notes]|delete <id or name>|export [file]|env <file>>   [--profile <id or name>]');
 }
 
 

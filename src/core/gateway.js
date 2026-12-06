@@ -23,6 +23,7 @@ import { responsesTranslatable, responsesToChatRequest, chatToResponsesResponse,
 import { cacheable, cacheKey, cacheGet, cachePut } from './cache.js';
 import { applyGuardrails, blockMessage } from './guardrails.js';
 import { LOCAL_SPEECH_PATH, LOCAL_SPEECH_MAX_BODY, speechText, isWav, renderLocalSpeech } from './local-speech.js';
+import { LOCAL_IMAGE_TEXT_PATH, IMAGE_MAX_BYTES, imageTextFormat, validateImageTextInput, validImageTextResult, recognizeLocalImageText, InvalidOcrImage, ImageTextUnavailable } from './local-image-text.js';
 import { LOCAL_TRANSCRIBE_PATH, LOCAL_TRANSCRIBE_MAX_BODY, normalizeTranscriptionAudio, localTranscriptionFormat, transcribeLocalWav, TranscriptionUnavailable } from './local-transcription.js';
 import { LOCAL_PIPELINE_PATHS, LOCAL_PIPELINE_BODY_MAX, PipelineError, planLocalPipeline, summarizeLocalPipeline, runLocalPipeline } from './local-pipeline.js';
 import { appendAudit } from './audit.js';
@@ -101,16 +102,28 @@ function json(res, status, obj, extra = {}) {
   res.end(JSON.stringify(obj));
 }
 
-function readBody(req, limit = 32 * 1024 * 1024) {
+function readBody(req, limit = 32 * 1024 * 1024, signal) {
   return new Promise((resolve, reject) => {
     const chunks = []; let size = 0;
-    req.on('data', c => {
+    const finish = (err, data) => {
+      signal?.removeEventListener('abort', abort);
+      req.removeListener('data', onData);
+      req.removeListener('end', onEnd);
+      if (err) reject(err);
+      else resolve(data);
+    };
+    const abort = () => { req.pause(); finish(signal.reason); };
+    const onData = c => {
       size += c.length;
-      if (size > limit) { const e = new Error('Request body is larger than 32 MB'); e.status = 413; reject(e); req.pause(); }
+      if (size > limit) { const e = new Error('Request body exceeds the size limit'); e.status = 413; req.pause(); finish(e); }
       else chunks.push(c);
-    });
-    req.on('end', () => resolve(Buffer.concat(chunks)));
-    req.on('error', reject);
+    };
+    const onEnd = () => finish(null, Buffer.concat(chunks));
+    if (signal?.aborted) return abort();
+    signal?.addEventListener('abort', abort, { once: true });
+    req.on('data', onData);
+    req.once('end', onEnd);
+    req.once('error', err => finish(err));
   });
 }
 
@@ -246,7 +259,7 @@ function safeErrorCode(text, secrets = []) {
   return c;
 }
 
-export function createGateway({ vault, fetchImpl = fetch, renderSpeech = process.platform === 'darwin' ? renderLocalSpeech : null, transcribe = process.platform === 'darwin' ? transcribeLocalWav : null, now = () => Date.now(), approver = null, approvalTimeoutMs = 60_000, ui = null, firstByteMs = FIRST_BYTE_MS, approvalLimiter = null }) {
+export function createGateway({ vault, fetchImpl = fetch, renderSpeech = process.platform === 'darwin' ? renderLocalSpeech : null, transcribe = process.platform === 'darwin' ? transcribeLocalWav : null, recognizeImage = process.platform === 'darwin' ? recognizeLocalImageText : null, now = () => Date.now(), approver = null, approvalTimeoutMs = 60_000, ui = null, firstByteMs = FIRST_BYTE_MS, approvalLimiter = null }) {
   const limiter = approvalLimiter || createApprovalLimiter({ now });
   const cooldown = new Map();               // keyId -> until (ms)
   // Per-source bad-auth cool-off (defense in depth, F-2). Keyed by remote address.
@@ -928,6 +941,49 @@ export function createGateway({ vault, fetchImpl = fetch, renderSpeech = process
     return json(res, status, { error: { type, message } });
   }
 
+  let imageTextBusy = false;
+  async function handleLocalImageText(req, res, data, master, remote) {
+    const fail = (status, type, message, headers) => json(res, status, { error: { type: 'infinitykeys_image_' + type, message } }, headers);
+    if (!master || remote || req.headers.origin) return fail(403, 'access', 'Image text recognition requires the universal key on this computer, outside a browser.');
+    if (req.method !== 'POST') return fail(405, 'method', 'Use POST for image text recognition.');
+    if (!recognizeImage) return fail(501, 'platform', 'Offline image text recognition requires macOS.');
+    const format = imageTextFormat(req.headers['content-type']);
+    if (!format) return fail(415, 'input', 'Send raw PNG or JPEG bytes with their matching Content-Type.');
+    const cap = capStatus(data.settings.caps);
+    if (cap.global.state === 'over' && cap.action === 'block') return fail(429, 'cap', 'The global cap is set to block requests.');
+    if (imageTextBusy) return fail(429, 'busy', 'Image text recognition is already running.');
+    const controller = new AbortController();
+    const disconnect = () => controller.abort();
+    res.once('close', disconnect);
+    imageTextBusy = true;
+    try {
+      let raw;
+      const uploadTimeout = AbortSignal.timeout(10000);
+      try { raw = await readBody(req, IMAGE_MAX_BYTES, AbortSignal.any([controller.signal, uploadTimeout])); }
+      catch (e) {
+        if (uploadTimeout.aborted && !res.destroyed) return fail(408, 'timeout', 'The image upload timed out.', { Connection: 'close' });
+        throw e;
+      }
+      if (!validateImageTextInput(raw, format)) throw new InvalidOcrImage();
+      const result = await recognizeImage(raw, { format, signal: controller.signal });
+      if (res.destroyed) return;
+      if (!validImageTextResult(result)) throw new Error('Invalid OCR result.');
+      const secrets = [...data.keys.map(k => ({ value: k.secret })), { value: data.settings.universalKey }, { value: data.settings.network?.accessKey }];
+      const g = applyGuardrails({ messages: [{ role: 'user', content: result.text }] }, { ...data.settings.guardrails, secrets: 'block' }, { secrets });
+      if (g.blocked) return fail(400, 'guardrail', 'A guardrail blocked the recognized text. Matched text is not shown.');
+      return json(res, 200, { text: g.body.messages[0].content, width: result.width, height: result.height, provider: 'apple-vision-local' }, { 'Cache-Control': 'no-store' });
+    } catch (e) {
+      if (res.destroyed) return;
+      if (e.status === 413) return fail(413, 'input', 'The image exceeds 8 MiB.', { Connection: 'close' });
+      if (e instanceof InvalidOcrImage) return fail(400, 'input', 'Use a complete, still PNG or JPEG, at most 4096 pixels per side and 12 megapixels.');
+      if (e instanceof ImageTextUnavailable) return fail(503, 'engine', e.message);
+      return fail(502, 'backend', 'The offline engine could not recognize the image.');
+    } finally {
+      imageTextBusy = false;
+      res.removeListener('close', disconnect);
+    }
+  }
+
   let transcriptionBusy = false;
   async function handleLocalTranscription(req, res, data, master, remote) {
     const fail = (status, type, message) => json(res, status, { error: { type, message } });
@@ -1155,6 +1211,7 @@ export function createGateway({ vault, fetchImpl = fetch, renderSpeech = process
     }
     // A good request does not clear the count of bad ones: it expires with its window.
     const master = principal === MASTER;
+    if (p === LOCAL_IMAGE_TEXT_PATH) return handleLocalImageText(req, res, data, master, remote);
     if (p === LOCAL_TRANSCRIBE_PATH) return handleLocalTranscription(req, res, data, master, remote);
     if (p === LOCAL_SPEECH_PATH) return handleLocalSpeech(req, res, data, master, remote);
     if (LOCAL_PIPELINE_PATHS.has(p)) return handleLocalPipeline(req, res, p, data, principal, remote);
