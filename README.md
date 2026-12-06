@@ -14,7 +14,7 @@ InfinityKeys is an **open-source AI gateway and encrypted API key vault** for ma
 [![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux-2563eb?style=flat-square)](https://infinitykeys.app/download)
 [![License](https://img.shields.io/badge/license-MIT-16a34a?style=flat-square)](LICENSE)
 
-[What’s new](https://infinitykeys.app/whats-new) · [Features](https://infinitykeys.app/features) · [Security](https://infinitykeys.app/security) · [Try the browser vault demo](https://infinitykeys.app/vault?demo=1)
+[AI gateway](https://infinitykeys.app/ai-api-gateway) · [API key vault](https://infinitykeys.app/api-key-vault) · [Local AI](https://infinitykeys.app/local-ai) · [What’s new](https://infinitykeys.app/whats-new) · [Security](https://infinitykeys.app/security) · [Try the browser vault demo](https://infinitykeys.app/vault?demo=1)
 
 </div>
 
@@ -44,6 +44,7 @@ Get **[InfinityKeys 0.3.6](https://github.com/jacobcowanr/InfinityKeys/releases/
 | **macOS** | Apple Silicon: `.dmg`, `.zip` | Touch ID when available, macOS Keychain, system-voice WAV, Apple Vision image text/labels and video-frame text, and offline English transcription with a separately installed Whisper model |
 | **Windows** | x64 and Arm64: Setup `.exe` or portable `.zip` | Windows Hello on Windows 11 for unlock and sensitive approvals; gateway stays active when the window closes to the tray; manual update check; system-voice WAV |
 | **Linux** | x64 and Arm64: `.AppImage`, `.deb` | App-passcode lock; the Mac-specific media tools and system-voice speech are not available |
+| **Arch Linux / Omarchy** | [Native pacman packages](https://github.com/jacobcowanr/InfinityKeys/releases/tag/omarchy-v0.3.6) for x86_64 and ARM64 | Omarchy theme following and an optional Hyprland screen-sharing rule |
 
 > [!NOTE]
 > Current installers are not publisher-signed. Download only from the official [release](https://github.com/jacobcowanr/InfinityKeys/releases/tag/v0.3.6), verify the checksum, and follow the platform instructions. Windows can check for updates, but unsigned releases do not install automatically.
@@ -90,7 +91,7 @@ Real screenshots from a throwaway demo vault using fake keys (`scripts/make-scre
 | | |
 |---|---|
 | <img src="docs/screenshots/vault.png" alt="Vault"><br>**Vault** — health at a glance, keys to swap, import, paste, lock | <img src="docs/screenshots/universal-key.png" alt="Universal key"><br>**Universal Key** — gateway endpoints and fallback chain |
-| <img src="docs/screenshots/connect-agent.png" alt="Agents and MCP"><br>**Agents & MCP** — approval mode and ready-made snippets | <img src="docs/screenshots/free-providers.png" alt="Free providers"><br>**Free Providers** — 85+ free-tier signup links and one-click insert |
+| <img src="docs/screenshots/connect-agent.png" alt="Agents and MCP"><br>**Agents & MCP** — approval mode and ready-made snippets | <img src="docs/screenshots/free-providers.png" alt="Free providers"><br>**Free Providers** — free-tier signup links and one-click insert |
 | <img src="docs/screenshots/agent-review.png" alt="Agent Monitor"><br>**Agent Monitor** — secret-free snapshot reviewed by your chosen agent | <img src="docs/screenshots/appearance.png" alt="Appearance"><br>**Appearance** — 13 themes including Colorblind, Pro Terminal, and Graphite |
 
 <details>
@@ -103,7 +104,7 @@ The separate web vault at **[infinitykeys.app/vault](https://infinitykeys.app/va
 | | |
 |---|---|
 | <img src="docs/screenshots/web/web-sign-in.png" alt="Web vault sign-in"><br>**Sign in** — email/password or 6-digit email code | <img src="docs/screenshots/web/web-keys.png" alt="Web vault keys"><br>**Keys** — status, reveal, copy, edit, import `.ikexport.json` |
-| <img src="docs/screenshots/web/web-keys-audit.png" alt="Web vault keys audit"><br>**Keys Audit** — check keys directly from your browser | <img src="docs/screenshots/web/web-free-providers.png" alt="Web vault free providers"><br>**Free Providers** — 81 free tiers, search & insert |
+| <img src="docs/screenshots/web/web-keys-audit.png" alt="Web vault keys audit"><br>**Keys Audit** — check keys directly from your browser | <img src="docs/screenshots/web/web-free-providers.png" alt="Web vault free providers"><br>**Free Providers** — free-tier listings, search & insert |
 | <img src="docs/screenshots/web/web-universal-key.png" alt="Web vault universal key"><br>**Universal Key** — key, base URLs, and fallback chain | <img src="docs/screenshots/web/web-embed-agent.png" alt="Web vault embed an agent"><br>**Embed an Agent** — snippets and `get_secret` setting |
 | <img src="docs/screenshots/web/web-usage.png" alt="Web vault usage"><br>**Usage** — tokens, estimated cost, and caps | <img src="docs/screenshots/web/web-agent-review.png" alt="Web vault agent monitor"><br>**Agent Monitor** — secret-free snapshot and reports |
 
