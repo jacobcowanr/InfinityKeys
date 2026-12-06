@@ -185,7 +185,7 @@ test('Add Key and the provider catalog show provider names in alphabetical order
   }
 });
 
-test('Hermes is searchable in the catalog and Nous Portal saves without routing', async () => {
+test('Hermes is searchable in the catalog and a Nous Portal key can join the chain without a check', async () => {
   await page.locator('[data-view="providers"]').click();
   try {
     await page.uncheck('#provFree');
@@ -194,11 +194,10 @@ test('Hermes is searchable in the catalog and Nous Portal saves without routing'
     assert.equal(await page.locator('#fProvider option:checked').textContent(), 'Nous Portal (Hermes)');
     await page.fill('#fSecret', 'ik-fixture-nous-ui-not-a-credential');
     await page.fill('#fName', 'Nous Portal UI test');
-    assert.equal(await page.isChecked('#fChain'), false);
-    assert.equal(await page.locator('#fChain').isDisabled(), true);
-    assert.equal(await page.locator('#fCheck').isDisabled(), true);
-    await page.getByRole('button', { name: 'Add to vault', exact: true }).click();
-    await page.locator('#toast').filter({ hasText: 'Nous Portal key saved to vault' }).waitFor({ state: 'visible' });
+    assert.equal(await page.locator('#fChain').isDisabled(), false, 'Nous Portal serves chat, so it may join the chain');
+    await page.uncheck('#fChain');   // keep the shared test vault's chain as it was
+    await page.getByRole('button', { name: 'Add & check', exact: true }).click();
+    await page.locator('#toast').filter({ hasText: 'Nous Portal key added' }).waitFor({ state: 'visible' });
     await page.click('[data-view="vault"]');
     const row = page.locator('tr', { hasText: 'Nous Portal UI test' });
     await row.getByText(/No request was sent/).waitFor();
