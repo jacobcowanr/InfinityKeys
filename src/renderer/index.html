@@ -25,19 +25,19 @@
           <defs><linearGradient id="ikg" gradientUnits="userSpaceOnUse" x1="79" y1="0" x2="321" y2="0"><stop offset="0" class="ik-s1"/><stop offset=".5" class="ik-s2"/><stop offset="1" class="ik-s3"/></linearGradient></defs>
           <g fill="none" stroke="url(#ikg)" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"><path d="M164.6 145.4A50 50 0 1 1 164.6 74.6L262 172M244 154l-12 12M262 172l-12 12"/><path d="M235.4 145.4A50 50 0 1 0 235.4 74.6L138 172M156 154l12 12M138 172l12 12"/></g>
         </svg>
-        <div><div class="brand-name">InfinityKeys</div><div class="brand-sub">vault · gateway · mcp</div></div>
+        <div><div class="brand-name">InfinityKeys</div><div class="brand-sub" data-i18n="vault · gateway · mcp">vault · gateway · mcp</div></div>
       </div>
-      <nav id="nav" aria-label="Sections">
-        <button data-view="vault" class="active" aria-current="page"><span class="ico" aria-hidden="true">◈</span>Vault</button>
-        <button data-view="universal"><span class="ico" aria-hidden="true">∞</span>Universal Key</button>
-        <button data-view="spend"><span class="ico" aria-hidden="true">◔</span>Usage</button>
-        <button data-view="agentkeys"><span class="ico" aria-hidden="true">⚷</span>Unique Keys</button>
-        <button data-view="team"><span class="ico" aria-hidden="true">⚇</span>Team Members</button>
-        <button data-view="audit"><span class="ico" aria-hidden="true">☰</span>Keys Audit</button>
-        <button data-view="providers"><span class="ico" aria-hidden="true">✦</span>Free Providers</button>
-        <button data-view="agents"><span class="ico" aria-hidden="true">⌬</span>Agents &amp; MCP</button>
-        <button data-view="monitor"><span class="ico" aria-hidden="true">◉</span>Agent Monitor</button>
-        <button data-view="diagnostics"><span class="ico" aria-hidden="true">⌁</span>Diagnostics</button>
+      <nav id="nav" data-i18n-label="Sections" aria-label="Sections">
+        <button data-view="vault" class="active" aria-current="page"><span class="ico" aria-hidden="true">◈</span><span data-i18n="Vault">Vault</span></button>
+        <button data-view="universal"><span class="ico" aria-hidden="true">∞</span><span data-i18n="Universal Key">Universal Key</span></button>
+        <button data-view="spend"><span class="ico" aria-hidden="true">◔</span><span data-i18n="Usage">Usage</span></button>
+        <button data-view="agentkeys"><span class="ico" aria-hidden="true">⚷</span><span data-i18n="Unique Keys">Unique Keys</span></button>
+        <button data-view="team"><span class="ico" aria-hidden="true">⚇</span><span data-i18n="Team Members">Team Members</span></button>
+        <button data-view="audit"><span class="ico" aria-hidden="true">☰</span><span data-i18n="Keys Audit">Keys Audit</span></button>
+        <button data-view="providers"><span class="ico" aria-hidden="true">✦</span><span data-i18n="Free Providers">Free Providers</span></button>
+        <button data-view="agents"><span class="ico" aria-hidden="true">⌬</span><span data-i18n="Agents &amp; MCP">Agents &amp; MCP</span></button>
+        <button data-view="monitor"><span class="ico" aria-hidden="true">◉</span><span data-i18n="Agent Monitor">Agent Monitor</span></button>
+        <button data-view="diagnostics"><span class="ico" aria-hidden="true">⌁</span><span data-i18n="Diagnostics">Diagnostics</span></button>
       </nav>
       <!-- Settings gear, pinned to the bottom left of the sidebar. The profile switcher lives in Settings → Profiles; gateway status in Settings → General. -->
       <div class="nav-bottom">
@@ -49,11 +49,11 @@
     <main id="main" tabindex="-1"></main>
   </div>
 
-  <div class="drag-veil" aria-hidden="true"><div><svg viewBox="70 40 260 160" class="ik-mark ik-mark-lg" aria-hidden="true"><g fill="none" stroke="url(#ikg)" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"><path d="M164.6 145.4A50 50 0 1 1 164.6 74.6L262 172M244 154l-12 12M262 172l-12 12"/><path d="M235.4 145.4A50 50 0 1 0 235.4 74.6L138 172M156 154l12 12M138 172l12 12"/></g></svg><b>Drop to scan for API keys</b><span>PDF · Word · Excel · screenshots · .env · JSON · CSV · zip</span></div></div>
+  <div class="drag-veil" aria-hidden="true"><div><svg viewBox="70 40 260 160" class="ik-mark ik-mark-lg" aria-hidden="true"><g fill="none" stroke="url(#ikg)" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"><path d="M164.6 145.4A50 50 0 1 1 164.6 74.6L262 172M244 154l-12 12M262 172l-12 12"/><path d="M235.4 145.4A50 50 0 1 0 235.4 74.6L138 172M156 154l12 12M138 172l12 12"/></g></svg><b data-i18n="Drop to scan for API keys">Drop to scan for API keys</b><span>PDF · Word · Excel · screenshots · .env · JSON · CSV · zip</span></div></div>
   <dialog id="modal"><form method="dialog" id="modalForm"></form></dialog>
   <div id="toast" role="status" aria-live="polite"></div>
   <div id="palette" hidden>
-    <input type="search" id="palQ" placeholder="Jump to…" autocomplete="off" aria-label="Command palette">
+    <input type="search" id="palQ" data-i18n-label="Command palette" data-i18n-placeholder="Jump to…" placeholder="Jump to…" autocomplete="off" aria-label="Command palette">
     <div id="palList"></div>
   </div>
   <script src="app.js" type="module"></script>

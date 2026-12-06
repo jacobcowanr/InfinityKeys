@@ -1,4 +1,4 @@
-// Offline speech-to-text. Only bounded PCM WAV is accepted; no microphone, URLs, cloud backend, or user flags.
+// Offline speech-to-text. Only bounded audio files are accepted; no microphone, URLs, cloud backend, or user flags.
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import fs from 'node:fs/promises';
@@ -6,6 +6,7 @@ import { createReadStream, constants } from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import os from 'node:os';
+import { canonicalizeAiff, stripAndValidateMp3 } from './local-audio-formats.js';
 
 const run = promisify(execFile);
 export const LOCAL_TRANSCRIBE_PATH = '/infinitykeys/media/transcribe';
@@ -18,6 +19,44 @@ const BINARIES = ['/opt/homebrew/bin/whisper-cli', '/usr/local/bin/whisper-cli']
 const formatError = () => new Error('Use a mono 16-bit PCM WAV file, 8–48 kHz and no more than 2 minutes.');
 
 export class TranscriptionUnavailable extends Error {}
+
+const invalidAudio = () => new Error('Use a valid MP3 or 16-bit PCM AIFF file no more than 2 minutes long.');
+const MIME_FORMAT = new Map([
+  ['audio/wav', 'wav'], ['audio/x-wav', 'wav'], ['audio/mpeg', 'mp3'], ['audio/mp3', 'mp3'],
+  ['audio/aiff', 'aiff'], ['audio/x-aiff', 'aiff']
+]);
+
+export function localTranscriptionFormat(contentType) {
+  if (typeof contentType !== 'string') return null;
+  return MIME_FORMAT.get(contentType.trim().toLowerCase()) ?? null;
+}
+
+export async function normalizeTranscriptionAudio(raw, { format, signal } = {}) {
+  signal?.throwIfAborted();
+  if (format === 'wav') return normalizeTranscriptionWav(raw);
+  if (!Buffer.isBuffer(raw) || !raw.length || raw.length > LOCAL_TRANSCRIBE_MAX_BODY) throw invalidAudio();
+  // Validate first so mislabeled or malformed audio never reaches the native decoder.
+  let audio;
+  if (format === 'mp3') audio = stripAndValidateMp3(raw, MAX_SECONDS, invalidAudio);
+  else if (format === 'aiff') audio = canonicalizeAiff(raw, MAX_SECONDS, invalidAudio);
+  else throw invalidAudio();
+  if (process.platform !== 'darwin') throw new TranscriptionUnavailable('Local audio conversion is available only on macOS.');
+
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'infinitykeys-audio-'));
+  try {
+    const input = path.join(dir, 'input.' + format), output = path.join(dir, 'output.wav');
+    await fs.writeFile(input, audio, { mode: 0o600, flag: 'wx', signal });
+    await run('/usr/bin/afconvert', ['-f', 'WAVE', '-d', 'LEI16@16000', '-c', '1', input, output], {
+      signal, timeout: 20000, maxBuffer: 32 * 1024, env: { PATH: '/usr/bin:/bin', TMPDIR: dir }
+    });
+    const meta = await fs.lstat(output);
+    if (!meta.isFile() || meta.size > 44 + MAX_SECONDS * TARGET_HZ * 2 + 4096) throw invalidAudio();
+    return normalizeTranscriptionWav(await fs.readFile(output, { signal }));
+  } catch {
+    signal?.throwIfAborted();
+    throw invalidAudio(); // Do not expose native tool output or temporary file paths.
+  } finally { await fs.rm(dir, { recursive: true, force: true }); }
+}
 
 // Rebuild canonical PCM instead of forwarding arbitrary RIFF chunks to the decoder. Resampling is local.
 export function normalizeTranscriptionWav(wav) {

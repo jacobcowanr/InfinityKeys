@@ -86,3 +86,39 @@ test('DSH routes native DeepSeek and same-request OpenRouter free-model fallback
   await r.text();
   assert.ok(upstream.seen.every(x => JSON.parse(x.body).model === 'openrouter/free'), 'never sends to the paid route');
 });
+
+test('DSH translated tool-use round trip preserves the call and submits a synthetic tool result', async (t) => {
+  const home = tempHome();
+  const { createGateway } = await import('../src/core/gateway.js');
+  const { Vault } = await import('../src/core/vault.js');
+  const upstream = await mockServer((_req, body) => {
+    const b = JSON.parse(body);
+    if (b.messages.some(m=>m.role==='tool')) return {body:{choices:[{message:{content:'The fixture returned blue.'},finish_reason:'stop'}]}};
+    return {body:{choices:[{message:{content:null,tool_calls:[{
+      id:'fixture-call',type:'function',function:{name:'fixture_color',arguments:'{}'}
+    }]},finish_reason:'tool_calls'}]}};
+  });
+  const v = new Vault().init();
+  const entry=v.addKey({provider:'ollama',name:'Local tool fixture',secret:'fake-tool-fixture-only',baseUrl:upstream.url});
+  v.setChain([{keyId:entry.id,model:'local-fixture'}]);
+  const g=createGateway({vault:v,fetchImpl:(url,init)=>{
+    assert.ok(url.startsWith(upstream.url+'/'));
+    return fetch(url,init);
+  }});
+  const url=`http://127.0.0.1:${await g.start(0)}/deepseek/v1/messages`;
+  t.after(async()=>{await g.stop();await upstream.close();fs.rmSync(home,{recursive:true,force:true});});
+  const user={role:'user',content:'Ask the fixture for its color.'};
+  const tools=[{name:'fixture_color',input_schema:{type:'object',properties:{}}}];
+  const send=messages=>fetch(url,{method:'POST',headers:{'Content-Type':'application/json','x-api-key':v.getSettings().universalKey},body:JSON.stringify({model:'deepseek-flash',messages,tools,max_tokens:128})});
+  let r=await send([user]);
+  assert.equal(r.status,200);
+  const first=await r.json();
+  assert.equal(first.stop_reason,'tool_use');
+  const call=first.content.find(c=>c.type==='tool_use');
+  assert.equal(call.name,'fixture_color'); assert.equal(call.id,'fixture-call');
+  r=await send([user,{role:'assistant',content:[call]},{role:'user',content:[{type:'tool_result',tool_use_id:call.id,content:'blue'}]}]);
+  assert.equal(r.status,200);
+  assert.equal((await r.json()).content[0].text,'The fixture returned blue.');
+  const b=JSON.parse(upstream.seen[1].body);
+  assert.deepEqual(b.messages.find(m=>m.role==='tool'),{role:'tool',tool_call_id:'fixture-call',content:'blue'});
+});

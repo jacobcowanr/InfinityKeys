@@ -158,3 +158,25 @@ test('a Context fit combo can be created and edited in the desktop UI', async ()
   assert.equal(await page.inputValue('[data-cmb-context]'), '32768');
   await page.evaluate(() => document.querySelector('dialog[open]')?.close('cancel'));
 });
+
+test('desktop language switches navigation, survives view changes and preserves unsaved settings edits', async () => {
+  await page.click('button[data-view="settings"]');
+  const originalPort = await page.inputValue('#setPort');
+  const editedPort = originalPort === '24444' ? '24445' : '24444';
+  await page.fill('#setPort', editedPort);
+  try {
+    await page.selectOption('#desktopLanguage', 'es');
+    await page.getByRole('heading', { name: 'Configuración', exact: true }).waitFor();
+    assert.equal(await page.inputValue('#setPort'), editedPort, 'no rerender loses the edit');
+    assert.equal(await page.locator('html').getAttribute('lang'), 'es');
+    assert.equal(await page.evaluate(() => localStorage.getItem('infinitykeys.desktop-language')), 'es');
+    await page.getByRole('button', { name: 'Bóveda', exact: true }).click();
+    await page.getByRole('heading', { name: 'Bóveda', exact: true }).waitFor();
+    await page.getByRole('button', { name: /^Configuración/ }).click();
+    assert.equal(await page.inputValue('#desktopLanguage'), 'es');
+  } finally {
+    await page.click('button[data-view="settings"]');
+    await page.selectOption('#desktopLanguage', 'en');
+  }
+  await page.getByRole('heading', { name: 'Settings', exact: true }).waitFor();
+});

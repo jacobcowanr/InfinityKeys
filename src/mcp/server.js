@@ -15,6 +15,9 @@ import { checkOne, checkAllKeys } from '../core/checker.js';
 import { loadProviders, detectProvider, BAD_STATES } from '../core/providers.js';
 import { readGatewayLog, requestApproval } from '../core/gateway.js';
 import { gatewayDoctor } from '../core/gateway-doctor.js';
+import {
+  MAX_CONTEXT_WINDOW, MAX_PROMPT_BYTES, MAX_PROMPT_SEGMENTS, PROMPT_COMPRESSION, PROMPT_ROLES, previewPromptBudget
+} from '../core/prompt-budget.js';
 import { usageSummary, capStatus } from '../core/usage.js';
 import { cacheStats, cacheClear } from '../core/cache.js';
 import { GUARD_MODES, guardrailSettings, guardrailsLoosened } from '../core/guardrails.js';
@@ -284,6 +287,20 @@ const scopedLabel = () => new Map(vault.read().scopedKeys.map(x => [x.id, x.labe
 const round = (b) => ({ ...b, cost: Number((b.cost || 0).toFixed(4)) });
 const roundMap = (m, names) => Object.fromEntries(Object.entries(m).map(([id, b]) => [names?.get(id) || id, round(b)]));
 
+server.registerTool('preview_prompt_budget', {
+  description: 'Estimate tokens for explicitly supplied plain-text segments locally. Returns counts only. No provider call, logging by InfinityKeys, or changes to live traffic. MCP hosts may retain tool arguments, so do not pass secrets. Optional adjacent-context-duplicates mode previews savings for exact consecutive copies of text marked context.',
+  annotations: { readOnlyHint: true, openWorldHint: false },
+  inputSchema: {
+    segments: z.array(z.object({ role: z.enum(PROMPT_ROLES), text: z.string().max(MAX_PROMPT_BYTES) })).min(1).max(MAX_PROMPT_SEGMENTS),
+    contextWindow: z.number().int().min(1).max(MAX_CONTEXT_WINDOW).optional(),
+    reservedOutput: z.number().int().min(0).max(MAX_CONTEXT_WINDOW).optional(),
+    compression: z.enum(PROMPT_COMPRESSION).optional()
+  }
+}, async (args) => {
+  try { return ok(previewPromptBudget(args)); }
+  catch (e) { return fail(e.message); }
+});
+
 server.registerTool('usage_summary', {
   description: 'Token usage and estimated spend from gateway traffic, broken down by key, provider, model and agent (unique key), plus spend-cap status, money saved (response cache, free tiers) and response times per provider (median and p95, first byte and whole answer). Costs are estimates from approximate list prices; free-tier providers count as $0.',
   inputSchema: { period: z.string().optional().describe('today (default), month, all, YYYY-MM-DD or YYYY-MM') }
@@ -317,14 +334,15 @@ server.registerTool('create_scoped_key', {
     label: z.string().min(1), providers: z.array(z.string()).optional().describe('Allowed provider ids (empty = all)'),
     models: z.array(z.string()).optional().describe('Allowed models; a trailing * is a prefix wildcard (empty = all)'),
     budgetUsd: z.number().min(0).optional(), budgetPeriod: z.enum(['daily', 'monthly', 'total']).optional(),
+    allowLocalWorkflows: z.boolean().optional().describe('Opt in to local workflows only; requires explicit Ollama-only provider and model scopes. Never enables hosted workflows.'),
     expiresInDays: z.number().positive().optional(), expiresAt: z.string().optional().describe('ISO date; overrides expiresInDays')
   }
-}, async ({ label, providers, models, budgetUsd, budgetPeriod, expiresInDays, expiresAt }) => {
+}, async ({ label, providers, models, budgetUsd, budgetPeriod, expiresInDays, expiresAt, allowLocalWorkflows = false }) => {
   try {
-    const ap = await approveWrite('create_scoped_key', { keyName: label, summary: `Create unique key "${label}"${providers?.length ? ` for ${providers.join(', ')}` : ' for all providers'}${budgetUsd ? `, budget $${budgetUsd}` : ', no budget'}` });
+    const ap = await approveWrite('create_scoped_key', { keyName: label, summary: `Create unique key "${label}"${providers?.length ? ` for ${providers.join(', ')}` : ' for all providers'}${budgetUsd ? `, budget $${budgetUsd}` : ', no budget'}${allowLocalWorkflows ? ', allow local Ollama workflows' : ''}` });
     if (!ap.approved) return notApproved(ap);
     const exp = expiresAt || (expiresInDays ? new Date(Date.now() + expiresInDays * 86400000).toISOString() : null);
-    const r = vault.createScopedKey({ label, providers: providers || [], models: models || [], budgetUsd: budgetUsd || 0, budgetPeriod: budgetPeriod || 'monthly', expiresAt: exp });
+    const r = vault.createScopedKey({ label, providers: providers || [], models: models || [], budgetUsd: budgetUsd || 0, budgetPeriod: budgetPeriod || 'monthly', expiresAt: exp, allowLocalWorkflows });
     appendAudit({ event: 'scoped_key_created', agent: 'mcp', agentLabel: 'MCP agent', scopedKeyId: r.scoped.id, label: r.scoped.label, ok: true });
     const s = vault.getSettings();
     return ok({ scopedKey: r.key, details: r.scoped, openaiBaseUrl: `http://127.0.0.1:${s.gatewayPort}/v1`, anthropicBaseUrl: `http://127.0.0.1:${s.gatewayPort}/anthropic`,

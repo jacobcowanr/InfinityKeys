@@ -23,7 +23,7 @@ import { responsesTranslatable, responsesToChatRequest, chatToResponsesResponse,
 import { cacheable, cacheKey, cacheGet, cachePut } from './cache.js';
 import { applyGuardrails, blockMessage } from './guardrails.js';
 import { LOCAL_SPEECH_PATH, LOCAL_SPEECH_MAX_BODY, speechText, isWav, renderLocalSpeech } from './local-speech.js';
-import { LOCAL_TRANSCRIBE_PATH, LOCAL_TRANSCRIBE_MAX_BODY, normalizeTranscriptionWav, transcribeLocalWav, TranscriptionUnavailable } from './local-transcription.js';
+import { LOCAL_TRANSCRIBE_PATH, LOCAL_TRANSCRIBE_MAX_BODY, normalizeTranscriptionAudio, localTranscriptionFormat, transcribeLocalWav, TranscriptionUnavailable } from './local-transcription.js';
 import { LOCAL_PIPELINE_PATHS, LOCAL_PIPELINE_BODY_MAX, PipelineError, planLocalPipeline, summarizeLocalPipeline, runLocalPipeline } from './local-pipeline.js';
 import { appendAudit } from './audit.js';
 import { isRetired } from './lifecycle.js';
@@ -934,7 +934,8 @@ export function createGateway({ vault, fetchImpl = fetch, renderSpeech = process
     if (!master || remote || req.headers.origin) return fail(403, 'infinitykeys_transcribe_access', 'Local transcription requires the universal key on this computer. Browser and scoped keys cannot use it.');
     if (req.method !== 'POST') return fail(405, 'infinitykeys_transcribe_method', 'Use POST for local transcription.');
     if (!transcribe) return fail(501, 'infinitykeys_transcribe_platform', 'Local transcription is available only on macOS.');
-    if (!/^audio\/wav(?:\s*;|$)/i.test(req.headers['content-type'] || '')) return fail(415, 'infinitykeys_transcribe_input', 'Upload the WAV bytes with Content-Type: audio/wav.');
+    const format = localTranscriptionFormat(req.headers['content-type']);
+    if (!format) return fail(415, 'infinitykeys_transcribe_input', 'Upload WAV, MP3, or AIFF with its audio Content-Type.');
     const cap = capStatus(data.settings.caps);
     if (cap.global.state === 'over' && cap.action === 'block') return fail(429, 'infinitykeys_transcribe_cap', 'The global cap is set to block requests.');
     if (transcriptionBusy) return fail(429, 'infinitykeys_transcribe_busy', 'A transcription is already running.');
@@ -945,8 +946,11 @@ export function createGateway({ vault, fetchImpl = fetch, renderSpeech = process
     try {
       const raw = await readBody(req, LOCAL_TRANSCRIBE_MAX_BODY);
       let wav;
-      try { wav = normalizeTranscriptionWav(raw); }
-      catch (e) { return fail(400, 'infinitykeys_transcribe_input', e.message); }
+      try { wav = await normalizeTranscriptionAudio(raw, { format, signal: controller.signal }); }
+      catch (e) {
+        if (e instanceof TranscriptionUnavailable || controller.signal.aborted) throw e;
+        return fail(400, 'infinitykeys_transcribe_input', e.message);
+      }
       const transcript = await transcribe(wav, { signal: controller.signal });
       if (res.destroyed) return;
       if (typeof transcript !== 'string' || Buffer.byteLength(transcript, 'utf8') > 256 * 1024) throw new Error('Invalid backend response.');
@@ -960,7 +964,7 @@ export function createGateway({ vault, fetchImpl = fetch, renderSpeech = process
       return json(res, 200, { text: g.body.messages[0].content, language: 'en', provider: 'whisper-local' });
     } catch (e) {
       if (res.destroyed) return;
-      if (e.status === 413) return json(res, 413, { error: { type: 'infinitykeys_transcribe_input', message: 'The WAV file exceeds 16 MiB.' } }, { Connection: 'close' });
+      if (e.status === 413) return json(res, 413, { error: { type: 'infinitykeys_transcribe_input', message: 'The audio file exceeds 16 MiB.' } }, { Connection: 'close' });
       if (e instanceof TranscriptionUnavailable) return fail(503, 'infinitykeys_transcribe_engine', e.message);
       return fail(502, 'infinitykeys_transcribe_backend', 'The offline engine could not transcribe the clip.');
     } finally {
@@ -1011,9 +1015,14 @@ export function createGateway({ vault, fetchImpl = fetch, renderSpeech = process
   }
 
   let pipelineBusy = false;
-  async function handleLocalPipeline(req, res, p, data, master, remote) {
+  async function handleLocalPipeline(req, res, p, data, principal, remote) {
     const fail = (status, type, message, stage) => json(res, status, { error: { type, message, ...(stage ? { stage } : {}) } });
-    if (!master || remote || req.headers.origin) return fail(403, 'infinitykeys_pipeline_access', 'Local pipelines require the universal key on this computer. Browser sessions and unique keys cannot use them.');
+    const master = principal === MASTER;
+    const scoped = principal.scoped;
+    const allows = (key, model) => key?.allowLocalWorkflows === true && key.kind === 'agent' &&
+      key.providers?.length === 1 && key.providers.includes('ollama') && (model == null || key.models?.includes(model));
+    if (remote || req.headers.origin || (!master && !allows(scoped))) return fail(403, 'infinitykeys_pipeline_access',
+      'Local workflows require the universal key or an explicitly enabled Ollama agent key on this computer.');
     if (req.method !== 'POST') return fail(405, 'infinitykeys_pipeline_method', 'Use POST for local pipelines.');
     if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] || '')) return fail(415, 'infinitykeys_pipeline_input', 'Send a JSON request.');
     const body = await readBody(req, LOCAL_PIPELINE_BODY_MAX);
@@ -1028,6 +1037,9 @@ export function createGateway({ vault, fetchImpl = fetch, renderSpeech = process
       if (e instanceof PipelineError) return fail(e.status, e.code, e.message, e.stage);
       throw e;
     }
+    if (!master && plan.stages.some(stage => !allows(scoped, stage.model))) {
+      return fail(403, 'infinitykeys_pipeline_scope', 'A requested model is not included in this key’s local workflow scope.');
+    }
     if (preview) return json(res, 200, summarizeLocalPipeline(plan));
     const cap = capStatus(data.settings.caps);
     if (cap.global.state === 'over' && cap.action === 'block') return fail(429, 'infinitykeys_pipeline_cap', 'The global spending cap is set to block requests.');
@@ -1039,7 +1051,18 @@ export function createGateway({ vault, fetchImpl = fetch, renderSpeech = process
     try {
       const secrets = [...data.keys.map(k => ({ value: k.secret })),
         { value: data.settings.universalKey }, { value: data.settings.network?.accessKey }];
-      const result = await runLocalPipeline(plan, { fetchImpl, signal: controller.signal, guardrails: data.settings.guardrails, secrets });
+      const authorizeStage = (stage, n) => {
+        if (master) return;
+        const fresh = vault.matchScopedToken(presentedToken(req));
+        if (!allows(fresh, stage.model) || fresh.revokedAt || (fresh.expiresAt && Date.parse(fresh.expiresAt) <= now())) {
+          throw new PipelineError(403, 'infinitykeys_pipeline_scope', 'The local workflow key is no longer authorized.', n);
+        }
+        if (fresh.budgetUsd > 0 && spent({ agent: fresh.id }, fresh.budgetPeriod === 'total' ? 'all' : fresh.budgetPeriod === 'daily' ? 'today' : 'month') >= fresh.budgetUsd) {
+          throw new PipelineError(429, 'infinitykeys_pipeline_cap', 'The local workflow key has hit its spending cap.', n);
+        }
+      };
+      if (!master) authorizeStage(plan.stages[0], 1);
+      const result = await runLocalPipeline(plan, { fetchImpl, signal: controller.signal, guardrails: data.settings.guardrails, secrets, authorizeStage });
       log({ type: 'pipeline_finished', workflow: kind, stages: result.stagesCompleted });
       if (!res.destroyed) return json(res, 200, result);
     } catch (e) {
@@ -1134,7 +1157,7 @@ export function createGateway({ vault, fetchImpl = fetch, renderSpeech = process
     const master = principal === MASTER;
     if (p === LOCAL_TRANSCRIBE_PATH) return handleLocalTranscription(req, res, data, master, remote);
     if (p === LOCAL_SPEECH_PATH) return handleLocalSpeech(req, res, data, master, remote);
-    if (LOCAL_PIPELINE_PATHS.has(p)) return handleLocalPipeline(req, res, p, data, master, remote);
+    if (LOCAL_PIPELINE_PATHS.has(p)) return handleLocalPipeline(req, res, p, data, principal, remote);
     if (p === '/health') return json(res, 200, { ok: true });
 
     // Approvals are only taken from a signed request (above), never from the holder of a key.

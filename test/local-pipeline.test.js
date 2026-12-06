@@ -99,3 +99,33 @@ test('local fusion drafts independently, then passes safe drafts to a single syn
     e => e.code === 'infinitykeys_pipeline_guardrail' && e.stage === 2);
   assert.equal(called.length, 2, 'synthesis never runs on a blocked draft');
 });
+
+test('local workflow scopes are explicit, model-specific, and checked again before each stage', async t => {
+  const home = tempHome();
+  const { Vault } = await import('../src/core/vault.js');
+  const { createGateway } = await import('../src/core/gateway.js');
+  const v = new Vault().init();
+  assert.throws(() => v.createScopedKey({ label:'wildcard', providers:['ollama'], models:['*'], allowLocalWorkflows:true }), /explicit tagged/);
+  assert.throws(() => v.createScopedKey({ label:'member', kind:'member', providers:['ollama'], models, allowLocalWorkflows:true }), /agent key/);
+  assert.throws(() => v.createScopedKey({ label:'extra provider', providers:['ollama','openrouter'],models,allowLocalWorkflows:true }), /limited to Ollama/);
+  const ok = v.createScopedKey({ label:'local only', providers:['ollama'], models, allowLocalWorkflows:true });
+  const wrongModel = v.createScopedKey({ label:'wrong model', providers:['ollama'], models:[models[0]], allowLocalWorkflows:true });
+  const seen=[];
+  let revoke=false;
+  const g=createGateway({vault:v,fetchImpl: async (url, init) => {
+    if (url.endsWith('/tags')) return Response.json({models:models.map(model=>({model,size:100,digest:'d'.repeat(64),details:{format:'gguf'}}))});
+    const model=JSON.parse(init.body).model;
+    seen.push(model);
+    if (revoke) v.revokeScopedKey(ok.scoped.id);
+    return reply('Local result.');
+  }});
+  const base=`http://127.0.0.1:${await g.start(0)}/infinitykeys/pipelines/run`;
+  t.after(async()=>{await g.stop();fs.rmSync(home,{recursive:true,force:true});});
+  const send = key => fetch(base, {method:'POST',headers:{Authorization:`Bearer ${key}`,'Content-Type':'application/json'},body:JSON.stringify(request)});
+  let r=await send(wrongModel.key);
+  assert.equal(r.status,403); await r.text(); assert.deepEqual(seen,[]);
+  r=await send(ok.key); assert.equal(r.status,200); await r.text(); assert.deepEqual(seen,models);
+  seen.length=0; revoke=true;
+  r=await send(ok.key); assert.equal(r.status,403); assert.equal((await r.json()).error.stage,2);
+  assert.deepEqual(seen,[models[0]],'revocation stops the next stage');
+});

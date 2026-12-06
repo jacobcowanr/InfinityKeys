@@ -78,7 +78,7 @@ async function readJsonBounded(res, limit) {
 
 const hasRemoteMarker = m => m.remote_host || m.remote_model || m.details?.remote_host || m.details?.remote_model;
 
-export async function runLocalPipeline(plan, { fetchImpl = fetch, signal, guardrails, secrets = [] } = {}) {
+export async function runLocalPipeline(plan, { fetchImpl = fetch, signal, guardrails, secrets = [], authorizeStage = () => {} } = {}) {
   const hop = (relative, init, timeout, bytes) => {
     signal?.throwIfAborted();
     return fetchImpl(OLLAMA + relative, {
@@ -115,6 +115,7 @@ export async function runLocalPipeline(plan, { fetchImpl = fetch, signal, guardr
   }
 
   for (const [i, stage] of stages.entries()) {
+    authorizeStage(stage, i + 1);
     let prompt = input;
     let instruction = stage.instruction;
     if (plan.kind === 'fusion') {

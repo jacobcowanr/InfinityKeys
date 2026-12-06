@@ -436,16 +436,21 @@ export class Vault {
   static publicScoped(s) { const { hash, ...rest } = s; return rest; }
 
   /** Mint a scoped key. Returns { scoped, key }; the plaintext key is only returned here, once. */
-  createScopedKey({ label, providers = [], models = [], budgetUsd = 0, budgetPeriod = 'monthly', expiresAt = null, kind = 'agent' }) {
+  createScopedKey({ label, providers = [], models = [], budgetUsd = 0, budgetPeriod = 'monthly', expiresAt = null, kind = 'agent', allowLocalWorkflows = false }) {
     if (!['agent', 'member'].includes(kind)) throw new Error('kind must be "agent" or "member"');
     if (!label || !String(label).trim()) throw new Error('label is required');
     if (!['daily', 'monthly', 'total'].includes(budgetPeriod)) throw new Error('budgetPeriod must be daily, monthly or total');
     if (expiresAt && Number.isNaN(Date.parse(expiresAt))) throw new Error('expiresAt is not a valid date');
+    if (allowLocalWorkflows === true && (kind !== 'agent' || providers.length !== 1 || providers[0] !== 'ollama'
+        || !models.length || !models.every(m => typeof m === 'string' && /^[A-Za-z0-9][A-Za-z0-9._/-]*:[A-Za-z0-9][A-Za-z0-9._-]*$/.test(m)))) {
+      throw new Error('Local workflows require an agent key limited to Ollama and explicit tagged model IDs (no wildcards).');
+    }
     const key = newUniversalKey();
     const scoped = {
       id: crypto.randomUUID(), kind, label: String(label).trim().slice(0, 80), hash: hashToken(key), hint: `${key.slice(0, 5)}…${key.slice(-4)}`,
       providers: [...new Set(providers.map(String).filter(Boolean))], models: [...new Set(models.map(String).filter(Boolean))],
       budgetUsd: Math.max(0, Number(budgetUsd) || 0), budgetPeriod, expiresAt: expiresAt ? new Date(expiresAt).toISOString() : null,
+      ...(allowLocalWorkflows === true ? { allowLocalWorkflows: true } : {}),
       revokedAt: null, createdAt: new Date().toISOString(), lastUsedAt: null
     };
     return this.mutate(d => {
