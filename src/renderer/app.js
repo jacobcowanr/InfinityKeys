@@ -324,6 +324,7 @@ const views = {
             <div class="small muted status-msg">${badge(b.state, b.id)} ${checking.has(b.id) ? '' : esc(statusLine(b.message))}</div></div>
           ${looksOAuth(b.name) ? oauthGetBtn(b) : b.keyPageUrl ? `<button class="btn sm" data-open="${esc(b.keyPageUrl)}">${esc(provShort(b.provider))} key page ↗</button>` : '<span class="small muted">No key page known</span>'}
           ${looksOAuth(b.name) ? `<button class="btn sm primary" data-act="oauthFromKey" data-provider="${esc(oauthProviderFor(b.provider))}" data-name="${esc(b.name)}">Add as OAuth token</button>` : `<button class="btn sm primary" data-act="swap" data-id="${esc(b.id)}">Swap key</button>`}
+          <button class="btn sm" data-act="edit" data-id="${esc(b.id)}" data-i18n="Edit" title="Fix a typo, the provider or the base URL" data-i18n-title="Fix a typo, the provider or the base URL">Edit</button>
           <button class="btn sm danger" data-act="delete" data-id="${esc(b.id)}">Delete</button>
         </div>`).join('')}</div>` : ''}
       ${state.health.reminders?.length ? `<div class="panel swap-panel"><div class="row" data-style="margin-bottom:10px"><h2 class="grow" data-style="margin:0">Expiry &amp; rotation</h2><span class="small muted">Set dates under Edit → Rotation. You get a Mac notification ${esc(state.settings.reminderLeadDays ?? 7)} days ahead.</span></div>
@@ -1227,6 +1228,7 @@ function keyModal({ key = null, provider = '' } = {}) {
     ${prov?.signupUrl && !key ? `<p class="small muted">Need a key? <a href="#" data-open="${esc(prov.signupUrl)}">Get one from ${esc(prov.name)} ↗</a></p>` : ''}
     <label for="fSecret">${esc(tr('API key'))}${key ? esc(tr(' (leave blank to keep current)')) : ''}</label>
     <input type="password" id="fSecret" autocomplete="off" spellcheck="false" ${key ? '' : 'required'} placeholder="Paste the key; formatting is fixed and provider detected automatically" data-i18n-placeholder="Paste the key; formatting is fixed and provider detected automatically">
+    ${key ? `<div class="row" data-style="margin-top:6px"><button type="button" class="btn sm" id="fLoadSecret" data-i18n="Show current key to fix a typo">Show current key to fix a typo</button></div>` : ''}
     <div id="fFix" class="small"></div>
     <label for="fProvider" data-i18n="Provider">Provider</label><select id="fProvider">${opts}</select>
     <div class="small muted" data-style="margin-top:4px">Not listed? Pick <b>Custom API key</b> at the bottom of the list.</div>
@@ -1274,6 +1276,13 @@ function keyModal({ key = null, provider = '' } = {}) {
     </details>` : ''}
     <div class="foot"><button class="btn" value="cancel" formnovalidate data-i18n="Cancel">Cancel</button><button class="btn primary" value="save" id="fSave">${esc(tr(key ? 'Save' : 'Add & check'))}</button></div>`;
   const secretEl = $('#fSecret');
+  $('#fLoadSecret')?.addEventListener('click', async () => {
+    const secret = await safely(() => call('keys:reveal', key.id));
+    if (typeof secret !== 'string') return;
+    secretEl.value = secret; secretEl.type = 'text'; secretEl.focus();
+    secretEl.dispatchEvent(new Event('input'));
+    $('#fLoadSecret').remove();
+  });
   const syncBase = () => {
     const p = providers.providers.find(x => x.id === $('#fProvider').value);
     $('#fAcctWrap').hidden = !p?.accountBaseUrl;
@@ -1378,9 +1387,9 @@ function keyModal({ key = null, provider = '' } = {}) {
       payload.lifecycle = life;
       payload.replacedBy = life === 'active' ? null : ($('#fReplaced').value || null);
       await safely(() => call('keys:update', key.id, payload), 'Key updated');
-      if (key.provider !== 'typesafe' && payload.provider === 'typesafe') {
-        await safely(() => call('keys:check', key.id));
-      }
+      const recheck = (payload.secret !== undefined && payload.secret !== '') || payload.provider !== key.provider
+        || (payload.baseUrl ?? '') !== (key.baseUrl ?? '') || (key.provider !== 'typesafe' && payload.provider === 'typesafe');
+      if (recheck) await safely(() => call('keys:check', key.id));
     } else {
       const r = await safely(() => call('keys:add', { ...payload, secret, asKey, addToChain: $('#fChain').checked, model: $('#fModel').value.trim() }));
       toast(r?.savedAsToken ? `Saved under Tokens: ${r.name}` : r?.provider === 'nous' ? tr('Nous Portal key added (it spends Nous credits when used)') : r?.provider === 'openwhispr' ? tr('OpenWhispr key saved to vault') : 'Key added — checking…');
