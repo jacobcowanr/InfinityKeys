@@ -357,60 +357,60 @@ const views = {
     const s = state.settings; const port = state.gateway.port;
     const base = `http://127.0.0.1:${port}`;
     return `
-      <div class="head"><div><h1 data-i18n="Universal Key">Universal Key</h1><p class="sub">One local key for every agent. Requests go to the first working key in the chain; if a key fails (invalid, out of credits, rate-limited, provider down) the next one takes over in the same request, so the agent session keeps going.</p></div>
-        <button class="btn" data-act="gwRestart">Restart gateway</button></div>
+      <div class="head"><div><h1 data-i18n="Universal Key">Universal Key</h1><p class="sub" data-i18n="One local key for every agent. Requests go to the first working key in the chain; if a key fails (invalid, out of credits, rate-limited, provider down) the next one takes over in the same request, so the agent session keeps going.">One local key for every agent. Requests go to the first working key in the chain; if a key fails (invalid, out of credits, rate-limited, provider down) the next one takes over in the same request, so the agent session keeps going.</p></div>
+        <button class="btn" data-act="gwRestart" data-i18n="Restart gateway">Restart gateway</button></div>
       <div class="panel">
         <div class="kv">
-          <div class="muted small">Universal key</div>
+          <div class="muted small" data-i18n="Universal key">Universal key</div>
           <div class="row"><span class="mono" id="ukey">${esc(s.universalKey)}</span>
-            <button class="btn sm" data-act="ukCopy">Copy</button><button class="btn sm" data-act="ukShow">Show</button><button class="btn sm danger" data-act="ukRotate">Rotate</button></div>
-          <div class="muted small">Gateway listening on</div><div class="row small mono">${esc((state.network?.bound?.length ? state.network.bound : ['127.0.0.1']).map(h => `${h}:${port}`).join(' · '))}</div>
-          <div class="muted small">Load spreading</div><div><label class="check" data-style="margin:0"><input type="checkbox" id="spreadLoad" ${s.gateway?.spreadLoad ? 'checked' : ''}> Prefer the key with the most rate limit left (from x-ratelimit headers). Nearly exhausted keys always drop behind.</label></div>
-          <div class="muted small">First-byte wait</div><div class="small">Move on to the next key if a provider sends nothing for
+            <button class="btn sm" data-act="ukCopy" data-i18n="Copy">Copy</button><button class="btn sm" data-act="ukShow" data-i18n="Show">Show</button><button class="btn sm danger" data-act="ukRotate" data-i18n="Rotate">Rotate</button></div>
+          <div class="muted small" data-i18n="Gateway listening on">Gateway listening on</div><div class="row small mono">${esc((state.network?.bound?.length ? state.network.bound : ['127.0.0.1']).map(h => `${h}:${port}`).join(' · '))}</div>
+          <div class="muted small" data-i18n="Load spreading">Load spreading</div><div><label class="check" data-style="margin:0"><input type="checkbox" id="spreadLoad" ${s.gateway?.spreadLoad ? 'checked' : ''}> Prefer the key with the most rate limit left (from x-ratelimit headers). Nearly exhausted keys always drop behind.</label></div>
+          <div class="muted small" data-i18n="First-byte wait">First-byte wait</div><div class="small">Move on to the next key if a provider sends nothing for
             <input type="number" min="1" max="600" class="fbwait" id="firstByteStreamSec" value="${esc(s.gateway?.firstByteStreamSec || 15)}" aria-label="Seconds to wait for a streamed reply"> s (streamed replies),
             <input type="number" min="1" max="600" class="fbwait" id="firstBytePlainSec" value="${esc(s.gateway?.firstBytePlainSec || 60)}" aria-label="Seconds to wait for a plain reply"> s (plain replies), or
             <input type="number" min="1" max="600" class="fbwait" id="localFirstByteSec" value="${esc(s.gateway?.localFirstByteSec || 180)}" aria-label="Seconds to wait for a local model"> s for a key on this machine or your network, such as Ollama, which may need to load the model first.</div>
-          <div class="muted small">Universal base URL (/v1)</div><div class="row"><span class="mono">${esc(base)}/v1</span><button class="btn sm" data-copy="${esc(base)}/v1">Copy</button></div>
-          <div class="muted small">Anthropic base URL</div><div class="row"><span class="mono">${esc(base)}/anthropic</span><button class="btn sm" data-copy="${esc(base)}/anthropic">Copy</button></div>
-          <div class="muted small">DeepSeek Harness base URL</div><div class="row"><span class="mono">${esc(base)}/deepseek</span><button class="btn sm" data-copy="${esc(base)}/deepseek">Copy</button></div>
-          <div class="muted small">Model</div><div class="small"><span class="mono">auto</span> uses each chain entry's model. The Anthropic route (Claude Code) tries your Anthropic keys first, then every other key in the chain, translated.</div>
+          <div class="muted small" data-i18n="Universal base URL (/v1)">Universal base URL (/v1)</div><div class="row"><span class="mono">${esc(base)}/v1</span><button class="btn sm" data-copy="${esc(base)}/v1" data-i18n="Copy">Copy</button></div>
+          <div class="muted small" data-i18n="Anthropic base URL">Anthropic base URL</div><div class="row"><span class="mono">${esc(base)}/anthropic</span><button class="btn sm" data-copy="${esc(base)}/anthropic" data-i18n="Copy">Copy</button></div>
+          <div class="muted small" data-i18n="DeepSeek Harness base URL">DeepSeek Harness base URL</div><div class="row"><span class="mono">${esc(base)}/deepseek</span><button class="btn sm" data-copy="${esc(base)}/deepseek" data-i18n="Copy">Copy</button></div>
+          <div class="muted small" data-i18n="Model">Model</div><div class="small"><span class="mono">auto</span> uses each chain entry's model. The Anthropic route (Claude Code) tries your Anthropic keys first, then every other key in the chain, translated.</div>
         </div>
       </div>
       <div class="panel">
-        <div class="row" data-style="margin-bottom:6px"><h2 class="grow" data-style="margin:0">Fallback chain</h2>
-          <button class="btn sm primary" data-act="chainPick">Add from saved keys</button></div>
-        <p class="small muted" data-style="margin:0 0 12px">The universal key tries these in order. When a key is out of credits, tokens or quota, rate-limited, rejected or down, the same request moves straight to the next key, even on a different provider. Only keys you have already saved can be added. Drag rows or use ↑ ↓ to reorder.</p>
+        <div class="row" data-style="margin-bottom:6px"><h2 class="grow" data-style="margin:0" data-i18n="Fallback chain">Fallback chain</h2>
+          <button class="btn sm primary" data-act="chainPick" data-i18n="Add from saved keys">Add from saved keys</button></div>
+        <p class="small muted" data-style="margin:0 0 12px" data-i18n="The universal key tries these in order. When a key is out of credits, tokens or quota, rate-limited, rejected or down, the same request moves straight to the next key, even on a different provider. Only keys you have already saved can be added. Drag rows or use ↑ ↓ to reorder.">The universal key tries these in order. When a key is out of credits, tokens or quota, rate-limited, rejected or down, the same request moves straight to the next key, even on a different provider. Only keys you have already saved can be added. Drag rows or use ↑ ↓ to reorder.</p>
         ${state.chainPruned ? `<div class="chain-notice row"><span class="grow small">${state.chainPruned} chain entr${state.chainPruned === 1 ? 'y' : 'ies'} pointed at a key that no longer exists and ${state.chainPruned === 1 ? 'was' : 'were'} removed.</span><button class="btn sm" data-act="chainPrunedOk">OK</button></div>` : ''}
         ${state.chain.length ? state.chain.map((c, i) => `
           <div class="chain-item" draggable="true" data-chain-key="${esc(c.keyId)}" data-chain-i="${i}">
-            <div class="chain-pos" title="Drag to reorder">${i + 1}</div>
+            <div class="chain-pos" title="Drag to reorder" data-i18n-title="Drag to reorder">${i + 1}</div>
             <div><div data-style="font-weight:600">${esc(c.name)}</div><div class="row small muted">${providerBit(c.name, provName(c.provider)) ? `${esc(providerBit(c.name, provName(c.provider)))} ` : ''}${badge(c.state, c.keyId)}</div>${noteLine(c.notes)}</div>
-            <div class="row model-pick"><input type="text" placeholder="Model (default)" title="Model to ask this key for. Leave blank to use the provider default." value="${esc(c.model)}" data-model="${esc(c.keyId)}" list="models-${i}"><datalist id="models-${i}"></datalist>
-              <button class="btn sm" data-act="models" data-i="${i}" data-id="${esc(c.keyId)}" title="Fetch this key's models">Models</button></div>
+            <div class="row model-pick"><input type="text" placeholder="Model (default)" data-i18n-placeholder="Model (default)" title="Model to ask this key for. Leave blank to use the provider default." data-i18n-title="Model to ask this key for. Leave blank to use the provider default." value="${esc(c.model)}" data-model="${esc(c.keyId)}" list="models-${i}"><datalist id="models-${i}"></datalist>
+              <button class="btn sm" data-act="models" data-i="${i}" data-id="${esc(c.keyId)}" title="Fetch this key's models" data-i18n-title="Fetch this key's models" data-i18n="Models">Models</button></div>
             <div class="row">${isBad(c) ? `<button class="btn sm swap" data-act="swap" data-id="${esc(c.keyId)}">Swap ↗</button>` : ''}
-              <button class="btn sm" data-act="up" data-id="${esc(c.keyId)}" data-i="${i}" ${i === 0 ? 'disabled' : ''} aria-label="Move up">↑</button>
-              <button class="btn sm" data-act="down" data-id="${esc(c.keyId)}" data-i="${i}" ${i === state.chain.length - 1 ? 'disabled' : ''} aria-label="Move down">↓</button>
-              <button class="btn sm danger" data-act="chainRemove" data-id="${esc(c.keyId)}">Remove</button></div>
-          </div>`).join('') : `<div class="empty">The chain is empty. <button class="btn sm primary" data-act="chainPick">Add from saved keys</button></div>`}
+              <button class="btn sm" data-act="up" data-id="${esc(c.keyId)}" data-i="${i}" ${i === 0 ? 'disabled' : ''} aria-label="Move up" data-i18n-label="Move up">↑</button>
+              <button class="btn sm" data-act="down" data-id="${esc(c.keyId)}" data-i="${i}" ${i === state.chain.length - 1 ? 'disabled' : ''} aria-label="Move down" data-i18n-label="Move down">↓</button>
+              <button class="btn sm danger" data-act="chainRemove" data-id="${esc(c.keyId)}" data-i18n="Remove">Remove</button></div>
+          </div>`).join('') : `<div class="empty"><span data-i18n="The chain is empty.">The chain is empty.</span> <button class="btn sm primary" data-act="chainPick" data-i18n="Add from saved keys">Add from saved keys</button></div>`}
       </div>
       <div class="panel" id="guardrailsPanel">
-        <h2>Guardrails</h2>
-        <p class="small muted">Check outgoing request text before it reaches an AI provider. Log only counts matches; it does not change or stop requests. Redact replaces matched text, including in tool results. Block stops the whole request. These checks can miss sensitive content or flag harmless text.</p>
+        <h2 data-i18n="Guardrails">Guardrails</h2>
+        <p class="small muted" data-i18n="Check outgoing request text before it reaches an AI provider. Log only counts matches; it does not change or stop requests. Redact replaces matched text, including in tool results. Block stops the whole request. These checks can miss sensitive content or flag harmless text.">Check outgoing request text before it reaches an AI provider. Log only counts matches; it does not change or stop requests. Redact replaces matched text, including in tool results. Block stops the whole request. These checks can miss sensitive content or flag harmless text.</p>
         <div class="kv">${[
           ['secrets', 'Secrets', 'log', ['off', 'log', 'redact', 'block']],
           ['pii', 'Personal info', 'off', ['off', 'log', 'redact', 'block']],
           ['injection', 'Prompt injection', 'log', ['off', 'log', 'block']]
-        ].map(([kind, label, fallback, modes]) => `<label for="guard-${kind}">${label}</label><div><select id="guard-${kind}">
-          ${modes.map(mode => `<option value="${mode}" ${(s.guardrails?.[kind] ?? fallback) === mode ? 'selected' : ''}>${mode[0].toUpperCase() + mode.slice(1)}</option>`).join('')}
+        ].map(([kind, label, fallback, modes]) => `<label for="guard-${kind}" data-i18n="${esc(label)}">${esc(label)}</label><div><select id="guard-${kind}">
+          ${modes.map(mode => `<option value="${mode}" ${(s.guardrails?.[kind] ?? fallback) === mode ? 'selected' : ''} data-i18n="${mode[0].toUpperCase() + mode.slice(1)}">${mode[0].toUpperCase() + mode.slice(1)}</option>`).join('')}
         </select></div>`).join('')}</div>
-        <div class="row"><button class="btn primary" data-act="saveGuardrails">Save guardrails</button></div>
+        <div class="row"><button class="btn primary" data-act="saveGuardrails" data-i18n="Save guardrails">Save guardrails</button></div>
       </div>
-      <div class="panel" id="resiliencePanel"><h2>Provider health</h2><div class="muted small">Loading…</div></div>
-      <div class="panel" id="routesPanel"><h2>Smart routing</h2><div class="muted small">Loading…</div></div>
-      <div class="panel" id="combosPanel"><h2>Combos</h2><div class="muted small">Loading…</div></div>
-      <div class="panel" id="agentsPanel"><div class="muted small">Loading agent setup…</div></div>
-      <div class="panel row"><span class="grow small muted">LAN and Tailscale access for other machines (and the phone dashboard) are under <b>Settings → Tailscale Settings</b>.</span><button class="btn sm" data-goto="settings">Open Tailscale Settings</button></div>
-      <div class="panel"><h2>Live activity</h2><div class="log" id="gwLog"><div class="muted">Loading…</div></div></div>`;
+      <div class="panel" id="resiliencePanel"><h2 data-i18n="Provider health">Provider health</h2><div class="muted small" data-i18n="Loading…">Loading…</div></div>
+      <div class="panel" id="routesPanel"><h2 data-i18n="Smart routing">Smart routing</h2><div class="muted small" data-i18n="Loading…">Loading…</div></div>
+      <div class="panel" id="combosPanel"><h2 data-i18n="Combos">Combos</h2><div class="muted small" data-i18n="Loading…">Loading…</div></div>
+      <div class="panel" id="agentsPanel"><div class="muted small" data-i18n="Loading agent setup…">Loading agent setup…</div></div>
+      <div class="panel row"><span class="grow small muted">LAN and Tailscale access for other machines (and the phone dashboard) are under <b>Settings → Tailscale Settings</b>.</span><button class="btn sm" data-goto="settings" data-i18n="Open Tailscale Settings">Open Tailscale Settings</button></div>
+      <div class="panel"><h2 data-i18n="Live activity">Live activity</h2><div class="log" id="gwLog"><div class="muted" data-i18n="Loading…">Loading…</div></div></div>`;
   },
 
   providers() {
@@ -538,25 +538,25 @@ const views = {
   agentkeys() {
     const provOpts = [...new Set(state.keys.map(k => k.provider))];
     return `
-      <div class="head"><div><h1 data-i18n="Unique Keys">Unique Keys</h1><p class="sub">One <span class="mono">ik-</span> key per agent, instead of the universal key. Limit it to certain providers or models, give it a budget and an expiry, and revoke it without touching anything else. Only a hash is stored, so the key is shown once.</p></div></div>      ${mintedKey ? `<div class="panel swap-panel"><h2>Copy this key now</h2><p class="small muted">"${esc(mintedKey.label)}" — InfinityKeys can't show it again.</p>
+      <div class="head"><div><h1 data-i18n="Unique Keys">Unique Keys</h1><p class="sub">One <span class="mono">ik-</span> key per agent, instead of the universal key. Limit it to certain providers or models, give it a budget and an expiry, and revoke it without touching anything else. Only a hash is stored, so the key is shown once.</p></div></div>      ${mintedKey ? `<div class="panel swap-panel"><h2 data-i18n="Copy this key now">Copy this key now</h2><p class="small muted">"${esc(mintedKey.label)}" — <span data-i18n="InfinityKeys can't show it again.">InfinityKeys can't show it again.</span></p>
         <div class="onekey">${esc(mintedKey.key)}</div>
-        <div class="row" data-style="margin-top:10px"><button class="btn primary" data-copy="${esc(mintedKey.key)}">Copy key</button><button class="btn" data-act="mintDone">I've saved it</button></div></div>` : ''}
+        <div class="row" data-style="margin-top:10px"><button class="btn primary" data-copy="${esc(mintedKey.key)}" data-i18n="Copy key">Copy key</button><button class="btn" data-act="mintDone" data-i18n="I've saved it">I've saved it</button></div></div>` : ''}
       <div class="panel"><h2 data-i18n="New unique key">New unique key</h2>
         <div class="formgrid">
-          <div><label for="skLabel">Label</label><input type="text" id="skLabel" placeholder="e.g. Hermes, Cursor" maxlength="80"></div>
-          <div><label for="skProviders">Providers (comma separated, blank = all)</label><input type="text" id="skProviders" placeholder="${esc(provOpts.slice(0, 3).join(', ') || 'groq, google')}"></div>
-          <div><label for="skModels">Models (blank = all, * = prefix)</label><input type="text" id="skModels" placeholder="e.g. llama-3.3*, ik:free"></div>
-          <div><label for="skBudget">Estimated budget (USD, 0 = none)</label><input type="number" id="skBudget" min="0" step="0.5" value="0"></div>
-          <div><label for="skPeriod">Budget period</label><select id="skPeriod"><option value="monthly">Monthly</option><option value="daily">Daily</option><option value="total">Total</option></select></div>
-          <div><label for="skExpires">Expires (optional)</label><input type="date" id="skExpires"></div>
+          <div><label for="skLabel" data-i18n="Label">Label</label><input type="text" id="skLabel" placeholder="e.g. Hermes, Cursor" maxlength="80"></div>
+          <div><label for="skProviders" data-i18n="Providers (comma separated, blank = all)">Providers (comma separated, blank = all)</label><input type="text" id="skProviders" placeholder="${esc(provOpts.slice(0, 3).join(', ') || 'groq, google')}"></div>
+          <div><label for="skModels" data-i18n="Models (blank = all, * = prefix)">Models (blank = all, * = prefix)</label><input type="text" id="skModels" placeholder="e.g. llama-3.3*, ik:free"></div>
+          <div><label for="skBudget" data-i18n="Estimated budget (USD, 0 = none)">Estimated budget (USD, 0 = none)</label><input type="number" id="skBudget" min="0" step="0.5" value="0"></div>
+          <div><label for="skPeriod" data-i18n="Budget period">Budget period</label><select id="skPeriod"><option value="monthly" data-i18n="Monthly">Monthly</option><option value="daily" data-i18n="Daily">Daily</option><option value="total" data-i18n="Total">Total</option></select></div>
+          <div><label for="skExpires" data-i18n="Expires (optional)">Expires (optional)</label><input type="date" id="skExpires"></div>
         </div>
         <label class="check"><input type="checkbox" id="skLocalWorkflows" aria-describedby="skLocalHint"> <span data-i18n="Allow local workflows (transcription and translation)">Allow local workflows (transcription and translation)</span></label>
         <p id="skLocalHint" class="small muted" data-i18n="Requires Ollama as the only provider, explicit tagged models (no wildcards), an enabled local pipeline, and a loopback connection. No extra cloud access is granted.">Requires Ollama as the only provider, explicit tagged models (no wildcards), an enabled local pipeline, and a loopback connection. No extra cloud access is granted.</p>
-        <p class="small muted" data-style="margin:10px 0 0">The budget is an estimate from InfinityKeys's price list, checked before each request. A request with no output limit (max_tokens) can still end a little over it. For a hard limit, also set one at the provider.</p>
+        <p class="small muted" data-style="margin:10px 0 0" data-i18n="The budget is an estimate from InfinityKeys’s price list, checked before each request. A request with no output limit (max_tokens) can still end a little over it. For a hard limit, also set one at the provider.">The budget is an estimate from InfinityKeys’s price list, checked before each request. A request with no output limit (max_tokens) can still end a little over it. For a hard limit, also set one at the provider.</p>
         <div class="row" data-style="margin-top:14px"><button class="btn primary" data-act="mintKey" data-i18n="Create key">Create key</button>
-          <span class="small muted">Providers in your vault: ${provOpts.length ? provOpts.map(p => `<span class="tag mono">${esc(p)}</span>`).join(' ') : 'none yet'}</span></div>
+          <span class="small muted"><span data-i18n="Providers in your vault:">Providers in your vault:</span> ${provOpts.length ? provOpts.map(p => `<span class="tag mono">${esc(p)}</span>`).join(' ') : '<span data-i18n="none yet">none yet</span>'}</span></div>
       </div>
-      <div class="panel" id="scopedList"><div class="muted">Loading…</div></div>`;
+      <div class="panel" id="scopedList"><div class="muted" data-i18n="Loading…">Loading…</div></div>`;
   },
 
   leaks() {
@@ -621,7 +621,7 @@ const views = {
         <div><label for="auQ">Search</label><input type="text" id="auQ" class="search" value="${esc(auditFilter.q)}" placeholder="Key, model or path…"></div>
         <div><label for="auAgent">Agent</label><input type="text" id="auAgent" value="${esc(auditFilter.agent)}" placeholder="label or id"></div>
         <div><label for="auProvider">Provider</label><input type="text" id="auProvider" value="${esc(auditFilter.provider)}" placeholder="e.g. groq"></div>
-        <div><label for="auEvent">Event</label><select id="auEvent">${[['', 'All'], ['request', 'Requests'], ['blocked', 'Blocked'], ['secret_access', 'Secret requests'], ['scoped_key_created', 'Key created'], ['scoped_key_revoked', 'Key revoked']]
+        <div><label for="auEvent">Event</label><select id="auEvent">${[['', 'All'], ['request', 'Requests'], ['blocked', 'Blocked'], ['secret_access', 'Secret requests'], ['scoped_key_created', 'Key created'], ['scoped_key_revoked', tr('Key revoked')]]
           .map(([v, l]) => `<option value="${v}" ${auditFilter.event === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
         <div><label for="auStatus">Outcome</label><select id="auStatus">${[['', 'All'], ['ok', 'OK'], ['error', 'Errors']].map(([v, l]) => `<option value="${v}" ${auditFilter.status === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
       </div></div>
@@ -896,14 +896,14 @@ async function loadSpend() {
 async function loadScoped() {
   const list = await call('scoped:list');
   const el = $('#scopedList'); if (!el || view !== 'agentkeys') return;
-  el.innerHTML = `<h2>Unique keys</h2>${list.length ? `<div class="tablewrap"><table class="mini"><thead><tr><th>Label</th><th data-i18n="Key">Key</th><th>Allowed</th><th>Est. budget</th><th>Expires</th><th>Last used</th><th data-i18n="Status">Status</th><th></th></tr></thead><tbody>
+  el.innerHTML = `<h2 data-i18n="Unique keys">Unique keys</h2>${list.length ? `<div class="tablewrap"><table class="mini"><thead><tr><th data-i18n="Label">Label</th><th data-i18n="Key">Key</th><th data-i18n="Allowed">Allowed</th><th data-i18n="Est. budget">Est. budget</th><th data-i18n="Expires">Expires</th><th data-i18n="Last used">Last used</th><th data-i18n="Status">Status</th><th></th></tr></thead><tbody>
     ${list.map(k => `<tr><td><b>${esc(k.label)}</b></td><td class="mono">${esc(k.hint)}</td>
-      <td class="small">${k.providers.length ? k.providers.map(p => `<span class="tag">${esc(p)}</span>`).join(' ') : 'all providers'}${k.models.length ? `<div>${k.models.map(m => `<span class="tag mono">${esc(m)}</span>`).join(' ')}</div>` : ''}</td>
-      <td class="small">${k.budgetUsd ? `${money(k.spentUsd)} / ${money(k.budgetUsd)} ${esc(k.budgetPeriod)}<div class="meter ${k.spentUsd >= k.budgetUsd ? 'over' : ''}"><span data-style="width:${Math.min(100, (k.spentUsd / k.budgetUsd) * 100).toFixed(1)}%"></span></div>` : `${money(k.spentUsd)} · no budget`}</td>
+      <td class="small">${k.providers.length ? k.providers.map(p => `<span class="tag">${esc(p)}</span>`).join(' ') : '<span data-i18n="all providers">all providers</span>'}${k.models.length ? `<div>${k.models.map(m => `<span class="tag mono">${esc(m)}</span>`).join(' ')}</div>` : ''}</td>
+      <td class="small">${k.budgetUsd ? `${money(k.spentUsd)} / ${money(k.budgetUsd)} ${esc(k.budgetPeriod)}<div class="meter ${k.spentUsd >= k.budgetUsd ? 'over' : ''}"><span data-style="width:${Math.min(100, (k.spentUsd / k.budgetUsd) * 100).toFixed(1)}%"></span></div>` : `${money(k.spentUsd)} · <span data-i18n="no budget">no budget</span>`}</td>
       <td class="small">${esc(dateOnly(k.expiresAt))}</td><td class="small muted">${esc(ago(k.lastUsedAt))}</td>
-      <td>${k.state === 'active' ? '<span class="badge s-valid">active</span>' : k.state === 'expired' ? '<span class="badge s-rate_limited">expired</span>' : '<span class="badge s-invalid">revoked</span>'}</td>
-      <td>${k.state === 'revoked' ? '' : `<button class="btn sm danger" data-act="revokeScoped" data-id="${esc(k.id)}">Revoke</button>`}</td></tr>`).join('')}
-  </tbody></table></div>` : '<div class="empty">No unique keys yet. Create one above and give it to a single agent.</div>'}`;
+      <td>${k.state === 'active' ? '<span class="badge s-valid" data-i18n="active">active</span>' : k.state === 'expired' ? '<span class="badge s-rate_limited" data-i18n="expired">expired</span>' : '<span class="badge s-invalid" data-i18n="revoked">revoked</span>'}</td>
+      <td>${k.state === 'revoked' ? '' : `<button class="btn sm danger" data-act="revokeScoped" data-id="${esc(k.id)}" data-i18n="Revoke">Revoke</button>`}</td></tr>`).join('')}
+  </tbody></table></div>` : '<div class="empty" data-i18n="No unique keys yet. Create one above and give it to a single agent.">No unique keys yet. Create one above and give it to a single agent.</div>'}`;
 }
 
 async function loadHoney() {
@@ -1062,7 +1062,7 @@ async function loadLog() {
     : e.type === 'model_locked' ? `<span class="s-invalid">model locked out</span> <b>${esc(e.key)}</b> · <span class="mono">${esc(e.model)}</span> for ${esc(e.minutes)} min (the provider refused the model)`
     : e.type === 'all_failed' ? `<span class="s-invalid">all keys failed</span>: ${(e.attempts || []).map(a => `${esc(a.key)} (${esc(a.status ?? a.error)})`).join(', ')}`
     : `<span class="s-invalid">${esc(e.type)}</span>`} <span class="muted mono">${esc(e.path || '')}</span></div>`).join('')
-    : '<div class="muted">No requests yet. Point an agent at the base URL above.</div>';
+    : '<div class="muted" data-i18n="No requests yet. Point an agent at the base URL above.">No requests yet. Point an agent at the base URL above.</div>';
 }
 
 async function loadMcp() {
@@ -1659,15 +1659,15 @@ document.addEventListener('click', async (e) => {
     case 'chainPickGoAdd': if (modal.open) modal.close('cancel'); return keyModal();
     case 'chainPickGoPaste': if (modal.open) modal.close('cancel'); return pasteModal();
     case 'chainPrunedOk': await call('chain:dismissPruned'); return refresh();
-    case 'chainRemove': await safely(() => call('chain:remove', id), 'Removed from the chain'); return refresh();
+    case 'chainRemove': await safely(() => call('chain:remove', id), tr('Removed from the chain')); return refresh();
     case 'up': case 'down': await safely(() => call('chain:move', { keyId: id, to: b.dataset.act === 'up' ? i - 1 : i + 1 })); return refresh();
-    case 'ukCopy': return safely(() => call('universal:copy'), 'Universal key copied');
+    case 'ukCopy': return safely(() => call('universal:copy'), tr('Universal key copied'));
     case 'ukShow': $('#ukey').textContent = await safely(() => call('universal:reveal')); setTimeout(() => { const el = $('#ukey'); if (el) el.textContent = state.settings.universalKey; }, 15000); return;
-    case 'ukRotate': if (!await confirmModal({ title: 'Rotate universal key?', body: 'Agents using the old universal key will stop working until you update them.', confirmLabel: 'Rotate key', danger: true })) return;
-      await safely(() => call('settings:rotateUniversal'), 'Universal key rotated'); return refresh();
+    case 'ukRotate': if (!await confirmModal({ title: tr('Rotate universal key?'), body: tr('Agents using the old universal key will stop working until you update them.'), confirmLabel: tr('Rotate key'), danger: true })) return;
+      await safely(() => call('settings:rotateUniversal'), tr('Universal key rotated')); return refresh();
     case 'saveGuardrails': {
       const patch = Object.fromEntries(['secrets', 'pii', 'injection'].map(k => [k, $(`#guard-${k}`).value]));
-      await safely(() => call('guardrails:set', patch), 'Guardrails saved');
+      await safely(() => call('guardrails:set', patch), tr('Guardrails saved'));
       return refresh();
     }
     case 'gwRestart': await safely(() => call('gateway:restart'), 'Gateway restarted'); return refresh();
@@ -1699,7 +1699,7 @@ document.addEventListener('click', async (e) => {
       await safely(() => call('settings:update', { pricingOverrides: po }), 'Prices saved'); return refresh();
     }
     case 'mintKey': {
-      const label = $('#skLabel').value.trim(); if (!label) return toast('Give the key a label');
+      const label = $('#skLabel').value.trim(); if (!label) return toast(tr('Give the key a label'));
       const list = (v) => v.split(',').map(x => x.trim()).filter(Boolean);
       const exp = $('#skExpires').value;
       const r = await safely(() => call('scoped:create', { label, providers: list($('#skProviders').value), models: list($('#skModels').value),
@@ -1729,8 +1729,8 @@ document.addEventListener('click', async (e) => {
       await safely(() => call('honey:remove', id), 'Honey token removed'); return loadHoney();
     case 'revokeMember': if (!await confirmModal({ title: 'Revoke member key?', body: 'That person loses gateway access right away.', confirmLabel: 'Revoke', danger: true })) return;
       await safely(() => call('scoped:revoke', id), 'Member revoked'); return loadTeam();
-    case 'revokeScoped': if (!await confirmModal({ title: 'Revoke unique key?', body: 'Any agent using it stops working right away.', confirmLabel: 'Revoke', danger: true })) return;
-      await safely(() => call('scoped:revoke', id), 'Key revoked'); return loadScoped();
+    case 'revokeScoped': if (!await confirmModal({ title: tr('Revoke unique key?'), body: tr('Any agent using it stops working right away.'), confirmLabel: tr('Revoke'), danger: true })) return;
+      await safely(() => call('scoped:revoke', id), tr('Key revoked')); return loadScoped();
     case 'gotoNetwork': view = 'settings'; render(); $('#networkPanel')?.scrollIntoView({ block: 'start' }); return;
     case 'routeAdd': case 'routeDel': case 'routeUp': case 'routeAuto': {
       const a = b.dataset.alias; const cur = (routeCache.find(r => r.alias === a)?.entries || []).map(e => ({ ...e }));
@@ -2153,11 +2153,11 @@ async function loadAgents() {
   const r = await call('agents:list', { baseUrl: agentBase });
   if (!$('#agentsPanel')) return;
   agentBase = r.baseUrl;
-  el.innerHTML = `<div class="row" data-style="margin-bottom:10px"><h2 class="grow" data-style="margin:0">Connect an agent</h2>
-      <label class="small muted" for="agentBase">Reach the gateway at</label>
+  el.innerHTML = `<div class="row" data-style="margin-bottom:10px"><h2 class="grow" data-style="margin:0" data-i18n="Connect an agent">Connect an agent</h2>
+      <label class="small muted" for="agentBase" data-i18n="Reach the gateway at">Reach the gateway at</label>
       <select id="agentBase" data-style="width:auto">${r.baseUrls.map(u => `<option value="${esc(u.url)}" ${u.url === r.baseUrl ? 'selected' : ''}>${esc(u.label)} · ${esc(u.url)}</option>`).join('')}</select></div>
     <p class="small muted">Copy puts the setup on your clipboard with the real ${esc(r.keyKind)} filled in; it is shown masked here.${r.baseUrls.length === 1 ? ' Turn on network access in Settings → Tailscale Settings to get LAN or Tailscale URLs for your VM.' : ''}</p>
-    <div class="agent-grid">${r.agents.map(a => `<div class="agent-card"><div class="row"><b class="grow">${esc(a.name)}</b><button class="btn sm primary" data-act="agentCopy" data-agent="${esc(a.id)}">Copy</button></div>
+    <div class="agent-grid">${r.agents.map(a => `<div class="agent-card"><div class="row"><b class="grow">${esc(a.name)}</b><button class="btn sm primary" data-act="agentCopy" data-agent="${esc(a.id)}" data-i18n="Copy">Copy</button></div>
       <div class="small muted">${esc(a.where)}</div><div class="codebox small-code">${esc(a.text)}</div>${a.note ? `<div class="small muted">${esc(a.note)}</div>` : ''}</div>`).join('')}</div>`;
 }
 
@@ -2207,7 +2207,7 @@ async function pickModels(i, keyId, btn) {
     if (dl) dl.innerHTML = ids.map(m => `<option value="${esc(m)}"></option>`).join('');
     const inp = document.querySelector(`[data-model="${CSS.escape(keyId)}"]`); if (inp) { inp.focus(); inp.select(); }
     toast(`${ids.length} model(s) available; pick one from the list`);
-  } catch (e) { toast(e.message); } finally { btn.disabled = false; btn.textContent = 'Models'; }
+  } catch (e) { toast(e.message); } finally { btn.disabled = false; btn.textContent = tr('Models'); }
 }
 
 // ---- lock screen

@@ -11,6 +11,9 @@ test('normalizes supported variants and safely falls back to English', () => {
   assert.equal(translate('es', 'Untranslated sentence'), 'Untranslated sentence');
   assert.equal(translate('es', 'constructor'), 'constructor');
   assert.equal(translate('xx', 'Vault'), 'Vault');
+  assert.equal(translate('es', 'Fallback chain'), 'Cadena de respaldo');
+  assert.equal(translate('es', 'Budget period'), 'Periodo del presupuesto');
+  assert.equal(translate('es', 'http://127.0.0.1:8790/v1'), 'http://127.0.0.1:8790/v1');
 });
 
 test('persists the normalized language and tolerates unavailable storage', () => {

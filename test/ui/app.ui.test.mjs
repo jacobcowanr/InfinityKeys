@@ -174,6 +174,17 @@ test('desktop language switches navigation, survives view changes and preserves 
     await page.getByRole('heading', { name: 'Bóveda', exact: true }).waitFor();
     await page.getByRole('button', { name: /^Configuración/ }).click();
     assert.equal(await page.inputValue('#desktopLanguage'), 'es');
+    await page.getByRole('button', { name: 'Clave universal', exact: true }).click();
+    await page.getByRole('heading', { name: 'Cadena de respaldo', exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Guardar controles de seguridad', exact: true }).waitFor();
+    assert.equal(await page.locator('#guard-secrets option[value="log"]').textContent(), 'Registrar');
+    assert.match(await page.locator('button[data-copy$="/v1"]').first().getAttribute('data-copy'), /^http:\/\/127\.0\.0\.1:\d+\/v1$/);
+    await page.getByRole('button', { name: 'Claves únicas', exact: true }).click();
+    await page.getByRole('heading', { name: 'Nueva clave única', exact: true }).waitFor();
+    await page.getByLabel('Periodo del presupuesto', { exact: true }).waitFor();
+    assert.equal(await page.inputValue('#skPeriod'), 'monthly');
+    assert.equal(await page.locator('#skPeriod option[value="monthly"]').textContent(), 'Mensual');
+    assert.equal(await page.isChecked('#skLocalWorkflows'), false);
   } finally {
     await page.click('button[data-view="settings"]');
     await page.selectOption('#desktopLanguage', 'en');

@@ -73,3 +73,89 @@ export function previewPromptBudget({ segments, contextWindow, reservedOutput = 
     applied: false
   };
 }
+
+// Candidates are explicit replacement proposals, never generated or applied here.
+export const MAX_CANDIDATE_ANCHORS = 16;
+export const MAX_CANDIDATE_ANCHOR_LENGTH = 256;
+
+const countLiteral = (text, literal) => {
+  let count = 0, start = 0;
+  while ((start = text.indexOf(literal, start)) !== -1) {
+    count++;
+    start += literal.length;
+  }
+  return count;
+};
+
+const changedMatches = (before, after, pattern) => {
+  const counts = new Map();
+  for (const [text, direction] of [[before, 1], [after, -1]]) {
+    for (const [match] of text.matchAll(pattern)) counts.set(match, (counts.get(match) || 0) + direction);
+  }
+  let missing = 0, added = 0;
+  for (const difference of counts.values()) {
+    if (difference > 0) missing += difference;
+    else added -= difference;
+  }
+  return { missing, added };
+};
+
+export function evaluatePromptCandidate({ segments, contextWindow, reservedOutput, replacements } = {}) {
+  if (!Array.isArray(replacements) || replacements.length < 1 || replacements.length > MAX_PROMPT_SEGMENTS) {
+    throw new Error('Supply between 1 and 128 explicit context replacements.');
+  }
+  const baseline = previewPromptBudget({ segments, contextWindow, reservedOutput });
+  const candidateSegments = [...segments];
+  const proposed = new Map();
+  for (const replacement of replacements) {
+    const { index, text, preserve = [] } = replacement ?? {};
+    if (!Number.isInteger(index) || index < 0 || index >= segments.length || proposed.has(index)) {
+      throw new Error('Replacement indexes must be unique and refer to existing segments.');
+    }
+    if (!isPlainContext(segments[index])) throw new Error('Only plain context segments can be replaced.');
+    if (typeof text !== 'string' || text.length > MAX_PROMPT_BYTES || !text.trim()) {
+      throw new Error('Candidate text must be nonempty and within the 256 KiB preview limit.');
+    }
+    if (!Array.isArray(preserve) || preserve.length > MAX_CANDIDATE_ANCHORS ||
+        [...preserve].some(anchor => typeof anchor !== 'string' || !anchor.trim() || anchor.length > MAX_CANDIDATE_ANCHOR_LENGTH) ||
+        new Set(preserve).size !== preserve.length) {
+      throw new Error('Preserve anchors must be unique nonempty strings within the preview limits.');
+    }
+    candidateSegments[index] = { role: 'context', text };
+    proposed.set(index, preserve);
+  }
+  const candidate = previewPromptBudget({ segments: candidateSegments, contextWindow, reservedOutput });
+  const changes = [...proposed].sort(([a], [b]) => a - b).map(([index, preserve]) => {
+    const source = segments[index].text;
+    const replacement = candidateSegments[index].text;
+    let missingOrReducedAnchors = 0;
+    for (const anchor of preserve) {
+      const count = countLiteral(source, anchor);
+      if (!count) throw new Error('Every preserve anchor must occur in its source segment.');
+      if (countLiteral(replacement, anchor) < count) missingOrReducedAnchors++;
+    }
+    const numbers = changedMatches(source, replacement, /[+\-−]?\p{Nd}+(?:[.,:/-]\p{Nd}+)*(?:%)?/gu);
+    const urls = changedMatches(source, replacement, /https?:\/\/[^\s<>"']+/giu);
+    // Do not imply an edited code block was validated, even if numbers and links stayed the same.
+    const codeFenceRisk = source !== replacement && /(^|\n)[\t ]*(?:```|~~~)/.test(source + '\n' + replacement);
+    return { index, changed: source !== replacement, anchorsChecked: preserve.length,
+      missingOrReducedAnchors, numbers, urls, codeFenceRisk };
+  });
+  const savings = baseline.estimatedInputTokens - candidate.estimatedInputTokens;
+  return {
+    method: baseline.method,
+    estimatedInputTokensBefore: baseline.estimatedInputTokens,
+    estimatedInputTokensAfter: candidate.estimatedInputTokens,
+    estimatedTokensSaved: savings,
+    ...(contextWindow === undefined ? {} : { contextWindowTokens: contextWindow, reservedOutputTokens: baseline.reservedOutputTokens,
+      estimatedTokensRemainingBefore: baseline.estimatedTokensRemaining,
+      estimatedTokensRemainingAfter: candidate.estimatedTokensRemaining,
+      estimatedOverBudgetBefore: baseline.estimatedOverBudget, estimatedOverBudgetAfter: candidate.estimatedOverBudget }),
+    changes,
+    flagged: changes.some(({ missingOrReducedAnchors, numbers, urls, codeFenceRisk }) =>
+      missingOrReducedAnchors > 0 || numbers.missing > 0 || numbers.added > 0 || urls.missing > 0 || urls.added > 0 || codeFenceRisk),
+    reviewRequired: true,
+    limitations: 'Checks are literal heuristics only. They do not verify meaning, facts, order, code, or instructions. Unflagged candidates still need review. No text is returned, sent, rewritten, or applied.',
+    applied: false
+  };
+}
