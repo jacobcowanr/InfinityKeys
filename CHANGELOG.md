@@ -2,6 +2,11 @@
 
 User-facing changes, newest first.
 
+### 0.3.8 (2026-12-06)
+
+- **Edit a saved key.** Each row in Keys now has an **Edit** button. Swap a key that failed (invalid, out of credits) for a new one, or load the saved key to fix a typo, without deleting and re-adding it.
+- **GitHub tokens are filed under Tokens.** A `ghp_`/`gho_`/`ghu_`/`ghs_`/`ghr_`/`github_pat_` value, or a name like `GITHUB_TOKEN_N8N` or `GH_PAT_CI`, now goes to Tokens instead of API keys, and never joins the fallback chain. To route one to GitHub Models anyway, add it with **This is an API key**.
+
 ### 0.3.7 (2026-12-06)
 
 - **Nous Portal (Hermes) keys can join the fallback chain.** They route to `https://inference-api.nousresearch.com/v1` (default model `deepseek/deepseek-v4-flash`). Nous is pay-as-you-go, so every request routed there spends Nous credits. Nous has no free authenticated endpoint, so its keys are not health-checked; the first request through the chain shows whether a key works.
