@@ -73,6 +73,47 @@ jobs:
           path: ${{ matrix.files }}
           if-no-files-found: warn
 
+  store:
+    # Microsoft Store packages (.appx). AppX/MSIX packaging must run on Windows;
+    # the Store re-signs the uploaded package, so no signing certificate is used here.
+    # Runs on manual dispatch and on release tags. Artifacts only — the Partner
+    # Center upload stays a manual step (see STORE.md).
+    if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - name: Test
+        env:
+          INFINITYKEYS_KEYSTORE: file
+        run: npm test
+
+      - name: Build Microsoft Store packages
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+          # No publish provider is configured. Empty values keep electron-builder
+          # from inferring one from the CI token, which crashes the update-info step.
+          GITHUB_TOKEN: ""
+          GH_TOKEN: ""
+        run: npx electron-builder --win --x64 --arm64 appx --publish never
+
+      - name: Verify Windows Hello is packaged for both architectures
+        run: node build/windows-hello/check-packed.cjs
+
+      - name: Keep the Store packages as workflow artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: InfinityKeys-MicrosoftStore
+          path: dist/*.appx
+          if-no-files-found: error
+
   publish:
     # Runs only after every platform built and passed its tests. It checks out nothing and runs no npm code.
     needs: build
