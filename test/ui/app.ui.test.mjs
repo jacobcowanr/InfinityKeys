@@ -196,6 +196,16 @@ test('desktop language switches navigation, survives view changes and preserves 
     await page.getByRole('button', { name: 'Guardar controles de seguridad', exact: true }).waitFor();
     assert.equal(await page.locator('#guard-secrets option[value="log"]').textContent(), 'Registrar');
     assert.match(await page.locator('button[data-copy$="/v1"]').first().getAttribute('data-copy'), /^http:\/\/127\.0\.0\.1:\d+\/v1$/);
+    const combo = page.locator('.combo-row', { hasText: 'ui-context-combo' });
+    await combo.getByText('Según el contexto', { exact: true }).waitFor();
+    assert.equal(await combo.getByRole('button', { name: 'Copiar nombre', exact: true }).getAttribute('data-copy'), 'ui-context-combo');
+    await combo.getByRole('button', { name: 'Editar', exact: true }).click();
+    await page.getByRole('heading', { name: 'Editar combinación', exact: true }).waitFor();
+    assert.equal(await page.inputValue('#cmbStrategy'), 'context-fit');
+    await page.getByLabel('Tokens de contexto 1', { exact: true }).waitFor();
+    assert.equal(await page.inputValue('[data-cmb-context]'), '32768');
+    await page.getByRole('button', { name: 'Guardar combinación', exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Cancelar', exact: true }).click();
     await page.getByRole('button', { name: 'Claves únicas', exact: true }).click();
     await page.getByRole('heading', { name: 'Nueva clave única', exact: true }).waitFor();
     await page.getByLabel('Periodo del presupuesto', { exact: true }).waitFor();

@@ -197,10 +197,15 @@ if (cmd === 'gateway') {
   console.log(JSON.stringify(inspectRemoteAccess(vault.getSettings().network, os.networkInterfaces()), null, 2));
 } else if (cmd === 'video-text') {
   try {
-    const [file, extra] = process.argv.slice(3);
-    if (!file || extra || path.extname(file).toLowerCase() !== '.avi') throw new Error('Usage: infinitykeys video-text <input.avi>');
+    const [file, style, extra] = process.argv.slice(3);
+    const ext = file && path.extname(file).toLowerCase();
+    if (!['.avi', '.mp4', '.mov'].includes(ext) || extra || (style && style !== '--plain')) {
+      throw new Error('Usage: infinitykeys video-text <input.avi|input.mp4|input.mov> [--plain]');
+    }
     const { LOCAL_VIDEO_TEXT_PATH, LOCAL_VIDEO_TEXT_MAX_BODY } = await import('../core/local-video-text.js');
-    const raw = readBoundedMediaFile(file, LOCAL_VIDEO_TEXT_MAX_BODY, 'The video exceeds 16 MiB.');
+    const raw = ext === '.avi'
+      ? readBoundedMediaFile(file, LOCAL_VIDEO_TEXT_MAX_BODY, 'The video exceeds 16 MiB.')
+      : await import('../core/local-video-convert.js').then(m => m.convertLocalVideo(file, { signal: AbortSignal.timeout(45000) }));
     const { gatewayPort, universalKey } = vault.getSettings();
     const response = await fetch(`http://127.0.0.1:${gatewayPort}${LOCAL_VIDEO_TEXT_PATH}`, {
       method: 'POST', headers: { 'Content-Type': 'video/x-msvideo', Authorization: `Bearer ${universalKey}` },
@@ -208,7 +213,17 @@ if (cmd === 'gateway') {
     });
     const result = await response.json();
     if (!response.ok) throw new Error(result.error?.message || `HTTP ${response.status}`);
-    console.log(JSON.stringify(result, null, 2));
+    if (style === '--plain') {
+      const { validVideoTextResult } = await import('../core/local-video-text.js');
+      if (!validVideoTextResult(result)) throw new Error('The gateway returned an invalid video result.');
+      for (const { timestampMs, text } of result.frames) {
+        const pad = (value, width) => String(value).padStart(width, '0');
+        const stamp = `${pad(Math.floor(timestampMs / 60000), 2)}:${pad(Math.floor(timestampMs % 60000 / 1000), 2)}.${pad(timestampMs % 1000, 3)}`;
+        // OCR is untrusted: prevent terminal controls and bidi markers while preserving line breaks.
+        const visible = text.split('\n').map(line => line.replace(/[\p{Cc}\p{Cf}]/gu, '')).join('\n').trim();
+        console.log(`[${stamp}] ${visible || '(no text detected)'}\n`);
+      }
+    } else console.log(JSON.stringify(result, null, 2));
   } catch (e) { console.error(`Video text recognition failed: ${e.message}`); process.exitCode = 1; }
 } else if (cmd === 'image-text' || cmd === 'image-labels') {
   try {
@@ -303,7 +318,7 @@ if (cmd === 'gateway') {
   const s = mcpSnippets();
   console.log(`Hermes Agent:\n${s.hermesYaml}\n\nClaude Code:\n  ${s.claudeCode}\n\nJSON (Claude Desktop, Cursor, etc.):\n${s.json}`);
 } else {
-  console.log('usage: infinitykeys <gateway|run <tool> [-- args]|run -- <command>|configure <tool> [--remove]|pipeline <preview|run> <request.json>|fusion <preview|run> <request.json>|speech <input.txt> <new-output.wav>|transcribe <input.wav|input.mp3|input.aiff>|image-text <input.png|input.jpg>|image-labels <input.png|input.jpg>|video-text <input.avi>|prompt-budget|hosted-preview <model> <model> [model]|network-doctor|check|health|usage [today|month|all]|scan [paths…] [--git]|reminders [days]|monitor|mcp-config|precommit|profiles|list|register [file]|add --name --provider [--notes]|delete <id or name>|export [file]|env <file>>   [--profile <id or name>]');
+  console.log('usage: infinitykeys <gateway|run <tool> [-- args]|run -- <command>|configure <tool> [--remove]|pipeline <preview|run> <request.json>|fusion <preview|run> <request.json>|speech <input.txt> <new-output.wav>|transcribe <input.wav|input.mp3|input.aiff>|image-text <input.png|input.jpg>|image-labels <input.png|input.jpg>|video-text <input.avi|input.mp4|input.mov> [--plain]|prompt-budget|hosted-preview <model> <model> [model]|network-doctor|check|health|usage [today|month|all]|scan [paths…] [--git]|reminders [days]|monitor|mcp-config|precommit|profiles|list|register [file]|add --name --provider [--notes]|delete <id or name>|export [file]|env <file>>   [--profile <id or name>]');
 }
 
 

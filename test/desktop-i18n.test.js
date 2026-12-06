@@ -11,6 +11,8 @@ test('normalizes supported variants and safely falls back to English', () => {
   assert.equal(translate('es', 'Untranslated sentence'), 'Untranslated sentence');
   assert.equal(translate('es', 'constructor'), 'constructor');
   assert.equal(translate('xx', 'Vault'), 'Vault');
+  assert.equal(translate('es', 'Context fit'), 'Según el contexto');
+  assert.equal(translate('es', 'context-fit'), 'context-fit');
   assert.equal(translate('es', 'Rotation'), 'Rotación');
   assert.equal(translate('en', 'Add to vault'), 'Add to vault');
   assert.equal(translate('es', 'Add to vault'), 'Añadir a la bóveda');

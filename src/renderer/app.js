@@ -975,17 +975,17 @@ async function loadCombos() {
   const r = await call('combos:get').catch(() => null); if (!r) return;
   comboCache = r;
   const el = $('#combosPanel'); if (!el || view !== 'universal') return;
-  el.innerHTML = `<div class="row" data-style="margin-bottom:6px"><h2 class="grow" data-style="margin:0">Combos</h2>
-      <button class="btn sm primary" data-act="comboNew">New combo</button></div>
-    <p class="small muted" data-style="margin:0 0 12px">A combo is your own list of keys and models with a name. Send the name as the <span class="mono">model</span> (on <span class="mono">/v1</span> or <span class="mono">/anthropic</span>) and its strategy picks which one goes first; the others take over in the same request if it fails.</p>
+  el.innerHTML = `<div class="row" data-style="margin-bottom:6px"><h2 class="grow" data-style="margin:0" data-i18n="Combos">Combos</h2>
+      <button class="btn sm primary" data-act="comboNew" data-i18n="New combo">New combo</button></div>
+    <p class="small muted" data-style="margin:0 0 12px">${locale === 'es' ? 'Una combinación es una lista de claves y modelos que tú nombras. Envía el nombre como <span class="mono">model</span> (en <span class="mono">/v1</span> o <span class="mono">/anthropic</span>). La estrategia elige la primera opción; si falla, las demás se prueban en la misma solicitud.' : 'A combo is your own list of keys and models with a name. Send the name as the <span class="mono">model</span> (on <span class="mono">/v1</span> or <span class="mono">/anthropic</span>) and its strategy picks which one goes first; the others take over in the same request if it fails.'}</p>
     ${r.combos.length ? r.combos.map((c, ci) => `<div class="route-row combo-row"><div><span class="pill mono">${esc(c.name)}</span></div><div>
-      <div class="row small"><b>${esc(c.strategyLabel)}</b><span class="muted grow">${esc(r.strategies[c.strategy]?.about || '')}</span>
-        <button class="btn sm" data-copy="${esc(c.name)}">Copy name</button>
-        <button class="btn sm" data-act="comboEdit" data-i="${ci}">Edit</button>
-        <button class="btn sm danger" data-act="comboDelete" data-i="${ci}">Delete</button></div>
-      <div class="route-targets">${c.targets.map((t, i) => `<span class="tag${t.missing || t.usable === false ? ' off' : ''}">${i + 1}. ${esc(t.keyName)}${t.shownModel || t.model ? ` · <span class="mono">${esc(t.model || t.shownModel)}</span>` : ''}${c.strategy === 'weighted' ? ` · ×${esc(t.weight)}` : ''}${c.strategy === 'context-fit' && t.contextTokens ? ` · ${fmtInt(t.contextTokens)} tokens` : ''}${t.missing ? ' (deleted)' : t.usable === false ? ' (retired)' : ''}</span>`).join('')}</div>
+      <div class="row small"><b>${esc(tr(c.strategyLabel))}</b><span class="muted grow">${esc(tr(r.strategies[c.strategy]?.about || ''))}</span>
+        <button class="btn sm" data-copy="${esc(c.name)}" data-i18n="Copy name">Copy name</button>
+        <button class="btn sm" data-act="comboEdit" data-i="${ci}" data-i18n="Edit">Edit</button>
+        <button class="btn sm danger" data-act="comboDelete" data-i="${ci}" data-i18n="Delete">Delete</button></div>
+      <div class="route-targets">${c.targets.map((t, i) => `<span class="tag${t.missing || t.usable === false ? ' off' : ''}">${i + 1}. ${esc(t.keyName)}${t.shownModel || t.model ? ` · <span class="mono">${esc(t.model || t.shownModel)}</span>` : ''}${c.strategy === 'weighted' ? ` · ×${esc(t.weight)}` : ''}${c.strategy === 'context-fit' && t.contextTokens ? ` · ${fmtInt(t.contextTokens)} tokens` : ''}${t.missing ? ` (${tr('deleted')})` : t.usable === false ? ` (${tr('retired')})` : ''}</span>`).join('')}</div>
     </div></div>`).join('')
-    : `<div class="empty">No combos yet. <button class="btn sm primary" data-act="comboNew">New combo</button></div>`}`;
+    : `<div class="empty"><span data-i18n="No combos yet.">No combos yet.</span> <button class="btn sm primary" data-act="comboNew" data-i18n="New combo">New combo</button></div>`}`;
 }
 
 let comboDraft = null;
@@ -1014,26 +1014,26 @@ function renderComboModal() {
   const keyOpts = (sel) => d.groups.map(g => `<optgroup label="${esc(g.providerName)}">${g.keys.map(k => `<option value="${esc(k.id)}" ${k.id === sel ? 'selected' : ''}>${esc(k.name)}</option>`).join('')}</optgroup>`).join('');
   const weighted = d.strategy === 'weighted';
   const contextFit = d.strategy === 'context-fit';
-  modalForm.innerHTML = `<h2>${d.previousName ? 'Edit combo' : 'New combo'}</h2>
-    <label for="cmbName">Name (send this as the model)</label>
+  modalForm.innerHTML = `<h2>${esc(tr(d.previousName ? 'Edit combo' : 'New combo'))}</h2>
+    <label for="cmbName" data-i18n="Name (send this as the model)">Name (send this as the model)</label>
     <input type="text" id="cmbName" class="mono" maxlength="64" placeholder="my-coding-combo" value="${esc(d.name)}" autocomplete="off" spellcheck="false">
-    <label for="cmbStrategy">Strategy</label>
-    <select id="cmbStrategy">${Object.entries(st).map(([id, s]) => `<option value="${esc(id)}" ${id === d.strategy ? 'selected' : ''}>${esc(s.label)}</option>`).join('')}</select>
-    <p class="small muted" id="cmbAbout">${esc(st[d.strategy]?.about || '')}</p>
-    <label>Keys and models</label>
-    ${d.groups.length ? '' : '<div class="empty">No saved keys can be used yet. Add a key first.</div>'}
+    <label for="cmbStrategy" data-i18n="Strategy">Strategy</label>
+    <select id="cmbStrategy">${Object.entries(st).map(([id, s]) => `<option value="${esc(id)}" ${id === d.strategy ? 'selected' : ''}>${esc(tr(s.label))}</option>`).join('')}</select>
+    <p class="small muted" id="cmbAbout">${esc(tr(st[d.strategy]?.about || ''))}</p>
+    <label data-i18n="Keys and models">Keys and models</label>
+    ${d.groups.length ? '' : '<div class="empty" data-i18n="No saved keys can be used yet. Add a key first.">No saved keys can be used yet. Add a key first.</div>'}
     <div class="combo-targets">${d.targets.map((t, i) => `<div class="row combo-target">
       <span class="chain-pos">${i + 1}</span>
-      <select data-cmb-key aria-label="Key ${i + 1}">${keyOpts(t.keyId)}</select>
-      <input type="text" data-cmb-model class="mono small grow" placeholder="model (blank = chain/provider default)" value="${esc(t.model)}" aria-label="Model ${i + 1}">
-      ${weighted ? `<label class="small combo-weight" title="Share of first picks (1–100)">Weight <input type="number" data-cmb-weight min="1" max="100" class="fbwait" value="${esc(t.weight || 1)}" aria-label="Weight ${i + 1}"></label>` : `<input type="hidden" data-cmb-weight value="${esc(t.weight || 1)}">`}
-      ${contextFit ? `<label class="small combo-weight" title="Use the model's context window from its provider documentation">Context tokens <input type="number" min="1" max="10000000" step="1" data-cmb-context value="${esc(t.contextTokens || '')}" placeholder="e.g. 32768" aria-label="Context tokens ${i + 1}"></label>` : `<input type="hidden" data-cmb-context value="${esc(t.contextTokens || '')}">`}
-      <button type="button" class="btn sm" data-act="comboUp" data-i="${i}" ${i === 0 ? 'disabled' : ''} aria-label="Move up">↑</button>
-      <button type="button" class="btn sm" data-act="comboDown" data-i="${i}" ${i === d.targets.length - 1 ? 'disabled' : ''} aria-label="Move down">↓</button>
-      <button type="button" class="btn sm danger" data-act="comboDel" data-i="${i}" aria-label="Remove">✕</button></div>`).join('')}</div>
+      <select data-cmb-key aria-label="${esc(tr('Key'))} ${i + 1}">${keyOpts(t.keyId)}</select>
+      <input type="text" data-cmb-model class="mono small grow" placeholder="model (blank = chain/provider default)" data-i18n-placeholder="model (blank = chain/provider default)" value="${esc(t.model)}" aria-label="${esc(tr('Model'))} ${i + 1}">
+      ${weighted ? `<label class="small combo-weight" title="Share of first picks (1–100)" data-i18n-title="Share of first picks (1–100)"><span data-i18n="Weight">Weight</span> <input type="number" data-cmb-weight min="1" max="100" class="fbwait" value="${esc(t.weight || 1)}" aria-label="${esc(tr('Weight'))} ${i + 1}"></label>` : `<input type="hidden" data-cmb-weight value="${esc(t.weight || 1)}">`}
+      ${contextFit ? `<label class="small combo-weight" title="Use the model's context window from its provider documentation" data-i18n-title="Use the model's context window from its provider documentation"><span data-i18n="Context tokens">Context tokens</span> <input type="number" min="1" max="10000000" step="1" data-cmb-context value="${esc(t.contextTokens || '')}" placeholder="e.g. 32768" data-i18n-placeholder="e.g. 32768" aria-label="${esc(tr('Context tokens'))} ${i + 1}"></label>` : `<input type="hidden" data-cmb-context value="${esc(t.contextTokens || '')}">`}
+      <button type="button" class="btn sm" data-act="comboUp" data-i="${i}" ${i === 0 ? 'disabled' : ''} aria-label="Move up" data-i18n-label="Move up">↑</button>
+      <button type="button" class="btn sm" data-act="comboDown" data-i="${i}" ${i === d.targets.length - 1 ? 'disabled' : ''} aria-label="Move down" data-i18n-label="Move down">↓</button>
+      <button type="button" class="btn sm danger" data-act="comboDel" data-i="${i}" aria-label="Remove" data-i18n-label="Remove">✕</button></div>`).join('')}</div>
     ${d.groups.length ? '<button type="button" class="btn sm" data-act="comboAddTarget" data-i18n="Add a key">Add a key</button>' : ''}
-    <p class="small muted">The same key can appear more than once with different models. Keys that are cooling down or marked invalid are still tried, but last.</p>
-    <div class="foot"><button class="btn" value="cancel" formnovalidate>Cancel</button><button type="button" class="btn primary" data-act="comboSave">Save combo</button></div>`;
+    <p class="small muted" data-i18n="The same key can appear more than once with different models. Keys that are cooling down or marked invalid are still tried, but last.">The same key can appear more than once with different models. Keys that are cooling down or marked invalid are still tried, but last.</p>
+    <div class="foot"><button class="btn" value="cancel" formnovalidate data-i18n="Cancel">Cancel</button><button type="button" class="btn primary" data-act="comboSave" data-i18n="Save combo">Save combo</button></div>`;
   $('#cmbStrategy').addEventListener('change', () => { comboSync(); renderComboModal(); });
 }
 
@@ -1636,8 +1636,8 @@ document.addEventListener('click', async (e) => {
     case 'comboEdit': return comboModal(comboCache.combos[i]);
     case 'comboDelete': {
       const c = comboCache.combos[i]; if (!c) return;
-      if (!await confirmModal({ title: `Delete combo "${c.name}"?`, body: 'Agents that send this name as the model will get an error from the provider instead.', confirmLabel: 'Delete', danger: true })) return;
-      await safely(() => call('combos:delete', c.name), 'Combo deleted'); return loadCombos();
+      if (!await confirmModal({ title: tr('Delete combo "%s"?').replace('%s', () => c.name), body: tr('Agents that send this name as the model will get an error from the provider instead.'), confirmLabel: tr('Delete'), danger: true })) return;
+      await safely(() => call('combos:delete', c.name), tr('Combo deleted')); return loadCombos();
     }
     case 'comboAddTarget': case 'comboUp': case 'comboDown': case 'comboDel': {
       if (!comboDraft) return;
@@ -1654,7 +1654,7 @@ document.addEventListener('click', async (e) => {
       const { previousName, name, strategy, targets } = comboDraft;
       try { await call('combos:save', { previousName, combo: { name, strategy, targets } }); }
       catch (err) { return toast(err.message); }
-      toast(`Combo ${name.trim()} saved`); modal.close('saved'); return loadCombos();
+      toast(tr('Combo %s saved').replace('%s', () => name.trim())); modal.close('saved'); return loadCombos();
     }
     case 'appTheme': return setAppearance({ theme: b.dataset.themeId });
     case 'appSet': return setAppearance({ [b.dataset.key]: b.dataset.val });
