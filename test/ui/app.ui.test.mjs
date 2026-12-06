@@ -82,6 +82,28 @@ test('Work is a fresh profile: after unlock it has its own empty vault, not the 
   assert.equal((s.keys || []).length, 0, 'Work is a fresh profile: no keys');
 });
 
+test('Enter submits the app passcode; Cancel leaves the profile locked', async () => {
+  const unlock = page.getByRole('button', { name: 'Unlock with passcode', exact: true });
+  try {
+    assert.equal((await ik('lock:now')).ok, true);
+    await unlock.click();
+    await page.fill('#askPass', 'work-pass-1');
+    await page.press('#askPass', 'Enter');
+    await unlock.waitFor({ state: 'hidden', timeout: 3500 });
+    assert.equal((await ik('lock:state')).d.locked, false, 'Enter submits rather than cancelling');
+    await ik('lock:now');
+    await unlock.click();
+    await page.locator('.pass-dialog').getByRole('button', { name: 'Cancel', exact: true }).click();
+    await page.locator('#askPass').waitFor({ state: 'hidden' });
+    assert.equal((await ik('lock:state')).d.locked, true, 'explicit Cancel does not unlock');
+  } finally {
+    if ((await ik('lock:state')).d.locked) {
+      await ik('auth:passcode', 'work-pass-1');
+      await ik('lock:unlock');
+    }
+  }
+});
+
 test('deleting a profile needs the exact typed name and that profile\'s own passcode (checked before any Touch ID)', async () => {
   assert.equal((await ik('profiles:switch', 'default')).ok, true);
   // default is locked and passcode-locked out, so a delete attempt must be refused as locked

@@ -42,8 +42,9 @@ function askPasscode() {
     const d = document.createElement('dialog'); d.className = 'pass-dialog';
     d.innerHTML = `<form method="dialog"><h2 data-i18n="App passcode">App passcode</h2><p class="small muted" data-i18n="Enter the app passcode for this profile.">Enter the app passcode for this profile.</p>
       <input type="password" id="askPass" autocomplete="current-password" data-i18n-placeholder="App passcode" placeholder="App passcode" required>
-      <div class="row" data-style="margin-top:12px;justify-content:flex-end"><button class="btn" value="cancel" formnovalidate data-i18n="Cancel">Cancel</button><button class="btn primary" value="ok" data-i18n="Continue">Continue</button></div></form>`;
+      <div class="row" data-style="margin-top:12px;justify-content:flex-end"><button type="button" class="btn" data-pass-cancel data-i18n="Cancel">Cancel</button><button type="submit" class="btn primary" value="ok" data-i18n="Continue">Continue</button></div></form>`;
     document.body.appendChild(d);
+    d.querySelector('[data-pass-cancel]').addEventListener('click', () => d.close('cancel'));
     d.addEventListener('close', () => { const v = d.returnValue === 'ok' ? d.querySelector('#askPass').value : null; d.remove(); resolve(v); });
     d.showModal(); d.querySelector('#askPass').focus();
   });
