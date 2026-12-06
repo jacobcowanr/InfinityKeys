@@ -22,6 +22,7 @@ import { parseGeminiPath, geminiPathFor, withoutKeyParam, geminiToOpenAIRequest,
 import { responsesTranslatable, responsesToChatRequest, chatToResponsesResponse, ChatToResponsesStream, responsesToSse } from './responses.js';
 import { cacheable, cacheKey, cacheGet, cachePut } from './cache.js';
 import { applyGuardrails, blockMessage } from './guardrails.js';
+import { LOCAL_SPEECH_PATH, LOCAL_SPEECH_MAX_BODY, speechText, isWav, renderLocalSpeech } from './local-speech.js';
 import { LOCAL_PIPELINE_PATHS, LOCAL_PIPELINE_BODY_MAX, PipelineError, planLocalPipeline, summarizeLocalPipeline, runLocalPipeline } from './local-pipeline.js';
 import { appendAudit } from './audit.js';
 import { isRetired } from './lifecycle.js';
@@ -244,7 +245,7 @@ function safeErrorCode(text, secrets = []) {
   return c;
 }
 
-export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now(), approver = null, approvalTimeoutMs = 60_000, ui = null, firstByteMs = FIRST_BYTE_MS, approvalLimiter = null }) {
+export function createGateway({ vault, fetchImpl = fetch, renderSpeech = process.platform === 'darwin' ? renderLocalSpeech : null, now = () => Date.now(), approver = null, approvalTimeoutMs = 60_000, ui = null, firstByteMs = FIRST_BYTE_MS, approvalLimiter = null }) {
   const limiter = approvalLimiter || createApprovalLimiter({ now });
   const cooldown = new Map();               // keyId -> until (ms)
   // Per-source bad-auth cool-off (defense in depth, F-2). Keyed by remote address.
@@ -926,6 +927,47 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
     return json(res, status, { error: { type, message } });
   }
 
+  let speechBusy = false;
+  async function handleLocalSpeech(req, res, data, master, remote) {
+    const fail = (status, type, message) => json(res, status, { error: { type, message } });
+    if (!master || remote || req.headers.origin) return fail(403, 'infinitykeys_speech_access', 'Local speech requires the universal key on this computer. Browser sessions and scoped keys cannot use it.');
+    if (req.method !== 'POST') return fail(405, 'infinitykeys_speech_method', 'Use POST for local speech.');
+    if (!renderSpeech) return fail(501, 'infinitykeys_speech_platform', 'Local speech is available only on macOS.');
+    if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] || '')) return fail(415, 'infinitykeys_speech_input', 'Send a JSON request.');
+    const raw = await readBody(req, LOCAL_SPEECH_MAX_BODY);
+    let input;
+    try { input = speechText(JSON.parse(raw.toString('utf8'))); }
+    catch { return fail(400, 'infinitykeys_speech_input', 'Send JSON with only an input field: plain text up to 1600 UTF-8 bytes, without speech markup.'); }
+    const cap = capStatus(data.settings.caps);
+    if (cap.global.state === 'over' && cap.action === 'block') return fail(429, 'infinitykeys_speech_cap', 'The global cap is set to block requests.');
+
+    const secrets = [...data.keys.map(k => ({ value: k.secret })), { value: data.settings.universalKey }, { value: data.settings.network?.accessKey }];
+    const guarded = applyGuardrails({ messages: [{ role: 'user', content: input }] }, { ...data.settings.guardrails, secrets: 'block' }, { secrets });
+    if (guarded.blocked) {
+      log({ type: 'speech_blocked', reason: guarded.blocked });
+      return fail(400, 'infinitykeys_speech_guardrail', 'A guardrail blocked this speech request. Matched text is not shown.');
+    }
+    if (speechBusy) return fail(429, 'infinitykeys_speech_busy', 'Speech is already rendering. Try again in a moment.');
+    const controller = new AbortController();
+    const disconnected = () => controller.abort();
+    res.once('close', disconnected);
+    speechBusy = true;
+    try {
+      const wav = await renderSpeech(guarded.body.messages[0].content, { signal: controller.signal });
+      if (!isWav(wav)) throw new Error('Unexpected speech engine output');
+      if (!res.destroyed) {
+        log({ type: 'speech_rendered' });
+        res.writeHead(200, { 'Content-Type': 'audio/wav', 'Content-Length': wav.length, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+        res.end(wav);
+      }
+    } catch {
+      if (!res.destroyed) return fail(502, 'infinitykeys_speech_backend', 'The local speech engine could not generate audio. Check that the Samantha system voice is installed.');
+    } finally {
+      speechBusy = false;
+      res.removeListener('close', disconnected);
+    }
+  }
+
   let pipelineBusy = false;
   async function handleLocalPipeline(req, res, p, data, master, remote) {
     const fail = (status, type, message, stage) => json(res, status, { error: { type, message, ...(stage ? { stage } : {}) } });
@@ -1048,6 +1090,7 @@ export function createGateway({ vault, fetchImpl = fetch, now = () => Date.now()
     }
     // A good request does not clear the count of bad ones: it expires with its window.
     const master = principal === MASTER;
+    if (p === LOCAL_SPEECH_PATH) return handleLocalSpeech(req, res, data, master, remote);
     if (LOCAL_PIPELINE_PATHS.has(p)) return handleLocalPipeline(req, res, p, data, master, remote);
     if (p === '/health') return json(res, 200, { ok: true });
 

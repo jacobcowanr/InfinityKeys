@@ -148,6 +148,30 @@ if (cmd === 'gateway') {
   });
   writePrivate(dest, lines.join('\n') + (lines.length ? '\n' : ''));
   console.log(`Wrote ${lines.length} assignments to ${dest} (${process.platform === 'win32' ? 'private to your user folder' : 'mode 600'}). Values not printed.`);
+} else if (cmd === 'speech') {
+  const [, , , file, out] = process.argv;
+  if (!file || !out || !out.toLowerCase().endsWith('.wav')) {
+    console.error('usage: infinitykeys speech <input.txt> <new-output.wav>');
+    process.exitCode = 1;
+  } else {
+    try {
+      const { LOCAL_SPEECH_PATH, LOCAL_SPEECH_MAX_TEXT, isWav, speechText } = await import('../core/local-speech.js');
+      const info = fs.statSync(file);
+      if (!info.isFile() || info.size > LOCAL_SPEECH_MAX_TEXT) throw new Error('Input must be a text file of 1600 bytes or less.');
+      const input = speechText({ input: fs.readFileSync(file, 'utf8') });
+      if (fs.existsSync(out)) throw new Error('Output already exists; choose a new .wav filename.');
+      const { gatewayPort, universalKey } = vault.getSettings();
+      const response = await fetch(`http://127.0.0.1:${gatewayPort}${LOCAL_SPEECH_PATH}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${universalKey}` },
+        body: JSON.stringify({ input }), redirect: 'error', signal: AbortSignal.timeout(50000)
+      });
+      if (!response.ok) throw new Error((await response.json()).error?.message || `HTTP ${response.status}`);
+      const wav = Buffer.from(await response.arrayBuffer());
+      if (!isWav(wav)) throw new Error('The gateway did not return WAV audio.');
+      fs.writeFileSync(out, wav, { mode: 0o600, flag: 'wx' });
+      console.log(`Wrote WAV audio to ${out}`);
+    } catch (e) { console.error(`Speech failed: ${e.message}`); process.exitCode = 1; }
+  }
 } else if (cmd === 'pipeline' || cmd === 'fusion') {
   const [op, file] = process.argv.slice(3);
   if (!['preview', 'run'].includes(op) || !file) {
@@ -177,7 +201,7 @@ if (cmd === 'gateway') {
   const s = mcpSnippets();
   console.log(`Hermes Agent:\n${s.hermesYaml}\n\nClaude Code:\n  ${s.claudeCode}\n\nJSON (Claude Desktop, Cursor, etc.):\n${s.json}`);
 } else {
-  console.log('usage: infinitykeys <gateway|run <tool> [-- args]|run -- <command>|configure <tool> [--remove]|pipeline <preview|run> <request.json>|fusion <preview|run> <request.json>|check|health|usage [today|month|all]|scan [paths…] [--git]|reminders [days]|monitor|mcp-config|precommit|profiles|list|register [file]|add --name --provider [--notes]|delete <id or name>|export [file]|env <file>>   [--profile <id or name>]');
+  console.log('usage: infinitykeys <gateway|run <tool> [-- args]|run -- <command>|configure <tool> [--remove]|pipeline <preview|run> <request.json>|fusion <preview|run> <request.json>|speech <input.txt> <new-output.wav>|check|health|usage [today|month|all]|scan [paths…] [--git]|reminders [days]|monitor|mcp-config|precommit|profiles|list|register [file]|add --name --provider [--notes]|delete <id or name>|export [file]|env <file>>   [--profile <id or name>]');
 }
 
 

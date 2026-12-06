@@ -225,6 +225,10 @@ Use `infinitykeys pipeline preview plan.json` with only a `stages` array of two 
 
 **Local fusion** uses the same input format and boundaries, but takes exactly three stages. The first two stages each draft from the original input without seeing each other’s answer. The third stage receives the input and both drafts and returns the synthesis. The calls run in order to limit resource use; a failed, truncated, or blocked draft stops synthesis. Use `infinitykeys fusion preview plan.json` or `infinitykeys fusion run request.json` (HTTP: `POST /infinitykeys/fusion/preview` and `POST /infinitykeys/fusion/run`). It does not broadcast to remote providers.
 
+### Local text-to-speech (macOS)
+
+Run `infinitykeys speech input.txt new-output.wav` with the gateway running. It creates a WAV file using macOS's Samantha system voice and never sends text to a model provider. It refuses to overwrite an existing file. The equivalent API is `POST /infinitykeys/media/speech`, with JSON `{"input":"plain text"}` and the universal key on the local machine. Requests are limited to 1,600 UTF-8 bytes, one render at a time, with no speech markup. The gateway blocks recognized secrets, doesn't log the text or store the audio, and removes its temporary files. This endpoint is not available to network keys, scoped keys, browser pages, Windows, or Linux. It does not support voice cloning, transcription, or hosted voices.
+
 ### Direct TypeSafe (Jev) keys
 
 Choose **TypeSafe (Jev)** for a key issued by the TypeSafe console. InfinityKeys checks it with an authenticated `GET https://api.typesafe.ai/v1/models`, which does not run a model. Jev uses a decision API, not OpenAI Chat Completions, so a direct TypeSafe key does not go in the universal-key fallback chain. If you access TypeSafe models through OpenRouter instead, use a separate **OpenRouter** key.
