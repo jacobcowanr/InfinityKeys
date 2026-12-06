@@ -1,0 +1,59 @@
+# InfinityKeys Privacy Policy
+
+Last updated: 2026-12-06
+
+InfinityKeys is a local, encrypted API key vault that runs on your own
+computer. This policy describes what the app does with your data.
+
+## What stays on your device
+
+- Your API keys, saved credentials, and vault settings are stored locally
+  in an encrypted vault on your device. They are not uploaded to the
+  InfinityKeys developer or to any InfinityKeys server — there is no
+  InfinityKeys cloud service holding your vault.
+- Backups and exports you create are files on your own device or in
+  storage locations you choose.
+
+## What the app sends, and when
+
+InfinityKeys only talks to third parties at your direction:
+
+- **Provider health checks and requests.** When you check a key, use the
+  gateway/universal key, or ask an agent to use a key, the app sends the
+  relevant API key and your request to the provider you configured for
+  that key (for example OpenAI, Anthropic, Groq, or a local/self-hosted
+  endpoint you set up). This is how the keys you stored are used.
+- **Nothing else.** The app contains no advertising or analytics
+  trackers. Delegated agent runs launched from InfinityKeys have
+  third-party telemetry disabled (for example `DSH_TELEMETRY_DISABLED`).
+
+## Local network features
+
+InfinityKeys can run a local gateway and an optional remote UI on your
+local network / private network (for example over Tailscale). Access is
+guarded by the app's own passcode and network settings. Only enable
+these features on networks you trust, and never expose them directly to
+the public internet.
+
+## Data the developer receives
+
+None. The developer does not receive your keys, your vault, your usage,
+or telemetry from the app. If you contact the developer for support, you
+choose what to share.
+
+## Your control
+
+You can delete keys, revoke scoped agent keys, rotate passphrases, and
+remove the vault at any time from inside the app. Uninstalling the app
+removes the application; delete the InfinityKeys data folder/backup
+files yourself if you want every local copy gone too.
+
+## Changes
+
+If this policy changes, the updated version will be published at this
+location with a new "Last updated" date.
+
+## Contact
+
+Questions: open an issue at
+https://github.com/jacobcowanr/InfinityKeys/issues

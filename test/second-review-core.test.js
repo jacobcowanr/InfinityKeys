@@ -82,7 +82,9 @@ test('a token filed under an API provider is still a token', async () => {
   assert.equal(isTokenKey({ name: 'TOGETHER_API_TOKEN', provider: 'together', secret: 'FAKE0000' }), false);
   assert.equal(isTokenKey({ name: 'CLOUDFLARE_API_TOKEN', provider: 'cloudflare', secret: 'FAKE0000' }), false);
   assert.equal(isTokenKey({ name: 'MY_TOKEN', provider: 'openai', secret: 'sk-proj-FAKE000000000000' }), false);
-  assert.equal(isTokenKey({ name: 'GITHUB_TOKEN', provider: 'github', secret: 'ghp_FAKE000000000000' }), false);
+  // GitHub tokens live in Tokens (Jacob, 2026-12-06), unless the user said it is an API key.
+  assert.equal(isTokenKey({ name: 'GITHUB_TOKEN', provider: 'github', secret: 'ghp_FAKE000000000000' }), true);
+  assert.equal(isTokenKey({ name: 'GitHub Models', provider: 'github', secret: 'ghp_FAKE000000000000', isApiKey: true }), false);
   const t = v.addKey({ name: 'DISCORD_BOT_TOKEN', provider: 'openai', secret: 'FAKE.discord.token' });
   assert.throws(() => v.addToChain([t.id]), /token/);
   const sent = [];

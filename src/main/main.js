@@ -24,6 +24,7 @@ import { createRemoteUI, hashPasscode, verifyPasscode } from '../core/remoteui.j
 import { LOCKED_ALLOWED, securityLowering, PASSCODE_REQUIRED, lockAtLaunch, revealNeedsAuth, rendererSettings, lockedState } from './policy.js';
 import { refusedLaunchSwitch } from './launch-guard.js';
 import { packagedWindowsHello, windowsUnlockMethod, verifyWindowsHello } from './windows-hello.js';
+import { checkWindowsRelease, downloadsPage } from './update-check.js';
 import { sendAlert, validWebhookUrl } from '../core/alerts.js';
 import { CLOUD_PROVIDERS, CLOUD_FIELDS, cloudSnippets, maskedForSnippets, publicCredential, endpointFor } from '../core/cloud.js';
 import { agentSnippets, agentSnippet } from '../core/agents.js';
@@ -361,6 +362,13 @@ function isDeveloperIdSigned() {
 
 async function checkForAppUpdates(manual = false) {
   if (!app.isPackaged) { Object.assign(updateState, { status: 'dev', message: 'Auto-update runs in packaged builds only (you are running from source).' }); return updateState; }
+  if (process.platform === 'win32') {
+    if (!manual || updateState.status === 'checking') return updateState;
+    Object.assign(updateState, { status: 'checking', message: 'Checking for updates…' });
+    try { Object.assign(updateState, await checkWindowsRelease(app.getVersion())); }
+    catch { Object.assign(updateState, { status: 'error', message: 'Unable to check for updates. Try again later.' }); }
+    return updateState;
+  }
   if (!isDeveloperIdSigned()) { Object.assign(updateState, { status: 'unsigned', message: 'This build is not Developer ID signed, so it never updates itself. Install new versions by hand.' }); return updateState; }
   if (!vault.getSettings().autoUpdate && !manual) return updateState;
   if (updateState.status === 'checking' || updateState.status === 'downloading') return updateState;
@@ -390,12 +398,12 @@ async function authorize(channel, args) {
 /** A passphrase-protected profile whose data key isn't unlocked yet: the vault can't be read at all. */
 function sealed() { try { return !keyAvailable() && keyProtection() === 'passphrase'; } catch { return false; } }   // cheap check first: an unlocked key means not sealed
 
-/** Touch ID when this Mac has it (whatever the Touch ID setting says), otherwise the app passcode. */
+/** Use the native authenticator for sensitive changes, otherwise the app passcode. */
 async function forceAuth(reason) {
   if (Date.now() < authOkUntil) return;
-  if (systemPreferences.canPromptTouchID?.()) { await systemPreferences.promptTouchID(reason); authOkUntil = Date.now() + 60_000; return; }
+  if (await confirmForSensitiveAction(reason)) return;
   if (vault.getSettings().security?.appPass?.hash) throw new Error(PASSCODE_REQUIRED);
-  throw new Error(`To ${reason}, first set an app passcode in Settings → Security (Touch ID isn't available on this device).`);
+  throw new Error(`To ${reason}, first set an app passcode in Settings → Security.`);
 }
 
 let modelCaptionBusy = false;
@@ -779,6 +787,10 @@ function registerIpc() {
   handle('monitor:reports', () => vault.listReports());
   handle('monitor:running', () => monitorRunning);
   handle('update:check', () => checkForAppUpdates(true));
+  handle('update:downloads', () => {
+    if (process.platform !== 'win32' || !downloadsPage || updateState.status !== 'available') throw new Error('No Windows update is available.');
+    return shell.openExternal(downloadsPage);
+  });
   handle('update:install', async () => (await getUpdater()).quitAndInstall());
   handle('open:external', url => { if (!/^https:\/\//.test(url)) throw new Error('Only https links can be opened'); return shell.openExternal(url); });
   handle('open:home', () => shell.openPath(home()));
@@ -786,7 +798,10 @@ function registerIpc() {
   registerUpgradeIpc();
 }
 
-app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
+app.on('second-instance', () => {
+  if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
+  else if (app.isReady() && vault) openView('vault');
+});
 
 app.whenReady().then(async () => {
   // Packaged builds get the icon from the bundle; when running from source, show it in the Dock too.
@@ -830,27 +845,54 @@ async function startServices() {
   startBackgroundWork();
 }
 
-// Keep running in the background on macOS so the gateway keeps serving agents.
-app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
+// On Windows, keep serving the gateway only if there's a working tray to reopen or quit the app.
+app.on('window-all-closed', () => {
+  if (process.platform === 'darwin' || (process.platform === 'win32' && tray && !tray.isDestroyed())) return;
+  app.quit();
+});
 app.on('before-quit', () => { gateway?.stop(); });
 
 // ======================= network, remote UI, cloud, security, tray, watcher =======================
 let tray = null;
 let locked = false;
-let authOkUntil = 0;   // a real Touch ID / passcode check happened in the last minute
+let authOkUntil = 0;   // OS authentication or passcode verified for this lock revision
 let lockRevision = 0;
 let switchingProfile = false;
 let helloPending = false;
 function lockApp() { locked = true; authOkUntil = 0; lockRevision++; }
-async function confirmWindowsHello() {
-  if (helloPending || switchingProfile) return false;
+async function confirmWindowsHello(reason) {
+  if (helloPending) throw new Error('Windows Hello is already checking.');
+  if (switchingProfile) return false;
   const owner = win;
   const snapshot = { id: profileId(), revision: lockRevision };
   helloPending = true;
   try {
-    return await verifyWindowsHello({ addon: windowsHello, window: owner, snapshot,
+    return await verifyWindowsHello({ addon: windowsHello, window: owner, snapshot, reason,
       stillCurrent: x => win === owner && !switchingProfile && x.id === profileId() && x.revision === lockRevision });
   } finally { helloPending = false; }
+}
+function wantsWindowsHello(sec) {
+  return windowsUnlockMethod({ enabled: sec.windowsHello, profiles: listProfiles().profiles.length, platform: process.platform }) === 'windows-hello';
+}
+
+function assertSameUnlockedContext(owner, id, revision) {
+  if (win !== owner || owner?.isDestroyed() || locked || switchingProfile || id !== profileId() || revision !== lockRevision)
+    throw new Error('The active lock changed. Try again.');
+}
+
+async function confirmForSensitiveAction(reason, sec = vault.getSettings().security || {}) {
+  const hello = wantsWindowsHello(sec);
+  const touch = !!systemPreferences.canPromptTouchID?.();
+  if (!hello && !touch) return false;
+  if (hello && !win) openView('vault');  // tray actions need a foreground owner for Hello
+  const owner = win, id = profileId(), revision = lockRevision;
+  assertSameUnlockedContext(owner, id, revision);
+  let verified;
+  if (hello) verified = await confirmWindowsHello(reason);
+  else { await systemPreferences.promptTouchID(reason); verified = true; }
+  assertSameUnlockedContext(owner, id, revision);
+  if (verified) authOkUntil = Date.now() + 60_000;
+  return verified;
 }
 const passFails = new Map();   // profile id -> recent wrong-passcode times (kept across switches)
 
@@ -959,11 +1001,9 @@ async function requireUnlock(reason) {
   if (locked) throw new Error('InfinityKeys is locked. Unlock it first.');
   const sec = vault.getSettings().security || {};
   if (!revealNeedsAuth(sec) || Date.now() < authOkUntil) return;
-  if (systemPreferences.canPromptTouchID?.()) {
-    await systemPreferences.promptTouchID(reason);          // throws if cancelled
-    authOkUntil = Date.now() + 60_000; return;
-  }
-  if (sec.appPass?.hash) throw new Error(PASSCODE_REQUIRED);   // no Touch ID on this Mac: the app passcode stands in
+  if (await confirmForSensitiveAction(reason, sec)) return;
+  if (sec.appPass?.hash) throw new Error(PASSCODE_REQUIRED);
+  if (wantsWindowsHello(sec)) throw new Error('Windows Hello did not verify.');
 }
 
 function autoLockTick() {
@@ -986,7 +1026,8 @@ function lockOnSleep() {
 }
 
 function trayImage() {
-  const f = path.join(here, '..', '..', 'build', 'icon.png');
+  const f = app.isPackaged ? path.join(process.resourcesPath, 'infinitykeys-tray.png')
+    : path.join(here, '..', '..', 'build', 'icon.png');
   let img = fs.existsSync(f) ? nativeImage.createFromPath(f).resize({ width: 18, height: 18 }) : nativeImage.createEmpty();
   return img;
 }
@@ -997,7 +1038,7 @@ function updateTray() {
   try { broken = healthReport(vault).brokenKeys.length; } catch {}
   const on = !!gateway?.running;
   tray.setToolTip(`InfinityKeys: gateway ${on ? `on :${gateway.port}` : 'off'}${broken ? `, ${broken} broken key(s)` : ''}`);
-  tray.setTitle(broken ? ` ${broken}` : '');
+  if (process.platform === 'darwin') tray.setTitle(broken ? ` ${broken}` : '');
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: on ? `Gateway on · port ${gateway.port}` : `Gateway off${gatewayError ? ` (${gatewayError})` : ''}`, enabled: false },
     ...(listProfiles().profiles.length > 1 ? [{ label: `Profile: ${getProfile(profileId())?.name || profileId()}`, enabled: false }] : []),
@@ -1014,7 +1055,12 @@ function updateTray() {
 }
 
 function setupTray() {
-  try { tray = new Tray(trayImage()); updateTray(); setInterval(updateTray, 30_000); } catch {}
+  try {
+    const icon = trayImage(); if (icon.isEmpty()) return;
+    tray = new Tray(icon);
+    if (process.platform === 'win32') tray.on('double-click', () => openView('vault'));
+    updateTray(); setInterval(updateTray, 30_000);
+  } catch { try { tray?.destroy(); } catch {} tray = null; }
 }
 
 /** Opt-in clipboard watcher: offers to save something that looks like a new API key. Never stores it unless you click Save. */
@@ -1290,14 +1336,17 @@ function registerUpgradeIpc() {
     if (format !== 'encrypted') {
       if (confirm !== 'EXPORT') throw new Error('Type EXPORT to confirm an unencrypted export');
       if (locked) throw new Error('InfinityKeys is locked. Unlock it first.');
-      // Extra step for a plaintext file: Touch ID when this Mac has it, whatever the Touch ID setting says.
-      if (systemPreferences.canPromptTouchID?.()) { await systemPreferences.promptTouchID('export every key without encryption'); authOkUntil = Date.now() + 60_000; }
+      // Windows requires a recent Hello or app passcode check for plaintext export.
+      if (process.platform === 'win32') await forceAuth('export every key without encryption');
+      else if (systemPreferences.canPromptTouchID?.()) await confirmForSensitiveAction('export every key without encryption');
     } else await requireUnlock('export your keys');
     const day = new Date().toISOString().slice(0, 10);
     const name = format === 'encrypted' ? `InfinityKeys-${day}.ikexport.json` : format === 'plain' ? `InfinityKeys-${day}-PLAINTEXT.json` : `InfinityKeys-${day}.env`;
     const filters = format === 'env' ? [{ name: translate(locale, 'Environment file'), extensions: ['env'] }] : [{ name: 'JSON', extensions: ['json'] }];
+    const owner = win, id = profileId(), revision = lockRevision;
     const r = await dialog.showSaveDialog(win, { title: format === 'encrypted' ? translate(locale, 'Save encrypted key export') : translate(locale, 'Save UNENCRYPTED key export'), defaultPath: path.join(os.homedir(), 'Documents', name), filters });
     if (r.canceled || !r.filePath) return null;
+    assertSameUnlockedContext(owner, id, revision);
     // Raw secrets never go into a Git work tree, where they could be committed (same rule as `infinitykeys env`).
     if (format !== 'encrypted') refuseInGitRepo(r.filePath);
     const payload = buildExport(vault.read(), { appVersion: app.getVersion() });
@@ -1374,7 +1423,7 @@ function registerUpgradeIpc() {
     if (patch.windowsHello === true && s.security?.windowsHello !== true) {
       if (!s.security?.appPass?.hash) throw new Error('Set an app passcode before turning on Windows Hello.');
       if (listProfiles().profiles.length > 1) throw new Error('Use per-profile app passcodes when more than one profile shares this account.');
-      if (!await confirmWindowsHello() || locked || !vault.getSettings().security?.appPass?.hash)
+      if (!await confirmWindowsHello('turn on Windows Hello for InfinityKeys') || locked || !vault.getSettings().security?.appPass?.hash)
         throw new Error('Windows Hello did not verify. Check Windows Settings → Accounts → Sign-in options and try again.');
     }
     const next = {};

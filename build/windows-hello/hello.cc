@@ -6,6 +6,7 @@
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Security.Credentials.UI.h>
 #include <memory>
+#include <string>
 
 using namespace winrt::Windows::Foundation;
 using namespace winrt::Windows::Security::Credentials::UI;
@@ -14,6 +15,7 @@ struct Request {
   napi_deferred deferred{};
   napi_async_work work{};
   HWND owner{};
+  std::u16string message{u"Unlock InfinityKeys"};
   bool verified{};
 };
 
@@ -26,7 +28,8 @@ static void VerifyOnWorker(napi_env, void* data) noexcept {
     if (!GetWindowThreadProcessId(request.owner, &pid) || pid != GetCurrentProcessId()) return;
     if (UserConsentVerifier::CheckAvailabilityAsync().get() != UserConsentVerifierAvailability::Available) return;
     const auto factory = winrt::get_activation_factory<UserConsentVerifier, IUserConsentVerifierInterop>();
-    const winrt::hstring message{L"Unlock InfinityKeys"};
+    const std::wstring wide(request.message.begin(), request.message.end());
+    const winrt::hstring message{wide.c_str()};
     IAsyncOperation<UserConsentVerificationResult> verification{nullptr};
     winrt::check_hresult(factory->RequestVerificationForWindowAsync(request.owner,
       reinterpret_cast<HSTRING>(winrt::get_abi(message)),
@@ -48,18 +51,27 @@ static void Complete(napi_env env, napi_status status, void* data) {
 }
 
 static napi_value Verify(napi_env env, napi_callback_info info) {
-  napi_value arg, promise, label;
-  size_t argc = 1;
+  napi_value args[2]{}, promise, label;
+  size_t argc = 2;
   uint64_t handle{};
   bool lossless = false;
-  if (napi_get_cb_info(env, info, &argc, &arg, nullptr, nullptr) != napi_ok ||
-      argc != 1 || napi_get_value_bigint_uint64(env, arg, &handle, &lossless) != napi_ok ||
+  if (napi_get_cb_info(env, info, &argc, args, nullptr, nullptr) != napi_ok ||
+      argc < 1 || napi_get_value_bigint_uint64(env, args[0], &handle, &lossless) != napi_ok ||
       !handle || !lossless || static_cast<uintptr_t>(handle) != handle) {
     napi_throw_type_error(env, nullptr, "An app window is required");
     return nullptr;
   }
   auto request = std::make_unique<Request>();
   request->owner = reinterpret_cast<HWND>(static_cast<uintptr_t>(handle));
+  if (argc == 2) {
+    char16_t buffer[160]{};
+    size_t written = 0;
+    if (napi_get_value_string_utf16(env, args[1], buffer, 160, &written) != napi_ok || !written) {
+      napi_throw_type_error(env, nullptr, "A confirmation message must be text");
+      return nullptr;
+    }
+    request->message.assign(buffer, written);
+  }
   if (napi_create_promise(env, &request->deferred, &promise) != napi_ok ||
       napi_create_string_utf8(env, "InfinityKeys Windows Hello", NAPI_AUTO_LENGTH, &label) != napi_ok ||
       napi_create_async_work(env, nullptr, label, VerifyOnWorker, Complete, request.get(), &request->work) != napi_ok ||

@@ -15,7 +15,8 @@ test('what is a token and what stays an API key', () => {
   assert.equal(classifyToken('SOMETHING', 'sk-ant-ort01-' + 'a'.repeat(30))?.field, 'refreshToken');
   assert.deepEqual(classifyToken('DISCORD_BOT_TOKEN', 'MTfake.fake.fake0000'), { kind: 'token', provider: 'discord', field: 'accessToken' });
   assert.equal(classifyToken('SLACK_BOT_TOKEN', 'xoxb-fake-0000')?.provider, 'slack');
-  for (const keep of [['OPENAI_API_KEY', 'sk-proj-x'], ['GITHUB_TOKEN', 'ghp_x'], ['HF_TOKEN', 'hf_x'], ['GROQ_API_KEY', 'gsk_x'], ['TOKEN_LIMIT', '1000'], ['GOOGLE_API_KEY', 'AIzaFAKE'], ['GEMINI_API_KEY', 'AIzaFAKE'], ['GOOGLE_CLOUD_API_KEY', 'AIzaFAKE']])
+  for (const v of ['ghp_x', 'gho_x', 'ghs_x', 'github_pat_x']) assert.deepEqual(classifyToken('SOMETHING', v), { kind: 'token', provider: 'github', field: 'accessToken' }, v);
+  for (const keep of [['OPENAI_API_KEY', 'sk-proj-x'], ['HF_TOKEN', 'hf_x'], ['GROQ_API_KEY', 'gsk_x'], ['TOKEN_LIMIT', '1000'], ['GOOGLE_API_KEY', 'AIzaFAKE'], ['GEMINI_API_KEY', 'AIzaFAKE'], ['GOOGLE_CLOUD_API_KEY', 'AIzaFAKE']])
     assert.equal(classifyToken(keep[0], keep[1]), null, keep[0]);
   // Google Cloud settings are cloud-service values, not AI Studio keys.
   for (const name of ['GOOGLE_CLOUD_PROJECT_ID', 'GOOGLE_CLOUD_PROJECT_NUMBER', 'GCP_PROJECT', 'GCLOUD_REGION', 'GOOGLE_PROJECT_ID'])
@@ -25,11 +26,12 @@ test('what is a token and what stays an API key', () => {
   assert.equal(classifyToken('MY_SERVICE_TOKEN', 'fake-0000', { providerKnown: true }), null, 'a value recognised as a provider key stays a key');
 });
 
-test('the importer sends DISCORD_BOT_TOKEN to the Tokens section with the right provider, and GITHUB_TOKEN stays a key', () => {
+test('the importer sends DISCORD_BOT_TOKEN and GITHUB_TOKEN to the Tokens section with the right providers', () => {
   const r = importer.extractFromText('DISCORD_BOT_TOKEN=MTfake.fake.fake0000000000\nGITHUB_TOKEN=ghp_' + 'a'.repeat(36) + '\nOPENAI_API_KEY=sk-proj-fake000000000000000000\n', 'a.env');
   const d = r.find(x => x.nameHint === 'DISCORD_BOT_TOKEN');
   assert.equal(d.oauth, true); assert.equal(d.tokenProvider, 'discord');
-  assert.ok(!r.find(x => x.nameHint === 'GITHUB_TOKEN').oauth);
+  const g = r.find(x => x.nameHint === 'GITHUB_TOKEN');
+  assert.equal(g.oauth, true); assert.equal(g.tokenProvider, 'github');
   assert.ok(!r.find(x => x.nameHint === 'OPENAI_API_KEY').oauth);
 });
 

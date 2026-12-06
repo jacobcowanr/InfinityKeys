@@ -80,7 +80,7 @@ const lockConfigured = (sec = {}) => !!sec.appPass?.hash || !!sec.touchId || sec
 export const lockAtLaunch = ({ profiles = 1, sealed = false, security = {} } = {}) => profiles > 1 || sealed || lockConfigured(security);
 
 /** Must a reveal or copy be confirmed (Touch ID or passcode)? An app passcode counts, with or without the Touch ID setting. */
-export const revealNeedsAuth = (sec = {}) => !!sec.touchId || !!sec.appPass?.hash;
+export const revealNeedsAuth = (sec = {}) => !!sec.touchId || sec.windowsHello === true || !!sec.appPass?.hash;
 
 /** Settings as the page may see them: no universal or network key, no passcode hashes, never the whole webhook URL. */
 export function rendererSettings(s = {}) {
