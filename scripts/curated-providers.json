@@ -1145,16 +1145,22 @@
   },
   {
     "id": "opencode",
-    "name": "OpenCode Zen",
+    "name": "OpenCode (Zen)",
     "category": "llm",
     "free": false,
-    "freeTier": "paid models only",
+    "freeTier": "Pay-as-you-go from your OpenCode balance. OpenCode’s free models work only inside OpenCode, so requests routed here use paid models.",
     "keyless": false,
     "signupUrl": "https://opencode.ai/auth",
-    "docsUrl": "https://opencode.ai/auth",
+    "docsUrl": "https://opencode.ai/docs/zen/",
     "keyPrefixes": [],
     "source": "freellmapi",
-    "openaiBaseUrl": "https://opencode.ai/zen/v1"
+    "openaiBaseUrl": "https://opencode.ai/inference/openai/v1",
+    "defaultModel": "deepseek-v4.1-flash",
+    "check": {
+      "method": "GET",
+      "url": "https://opencode.ai/inference/openai/v1/models",
+      "auth": "bearer"
+    }
   },
   {
     "id": "orcarouter",
