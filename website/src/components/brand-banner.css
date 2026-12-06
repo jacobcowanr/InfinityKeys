@@ -1,0 +1,3 @@
+.brand-banner-art { margin:0 auto 44px; width:100%; overflow:hidden; border-radius:16px; background:#050b20; }
+.brand-banner-art img { display:block; width:100%; height:auto; }
+@media(max-width:600px){.brand-banner-art{border-radius:8px;margin-bottom:28px;}}
