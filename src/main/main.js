@@ -28,6 +28,7 @@ import { CLOUD_PROVIDERS, CLOUD_FIELDS, cloudSnippets, maskedForSnippets, public
 import { agentSnippets, agentSnippet } from '../core/agents.js';
 import { OAUTH_PROVIDERS, OAUTH_FIELDS, publicOAuth, oauthProvider } from '../core/oauth.js';
 import { classifyKey } from '../renderer/token-kind.js';
+import { translate } from '../renderer/i18n.js';
 import { writeBackup, restoreBackup, defaultBackupDir, MIN_PASSPHRASE } from '../core/backup.js';
 import { listModels } from '../core/models.js';
 import { buildExport, encryptExport, readExport, toDotEnv, importExport, writePrivate, refuseInGitRepo, MIN_EXPORT_PASSWORD } from '../core/exporter.js';
@@ -397,7 +398,7 @@ async function forceAuth(reason) {
 
 let modelCaptionBusy = false;
 
-async function pickAndCaptionLocalImage(model) {
+async function pickAndCaptionLocalImage(model, locale) {
   if (modelCaptionBusy) throw new Error('Image captioning is already running.');
   const { validLocalModelName } = await import('../core/local-models.js');
   const { captionLocalImageFile } = await import('../core/local-caption-workflow.js');
@@ -410,8 +411,8 @@ async function pickAndCaptionLocalImage(model) {
   modelCaptionBusy = true;
   try {
     const selection = await dialog.showOpenDialog(win, {
-      title: 'Choose a PNG or JPEG for local captioning', properties: ['openFile'],
-      filters: [{ name: 'Still images', extensions: ['png', 'jpg', 'jpeg'] }]
+      title: translate(locale, 'Choose a PNG or JPEG for local captioning'), properties: ['openFile'],
+      filters: [{ name: translate(locale, 'Still images'), extensions: ['png', 'jpg', 'jpeg'] }]
     });
     if (selection.canceled || selection.filePaths.length !== 1) return null;
     ensureActive();
@@ -1208,19 +1209,19 @@ function registerUpgradeIpc() {
   handle('network:setPasscode', pass => { const n = vault.getSettings().network || {}; vault.updateSettings({ network: { ...n, uiPass: hashPasscode(String(pass || '')) } }); remoteUi?.sessions.clear(); return true; });
 
   // ---- backup / restore
-  handle('backup:create', async passphrase => {
+  handle('backup:create', async (passphrase, locale) => {
     if (!passphrase || String(passphrase).length < MIN_PASSPHRASE) throw new Error(`Use a passphrase of at least ${MIN_PASSPHRASE} characters`);
     await requireUnlock('create a recovery backup');
     const dir = defaultBackupDir();
-    const r = await dialog.showSaveDialog(win, { title: 'Save InfinityKeys recovery backup', defaultPath: path.join(dir, `InfinityKeys-${new Date().toISOString().slice(0, 10)}.ikbackup`),
-      filters: [{ name: 'InfinityKeys backup', extensions: ['ikbackup'] }] });
+    const r = await dialog.showSaveDialog(win, { title: translate(locale, 'Save InfinityKeys recovery backup'), defaultPath: path.join(dir, `InfinityKeys-${new Date().toISOString().slice(0, 10)}.ikbackup`),
+      filters: [{ name: translate(locale, 'InfinityKeys backup'), extensions: ['ikbackup'] }] });
     if (r.canceled || !r.filePath) return null;
     const w = writeBackup(vault, r.filePath, passphrase);
     appendAudit({ event: 'backup_created', agent: 'app', agentLabel: 'InfinityKeys app', ok: true, file: path.basename(w.file) });
     return w;
   });
-  handle('backup:restore', async ({ passphrase, mode }) => {
-    const r = await dialog.showOpenDialog(win, { title: 'Restore InfinityKeys backup', defaultPath: defaultBackupDir(), properties: ['openFile'], filters: [{ name: 'InfinityKeys backup', extensions: ['ikbackup', 'json'] }] });
+  handle('backup:restore', async ({ passphrase, mode }, locale) => {
+    const r = await dialog.showOpenDialog(win, { title: translate(locale, 'Restore InfinityKeys backup'), defaultPath: defaultBackupDir(), properties: ['openFile'], filters: [{ name: translate(locale, 'InfinityKeys backup'), extensions: ['ikbackup', 'json'] }] });
     if (r.canceled || !r.filePaths[0]) return null;
     const out = restoreBackup(vault, fs.readFileSync(r.filePaths[0], 'utf8'), passphrase, { mode: mode === 'replace' ? 'replace' : 'merge' });
     appendAudit({ event: 'backup_restored', agent: 'app', agentLabel: 'InfinityKeys app', ok: true, mode: out.mode });
@@ -1229,7 +1230,7 @@ function registerUpgradeIpc() {
   });
 
   // ---- export / import keys (encrypted .ikexport.json by default; plain JSON and .env only after an extra confirmation)
-  handle('export:keys', async ({ format = 'encrypted', password = '', confirm = '' } = {}) => {
+  handle('export:keys', async ({ format = 'encrypted', password = '', confirm = '' } = {}, locale) => {
     if (!['encrypted', 'plain', 'env'].includes(format)) throw new Error('Unknown export format');
     if (format === 'encrypted' && String(password).length < MIN_EXPORT_PASSWORD) throw new Error(`Use an export password of at least ${MIN_EXPORT_PASSWORD} characters`);
     if (format !== 'encrypted') {
@@ -1240,8 +1241,8 @@ function registerUpgradeIpc() {
     } else await requireUnlock('export your keys');
     const day = new Date().toISOString().slice(0, 10);
     const name = format === 'encrypted' ? `InfinityKeys-${day}.ikexport.json` : format === 'plain' ? `InfinityKeys-${day}-PLAINTEXT.json` : `InfinityKeys-${day}.env`;
-    const filters = format === 'env' ? [{ name: 'Environment file', extensions: ['env'] }] : [{ name: 'JSON', extensions: ['json'] }];
-    const r = await dialog.showSaveDialog(win, { title: format === 'encrypted' ? 'Save encrypted key export' : 'Save UNENCRYPTED key export', defaultPath: path.join(os.homedir(), 'Documents', name), filters });
+    const filters = format === 'env' ? [{ name: translate(locale, 'Environment file'), extensions: ['env'] }] : [{ name: 'JSON', extensions: ['json'] }];
+    const r = await dialog.showSaveDialog(win, { title: format === 'encrypted' ? translate(locale, 'Save encrypted key export') : translate(locale, 'Save UNENCRYPTED key export'), defaultPath: path.join(os.homedir(), 'Documents', name), filters });
     if (r.canceled || !r.filePath) return null;
     // Raw secrets never go into a Git work tree, where they could be committed (same rule as `infinitykeys env`).
     if (format !== 'encrypted') refuseInGitRepo(r.filePath);
@@ -1264,14 +1265,14 @@ function registerUpgradeIpc() {
   });
 
   // Key register: metadata-only Markdown (no secrets), same shape as a hand-kept "API Key Register" note.
-  handle('register:export', async () => {
+  handle('register:export', async locale => {
     await requireUnlock('export the key register');
     vault.assignRegisterNumbers();
     const profileName = getProfile(profileId())?.name || 'Default';
     const md = buildRegister(vault.read(), { profileName, appVersion: app.getVersion() });
     const day = new Date().toISOString().slice(0, 10);
     const slug = profileName.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'Default';
-    const r = await dialog.showSaveDialog(win, { title: 'Save key register (no secrets)', defaultPath: path.join(os.homedir(), 'Documents', `InfinityKeys-Register-${slug}-${day}.md`),
+    const r = await dialog.showSaveDialog(win, { title: translate(locale, 'Save key register (no secrets)'), defaultPath: path.join(os.homedir(), 'Documents', `InfinityKeys-Register-${slug}-${day}.md`),
       filters: [{ name: 'Markdown', extensions: ['md'] }] });
     if (r.canceled || !r.filePath) return null;
     writePrivate(r.filePath, md);
@@ -1279,8 +1280,8 @@ function registerUpgradeIpc() {
     appendAudit({ event: 'register_exported', agent: 'app', agentLabel: 'InfinityKeys app', ok: true, keys: d.keys.length, file: path.basename(r.filePath) });
     return { file: r.filePath, keys: d.keys.length };
   });
-  handle('export:import', async ({ password = '' } = {}) => {
-    const r = await dialog.showOpenDialog(win, { title: 'Import an InfinityKeys export', defaultPath: path.join(os.homedir(), 'Documents'), properties: ['openFile'], filters: [{ name: 'InfinityKeys export', extensions: ['json'] }] });
+  handle('export:import', async ({ password = '' } = {}, locale) => {
+    const r = await dialog.showOpenDialog(win, { title: translate(locale, 'Import an InfinityKeys export'), defaultPath: path.join(os.homedir(), 'Documents'), properties: ['openFile'], filters: [{ name: translate(locale, 'InfinityKeys export'), extensions: ['json'] }] });
     if (r.canceled || !r.filePaths[0]) return null;
     const payload = readExport(fs.readFileSync(r.filePaths[0], 'utf8'), password);
     const out = importExport(vault, payload);
@@ -1294,8 +1295,8 @@ function registerUpgradeIpc() {
   handle('models:list', async keyId => { const k = vault.getKey(keyId); if (!k) throw new Error('Key not found'); return listModels(k); });
 
   // ---- git pre-commit hook
-  handle('hooks:install', async () => {
-    const r = await dialog.showOpenDialog(win, { title: 'Choose a git repository', properties: ['openDirectory'] });
+  handle('hooks:install', async locale => {
+    const r = await dialog.showOpenDialog(win, { title: translate(locale, 'Choose a git repository'), properties: ['openDirectory'] });
     if (r.canceled || !r.filePaths[0]) return null;
     const cliPath = path.join(here, '..', 'cli', 'infinitykeys.js');
     return installHook(r.filePaths[0], { nodeCmd: `ELECTRON_RUN_AS_NODE=1 "${process.execPath}"`, cliPath });

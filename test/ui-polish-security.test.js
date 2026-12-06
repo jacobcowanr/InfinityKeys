@@ -45,7 +45,7 @@ test('pickModels focuses by keyId, palette supports arrow keys, and sidebar surf
   assert.match(js, /\(e\.metaKey \|\| e\.ctrlKey\) && e\.key\.toLowerCase\(\) === 'k'/);
   // Mac-only copy found in the Windows VM goes through thisMachine() (this Mac / this PC / this computer).
   assert.match(js, /Allow \/ Deny dialog on \$\{thisMachine\(\)\}/);
-  assert.match(js, /the universal key keeps working only on \$\{thisMachine\(\)\}/);
+  assert.match(js, /The universal key only works on this computer/);
 });
 
 test('a sidebar ::after overlay never re-covers the Settings gear with the window drag area', () => {

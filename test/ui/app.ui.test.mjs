@@ -21,8 +21,9 @@ before(async () => {
   userData = fs.mkdtempSync(path.join(os.tmpdir(), 'ik-ui-ud-'));
   const env = { ...process.env, INFINITYKEYS_HOME: home, INFINITYKEYS_KEYSTORE: 'file' };
   workId = JSON.parse(execFileSync('node', [path.join(root, 'test/ui/seed.mjs')], { env, encoding: 'utf8' }).trim().split('\n').pop()).workId;
-  app = await _electron.launch({ executablePath: electronPath, args: [root, `--user-data-dir=${userData}`], env, timeout: 60000 });
+  app = await _electron.launch({ executablePath: electronPath, args: [process.env.IK_UI_APP_ROOT || root, `--user-data-dir=${userData}`], env, timeout: 60000 });
   page = await app.firstWindow();
+  page.setDefaultTimeout(12000);
   await page.waitForFunction(() => !!window.ik, null, { timeout: 30000 });
 });
 after(async () => { try { await app?.close(); } catch {} fs.rmSync(home, { recursive: true, force: true }); fs.rmSync(userData, { recursive: true, force: true }); });
@@ -187,6 +188,41 @@ test('desktop language switches navigation, survives view changes and preserves 
     assert.equal(await page.inputValue('#setPort'), editedPort, 'no rerender loses the edit');
     assert.equal(await page.locator('html').getAttribute('lang'), 'es');
     assert.equal(await page.evaluate(() => localStorage.getItem('infinitykeys.desktop-language')), 'es');
+    await page.getByText('Puerto de la pasarela', { exact: true }).waitFor();
+    assert.equal(await page.locator('#setCheck option[value="15"]').textContent(), 'Cada 15 min');
+    await page.getByText('Permitir el acceso por red', { exact: true }).waitFor();
+    assert.equal(await page.locator('#bkMode option[value="replace"]').textContent(), 'Restaurar: sustituir esta bóveda');
+    const show = page.locator('[data-for="bkPass"]');
+    assert.equal(await show.textContent(), 'Mostrar');
+    await show.click();
+    assert.equal(await page.locator('#bkPass').getAttribute('type'), 'text');
+    assert.equal(await show.textContent(), 'Ocultar');
+    await show.click();
+    assert.equal(await page.locator('#bkPass').getAttribute('type'), 'password');
+    await page.click('[data-view="audit"]');
+    await page.getByPlaceholder('Clave, modelo o ruta…').waitFor();
+    assert.equal(await page.locator('#auEvent option[value="secret_access"]').textContent(), 'Solicitudes de secretos');
+    await page.click('[data-view="team"]');
+    await page.getByRole('heading', { name: 'Añadir miembro', exact: true }).waitFor();
+    assert.equal(await page.locator('#tmPeriod option[value="monthly"]').textContent(), 'Mensual');
+    await page.click('[data-view="monitor"]');
+    await page.getByRole('button', { name: 'Ejecutar ahora', exact: true }).waitFor();
+    assert.equal(await page.locator('#monInterval option[value="720"]').textContent(), 'Cada 12 horas');
+    await app.evaluate(({ dialog }) => {
+      const original = dialog.showOpenDialog;
+      dialog.showOpenDialog = async (_window, opts) => {
+        dialog.showOpenDialog = original;
+        globalThis.ikTestDialog = { title: opts.title, filters: opts.filters };
+        return { canceled: true, filePaths: [] };
+      };
+    });
+    assert.deepEqual(await ik('export:import', {}, 'es'), { ok: true, d: null });
+    assert.deepEqual(await app.evaluate(() => globalThis.ikTestDialog), {
+      title: 'Importar una exportación de InfinityKeys',
+      filters: [{ name: 'Exportación de InfinityKeys', extensions: ['json'] }]
+    });
+
+
     await page.getByRole('button', { name: 'Bóveda', exact: true }).click();
     await page.getByRole('heading', { name: 'Bóveda', exact: true }).waitFor();
     await page.getByRole('button', { name: /^Configuración/ }).click();

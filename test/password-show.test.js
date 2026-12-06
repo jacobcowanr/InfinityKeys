@@ -25,12 +25,12 @@ test('togglePw flips the field between password and text and updates the label',
   const body = m[1];
   const field = { type: 'password', spellcheck: true, focused: false, focus() { this.focused = true; } };
   const btn = { dataset: { for: 'appPass' }, textContent: 'Show', title: '', attrs: {}, setAttribute(k, v) { this.attrs[k] = v; } };
-  const run = new Function('b', 'document', body);
+  const run = new Function('b', 'document', 'tr', body);
   const doc = { getElementById: (id) => (id === 'appPass' ? field : null) };
-  run(btn, doc);
+  run(btn, doc, label => label);
   assert.equal(field.type, 'text'); assert.equal(btn.textContent, 'Hide'); assert.equal(btn.attrs['aria-pressed'], 'true');
   assert.equal(field.spellcheck, false, 'a shown passcode is never spell-checked');
-  run(btn, doc);
+  run(btn, doc, label => label);
   assert.equal(field.type, 'password'); assert.equal(btn.textContent, 'Show'); assert.equal(btn.attrs['aria-pressed'], 'false');
-  assert.doesNotThrow(() => run({ ...btn, dataset: { for: 'missing' } }, doc));
+  assert.doesNotThrow(() => run({ ...btn, dataset: { for: 'missing' } }, doc, label => label));
 });

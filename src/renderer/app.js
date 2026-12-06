@@ -26,10 +26,10 @@ const call = async (...a) => {
 function askText({ title, body = '', value = '', placeholder = '', okLabel = 'Save', secret = false, extraPass = false }) {
   return new Promise(resolve => {
     const d = document.createElement('dialog'); d.className = 'pass-dialog';
-    d.innerHTML = `<form method="dialog"><h2>${esc(title)}</h2>${body ? `<p class="small muted">${body}</p>` : ''}
-      <input type="${secret ? 'password' : 'text'}" id="askTxt" maxlength="40" placeholder="${esc(placeholder)}" value="${esc(value)}" autocomplete="off" required>
-      ${extraPass ? '<input type="password" id="askTxt2" placeholder="That profile\'s passcode" autocomplete="off" data-style="margin-top:8px" required>' : ''}
-      <div class="row" data-style="margin-top:12px;justify-content:flex-end"><button class="btn" value="cancel" formnovalidate>Cancel</button><button class="btn primary" value="ok">${esc(okLabel)}</button></div></form>`;
+    d.innerHTML = `<form method="dialog"><h2>${esc(tr(title))}</h2>${body ? `<p class="small muted">${body}</p>` : ''}
+      <input type="${secret ? 'password' : 'text'}" id="askTxt" maxlength="40" placeholder="${esc(tr(placeholder))}" value="${esc(value)}" autocomplete="off" required>
+      ${extraPass ? '<input type="password" id="askTxt2" data-i18n-placeholder="That profile\'s passcode" placeholder="That profile\'s passcode" autocomplete="off" data-style="margin-top:8px" required>' : ''}
+      <div class="row" data-style="margin-top:12px;justify-content:flex-end"><button class="btn" value="cancel" formnovalidate data-i18n="Cancel">Cancel</button><button class="btn primary" value="ok">${esc(tr(okLabel))}</button></div></form>`;
     applyDataStyles(d);
     document.body.appendChild(d);
     d.addEventListener('close', () => { const v = d.returnValue === 'ok' ? { text: d.querySelector('#askTxt').value, pass: d.querySelector('#askTxt2')?.value || '' } : null; d.remove(); resolve(v); });
@@ -40,9 +40,9 @@ function askText({ title, body = '', value = '', placeholder = '', okLabel = 'Sa
 function askPasscode() {
   return new Promise(resolve => {
     const d = document.createElement('dialog'); d.className = 'pass-dialog';
-    d.innerHTML = `<form method="dialog"><h2>App passcode</h2><p class="small muted">Enter the app passcode for this profile.</p>
-      <input type="password" id="askPass" autocomplete="current-password" placeholder="App passcode" required>
-      <div class="row" data-style="margin-top:12px;justify-content:flex-end"><button class="btn" value="cancel" formnovalidate>Cancel</button><button class="btn primary" value="ok">Continue</button></div></form>`;
+    d.innerHTML = `<form method="dialog"><h2 data-i18n="App passcode">App passcode</h2><p class="small muted" data-i18n="Enter the app passcode for this profile.">Enter the app passcode for this profile.</p>
+      <input type="password" id="askPass" autocomplete="current-password" data-i18n-placeholder="App passcode" placeholder="App passcode" required>
+      <div class="row" data-style="margin-top:12px;justify-content:flex-end"><button class="btn" value="cancel" formnovalidate data-i18n="Cancel">Cancel</button><button class="btn primary" value="ok" data-i18n="Continue">Continue</button></div></form>`;
     document.body.appendChild(d);
     d.addEventListener('close', () => { const v = d.returnValue === 'ok' ? d.querySelector('#askPass').value : null; d.remove(); resolve(v); });
     d.showModal(); d.querySelector('#askPass').focus();
@@ -107,8 +107,8 @@ let palIdx = 0;
 function confirmModal({ title, body = '', confirmLabel = 'Confirm', danger = false }) {
   return new Promise(resolve => {
     const d = document.createElement('dialog'); d.className = 'pass-dialog';
-    d.innerHTML = `<form method="dialog"><h2>${esc(title)}</h2>${body ? `<p class="small muted">${body}</p>` : ''}
-      <div class="row" data-style="margin-top:14px;justify-content:flex-end"><button class="btn" value="cancel" formnovalidate>Cancel</button><button class="btn ${danger ? 'danger' : 'primary'}" value="ok">${esc(confirmLabel)}</button></div></form>`;
+    d.innerHTML = `<form method="dialog"><h2>${esc(tr(title))}</h2>${body ? `<p class="small muted">${body}</p>` : ''}
+      <div class="row" data-style="margin-top:14px;justify-content:flex-end"><button class="btn" value="cancel" formnovalidate data-i18n="Cancel">Cancel</button><button class="btn ${danger ? 'danger' : 'primary'}" value="ok">${esc(tr(confirmLabel))}</button></div></form>`;
     applyDataStyles(d);
     document.body.appendChild(d);
     d.addEventListener('close', () => { const ok = d.returnValue === 'ok'; d.remove(); resolve(ok); });
@@ -157,15 +157,15 @@ const SEC_IC = {
   danger: '<path d="M4 7h16"/><path d="M10 11v6M14 11v6"/><path d="M6 7l1 13h10l1-13"/><path d="M9 7V4h6v3"/>'
 };
 // Show/Hide button for a password field, so you can check what you typed before saving it. Handled by case 'togglePw'.
-const pwShow = (id) => `<button type="button" class="btn sm pw-show" data-act="togglePw" data-for="${id}" aria-pressed="false" aria-controls="${id}" title="Show what you typed">Show</button>`;
+const pwShow = (id) => `<button type="button" class="btn sm pw-show" data-act="togglePw" data-for="${id}" aria-pressed="false" aria-controls="${id}" data-i18n-title="Show what you typed" title="Show what you typed" data-i18n="Show">Show</button>`;
 const secH = (ico, title, extra = '') => `<h2 class="sec-h"><span class="sec-ic" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${SEC_IC[ico] || ''}</svg></span><span class="grow" data-i18n="${title}">${title}</span>${extra}</h2>`;
 let leak = { roots: null, includeGit: false, running: false, result: null, selected: new Set(), filter: 'new' };
 let honeyMinted = null;   // plaintext of a just-created honey token, shown once
 let auditFilter = { q: '', agent: '', provider: '', status: '', event: '' };
 let mintedKey = null;   // plaintext of a just-minted scoped key, shown once
 const money = (n) => (n == null ? '—' : n === 0 ? '$0.00' : n < 0.01 ? `$${n.toFixed(4)}` : `$${n.toFixed(2)}`);
-const fmtInt = (n) => Number(n || 0).toLocaleString();
-const dateOnly = (iso) => (iso ? new Date(iso).toLocaleDateString() : '—');
+const fmtInt = (n) => Number(n || 0).toLocaleString(locale);
+const dateOnly = (iso) => (iso ? new Date(iso).toLocaleDateString(locale) : '—');
 // When a key, token or credential was added to the vault (stamped by the vault itself at that moment): "Nov 19, 2026, 3:42 PM".
 const stamp = (iso) => { const d = new Date(iso); return iso && !isNaN(d) ? d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : ''; };
 const addedLine = (iso) => stamp(iso) ? `<div class="small muted added-line" title="${esc(new Date(iso).toLocaleString())}">Added ${esc(stamp(iso))}</div>` : '';
@@ -217,7 +217,7 @@ function checkSummary(results = []) {
   return `Checked ${list.length} keys: ${Object.entries(n).map(([k, v]) => `${v} ${(STATE_LABEL[k] || k).toLowerCase()}`).join(', ')}`;
 }
 function toast(msg) {
-  const t = $('#toast'); t.textContent = msg; t.classList.add('show');
+  const t = $('#toast'); t.textContent = tr(msg); t.classList.add('show');
   clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), Math.min(7000, 2600 + String(msg).length * 40));
 }
 async function safely(fn, okMsg) {
@@ -471,25 +471,25 @@ const views = {
     const s = state.settings;
     return `
       <div class="head"><div><h1 data-i18n="Agent Monitor">Agent Monitor</h1><p class="sub">Pick which agent reviews your keys. InfinityKeys checks every key, then hands the agent a snapshot with no secrets in it (health, fallback chain, gateway failovers, usage, reminders) and the agent writes the report. Subscription agents use the login already on ${thisMachine()}; InfinityKeys never touches their tokens.</p></div>
-        <button class="btn primary" data-act="monitorRun" id="monBtn">Run now</button></div>
-      <p class="small muted">Privacy: the snapshot (key names, providers, chain layout, key states, status codes, usage totals) is sent to whichever model or company you pick below. It never contains a secret, a request URL or a provider's error message.</p>
-      <details class="panel" id="monPreviewBox"><summary>Preview what is sent</summary>
-        <p class="small muted">This is the snapshot as it stands now. A run checks every key first, so states can change before it is sent.</p>
+        <button class="btn primary" data-act="monitorRun" id="monBtn" data-i18n="Run now">Run now</button></div>
+      <p class="small muted" data-i18n="Privacy: the snapshot (key names, providers, chain layout, key states, status codes, usage totals) is sent to whichever model or company you pick below. It never contains a secret, a request URL or a provider's error message.">Privacy: the snapshot (key names, providers, chain layout, key states, status codes, usage totals) is sent to whichever model or company you pick below. It never contains a secret, a request URL or a provider's error message.</p>
+      <details class="panel" id="monPreviewBox"><summary data-i18n="Preview what is sent">Preview what is sent</summary>
+        <p class="small muted" data-i18n="This is the snapshot as it stands now. A run checks every key first, so states can change before it is sent.">This is the snapshot as it stands now. A run checks every key first, so states can change before it is sent.</p>
         <pre class="mono small" id="monPreviewOut" tabindex="0" data-style="max-height:360px;overflow:auto;white-space:pre-wrap">Loading…</pre></details>
       <div class="feature-grid">
-        <div class="feature"><span class="feature-ic" aria-hidden="true">◇</span><b>Secret-free snapshot</b><p>Only health, chain, usage and reminders leave ${thisMachine()}. Your keys stay put.</p></div>
-        <div class="feature"><span class="feature-ic" aria-hidden="true">↗</span><b>Your choice of agent</b><p>Use the universal key, a subscription already signed in here, or a key you saved.</p></div>
-        <div class="feature"><span class="feature-ic" aria-hidden="true">◷</span><b>Nothing automatic</b><p>Runs when you press Run now, or on a schedule you switch on yourself.</p></div>
+        <div class="feature"><span class="feature-ic" aria-hidden="true">◇</span><b data-i18n="Secret-free snapshot">Secret-free snapshot</b><p>Only health, chain, usage and reminders leave ${thisMachine()}. Your keys stay put.</p></div>
+        <div class="feature"><span class="feature-ic" aria-hidden="true">↗</span><b data-i18n="Your choice of agent">Your choice of agent</b><p data-i18n="Use the universal key, a subscription already signed in here, or a key you saved.">Use the universal key, a subscription already signed in here, or a key you saved.</p></div>
+        <div class="feature"><span class="feature-ic" aria-hidden="true">◷</span><b data-i18n="Nothing automatic">Nothing automatic</b><p data-i18n="Runs when you press Run now, or on a schedule you switch on yourself.">Runs when you press Run now, or on a schedule you switch on yourself.</p></div>
       </div>
-      <div class="panel" id="monPicker"><div class="muted small">Loading agents…</div></div>
+      <div class="panel" id="monPicker"><div class="muted small" data-i18n="Loading agents…">Loading agents…</div></div>
       <div class="panel"><div class="kv">
-        <div class="muted small">Automatic runs</div>
+        <div class="muted small" data-i18n="Automatic runs">Automatic runs</div>
         <div><select id="monInterval" data-style="width:auto">${[[0, 'Off'], [60, 'Every hour'], [360, 'Every 6 hours'], [720, 'Every 12 hours'], [1440, 'Daily']]
-          .map(([v, l]) => `<option value="${v}" ${Number(s.monitorIntervalMin) === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
-          <span class="small muted"> Each run is one model call with the agent picked above.</span></div>
+          .map(([v, l]) => `<option value="${v}" ${Number(s.monitorIntervalMin) === v ? 'selected' : ''} data-i18n="${l}">${l}</option>`).join('')}</select>
+          <span class="small muted" data-i18n="Each run is one model call with the agent picked above."> Each run is one model call with the agent picked above.</span></div>
       </div></div>
-      <div class="panel" id="monLiveWrap" data-style="${monitorLive ? '' : 'display:none'}"><h2>Running…</h2><div class="report mono" id="monLive">${esc(monitorLive)}</div></div>
-      <div id="reports"><div class="muted">Loading reports…</div></div>`;
+      <div class="panel" id="monLiveWrap" data-style="${monitorLive ? '' : 'display:none'}"><h2 data-i18n="Running…">Running…</h2><div class="report mono" id="monLive">${esc(monitorLive)}</div></div>
+      <div id="reports"><div class="muted" data-i18n="Loading reports…">Loading reports…</div></div>`;
   },
 
   spend() {
@@ -506,33 +506,33 @@ const views = {
     const baseUrl = remoteHost ? `http://${remoteHost}:${state.gateway?.port || 8790}/v1` : `http://127.0.0.1:${state.gateway?.port || 8790}/v1`;
     const remote = !!remoteHost;
     return `
-      ${mintedKey?.member ? `<div class="panel swap-panel"><h2>Send this to ${esc(mintedKey.label)} now</h2><p class="small muted">This key can't be shown again. Send the key and the base URL together, over a channel you trust.</p>
+      ${mintedKey?.member ? `<div class="panel swap-panel"><h2>Send this to ${esc(mintedKey.label)} now</h2><p class="small muted" data-i18n="This key can't be shown again. Send the key and the base URL together, over a channel you trust.">This key can't be shown again. Send the key and the base URL together, over a channel you trust.</p>
         <div class="onekey">${esc(mintedKey.key)}</div>
-        <div class="row" data-style="margin-top:8px"><button class="btn primary" data-copy="${esc(mintedKey.key)}">Copy key</button><button class="btn" data-copy="${esc(mintedKey.baseUrl)}">Copy base URL</button><button class="btn" data-act="mintDone">I've sent it</button></div>
+        <div class="row" data-style="margin-top:8px"><button class="btn primary" data-copy="${esc(mintedKey.key)}" data-i18n="Copy key">Copy key</button><button class="btn" data-copy="${esc(mintedKey.baseUrl)}" data-i18n="Copy base URL">Copy base URL</button><button class="btn" data-act="mintDone" data-i18n="I've sent it">I've sent it</button></div>
         <p class="small muted" data-style="margin-top:10px">Their gateway call looks like any OpenAI-compatible endpoint: base URL <span class="mono">${esc(mintedKey.baseUrl)}</span>, their key as <span class="mono">Authorization: Bearer …</span></p></div>` : ''}
       <div class="head"><div><h1 data-i18n="Team Members">Team Members</h1><p class="sub">Give each person their own <span class="mono">ik-</span> key to use ${thisMachine()}'s gateway from their own device — same limits as agent keys (providers, models, budget, expiry), revoke one person without touching anyone else, and every request lands in the audit trail. Only a hash is stored, so each key is shown once.</p></div></div>
-      ${net.enabled ? `<div class="panel"><h2>Connection for members</h2>
+      ${net.enabled ? `<div class="panel"><h2 data-i18n="Connection for members">Connection for members</h2>
         <div class="kv">
-          <div class="muted small">Base URL</div><div class="row"><span class="mono">${esc(baseUrl)}</span><button class="btn sm" data-copy="${esc(baseUrl)}">Copy</button>${remote ? '' : `<span class="small muted">— loopback: works only on ${thisMachine()}</span>`}</div>
-          <div class="muted small">Each member's key</div><div class="small">Their own <span class="mono">ik-</span> key, shown once when you create it. They pass it as <span class="mono">Authorization: Bearer …</span></div>
+          <div class="muted small">Base URL</div><div class="row"><span class="mono">${esc(baseUrl)}</span><button class="btn sm" data-copy="${esc(baseUrl)}" data-i18n="Copy">Copy</button>${remote ? '' : `<span class="small muted">— loopback: works only on ${thisMachine()}</span>`}</div>
+          <div class="muted small" data-i18n="Each member's key">Each member's key</div><div class="small">Their own <span class="mono">ik-</span> key, shown once when you create it. They pass it as <span class="mono">Authorization: Bearer …</span></div>
         </div>
         <p class="small muted" data-style="margin:10px 0 0">Members reach the gateway over Tailscale. The universal key stays loopback-only, and this admin Mac keeps its own network access key — a member key can never read secrets or change the vault, only make model requests within its limits.</p></div>`
-      : `<div class="panel swap-panel"><h2>Remote members need network access</h2>
+      : `<div class="panel swap-panel"><h2 data-i18n="Remote members need network access">Remote members need network access</h2>
         <p class="small muted">Tailscale network access is off, so member keys only work on ${thisMachine()}. Turn it on in Settings → Tailscale Settings, then member keys work from any device on your tailnet.</p>
-        <div class="row" data-style="margin-top:8px"><button class="btn" data-act="gotoNetwork">Open Tailscale settings</button></div></div>`}
-      <div class="panel"><h2>Add a member</h2>
+        <div class="row" data-style="margin-top:8px"><button class="btn" data-act="gotoNetwork" data-i18n="Open Tailscale settings">Open Tailscale settings</button></div></div>`}
+      <div class="panel"><h2 data-i18n="Add a member">Add a member</h2>
         <div class="formgrid">
-          <div><label for="tmName">Name</label><input type="text" id="tmName" placeholder="e.g. Sam, PM" maxlength="80"></div>
-          <div><label for="tmProviders">Providers (comma separated, blank = all)</label><input type="text" id="tmProviders" placeholder="${esc(provOpts.slice(0, 3).join(', ') || 'groq, google')}"></div>
-          <div><label for="tmModels">Models (blank = all, * = prefix)</label><input type="text" id="tmModels" placeholder="e.g. llama-3.3*, ik:free"></div>
-          <div><label for="tmBudget">Estimated budget (USD, 0 = none)</label><input type="number" id="tmBudget" min="0" step="0.5" value="0"></div>
-          <div><label for="tmPeriod">Budget period</label><select id="tmPeriod"><option value="monthly">Monthly</option><option value="daily">Daily</option><option value="total">Total</option></select></div>
-          <div><label for="tmExpires">Expires (optional)</label><input type="date" id="tmExpires"></div>
+          <div><label for="tmName" data-i18n="Name">Name</label><input type="text" id="tmName" placeholder="e.g. Sam, PM" maxlength="80"></div>
+          <div><label for="tmProviders" data-i18n="Providers (comma separated, blank = all)">Providers (comma separated, blank = all)</label><input type="text" id="tmProviders" placeholder="${esc(provOpts.slice(0, 3).join(', ') || 'groq, google')}"></div>
+          <div><label for="tmModels" data-i18n="Models (blank = all, * = prefix)">Models (blank = all, * = prefix)</label><input type="text" id="tmModels" placeholder="e.g. llama-3.3*, ik:free"></div>
+          <div><label for="tmBudget" data-i18n="Estimated budget (USD, 0 = none)">Estimated budget (USD, 0 = none)</label><input type="number" id="tmBudget" min="0" step="0.5" value="0"></div>
+          <div><label for="tmPeriod" data-i18n="Budget period">Budget period</label><select id="tmPeriod"><option value="monthly" data-i18n="Monthly">Monthly</option><option value="daily" data-i18n="Daily">Daily</option><option value="total" data-i18n="Total">Total</option></select></div>
+          <div><label for="tmExpires" data-i18n="Expires (optional)">Expires (optional)</label><input type="date" id="tmExpires"></div>
         </div>
-        <div class="row" data-style="margin-top:14px"><button class="btn primary" data-act="teamCreate">Create member key</button>
+        <div class="row" data-style="margin-top:14px"><button class="btn primary" data-act="teamCreate" data-i18n="Create member key">Create member key</button>
           <span class="small muted">Providers in your vault: ${provOpts.length ? provOpts.map(p => `<span class="tag mono">${esc(p)}</span>`).join(' ') : 'none yet'}</span></div>
       </div>
-      <div class="panel" id="teamList"><div class="muted">Loading…</div></div>`;
+      <div class="panel" id="teamList"><div class="muted" data-i18n="Loading…">Loading…</div></div>`;
   },
 
   agentkeys() {
@@ -588,7 +588,7 @@ const views = {
             <select id="leakFilter" data-style="width:auto">${[['new', 'Not in vault'], ['vault', 'Copies of vault keys'], ['all', 'All']].map(([v, l]) => `<option value="${v}" ${leak.filter === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
             <label class="check" data-style="margin:0"><input type="checkbox" id="leakChain"> Add to fallback chain</label>
             <button class="btn primary sm" data-act="leakImport" ${leak.selected.size ? '' : 'disabled'}>Import ${leak.selected.size} selected</button></div>
-          ${shown.length ? `<div class="tablewrap"><table class="mini"><thead><tr><th></th><th>File</th><th>Line</th><th>Provider</th><th>Value</th><th data-i18n="Status">Status</th><th></th></tr></thead><tbody>
+          ${shown.length ? `<div class="tablewrap"><table class="mini"><thead><tr><th></th><th>File</th><th>Line</th><th data-i18n="Provider">Provider</th><th>Value</th><th data-i18n="Status">Status</th><th></th></tr></thead><tbody>
             ${shown.slice(0, 1000).map(f => `<tr>
               <td>${f.vaultKey ? '' : `<input type="checkbox" data-leak-sel="${f.id}" ${leak.selected.has(f.id) ? 'checked' : ''} aria-label="Select finding ${f.id}">`}</td>
               <td class="mono small" data-style="max-width:420px">${esc(f.file)}</td><td class="small">${esc(f.line)}</td>
@@ -609,23 +609,23 @@ const views = {
           <div><label for="hNote">Note (optional)</label><input type="text" id="hNote" maxlength="300" placeholder="e.g. planted 2026-11 in old-api.env"></div>
         </div>
         <div class="row" data-style="margin-top:10px"><button class="btn primary" data-act="honeyAdd">Create honey token</button></div>
-        <div id="honeyList" data-style="margin-top:12px"><div class="muted small">Loading…</div></div>
+        <div id="honeyList" data-style="margin-top:12px"><div class="muted small" data-i18n="Loading…">Loading…</div></div>
       </div>`;
   },
 
   audit() {
     return `
-      <div class="head"><div><h1 data-i18n="Keys Audit">Keys Audit</h1><p class="sub">An append-only record of every gateway request (which agent or unique key, which provider and key, tokens, estimated cost, status), every raw-secret request, and unique-key changes. It never contains secrets. The log rotates at 5 MB and keeps one older file.</p></div>
-        <button class="btn" data-act="auditRefresh">Refresh</button></div>
+      <div class="head"><div><h1 data-i18n="Keys Audit">Keys Audit</h1><p class="sub" data-i18n="An append-only record of every gateway request (which agent or unique key, which provider and key, tokens, estimated cost, status), every raw-secret request, and unique-key changes. It never contains secrets. The log rotates at 5 MB and keeps one older file.">An append-only record of every gateway request (which agent or unique key, which provider and key, tokens, estimated cost, status), every raw-secret request, and unique-key changes. It never contains secrets. The log rotates at 5 MB and keeps one older file.</p></div>
+        <button class="btn" data-act="auditRefresh" data-i18n="Refresh">Refresh</button></div>
       <div class="panel"><div class="formgrid">
-        <div><label for="auQ">Search</label><input type="text" id="auQ" class="search" value="${esc(auditFilter.q)}" placeholder="Key, model or path…"></div>
-        <div><label for="auAgent">Agent</label><input type="text" id="auAgent" value="${esc(auditFilter.agent)}" placeholder="label or id"></div>
-        <div><label for="auProvider">Provider</label><input type="text" id="auProvider" value="${esc(auditFilter.provider)}" placeholder="e.g. groq"></div>
-        <div><label for="auEvent">Event</label><select id="auEvent">${[['', 'All'], ['request', 'Requests'], ['blocked', 'Blocked'], ['secret_access', 'Secret requests'], ['scoped_key_created', 'Key created'], ['scoped_key_revoked', tr('Key revoked')]]
-          .map(([v, l]) => `<option value="${v}" ${auditFilter.event === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
-        <div><label for="auStatus">Outcome</label><select id="auStatus">${[['', 'All'], ['ok', 'OK'], ['error', 'Errors']].map(([v, l]) => `<option value="${v}" ${auditFilter.status === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+        <div><label for="auQ" data-i18n="Search">Search</label><input type="text" id="auQ" class="search" value="${esc(auditFilter.q)}" data-i18n-placeholder="Key, model or path…" placeholder="Key, model or path…"></div>
+        <div><label for="auAgent" data-i18n="Agent">Agent</label><input type="text" id="auAgent" value="${esc(auditFilter.agent)}" data-i18n-placeholder="label or id" placeholder="label or id"></div>
+        <div><label for="auProvider" data-i18n="Provider">Provider</label><input type="text" id="auProvider" value="${esc(auditFilter.provider)}" data-i18n-placeholder="e.g. groq" placeholder="e.g. groq"></div>
+        <div><label for="auEvent" data-i18n="Event">Event</label><select id="auEvent">${[['', 'All'], ['request', 'Requests'], ['blocked', 'Blocked'], ['secret_access', 'Secret requests'], ['scoped_key_created', 'Key created'], ['scoped_key_revoked', 'Key revoked']]
+          .map(([v, l]) => `<option value="${v}" ${auditFilter.event === v ? 'selected' : ''} data-i18n="${l}">${l}</option>`).join('')}</select></div>
+        <div><label for="auStatus" data-i18n="Outcome">Outcome</label><select id="auStatus">${[['', 'All'], ['ok', 'OK'], ['error', 'Errors']].map(([v, l]) => `<option value="${v}" ${auditFilter.status === v ? 'selected' : ''} data-i18n="${l}">${l}</option>`).join('')}</select></div>
       </div></div>
-      <div class="panel" id="auditList"><div class="muted">Loading…</div></div>`;
+      <div class="panel" id="auditList"><div class="muted" data-i18n="Loading…">Loading…</div></div>`;
   },
 
   localmodels() {
@@ -657,74 +657,74 @@ const views = {
       </section>
       <section class="panel settings-sec" id="appearancePanel">${appearancePanel()}</section>
       <section class="panel settings-sec">${secH('general', 'General')}<div class="kv">
-        <div class="muted small">Gateway</div><div class="row small" id="gwStatus">${gatewayStatusHTML(state.gateway)}<button class="btn sm" data-act="gwRestart">Restart</button></div>
-        <div class="muted small">Gateway port</div><div class="row"><input type="number" id="setPort" value="${esc(s.gatewayPort)}" data-style="width:120px" min="1024" max="65535"></div>
-        <div class="muted small">Auto health check</div><div><select id="setCheck" data-style="width:auto">${[[0, 'Off'], [15, 'Every 15 min'], [60, 'Every hour'], [360, 'Every 6 hours'], [1440, 'Daily']]
-          .map(([v, l]) => `<option value="${v}" ${Number(s.checkIntervalMin) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
-        <div class="muted small">Rotation reminders</div><div class="row"><input type="number" id="setLead" min="0" max="365" value="${esc(s.reminderLeadDays ?? 7)}" data-style="width:90px"><span class="small muted">days before a key expires or is due for rotation</span></div>
-        <div class="muted small">Provider list feed</div><div><input type="url" id="setFeed" placeholder="https://…/providers.json (optional)" value="${esc(s.providersFeedUrl)}"><div class="small muted">Refreshed daily. Leave blank to use the bundled list.</div></div>
-        <div class="muted small">App auto-update</div><div><label class="check" data-style="margin:0"><input type="checkbox" id="setAuto" ${s.autoUpdate ? 'checked' : ''}> Download and install updates automatically (signed builds only)</label>
-          ${state.signedBuild ? '' : '<div class="small muted">This build is not Developer ID signed, so it never updates itself, whatever this box says. Off by default.</div>'}
+        <div class="muted small" data-i18n="Gateway">Gateway</div><div class="row small" id="gwStatus">${gatewayStatusHTML(state.gateway)}<button class="btn sm" data-act="gwRestart" data-i18n="Restart">Restart</button></div>
+        <div class="muted small" data-i18n="Gateway port">Gateway port</div><div class="row"><input type="number" id="setPort" value="${esc(s.gatewayPort)}" data-style="width:120px" min="1024" max="65535"></div>
+        <div class="muted small" data-i18n="Auto health check">Auto health check</div><div><select id="setCheck" data-style="width:auto">${[[0, 'Off'], [15, 'Every 15 min'], [60, 'Every hour'], [360, 'Every 6 hours'], [1440, 'Daily']]
+          .map(([v, l]) => `<option value="${v}" ${Number(s.checkIntervalMin) === v ? 'selected' : ''} data-i18n="${l}">${l}</option>`).join('')}</select></div>
+        <div class="muted small" data-i18n="Rotation reminders">Rotation reminders</div><div class="row"><input type="number" id="setLead" min="0" max="365" value="${esc(s.reminderLeadDays ?? 7)}" data-style="width:90px"><span class="small muted" data-i18n="days before a key expires or is due for rotation">days before a key expires or is due for rotation</span></div>
+        <div class="muted small" data-i18n="Provider list feed">Provider list feed</div><div><input type="url" id="setFeed" data-i18n-placeholder="https://…/providers.json (optional)" placeholder="https://…/providers.json (optional)" value="${esc(s.providersFeedUrl)}"><div class="small muted" data-i18n="Refreshed daily. Leave blank to use the bundled list.">Refreshed daily. Leave blank to use the bundled list.</div></div>
+        <div class="muted small" data-i18n="App auto-update">App auto-update</div><div><label class="check" data-style="margin:0"><input type="checkbox" id="setAuto" ${s.autoUpdate ? 'checked' : ''}> <span data-i18n="Download and install updates automatically (signed builds only)">Download and install updates automatically (signed builds only)</span></label>
+          ${state.signedBuild ? '' : '<div class="small muted" data-i18n="This build is not Developer ID signed, so it never updates itself, whatever this box says. Off by default.">This build is not Developer ID signed, so it never updates itself, whatever this box says. Off by default.</div>'}
           <div class="small muted" id="updMsg">${esc(state.update.message || '')}</div></div>
       </div>
       <div class="row" data-style="margin-top:16px"><button class="btn primary" data-act="saveSettings" data-i18n="Save">Save</button><button class="btn" data-act="updCheck" data-i18n="Check for updates">Check for updates</button>
-        ${state.update.status === 'ready' ? '<button class="btn primary" data-act="updInstall">Restart &amp; install</button>' : ''}<button class="btn" data-act="openHome" data-i18n="Open data folder">Open data folder</button></div></section>
-      <section class="panel settings-sec" id="networkPanel">${secH('tailscale', 'Tailscale Settings')}<div class="muted small">Loading network settings…</div></section>
+        ${state.update.status === 'ready' ? '<button class="btn primary" data-act="updInstall" data-i18n="Restart &amp; install">Restart &amp; install</button>' : ''}<button class="btn" data-act="openHome" data-i18n="Open data folder">Open data folder</button></div></section>
+      <section class="panel settings-sec" id="networkPanel">${secH('tailscale', 'Tailscale Settings')}<div class="muted small" data-i18n="Loading network settings…">Loading network settings…</div></section>
       <section class="panel settings-sec" id="profilesPanel">${profilesPanel()}</section>
       <section class="panel settings-sec">${secH('security', 'Security')}<div class="kv">
-        <div class="muted small">Auto-lock</div><div class="row"><select id="setLock" data-style="width:auto">${[[0, 'Off'], [2, 'After 2 idle minutes'], [5, 'After 5 idle minutes'], [15, 'After 15 idle minutes'], [60, 'After 1 idle hour']]
-          .map(([v, l]) => `<option value="${v}" ${Number(s.security?.autoLockMin || 0) === v ? 'selected' : ''}>${l}</option>`).join('')}</select><span class="small muted">Hides keys until you unlock. The gateway keeps running.</span></div>
-        ${onMac() ? `<div class="muted small">Touch ID</div><div><label class="check" data-style="margin:0"><input type="checkbox" id="setTouch" ${s.security?.touchId ? 'checked' : ''}> Ask for Touch ID (or the app passcode) before showing or copying a secret</label>
+        <div class="muted small" data-i18n="Auto-lock">Auto-lock</div><div class="row"><select id="setLock" data-style="width:auto">${[[0, 'Off'], [2, 'After 2 idle minutes'], [5, 'After 5 idle minutes'], [15, 'After 15 idle minutes'], [60, 'After 1 idle hour']]
+          .map(([v, l]) => `<option value="${v}" ${Number(s.security?.autoLockMin || 0) === v ? 'selected' : ''} data-i18n="${l}">${l}</option>`).join('')}</select><span class="small muted" data-i18n="Hides keys until you unlock. The gateway keeps running.">Hides keys until you unlock. The gateway keeps running.</span></div>
+        ${onMac() ? `<div class="muted small">Touch ID</div><div><label class="check" data-style="margin:0"><input type="checkbox" id="setTouch" ${s.security?.touchId ? 'checked' : ''}> <span data-i18n="Ask for Touch ID (or the app passcode) before showing or copying a secret">Ask for Touch ID (or the app passcode) before showing or copying a secret</span></label>
           <div class="small muted">${state.touchIdAvailable ? 'Turning security down (Touch ID off, longer auto-lock, agent secret access on, network access) always asks for Touch ID.' : (s.security?.appPass ? `${ThisMachine()} has no Touch ID, so the app passcode is used instead.` : `⚠ ${ThisMachine()} has no Touch ID and no app passcode is set, so the lock and this setting check nothing. Set an app passcode below.`)}</div></div>` : ''}
-        <div class="muted small">App passcode</div><div class="row"><input type="password" id="appPass" placeholder="${s.security?.appPass ? 'Change app passcode' : 'Set an app passcode (8+ characters)'}" autocomplete="new-password" data-style="max-width:240px">${pwShow('appPass')}
-          <button class="btn sm" data-act="appPassSet">Save passcode</button>${s.security?.appPass ? '<button class="btn sm danger" data-act="appPassClear">Remove</button>' : ''}
+        <div class="muted small">App passcode</div><div class="row"><input type="password" id="appPass" data-i18n-placeholder="${s.security?.appPass ? 'Change app passcode' : 'Set an app passcode (8+ characters)'}" autocomplete="new-password" data-style="max-width:240px">${pwShow('appPass')}
+          <button class="btn sm" data-act="appPassSet" data-i18n="Save passcode">Save passcode</button>${s.security?.appPass ? '<button class="btn sm danger" data-act="appPassClear" data-i18n="Remove">Remove</button>' : ''}
           <span class="small muted">Used to unlock and to approve security changes${onMac() ? ' when Touch ID isn\'t available' : ''}.</span></div>
         <div class="muted small">Vault passphrase</div><div>
           ${state.keyProtection === 'passphrase'
-            ? `<div class="small"><span class="badge life-active">On</span> The vault key in ${onMac() ? 'the Keychain' : 'the local key file'} is encrypted. You enter the passphrase once each time the app starts.</div>
-               <div class="row" data-style="margin-top:6px"><input type="password" id="vpOld" placeholder="Current passphrase" autocomplete="current-password" aria-label="Current vault passphrase" data-style="max-width:210px">${pwShow('vpOld')}
-                 <input type="password" id="vpNew" placeholder="New passphrase (10+ characters)" autocomplete="new-password" aria-label="New vault passphrase" data-style="max-width:230px">${pwShow('vpNew')}
-                 <button class="btn sm" data-act="vpChange">Change</button><button class="btn sm danger" data-act="vpOff">Turn off</button></div>`
-            : `<div class="small muted">Off. Right now any process running as you (a script, or an agent with a shell) can read the vault key from ${onMac() ? 'the Keychain' : 'the local key file'} and open the vault. A passphrase encrypts that key, so reading ${onMac() ? 'the Keychain' : 'the key file'} alone gets only ciphertext. You'll enter it once each time the app starts. The CLI and MCP server need it too (<span class="mono">INFINITYKEYS_PASSPHRASE</span>). <b>If you forget it, only a recovery backup can restore your keys</b>, so make one first.</div>
-               <div class="row" data-style="margin-top:6px"><input type="password" id="vpNew" placeholder="Passphrase (10+ characters)" autocomplete="new-password" aria-label="New vault passphrase" data-style="max-width:230px">${pwShow('vpNew')}
-                 <input type="password" id="vpNew2" placeholder="Repeat passphrase" autocomplete="new-password" aria-label="Repeat vault passphrase" data-style="max-width:200px">${pwShow('vpNew2')}
-                 <button class="btn sm primary" data-act="vpOn">Turn on</button></div>`}
+            ? `<div class="small"><span class="badge life-active" data-i18n="On">On</span> <span data-i18n="Encrypted. You enter the passphrase once each time the app starts.">Encrypted. You enter the passphrase once each time the app starts.</span></div>
+               <div class="row" data-style="margin-top:6px"><input type="password" id="vpOld" data-i18n-placeholder="Current passphrase" placeholder="Current passphrase" autocomplete="current-password" data-i18n-label="Current vault passphrase" aria-label="Current vault passphrase" data-style="max-width:210px">${pwShow('vpOld')}
+                 <input type="password" id="vpNew" data-i18n-placeholder="New passphrase (10+ characters)" placeholder="New passphrase (10+ characters)" autocomplete="new-password" data-i18n-label="New vault passphrase" aria-label="New vault passphrase" data-style="max-width:230px">${pwShow('vpNew')}
+                 <button class="btn sm" data-act="vpChange" data-i18n="Change">Change</button><button class="btn sm danger" data-act="vpOff" data-i18n="Turn off">Turn off</button></div>`
+            : `<div class="small muted" data-i18n="Off. Any process running as you can read the unencrypted vault key and open the vault. A passphrase encrypts that key. You enter it once at startup. The CLI and MCP server also need it (INFINITYKEYS_PASSPHRASE). If you forget it, only a recovery backup can restore your keys. Make one first.">Off. Any process running as you can read the unencrypted vault key and open the vault. A passphrase encrypts that key. You enter it once at startup. The CLI and MCP server also need it (INFINITYKEYS_PASSPHRASE). If you forget it, only a recovery backup can restore your keys. Make one first.</div>
+               <div class="row" data-style="margin-top:6px"><input type="password" id="vpNew" data-i18n-placeholder="Passphrase (10+ characters)" placeholder="Passphrase (10+ characters)" autocomplete="new-password" data-i18n-label="New vault passphrase" aria-label="New vault passphrase" data-style="max-width:230px">${pwShow('vpNew')}
+                 <input type="password" id="vpNew2" data-i18n-placeholder="Repeat passphrase" placeholder="Repeat passphrase" autocomplete="new-password" data-i18n-label="Repeat vault passphrase" aria-label="Repeat vault passphrase" data-style="max-width:200px">${pwShow('vpNew2')}
+                 <button class="btn sm primary" data-act="vpOn" data-i18n="Turn on">Turn on</button></div>`}
         </div>
-        <div class="muted small">Clipboard auto-clear</div><div class="row"><input type="number" id="setClipClear" min="0" max="600" value="${esc(s.security?.clipboardClearSec ?? 30)}" data-style="width:90px"><span class="small muted">seconds after copying a secret (0 = keep). Covers Copy, the universal key, cloud secrets and agent snippets.</span></div>
-        <div class="muted small">Clipboard watcher</div><div><label class="check" data-style="margin:0"><input type="checkbox" id="setClip" ${s.clipboardWatch ? 'checked' : ''}> When I copy something that looks like a new API key, offer to save it</label><div class="small muted">Off by default. Nothing is saved unless you click the notification and confirm.</div></div>
-        <div class="muted small">Alert webhook</div><div><input type="url" id="setHook" placeholder="${s.alerts?.webhookHost ? `Set (${esc(s.alerts.webhookHost)}). Type a new URL to replace it` : 'https://… (Discord, Telegram or generic; leave empty)'}" value="">${s.alerts?.webhookHost ? '<button class="btn sm" data-act="hookRemove" data-style="margin-top:6px">Remove webhook</button>' : ''}<div class="small muted">Optional, empty by default, https only. Sent when every key in the chain fails, a usage cap is reached, or a key stops working. The payload has key names, providers and states only, never a secret. For Telegram, put <span class="mono">?chat_id=…</span> in the URL.</div></div>
-      </div><div class="row" data-style="margin-top:12px"><button class="btn primary" data-act="saveSecurity">Save security settings</button></div></section>
+        <div class="muted small" data-i18n="Clipboard auto-clear">Clipboard auto-clear</div><div class="row"><input type="number" id="setClipClear" min="0" max="600" value="${esc(s.security?.clipboardClearSec ?? 30)}" data-style="width:90px"><span class="small muted" data-i18n="seconds after copying a secret (0 = keep). Covers Copy, the universal key, cloud secrets and agent snippets.">seconds after copying a secret (0 = keep). Covers Copy, the universal key, cloud secrets and agent snippets.</span></div>
+        <div class="muted small" data-i18n="Clipboard watcher">Clipboard watcher</div><div><label class="check" data-style="margin:0"><input type="checkbox" id="setClip" ${s.clipboardWatch ? 'checked' : ''}> <span data-i18n="When I copy something that looks like a new API key, offer to save it">When I copy something that looks like a new API key, offer to save it</span></label><div class="small muted" data-i18n="Off by default. Nothing is saved unless you click the notification and confirm.">Off by default. Nothing is saved unless you click the notification and confirm.</div></div>
+        <div class="muted small" data-i18n="Alert webhook">Alert webhook</div><div><input type="url" id="setHook" placeholder="${s.alerts?.webhookHost ? `Set (${esc(s.alerts.webhookHost)}). Type a new URL to replace it` : 'https://… (Discord, Telegram or generic; leave empty)'}" value="">${s.alerts?.webhookHost ? '<button class="btn sm" data-act="hookRemove" data-style="margin-top:6px" data-i18n="Remove webhook">Remove webhook</button>' : ''}<div class="small muted">Optional, empty by default, https only. Sent when every key in the chain fails, a usage cap is reached, or a key stops working. The payload has key names, providers and states only, never a secret. For Telegram, put <span class="mono">?chat_id=…</span> in the URL.</div></div>
+      </div><div class="row" data-style="margin-top:12px"><button class="btn primary" data-act="saveSecurity" data-i18n="Save security settings">Save security settings</button></div></section>
       <section class="panel settings-sec" id="exportPanel">${secH('export', 'Export &amp; Import Keys')}
-        <p class="small muted">Saves every key (provider, name, label, note, tags, env variable name, value, created date) plus your cloud credentials and OAuth tokens to one file. Files are saved with owner-only permissions (600) and every export is written to the audit log.</p>
-        <h3 class="sub-h">Encrypted export <span class="tag">recommended</span></h3>
-        <p class="small muted">A JSON file (<span class="mono">.ikexport.json</span>) with a readable header and the keys locked with a password you choose (scrypt + AES-256-GCM). Import it here on any Mac with the same password.</p>
-        <div class="row"><input type="password" id="exPass" placeholder="Export password (10+ characters)" autocomplete="new-password" data-style="max-width:240px">${pwShow('exPass')}
-          <input type="password" id="exPass2" placeholder="Repeat password" autocomplete="new-password" data-style="max-width:200px">${pwShow('exPass2')}
-          <button class="btn primary" data-act="exportEnc">Export encrypted…</button></div>
-        <h3 class="sub-h">Unencrypted export</h3>
-        <div class="warnline small">⚠ Anyone who opens this file can use every key in it. Use it only to move keys into another tool, then delete the file.</div>
-        <div class="row" data-style="margin-top:8px"><select id="exPlainFmt" data-style="width:auto"><option value="plain">Plain JSON (.json)</option><option value="env">.env file (NAME=value)</option></select>
-          <button class="btn danger" data-act="exportPlain">Export without encryption…</button></div>
-        <h3 class="sub-h">Key register <span class="tag">no secrets</span></h3>
+        <p class="small muted" data-i18n="Saves every key (provider, name, label, note, tags, env variable name, value, created date) plus your cloud credentials and OAuth tokens to one file. Files are saved with owner-only permissions (600) and every export is written to the audit log.">Saves every key (provider, name, label, note, tags, env variable name, value, created date) plus your cloud credentials and OAuth tokens to one file. Files are saved with owner-only permissions (600) and every export is written to the audit log.</p>
+        <h3 class="sub-h">Encrypted export <span class="tag" data-i18n="recommended">recommended</span></h3>
+        <p class="small muted"><span data-i18n="A JSON file with a readable header and the keys encrypted under a password you choose (scrypt + AES-256-GCM). Use the same password to import it.">A JSON file with a readable header and the keys encrypted under a password you choose (scrypt + AES-256-GCM). Use the same password to import it.</span></p>
+        <div class="row"><input type="password" id="exPass" data-i18n-placeholder="Export password (10+ characters)" placeholder="Export password (10+ characters)" autocomplete="new-password" data-style="max-width:240px">${pwShow('exPass')}
+          <input type="password" id="exPass2" data-i18n-placeholder="Repeat password" placeholder="Repeat password" autocomplete="new-password" data-style="max-width:200px">${pwShow('exPass2')}
+          <button class="btn primary" data-act="exportEnc" data-i18n="Export encrypted…">Export encrypted…</button></div>
+        <h3 class="sub-h" data-i18n="Unencrypted export">Unencrypted export</h3>
+        <div class="warnline small" data-i18n="⚠ Anyone who opens this file can use every key in it. Use it only to move keys into another tool, then delete the file.">⚠ Anyone who opens this file can use every key in it. Use it only to move keys into another tool, then delete the file.</div>
+        <div class="row" data-style="margin-top:8px"><select id="exPlainFmt" data-style="width:auto"><option value="plain" data-i18n="Plain JSON (.json)">Plain JSON (.json)</option><option value="env" data-i18n=".env file (NAME=value)">.env file (NAME=value)</option></select>
+          <button class="btn danger" data-act="exportPlain" data-i18n="Export without encryption…">Export without encryption…</button></div>
+        <h3 class="sub-h">Key register <span class="tag" data-i18n="no secrets">no secrets</span></h3>
         <p class="small muted">A Markdown table of every key in this profile, with purpose, environment, how agents reach it, dates, dashboard link, status and last health. It never contains a key value, not even a masked one, so it's safe to keep in your notes. Agents can get the same table through the MCP <span class="mono">key_register</span> tool.</p>
-        <div class="row"><button class="btn" data-act="exportRegister">Export key register…</button></div>
-        <h3 class="sub-h">Import an export</h3>
-        <div class="row"><input type="password" id="imPass" placeholder="Export password (blank for a plain file)" autocomplete="off" data-style="max-width:280px">${pwShow('imPass')}
-          <button class="btn" data-act="importExport">Import export file…</button><span class="small muted">Keys you already have are skipped.</span></div></section>
+        <div class="row"><button class="btn" data-act="exportRegister" data-i18n="Export key register…">Export key register…</button></div>
+        <h3 class="sub-h" data-i18n="Import an export">Import an export</h3>
+        <div class="row"><input type="password" id="imPass" data-i18n-placeholder="Export password (blank for a plain file)" placeholder="Export password (blank for a plain file)" autocomplete="off" data-style="max-width:280px">${pwShow('imPass')}
+          <button class="btn" data-act="importExport" data-i18n="Import export file…">Import export file…</button><span class="small muted" data-i18n="Keys you already have are skipped.">Keys you already have are skipped.</span></div></section>
       <section class="panel settings-sec">${secH('backup', 'Recovery Backup')}
-        <p class="small muted">${state.platform === 'darwin' || !state.platform
+        <p class="small muted">${esc(tr(state.platform === 'darwin' || !state.platform
           ? 'The vault\'s key lives in the macOS Keychain, so a new Mac or a Keychain reset makes the vault unreadable. A backup is the whole vault encrypted with a passphrase you choose (scrypt + AES-256-GCM). It is saved to iCloud Drive → InfinityKeys Backups by default. Without the passphrase nobody, including you, can open it.'
-          : 'A backup is the whole vault encrypted with a passphrase you choose (scrypt + AES-256-GCM). It is saved to your Documents folder by default. Without the passphrase nobody, including you, can open it.'}</p>
-        <div class="row"><input type="password" id="bkPass" placeholder="Backup passphrase (10+ characters)" autocomplete="new-password" data-style="max-width:300px">${pwShow('bkPass')}
-          <button class="btn primary" data-act="backupCreate">Create backup…</button>
-          <select id="bkMode" data-style="width:auto"><option value="merge">Restore: merge into this vault</option><option value="replace">Restore: replace this vault</option></select>
-          <button class="btn" data-act="backupRestore">Restore…</button></div></section>
+          : 'A backup is the whole vault encrypted with a passphrase you choose (scrypt + AES-256-GCM). It is saved to your Documents folder by default. Without the passphrase nobody, including you, can open it.'))}</p>
+        <div class="row"><input type="password" id="bkPass" data-i18n-placeholder="Backup passphrase (10+ characters)" placeholder="Backup passphrase (10+ characters)" autocomplete="new-password" data-style="max-width:300px">${pwShow('bkPass')}
+          <button class="btn primary" data-act="backupCreate" data-i18n="Create backup…">Create backup…</button>
+          <select id="bkMode" data-style="width:auto"><option value="merge" data-i18n="Restore: merge into this vault">Restore: merge into this vault</option><option value="replace" data-i18n="Restore: replace this vault">Restore: replace this vault</option></select>
+          <button class="btn" data-act="backupRestore" data-i18n="Restore…">Restore…</button></div></section>
       <section class="panel settings-sec">${secH('git', 'Git Pre-commit Hook')}
         <p class="small muted">Blocks a commit when the staged files contain an API key, using the same detector as Leak Scan. Bypass once with <span class="mono">git commit --no-verify</span>. Existing hooks you wrote are never overwritten.</p>
-        <button class="btn" data-act="hookInstall">Install in a repository…</button></section>
+        <button class="btn" data-act="hookInstall" data-i18n="Install in a repository…">Install in a repository…</button></section>
       <section class="panel settings-sec danger-zone" id="dangerPanel">${secH('danger', 'Danger zone')}
         <p class="small muted">Remove every API key, cloud credential and OAuth token you've inserted into the <b>${esc(state.profile?.name || 'current')}</b> profile. Your settings, passcodes and the universal key stay. You'll see exactly what goes first, then confirm with ${onMac() ? 'Touch ID (or your app passcode)' : 'your app passcode (if set)'} and by typing a phrase. By default an encrypted safety copy is kept so you can undo it. <b>That copy still holds the removed secrets</b> (as do older backups), so removing is not erasing: revoke keys at the provider if they must stop working.</p>
-        <button class="btn danger" data-act="removeAll">Remove all data…</button></section>`;
+        <button class="btn danger" data-act="removeAll" data-i18n="Remove all data…">Remove all data…</button></section>`;
   }
 };
 
@@ -852,7 +852,7 @@ async function captionLocalModel(index) {
   localModels.caption = { pending: true };
   drawLocalModels();
   try {
-    const data = await call('local-models:caption', m.name);
+    const data = await call('local-models:caption', m.name, locale);
     if (request !== localModels.captionId) return;
     localModels.caption = data ? { text: data.text, model: data.model || m.name } : null;
   } catch {
@@ -1019,14 +1019,14 @@ async function loadHoney() {
 
 async function loadTeam() {  const list = await call('team:list');
   const el = $('#teamList'); if (!el || view !== 'team') return;
-  el.innerHTML = `<h2>Members</h2>${list.length ? `<div class="tablewrap"><table class="mini"><thead><tr><th>Member</th><th data-i18n="Key">Key</th><th>Allowed</th><th>Est. budget</th><th>Expires</th><th>Last used</th><th data-i18n="Status">Status</th><th></th></tr></thead><tbody>
+  el.innerHTML = `<h2 data-i18n="Members">Members</h2>${list.length ? `<div class="tablewrap"><table class="mini"><thead><tr><th data-i18n="Member">Member</th><th data-i18n="Key">Key</th><th data-i18n="Allowed">Allowed</th><th data-i18n="Est. budget">Est. budget</th><th data-i18n="Expires">Expires</th><th data-i18n="Last used">Last used</th><th data-i18n="Status">Status</th><th></th></tr></thead><tbody>
     ${list.map(k => `<tr><td><b>${esc(k.label)}</b></td><td class="mono">${esc(k.hint)}</td>
       <td class="small">${k.providers.length ? k.providers.map(p => `<span class="tag">${esc(p)}</span>`).join(' ') : 'all providers'}${k.models.length ? `<div>${k.models.map(m => `<span class="tag mono">${esc(m)}</span>`).join(' ')}</div>` : ''}</td>
       <td class="small">${k.budgetUsd ? `${money(k.spentUsd)} / ${money(k.budgetUsd)} ${esc(k.budgetPeriod)}<div class="meter ${k.spentUsd >= k.budgetUsd ? 'over' : ''}"><span data-style="width:${Math.min(100, (k.spentUsd / k.budgetUsd) * 100).toFixed(1)}%"></span></div>` : `${money(k.spentUsd)} · no budget`}</td>
       <td class="small">${esc(dateOnly(k.expiresAt))}</td><td class="small muted">${esc(ago(k.lastUsedAt))}</td>
-      <td>${k.state === 'active' ? '<span class="badge s-valid">active</span>' : k.state === 'expired' ? '<span class="badge s-rate_limited">expired</span>' : '<span class="badge s-invalid">revoked</span>'}</td>
-      <td>${k.state === 'revoked' ? '' : `<button class="btn sm danger" data-act="revokeMember" data-id="${esc(k.id)}">Revoke</button>`}</td></tr>`).join('')}
-  </tbody></table></div>` : '<div class="empty">No members yet. Create a member key above and send it (with the base URL) to one person over a channel you trust — it is shown only once.</div>'}`;
+      <td>${k.state === 'active' ? '<span class="badge s-valid" data-i18n="active">active</span>' : k.state === 'expired' ? '<span class="badge s-rate_limited" data-i18n="expired">expired</span>' : '<span class="badge s-invalid" data-i18n="revoked">revoked</span>'}</td>
+      <td>${k.state === 'revoked' ? '' : `<button class="btn sm danger" data-act="revokeMember" data-id="${esc(k.id)}" data-i18n="Revoke">Revoke</button>`}</td></tr>`).join('')}
+  </tbody></table></div>` : '<div class="empty" data-i18n="No members yet. Create a member key above and send it (with the base URL) to one person over a channel you trust — it is shown only once.">No members yet. Create a member key above and send it (with the base URL) to one person over a channel you trust — it is shown only once.</div>'}`;
 }
 
 let routeCache = [];
@@ -1139,14 +1139,14 @@ function renderComboModal() {
 async function loadAudit() {
   const list = await call('audit:search', { ...auditFilter, limit: 300 });
   const el = $('#auditList'); if (!el || view !== 'audit') return;
-  el.innerHTML = list.length ? `<div class="tablewrap"><table class="mini"><thead><tr><th>When</th><th>Event</th><th>Agent</th><th>Provider · key</th><th>Model</th><th class="num">Tokens</th><th class="num">Cost</th><th data-i18n="Status">Status</th></tr></thead><tbody>
-    ${list.map(e => `<tr class="audit-row ${e.ok ? '' : 'err'}"><td class="small" data-style="white-space:nowrap">${esc(new Date(e.at).toLocaleString())}</td>
-      <td class="small">${esc(e.event)}${e.cached ? ' <span class="tag">cached</span>' : ''}${e.estimated ? ' <span class="tag" title="Tokens estimated from text length">est.</span>' : ''}</td>
+  el.innerHTML = list.length ? `<div class="tablewrap"><table class="mini"><thead><tr><th data-i18n="When">When</th><th data-i18n="Event">Event</th><th data-i18n="Agent">Agent</th><th data-i18n="Provider · key">Provider · key</th><th data-i18n="Model">Model</th><th class="num" data-i18n="Tokens">Tokens</th><th class="num" data-i18n="Cost">Cost</th><th data-i18n="Status">Status</th></tr></thead><tbody>
+    ${list.map(e => `<tr class="audit-row ${e.ok ? '' : 'err'}"><td class="small" data-style="white-space:nowrap">${esc(new Date(e.at).toLocaleString(locale))}</td>
+      <td class="small">${esc(e.event)}${e.cached ? ' <span class="tag" data-i18n="cached">cached</span>' : ''}${e.estimated ? ' <span class="tag" data-i18n-title="Tokens estimated from text length" title="Tokens estimated from text length" data-i18n="est.">est.</span>' : ''}</td>
       <td class="small">${esc(e.agentLabel || e.agent || '')}</td><td class="small">${esc([e.provider, e.keyName || e.label].filter(Boolean).join(' · '))}</td>
       <td class="small mono">${esc(e.model || '')}</td><td class="num">${e.tokensIn != null ? `${fmtInt(e.tokensIn)} / ${fmtInt(e.tokensOut)}` : ''}</td>
-      <td class="num">${e.event === 'request' ? (e.priced === false && e.ok && !e.cached ? '<span class="muted">unpriced</span>' : money(e.cost)) : ''}</td>
+      <td class="num">${e.event === 'request' ? (e.priced === false && e.ok && !e.cached ? '<span class="muted" data-i18n="unpriced">unpriced</span>' : money(e.cost)) : ''}</td>
       <td class="small">${e.ok ? '<span class="s-valid">ok</span>' : `<span class="s-invalid">${esc(e.reason || e.status || 'error')}</span>`}${e.status && e.event === 'request' && (e.ok || e.reason) ? ` <span class="muted">${esc(e.status)}</span>` : ''}</td></tr>`).join('')}
-  </tbody></table></div>` : '<div class="empty">No matching entries yet.</div>';
+  </tbody></table></div>` : '<div class="empty" data-i18n="No matching entries yet.">No matching entries yet.</div>';
 }
 
 async function loadLog() {
@@ -1188,11 +1188,11 @@ async function loadReports() {
   monOpts = opts;
   renderMonPicker();
   $('#monBtn').disabled = running || !monitorReady(opts);
-  if (running) $('#monBtn').textContent = 'Running…';
+  if (running) $('#monBtn').textContent = tr('Running…');
   $('#reports').innerHTML = reports.length ? reports.map(r => `
-    <div class="panel"><div class="row" data-style="margin-bottom:8px"><b class="grow">${esc(new Date(r.finishedAt).toLocaleString())}</b><span class="small muted">${esc(r.agent || '')}${r.model ? ` · ${esc(r.model)}` : ''}</span>${r.ok ? '<span class="badge s-valid">completed</span>' : '<span class="badge s-invalid">failed</span>'}</div>
+    <div class="panel"><div class="row" data-style="margin-bottom:8px"><b class="grow">${esc(new Date(r.finishedAt).toLocaleString(locale))}</b><span class="small muted">${esc(r.agent || '')}${r.model ? ` · ${esc(r.model)}` : ''}</span>${r.ok ? '<span class="badge s-valid" data-i18n="completed">completed</span>' : '<span class="badge s-invalid" data-i18n="failed">failed</span>'}</div>
     <div class="report">${esc(r.output)}</div></div>`).join('')
-    : '<div class="panel empty">No reports yet. Click <b>Run now</b>.</div>';
+    : '<div class="panel empty"><span data-i18n="No reports yet. Click Run now.">No reports yet. Click Run now.</span></div>';
 }
 
 // ---------------------------------------------------------------- modal
@@ -1599,7 +1599,7 @@ document.addEventListener('click', async (e) => {
     case 'localCaptionClear': localModels.caption = null; drawLocalModels(); return;
     case 'models': return pickModels(i, id, b);
     case 'netCopy': return safely(() => call('network:copyKey'), 'Network access key copied');
-    case 'netRotate': if (!confirm('Rotate the network access key? Agents on other machines need the new one.')) return; await safely(() => call('network:rotateKey'), 'Network key rotated'); return loadNetwork();
+    case 'netRotate': if (!confirm(tr('Rotate the network access key? Agents on other machines need the new one.'))) return; await safely(() => call('network:rotateKey'), 'Network key rotated'); return loadNetwork();
     case 'netPass': { const v = $('#netPass').value; await safely(() => call('network:setPasscode', v), 'Remote passcode saved'); $('#netPass').value = ''; return loadNetwork(); }
     case 'netSave': {
       const hosts = [...document.querySelectorAll('[data-nethost]')].filter(x => x.checked).map(x => x.dataset.nethost);
@@ -1609,9 +1609,9 @@ document.addEventListener('click', async (e) => {
       agentBase = null; return refresh();
     }
     case 'lockNow': await call('lock:now'); return refresh();
-    case 'togglePw': { const f = document.getElementById(b.dataset.for); if (!f) return; const show = f.type === 'password'; f.spellcheck = false; f.type = show ? 'text' : 'password'; b.textContent = show ? 'Hide' : 'Show'; b.setAttribute('aria-pressed', String(show)); b.title = show ? 'Hide what you typed' : 'Show what you typed'; f.focus(); return; }
+    case 'togglePw': { const f = document.getElementById(b.dataset.for); if (!f) return; const show = f.type === 'password'; f.spellcheck = false; f.type = show ? 'text' : 'password'; b.dataset.i18n = show ? 'Hide' : 'Show'; b.textContent = tr(b.dataset.i18n); b.setAttribute('aria-pressed', String(show)); b.dataset.i18nTitle = show ? 'Hide what you typed' : 'Show what you typed'; b.title = tr(b.dataset.i18nTitle); f.focus(); return; }
     case 'appPassSet': { const v = $('#appPass').value; await safely(() => call('security:setAppPasscode', v), 'App passcode saved').catch(() => {}); return refresh(); }
-    case 'appPassClear': if (!confirm('Remove the app passcode?')) return; await safely(() => call('security:clearAppPasscode'), 'App passcode removed').catch(() => {}); return refresh();
+    case 'appPassClear': if (!confirm(tr('Remove the app passcode?'))) return; await safely(() => call('security:clearAppPasscode'), 'App passcode removed').catch(() => {}); return refresh();
     case 'unlock': await safely(() => call('lock:unlock')); return refresh();
     case 'removeAll': return removeAllModal();
     case 'vaultUnlock': {
@@ -1623,7 +1623,7 @@ document.addEventListener('click', async (e) => {
       const p = $('#vpNew').value; const p2 = $('#vpNew2').value;
       if (p.length < 10) return toast('Use a passphrase of at least 10 characters');
       if (p !== p2) return toast('The two passphrases don\'t match');
-      if (!confirm('Turn on the vault passphrase?\n\nMake a recovery backup first (Settings → Recovery Backup). If you forget this passphrase, your keys can only be restored from a backup.')) return;
+      if (!confirm(tr('Turn on the vault passphrase?\n\nMake a recovery backup first (Settings → Recovery Backup). If you forget this passphrase, your keys can only be restored from a backup.'))) return;
       await safely(() => call('security:enablePassphrase', p), 'Vault passphrase is on').catch(() => {});
       return refresh();
     }
@@ -1635,7 +1635,7 @@ document.addEventListener('click', async (e) => {
     }
     case 'vpOff': {
       const o = $('#vpOld').value; if (!o) return toast('Enter the current passphrase to turn it off');
-      if (!confirm(`Turn off the vault passphrase? The vault key goes back into ${onMac() ? 'the Keychain' : 'the local key file'} unencrypted, readable by any process running as you.`)) return;
+      if (!confirm(tr('Turning off the passphrase stores the vault key unencrypted, readable by any process running as you. Turn it off?'))) return;
       await safely(() => call('security:disablePassphrase', o), 'Vault passphrase is off').catch(() => {});
       return refresh();
     }
@@ -1655,34 +1655,34 @@ document.addEventListener('click', async (e) => {
     case 'hookRemove': await safely(() => call('settings:upgrade', { webhookUrl: '' }), 'Alert webhook removed'); return refresh();
     case 'backupCreate': {
       const p = $('#bkPass').value;
-      const r = await safely(() => call('backup:create', p)); if (!r) return;
+      const r = await safely(() => call('backup:create', p, locale)); if (!r) return;
       $('#bkPass').value = ''; return toast(`Backup saved: ${r.keys} key(s), ${r.credentials} credential(s)${r.oauthTokens ? `, ${r.oauthTokens} OAuth token(s)` : ''}`);
     }
     case 'backupRestore': {
       const p = $('#bkPass').value; const mode = $('#bkMode').value;
-      if (mode === 'replace' && !confirm('Replace everything in this vault with the backup?')) return;
-      const r = await safely(() => call('backup:restore', { passphrase: p, mode })); if (!r) return;
+      if (mode === 'replace' && !confirm(tr('Replace everything in this vault with the backup?'))) return;
+      const r = await safely(() => call('backup:restore', { passphrase: p, mode }, locale)); if (!r) return;
       $('#bkPass').value = ''; toast(`Restored ${r.keys} key(s), ${r.credentials} credential(s)${r.oauthTokens ? `, ${r.oauthTokens} OAuth token(s)` : ''}`); return refresh();
     }
     case 'exportEnc': {
       const p = $('#exPass').value; const p2 = $('#exPass2').value;
       if (p.length < 10) return toast('Use an export password of at least 10 characters');
       if (p !== p2) return toast('The two passwords don\'t match');
-      const r = await safely(() => call('export:keys', { format: 'encrypted', password: p })); if (!r) return;
+      const r = await safely(() => call('export:keys', { format: 'encrypted', password: p }, locale)); if (!r) return;
       $('#exPass').value = ''; $('#exPass2').value = '';
       return toast(`Encrypted export saved: ${r.keys} key(s), ${r.credentials} credential(s)${r.oauthTokens ? `, ${r.oauthTokens} OAuth token(s)` : ''}`);
     }
     case 'exportPlain': return plainExportModal($('#exPlainFmt').value);
     case 'exportRegister': {
-      const r = await safely(() => call('register:export')); if (!r) return;
+      const r = await safely(() => call('register:export', locale)); if (!r) return;
       return toast(`Key register saved (${r.keys} key${r.keys === 1 ? '' : 's'}, no secrets)`);
     }
     case 'importExport': {
       const p = $('#imPass').value;
-      const r = await safely(() => call('export:import', { password: p })); if (!r) return;
+      const r = await safely(() => call('export:import', { password: p }, locale)); if (!r) return;
       $('#imPass').value = ''; toast(`Imported ${r.added} key(s)${r.skipped ? `, skipped ${r.skipped} already in the vault` : ''}${r.credentials ? `, ${r.credentials} credential(s)` : ''}`); return refresh();
     }
-    case 'hookInstall': { const f = await safely(() => call('hooks:install')); if (f) toast(`Hook installed: ${f}`); return; }
+    case 'hookInstall': { const f = await safely(() => call('hooks:install', locale)); if (f) toast(`Hook installed: ${f}`); return; }
 
     case 'swap': return swapModal(id);
     case 'impCommit': {
@@ -1832,7 +1832,7 @@ document.addEventListener('click', async (e) => {
     case 'honeyMintDone': honeyMinted = null; return loadHoney();
     case 'honeyRemove': if (!confirm('Remove this honey token? It will no longer alert if someone uses it.')) return;
       await safely(() => call('honey:remove', id), 'Honey token removed'); return loadHoney();
-    case 'revokeMember': if (!await confirmModal({ title: 'Revoke member key?', body: 'That person loses gateway access right away.', confirmLabel: 'Revoke', danger: true })) return;
+    case 'revokeMember': if (!await confirmModal({ title: 'Revoke member key?', body: tr('That person loses gateway access right away.'), confirmLabel: 'Revoke', danger: true })) return;
       await safely(() => call('scoped:revoke', id), 'Member revoked'); return loadTeam();
     case 'revokeScoped': if (!await confirmModal({ title: tr('Revoke unique key?'), body: tr('Any agent using it stops working right away.'), confirmLabel: tr('Revoke'), danger: true })) return;
       await safely(() => call('scoped:revoke', id), tr('Key revoked')); return loadScoped();
@@ -2005,18 +2005,18 @@ async function deleteProfileFlow(id) {
 function profilesPanel() {
   const cur = state.profile.id;
   return `${secH('profiles', 'Profiles')}
-    <p class="small muted">Each profile is its own vault: keys, notes, settings, theme, universal key, unique keys, audit log, ${onMac() ? 'Keychain item' : 'key file'} and lock. The gateway, the phone dashboard and the Agent Monitor serve the active profile. Switching locks the profile you leave, and the next one opens locked.</p>
-    <div class="row profile-active"><label class="grow" for="profileSel" data-style="margin:0">Active profile</label>
-      <select id="profileSel" class="profile-sel" title="Switching locks the current profile" data-style="max-width:260px">${profileOptions(true)}</select></div>
+    <p class="small muted"><span data-i18n="Each profile has its own vault, keys, notes, settings, theme, audit log, storage and lock. The gateway, phone dashboard and Agent Monitor use the active profile. When you switch, the profile you leave locks and the next one opens locked.">Each profile has its own vault, keys, notes, settings, theme, audit log, storage and lock. The gateway, phone dashboard and Agent Monitor use the active profile. When you switch, the profile you leave locks and the next one opens locked.</span></p>
+    <div class="row profile-active"><label class="grow" for="profileSel" data-style="margin:0" data-i18n="Active profile">Active profile</label>
+      <select id="profileSel" class="profile-sel" data-i18n-title="Switching locks the current profile" title="Switching locks the current profile" data-style="max-width:260px">${profileOptions(true)}</select></div>
     <div class="profile-list">${state.profiles.map(p => `<div class="row profile-row">
-      <b class="grow">${esc(p.name)}</b>${p.id === cur ? '<span class="tag">active</span>' : ''}${p.hasPasscode ? '<span class="tag">passcode</span>' : ''}
+      <b class="grow">${esc(p.name)}</b>${p.id === cur ? '<span class="tag" data-i18n="active">active</span>' : ''}${p.hasPasscode ? '<span class="tag" data-i18n="passcode">passcode</span>' : ''}
       <span class="small muted">${Number.isInteger(p.keyCount) ? `${p.keyCount} key${p.keyCount === 1 ? '' : 's'}` : ''}</span>
-      ${p.id !== cur ? `<button class="btn sm" data-act="profSwitch" data-id="${esc(p.id)}">Switch</button>` : ''}
-      <button class="btn sm" data-act="profRename" data-id="${esc(p.id)}">Rename</button>
-      ${p.id !== 'default' && p.id !== cur ? `<button class="btn sm danger" data-act="profDelete" data-id="${esc(p.id)}">Delete…</button>` : ''}</div>`).join('')}</div>
-    <div class="row" data-style="margin-top:12px"><input type="text" id="profNew" maxlength="40" placeholder="New profile name" autocomplete="off" data-style="max-width:240px">
-      <label class="check" data-style="margin:0"><input type="checkbox" id="profNewSwitch" checked> Switch to it</label>
-      <button class="btn primary" data-act="profCreate">Create profile</button></div>
+      ${p.id !== cur ? `<button class="btn sm" data-act="profSwitch" data-id="${esc(p.id)}" data-i18n="Switch">Switch</button>` : ''}
+      <button class="btn sm" data-act="profRename" data-id="${esc(p.id)}" data-i18n="Rename">Rename</button>
+      ${p.id !== 'default' && p.id !== cur ? `<button class="btn sm danger" data-act="profDelete" data-id="${esc(p.id)}" data-i18n="Delete…">Delete…</button>` : ''}</div>`).join('')}</div>
+    <div class="row" data-style="margin-top:12px"><input type="text" id="profNew" maxlength="40" data-i18n-placeholder="New profile name" placeholder="New profile name" autocomplete="off" data-style="max-width:240px">
+      <label class="check" data-style="margin:0"><input type="checkbox" id="profNewSwitch" checked> <span data-i18n="Switch to it">Switch to it</span></label>
+      <button class="btn primary" data-act="profCreate" data-i18n="Create profile">Create profile</button></div>
     <p class="small muted">When several people share ${thisMachine()}, set an app passcode in each profile (Security, below). ${onMac() ? 'Touch ID belongs to the computer, so once there are several profiles a profile with a passcode unlocks only with that passcode. ' : ''}Agents and the CLI choose a profile with <span class="mono">--profile &lt;name&gt;</span> or <span class="mono">INFINITYKEYS_PROFILE</span>, otherwise the profile that was active when they started.</p>`;
 }
 window.ik.on('ui:swap', async (id) => { view = 'vault'; await refresh(); if (modal.open) modal.close('cancel'); swapModal(id, { alreadyOpened: true }); });
@@ -2065,7 +2065,7 @@ function plainExportModal(format) {
   modal.classList.remove('wide');
   const what = format === 'env' ? 'a .env file' : 'a plain JSON file';
   modalForm.innerHTML = `
-    <h2>Export without encryption?</h2>
+    <h2 data-i18n="Export without encryption?">Export without encryption?</h2>
     <div class="warnline">⚠ This writes every key in your vault, in readable form, to ${what}. Anyone or any app that can read the file can use your keys. Prefer the encrypted export unless another tool needs plain values.</div>
     <label for="exConfirm" data-style="margin-top:12px">Type <b class="mono">EXPORT</b> to continue</label>
     <input type="text" id="exConfirm" autocomplete="off" spellcheck="false" data-style="max-width:200px">
@@ -2076,7 +2076,7 @@ function plainExportModal(format) {
   modal.showModal(); inp.focus();
   modal.onclose = async () => {
     if (modal.returnValue !== 'go') return;
-    const r = await safely(() => call('export:keys', { format, confirm: 'EXPORT' })); if (!r) return;
+    const r = await safely(() => call('export:keys', { format, confirm: 'EXPORT' }, locale)); if (!r) return;
     toast(`Unencrypted export saved: ${r.keys} key(s). Delete it when you're done.`);
   };
 }
@@ -2273,33 +2273,33 @@ async function loadNetwork() {
   if (!$('#networkPanel')) return;
   const ifs = n.interfaces.filter(i => i.kind !== 'loopback');
   el.innerHTML = `${secH('tailscale', 'Tailscale Settings')}
-    <h3 class="sub-h">Network access</h3>
-    <p class="small muted">Off by default: the gateway only listens on 127.0.0.1. Turn this on so Hermes on another machine (or your phone over Tailscale) can use it. Remote callers must use the <b>network access key</b> (or a unique key); the universal key keeps working only on ${thisMachine()}. Browser pages and unknown host names are refused.</p>
-    <p class="small warnline">⚠ The network access key can use every key in your fallback chain, with no budget. Give other machines a unique key with a budget when you can. Tailscale traffic is encrypted; plain local-network (LAN) traffic is not, so the key and your prompts are readable by anyone on that network.</p>
-    <label class="check"><input type="checkbox" id="netOn" ${n.enabled ? 'checked' : ''}> Allow network access</label>
-    <h3 class="sub-h">Listen on</h3>
-    <label class="check"><input type="checkbox" id="netLan" ${n.allowLan ? 'checked' : ''}> Also allow plain local network (LAN) addresses (unencrypted)</label>
-    ${ifs.length ? ifs.map(i => `<label class="check"><input type="checkbox" data-nethost="${esc(i.address)}" ${n.hosts.includes(i.address) ? 'checked' : ''}> <span class="mono">${esc(i.address)}</span> <span class="tag">${i.kind === 'tailscale' ? 'Tailscale' : 'LAN'}</span> <span class="small muted">${esc(i.name)}</span>${n.bound.includes(i.address) ? ' <span class="badge s-valid">listening</span>' : ''}</label>`).join('')
-      : '<div class="small muted">No LAN or Tailscale address found. Connect to Wi-Fi or start Tailscale, then reopen this view.</div>'}
+    <h3 class="sub-h" data-i18n="Network access">Network access</h3>
+    <p class="small muted"><span data-i18n="Off by default: the gateway only listens on 127.0.0.1. Turn this on so Hermes on another machine (or your phone over Tailscale) can use it. Remote callers must use the network access key (or a unique key). The universal key only works on this computer. Browser pages and unknown host names are refused.">Off by default: the gateway only listens on 127.0.0.1. Turn this on so Hermes on another machine (or your phone over Tailscale) can use it. Remote callers must use the network access key (or a unique key). The universal key only works on this computer. Browser pages and unknown host names are refused.</span></p>
+    <p class="small warnline" data-i18n="⚠ The network access key can use every key in your fallback chain, with no budget. Give other machines a unique key with a budget when you can. Tailscale traffic is encrypted; plain local-network (LAN) traffic is not, so the key and your prompts are readable by anyone on that network.">⚠ The network access key can use every key in your fallback chain, with no budget. Give other machines a unique key with a budget when you can. Tailscale traffic is encrypted; plain local-network (LAN) traffic is not, so the key and your prompts are readable by anyone on that network.</p>
+    <label class="check"><input type="checkbox" id="netOn" ${n.enabled ? 'checked' : ''}> <span data-i18n="Allow network access">Allow network access</span></label>
+    <h3 class="sub-h" data-i18n="Listen on">Listen on</h3>
+    <label class="check"><input type="checkbox" id="netLan" ${n.allowLan ? 'checked' : ''}> <span data-i18n="Also allow plain local network (LAN) addresses (unencrypted)">Also allow plain local network (LAN) addresses (unencrypted)</span></label>
+    ${ifs.length ? ifs.map(i => `<label class="check"><input type="checkbox" data-nethost="${esc(i.address)}" ${n.hosts.includes(i.address) ? 'checked' : ''}> <span class="mono">${esc(i.address)}</span> <span class="tag">${i.kind === 'tailscale' ? 'Tailscale' : 'LAN'}</span> <span class="small muted">${esc(i.name)}</span>${n.bound.includes(i.address) ? ' <span class="badge s-valid" data-i18n="listening">listening</span>' : ''}</label>`).join('')
+      : '<div class="small muted" data-i18n="No LAN or Tailscale address found. Connect to Wi-Fi or start Tailscale, then reopen this view.">No LAN or Tailscale address found. Connect to Wi-Fi or start Tailscale, then reopen this view.</div>'}
     ${n.magicDns ? `<div class="small">MagicDNS name: <span class="mono">${esc(n.magicDns)}</span></div>` : ''}
     ${n.listenErrors.length ? n.listenErrors.map(e => `<div class="warnline small">⚠ Could not listen on ${esc(e.host)}: ${esc(e.error)}</div>`).join('') : ''}
-    <h3 class="sub-h">Network access key &amp; URLs</h3>
+    <h3 class="sub-h" data-i18n="Network access key &amp; URLs">Network access key &amp; URLs</h3>
     <div class="kv">
-      <div class="muted small">Network access key</div><div class="row"><span class="mono">${esc(n.accessKeyMasked || 'created when you turn this on')}</span>
-        ${n.accessKeyMasked ? '<button class="btn sm" data-act="netCopy">Copy</button><button class="btn sm danger" data-act="netRotate">Rotate</button>' : ''}</div>
+      <div class="muted small" data-i18n="Network access key">Network access key</div><div class="row"><span class="mono">${esc(n.accessKeyMasked || 'created when you turn this on')}</span>
+        ${n.accessKeyMasked ? '<button class="btn sm" data-act="netCopy" data-i18n="Copy">Copy</button><button class="btn sm danger" data-act="netRotate" data-i18n="Rotate">Rotate</button>' : ''}</div>
       <div class="muted small">URLs</div><div>${n.baseUrls.map(u => `<div class="mono small">${esc(u.url)}/v1 <span class="muted">(${esc(u.label)})</span></div>`).join('')}</div>
     </div>
-    <h3 class="sub-h">Phone dashboard (Tailscale only)</h3>
+    <h3 class="sub-h" data-i18n="Phone dashboard (Tailscale only)">Phone dashboard (Tailscale only)</h3>
     <div class="phone-dash">
     <div class="phone-dash-controls">
-    <p class="small muted">A mobile web page at <span class="mono">http://&lt;tailscale-ip&gt;:port/ui</span>: key health, broken keys, gateway log, agent setup, health checks, chain toggles and Paste keys. It needs its own passcode, shows secrets masked only, and is only served on Tailscale addresses.</p>
-    <div class="row"><input type="password" id="netPass" placeholder="${n.hasPasscode ? 'Change remote passcode' : 'Set a remote passcode (8+ characters)'}" autocomplete="new-password" data-style="max-width:280px">${pwShow('netPass')}<button class="btn sm" data-act="netPass">Save passcode</button></div>
-    <label class="check"><input type="checkbox" id="netUi" ${n.remoteUi ? 'checked' : ''} ${n.hasPasscode ? '' : 'disabled'}> Serve the phone dashboard on Tailscale</label>
-    <div class="row"><button class="btn primary" data-act="netSave">Apply network settings</button></div>
+    <p class="small muted"><span data-i18n="The phone dashboard shows key status, broken keys, the gateway log and agent setup. It can run health checks, change the fallback chain and accept pasted keys. It needs its own passcode, masks secrets and is served only on Tailscale addresses.">The phone dashboard shows key status, broken keys, the gateway log and agent setup. It can run health checks, change the fallback chain and accept pasted keys. It needs its own passcode, masks secrets and is served only on Tailscale addresses.</span> <span class="mono">http://&lt;tailscale-ip&gt;:port/ui</span></p>
+    <div class="row"><input type="password" id="netPass" data-i18n-placeholder="${n.hasPasscode ? 'Change remote passcode' : 'Set a remote passcode (8+ characters)'}" autocomplete="new-password" data-style="max-width:280px">${pwShow('netPass')}<button class="btn sm" data-act="netPass" data-i18n="Save passcode">Save passcode</button></div>
+    <label class="check"><input type="checkbox" id="netUi" ${n.remoteUi ? 'checked' : ''} ${n.hasPasscode ? '' : 'disabled'}> <span data-i18n="Serve the phone dashboard on Tailscale">Serve the phone dashboard on Tailscale</span></label>
+    <div class="row"><button class="btn primary" data-act="netSave" data-i18n="Apply network settings">Apply network settings</button></div>
     </div>
-    ${n.uiUrl ? `<aside class="qr-card" aria-label="Phone dashboard QR code"><b>Scan with your iPhone</b><img src="${esc(n.uiQr)}" alt="QR code for ${esc(n.uiUrl)}" width="180" height="180">
-      <div class="mono small">${esc(n.uiUrl)}</div><div class="small muted">Your phone must be on the same tailnet. In Safari, Share → Add to Home Screen for an app icon.</div>
-      <button class="btn sm" data-copy="${esc(n.uiUrl)}">Copy link</button></aside>` : ''}
+    ${n.uiUrl ? `<aside class="qr-card" data-i18n-label="Phone dashboard QR code" aria-label="Phone dashboard QR code"><b data-i18n="Scan with your iPhone">Scan with your iPhone</b><img src="${esc(n.uiQr)}" alt="QR code for ${esc(n.uiUrl)}" width="180" height="180">
+      <div class="mono small">${esc(n.uiUrl)}</div><div class="small muted" data-i18n="Your phone must be on the same tailnet. In Safari, Share → Add to Home Screen for an app icon.">Your phone must be on the same tailnet. In Safari, Share → Add to Home Screen for an app icon.</div>
+      <button class="btn sm" data-copy="${esc(n.uiUrl)}" data-i18n="Copy link">Copy link</button></aside>` : ''}
     </div>`;
 }
 
@@ -2324,18 +2324,18 @@ function renderLock() {
   // A passphrase-protected vault stays sealed (the gateway isn't running either) until the passphrase is entered.
   if (state.sealed) {
     el.innerHTML = `<div>${ikMark('ik-mark ik-mark-lg')}<h2 data-i18n="Vault passphrase">Vault passphrase</h2>
-      ${multi ? `<div class="lock-profile"><label class="small muted" for="lockProfileSel">Profile</label> <select id="lockProfileSel" class="profile-sel">${profileOptions(false)}</select></div>` : ''}
-      <p class="muted small">This profile's vault key is encrypted. Enter its passphrase to open it. The gateway starts once it's unlocked.</p>
-      <div class="row" data-style="justify-content:center;margin-top:6px"><input type="password" id="vaultPass" autocomplete="current-password" placeholder="Passphrase" aria-label="Vault passphrase" data-style="max-width:240px">
+      ${multi ? `<div class="lock-profile"><label class="small muted" for="lockProfileSel" data-i18n="Profile">Profile</label> <select id="lockProfileSel" class="profile-sel">${profileOptions(false)}</select></div>` : ''}
+      <p class="muted small" data-i18n="This profile's vault key is encrypted. Enter its passphrase to open it. The gateway starts once it's unlocked.">This profile's vault key is encrypted. Enter its passphrase to open it. The gateway starts once it's unlocked.</p>
+      <div class="row" data-style="justify-content:center;margin-top:6px"><input type="password" id="vaultPass" autocomplete="current-password" data-i18n-placeholder="Passphrase" placeholder="Passphrase" aria-label="Vault passphrase" data-style="max-width:240px">
       <button class="btn primary" data-act="vaultUnlock" data-i18n="Unlock vault">Unlock vault</button></div></div>`;
     applyDataStyles(el);
     $('#vaultPass')?.focus();
     return;
   }
   el.innerHTML = `<div>${ikMark('ik-mark ik-mark-lg')}<h2 data-i18n="InfinityKeys is locked">InfinityKeys is locked</h2>
-    ${multi ? `<div class="lock-profile"><label class="small muted" for="lockProfileSel">Profile</label> <select id="lockProfileSel" class="profile-sel">${profileOptions(false)}</select></div>` : ''}
-    <p class="muted small">The gateway keeps serving agents${multi ? ' for the active profile' : ''}.</p>
-    <button class="btn primary" data-act="unlock">Unlock${state.unlockWith === 'touchid' ? ' with Touch ID' : state.unlockWith === 'passcode' ? ' with passcode' : ''}</button></div>`;
+    ${multi ? `<div class="lock-profile"><label class="small muted" for="lockProfileSel" data-i18n="Profile">Profile</label> <select id="lockProfileSel" class="profile-sel">${profileOptions(false)}</select></div>` : ''}
+    <p class="muted small">${esc(tr(multi ? "The gateway keeps serving agents for the active profile." : "The gateway keeps serving agents."))}</p>
+    <button class="btn primary" data-act="unlock">${esc(tr(state.unlockWith === "touchid" ? "Unlock with Touch ID" : state.unlockWith === "passcode" ? "Unlock with passcode" : "Unlock"))}</button></div>`;
 }
 
 // ---- fallback-chain picker: only providers that already have saved keys
@@ -2394,19 +2394,19 @@ function renderMonPicker() {
   const radio = (id, body, disabled = false) => `<label class="mon-opt ${sel === id ? 'on' : ''} ${disabled ? 'off' : ''}"><input type="radio" name="monAgent" value="${esc(id)}" ${sel === id ? 'checked' : ''} ${disabled ? 'disabled' : ''}>${body}</label>`;
   const status = (st) => `<span class="badge ${st === 'ready' ? 's-valid' : st === 'not signed in' ? 's-rate_limited' : 's-unchecked'}">${esc(st === 'ready' ? 'Signed in' : st === 'not signed in' ? 'Not signed in' : 'Not installed')}</span>`;
   const models = cur?.models || [];
-  el.innerHTML = `<h2>Agent</h2>
+  el.innerHTML = `<h2 data-i18n="Agent">Agent</h2>
     <div class="mon-group"><div class="small muted">InfinityKeys</div>
-      ${radio('universal', `<span class="grow"><b>Universal key</b> <span class="small muted">auto-failover across your fallback chain: if one provider runs out, the next one answers</span></span>
-        ${o.universal.available ? (o.gatewayRunning ? '<span class="badge s-valid">Ready</span>' : '<span class="badge s-rate_limited">Gateway off</span>') : '<span class="badge s-unchecked">Chain empty</span>'}`)}</div>
-    <div class="mon-group"><div class="small muted">Subscriptions (uses your existing login, no API key)</div>
+      ${radio('universal', `<span class="grow"><b data-i18n="Universal key">Universal key</b> <span class="small muted" data-i18n="auto-failover across your fallback chain: if one provider runs out, the next one answers">auto-failover across your fallback chain: if one provider runs out, the next one answers</span></span>
+        ${o.universal.available ? (o.gatewayRunning ? '<span class="badge s-valid" data-i18n="Ready">Ready</span>' : '<span class="badge s-rate_limited" data-i18n="Gateway off">Gateway off</span>') : '<span class="badge s-unchecked" data-i18n="Chain empty">Chain empty</span>'}`)}</div>
+    <div class="mon-group"><div class="small muted" data-i18n="Subscriptions (uses your existing login, no API key)">Subscriptions (uses your existing login, no API key)</div>
       ${o.subscriptions.map(x => radio(x.id, `<span class="grow"><b>${esc(x.name)}</b> <span class="small muted">${esc(x.plan)}</span>${x.hint ? `<div class="small muted">${esc(x.hint)}</div>` : ''}</span>${status(x.status)}`, !x.installed)).join('')}</div>
-    <div class="mon-group"><div class="small muted">API keys you've saved</div>
+    <div class="mon-group"><div class="small muted" data-i18n="API keys you've saved">API keys you've saved</div>
       ${o.keys.length ? o.keys.map(g => g.keys.map(k => radio(k.id, `<span class="grow"><b>${esc(g.providerName)}</b> · ${esc(k.name)} <span class="mono small muted">${esc(k.masked)}</span>${k.notes ? `<div class="small muted notes-snip" title="${esc(k.notes)}">${esc(noteSnippet(k.notes))}</div>` : ''}</span>${badge(k.state, k.id)}`)).join('')).join('')
         : '<div class="small muted">No chain-ready keys yet. <button class="btn sm" data-act="add" data-i18n="Add a key">Add a key</button></div>'}</div>
-    <div class="row" data-style="margin-top:10px"><label for="monModel" class="small muted" data-style="margin:0">Model</label>
+    <div class="row" data-style="margin-top:10px"><label for="monModel" class="small muted" data-style="margin:0" data-i18n="Model">Model</label>
       <input type="text" id="monModel" list="monModels" value="${esc(o.choice.model || '')}" placeholder="${esc(cur?.defaultModel ? `default: ${cur.defaultModel}` : 'default (the agent picks)')}" data-style="max-width:280px">
       <datalist id="monModels">${models.map(m => `<option value="${esc(m)}">`).join('')}</datalist>
-      <span class="small muted">Optional. Leave blank for the default.</span></div>`;
+      <span class="small muted" data-i18n="Optional. Leave blank for the default.">Optional. Leave blank for the default.</span></div>`;
 }
 
 // ---- Appearance: themes with live preview cards, accent, text size, effects, roundness
@@ -2438,17 +2438,17 @@ function themeMock(id) {
 }
 function appearancePanel() {
   const a = window.IKTheme.current();
-  const seg = (key, opts) => `<div class="seg" role="group">${opts.map(([v, l]) => `<button type="button" data-act="appSet" data-key="${key}" data-val="${v}" aria-pressed="${String(a[key]) === v}">${l}</button>`).join('')}</div>`;
+  const seg = (key, opts) => `<div class="seg" role="group">${opts.map(([v, l]) => `<button type="button" data-act="appSet" data-key="${key}" data-val="${v}" aria-pressed="${String(a[key]) === v}" data-i18n="${l}">${l}</button>`).join('')}</div>`;
   return `${secH('appearance', 'Appearance')}
-    <p class="small muted">Pick a theme. Each preview is a full-window screenshot of the app in that theme. Text size and corners below apply on top of any theme. Use the arrow keys to move between themes.</p>
-    <div class="theme-grid" role="radiogroup" aria-label="Theme">${THEME_INFO.map(([id, name, note]) => `
+    <p class="small muted" data-i18n="Pick a theme. Each preview is a full-window screenshot of the app in that theme. Text size and corners below apply on top of any theme. Use the arrow keys to move between themes.">Pick a theme. Each preview is a full-window screenshot of the app in that theme. Text size and corners below apply on top of any theme. Use the arrow keys to move between themes.</p>
+    <div class="theme-grid" role="radiogroup" data-i18n-label="Theme" aria-label="Theme">${THEME_INFO.map(([id, name, note]) => `
       <button type="button" class="theme-card" role="radio" aria-checked="${a.theme === id}" tabindex="${a.theme === id ? 0 : -1}" data-act="appTheme" data-theme-id="${id}" aria-label="${esc(name)} theme">
         ${themeShot(id)}
         <div class="theme-name">${esc(name)}</div><div class="theme-note">${esc(note)}</div></button>`).join('')}</div>
     <div class="kv">
-      <div class="muted small">Text size</div><div>${seg('fontSize', [['s', 'Small'], ['m', 'Medium'], ['l', 'Large']])}</div>
-      <div class="muted small">Corners</div><div>${seg('radius', [['sharp', 'Sharp'], ['normal', 'Normal'], ['round', 'Round']])}</div>
-      <div class="muted small">Background effects</div><div><label class="check" data-style="margin:0"><input type="checkbox" id="appEffects" ${a.effects ? 'checked' : ''}> Starfield, glows and blur (turn off for a calmer, faster look)</label></div>
+      <div class="muted small" data-i18n="Text size">Text size</div><div>${seg('fontSize', [['s', 'Small'], ['m', 'Medium'], ['l', 'Large']])}</div>
+      <div class="muted small" data-i18n="Corners">Corners</div><div>${seg('radius', [['sharp', 'Sharp'], ['normal', 'Normal'], ['round', 'Round']])}</div>
+      <div class="muted small" data-i18n="Background effects">Background effects</div><div><label class="check" data-style="margin:0"><input type="checkbox" id="appEffects" ${a.effects ? 'checked' : ''}> <span data-i18n="Starfield, glows and blur (turn off for a calmer, faster look)">Starfield, glows and blur (turn off for a calmer, faster look)</span></label></div>
     </div>`;
 }
 function decoratePreviews() {
