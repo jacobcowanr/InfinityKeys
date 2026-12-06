@@ -104,8 +104,14 @@ jobs:
           GH_TOKEN: ""
         run: npx electron-builder --win appx --x64 --publish never
 
-      - name: Verify Windows Hello is packaged
-        run: node build/windows-hello/check-packed.cjs
+      - name: Verify Store package was built
+        # check-packed.cjs asserts x64+ARM64 Hello addons (for the dual-arch
+        # NSIS build job); the x64-only Store package legitimately has one.
+        # The dual-arch Hello check still runs in the Windows build job.
+        run: |
+          $pkg = Get-ChildItem dist\*.appx | Select-Object -First 1
+          if (-not $pkg -or $pkg.Length -eq 0) { throw "No .appx package was built" }
+          Write-Host "Built $($pkg.Name) ($($pkg.Length) bytes)"
 
       - name: Keep the Store packages as workflow artifacts
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
