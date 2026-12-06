@@ -239,3 +239,49 @@ test('gateway: ik:* aliases on the Anthropic route use the alias keys through tr
   assert.notEqual(groq[0].body.model, 'ik:fast', 'the alias was resolved to a real Groq model');
   for (const a of seen.filter(s => s.url.startsWith('/ant/'))) assert.match(a.body.model, /^claude-/, 'the Anthropic key got the alias\'s Anthropic model');
 });
+
+const eventWire = chunks => chunks.map(c => `data: ${JSON.stringify(c)}\n\n`).join('');
+const streamDelta = (delta, finish_reason) => ({ choices: [{ delta, finish_reason }] });
+
+test('stream: interleaved tools keep distinct UTF-8 arguments, IDs and ordered Messages blocks', () => {
+  const pieces = [
+    streamDelta({ content: 'Checking café and 茶.' }),
+    streamDelta({ tool_calls: [{ index: 0, id: 'first', function: { name: 'read', arguments: '{"path":"ca' } }] }),
+    streamDelta({ tool_calls: [{ index: 1, id: 'second', function: { name: 'read', arguments: '{"path":"茶' } }] }),
+    streamDelta({ tool_calls: [{ index: 0, function: { arguments: 'fé.txt"}' } }, { index: 1, function: { arguments: '.txt"}' } }] }),
+    streamDelta({}, 'tool_calls')
+  ];
+  const bytes = Buffer.from(eventWire(pieces) + 'data: [DONE]\n\n');
+  const tr = new OpenAIToAnthropicStream('deepseek-v4');
+  let wire = '';
+  for (let i = 0; i < bytes.length; i++) wire += tr.feed(bytes.subarray(i, i + 1));
+  const parsed = assemble(events(wire + tr.end()));
+  assert.deepEqual(parsed.blocks, [
+    { type: 'text', text: 'Checking café and 茶.' },
+    { type: 'tool_use', id: 'first', name: 'read', input: { path: 'café.txt' } },
+    { type: 'tool_use', id: 'second', name: 'read', input: { path: '茶.txt' } }
+  ]);
+  assert.equal(parsed.stop, 'tool_use');
+  assert.equal(parsed.last, 'message_stop');
+});
+
+test('stream: invalid, truncated or oversized tool batches cannot dispatch even the first tool', () => {
+  const first = streamDelta({ tool_calls: [{ index: 0, id: 'first', function: { name: 'read', arguments: '{}' } }] });
+  const second = (args, id = 'second', index = 1) =>
+    streamDelta({ tool_calls: [{ index, id, function: { name: 'read', arguments: args } }] });
+  const stop = streamDelta({}, 'tool_calls');
+  for (const chunks of [
+    [first, second('{"path":'), stop],
+    [first, second('[]'), stop],
+    [first, second('{}', 'first'), stop],
+    [first, second('{}', 'second', 500), stop],
+    [first, second(JSON.stringify({ a: 'x'.repeat(512 * 1024) })), stop],
+    [first, second('{}')],
+    [first, second('{}'), streamDelta({}, 'length')],
+  ]) {
+    const tr = new OpenAIToAnthropicStream('deepseek-v4');
+    const got = tr.feed(Buffer.from(eventWire(chunks))) + tr.end();
+    assert.equal(events(got).at(-1).event, 'error');
+    assert.doesNotMatch(got, /"type":"tool_use"|event: message_stop/);
+  }
+});

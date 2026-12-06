@@ -85,6 +85,21 @@ test('DSH routes native DeepSeek and same-request OpenRouter free-model fallback
   assert.equal(r.ok, false);
   await r.text();
   assert.ok(upstream.seen.every(x => JSON.parse(x.body).model === 'openrouter/free'), 'never sends to the paid route');
+  // An explicit free alias must not use a native DeepSeek key or a priced custom target.
+  const nativeBeforeFreeAlias = native.length;
+  failFree = false;
+  const alias = await send('/v1/messages', token, { model: 'ik:free' });
+  assert.equal(alias.status, 200);
+  assert.equal((await alias.json()).content[0].text, 'fallback OK');
+  assert.equal(native.length, nativeBeforeFreeAlias);
+  vault.updateSettings({ routes: { 'ik:free': [{ provider: 'openrouter', model: 'openai/gpt-4o-mini' }] },
+    pricingOverrides: { 'gpt-4o-mini': { in: 0, out: 0 } } });
+  const beforePriced = upstream.seen.length;
+  const pricedAlias = await send('/v1/messages', token, { model: 'ik:free' });
+  assert.equal(pricedAlias.status, 503);
+  await pricedAlias.text();
+  assert.equal(native.length, nativeBeforeFreeAlias);
+  assert.equal(upstream.seen.length, beforePriced);
 });
 
 test('DSH translated tool-use round trip preserves the call and submits a synthetic tool result', async (t) => {

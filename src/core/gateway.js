@@ -574,9 +574,13 @@ export function createGateway({ vault, fetchImpl = fetch, renderSpeech = process
     else {
       list = candidates(data, route, dsh);
       if (route === 'anthropic' && dsh && alias) {
-        // DeepSeek keys natively (their chain model), then the alias's own keys, translated.
-        const native = list.filter(c => c.dshNative);
-        list = [...native, ...translatedFrom(resolveAlias(alias, data, settings.pricingOverrides), native.map(c => c.key), 'deepseek')];
+        // ik:free is an explicit request, not permission to prepend native DeepSeek or use a priced override.
+        const native = alias === 'ik:free' ? [] : list.filter(c => c.dshNative);
+        const routes = resolveAlias(alias, data, settings.pricingOverrides);
+        const eligible = alias === 'ik:free'
+          ? routes.filter(c => isFree(c.key.provider, c.model) && isFree(c.key.provider, c.model, settings.pricingOverrides))
+          : routes;
+        list = [...native, ...translatedFrom(eligible, native.map(c => c.key), 'deepseek')];
       } else if (route === 'anthropic' && alias) {
         // Anthropic keys with the alias's Anthropic model (when one is set), then the alias's own keys, translated.
         anthropicModel = anthropicModelFor(alias, settings);

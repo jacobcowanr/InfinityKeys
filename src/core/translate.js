@@ -3,6 +3,7 @@
 // in the fallback chain: Groq, DeepSeek, OpenRouter, OmniRoute, a local Ollama... Text, images, tools and
 // streaming are translated. Extended-thinking blocks are dropped (they need Anthropic's signatures).
 import crypto from 'node:crypto';
+import { StringDecoder } from 'node:string_decoder';
 
 const STOP_REASON = { stop: 'end_turn', length: 'max_tokens', tool_calls: 'tool_use', function_call: 'tool_use', content_filter: 'refusal' };
 const msgId = () => `msg_ik${crypto.randomBytes(12).toString('hex')}`;
@@ -136,11 +137,17 @@ const sse = (event, data) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n
  * Streaming: turns an OpenAI Chat Completions SSE stream into Anthropic Messages SSE events.
  * feed() takes raw upstream bytes and returns the Anthropic text to send; end() returns the closing events.
  */
+const MAX_STREAM_EVENT_BYTES = 2 * 1024 * 1024;
+const MAX_STREAM_TOOL_BYTES = 512 * 1024;
+const MAX_STREAM_TOOLS = 64;
+
 export class OpenAIToAnthropicStream {
   constructor(model) {
     this.model = model; this.buf = ''; this.started = false; this.finished = false;
-    this.index = -1; this.open = null;              // open block: { kind: 'text' } | { kind: 'tool', openaiIndex }
-    this.tools = new Map();                         // OpenAI tool_call index -> Anthropic block index
+    this.decoder = new StringDecoder('utf8');
+    this.index = -1; this.textOpen = false;
+    this.tools = new Map();
+    this.toolBytes = 0;
     this.stop = null; this.inTokens = 0; this.outTokens = 0;
   }
 
@@ -151,46 +158,67 @@ export class OpenAIToAnthropicStream {
       content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 0, output_tokens: 0 } } });
   }
 
-  closeBlock() {
-    if (!this.open) return '';
-    this.open = null;
+  closeText() {
+    if (!this.textOpen) return '';
+    this.textOpen = false;
     return sse('content_block_stop', { type: 'content_block_stop', index: this.index });
+  }
+
+  fail(message) {
+    if (this.finished) return '';
+    this.finished = true;
+    this.tools.clear();
+    this.buf = '';
+    return this.start() + this.closeText() + sse('error', { type: 'error', error: { type: 'api_error', message } });
+  }
+
+  trackTool(tc) {
+    if (!tc || typeof tc !== 'object') return false;
+    const oi = tc.index ?? 0;
+    if (!Number.isInteger(oi) || oi < 0 || oi >= MAX_STREAM_TOOLS) return false;
+    let target = this.tools.get(oi);
+    if (!target) {
+      target = { id: '', name: '', args: '' };
+      this.tools.set(oi, target);
+    }
+    for (const [field, value] of [['id', tc.id], ['name', tc.function?.name], ['args', tc.function?.arguments]]) {
+      if (value == null || value === '') continue;
+      if (typeof value !== 'string') return false;
+      if (field === 'id') {
+        if (value.length > 256 || /[\p{Cc}\p{Cf}]/u.test(value) || (target.id && target.id !== value)) return false;
+        target.id = value;
+      } else if (field === 'name') {
+        if (target.name === value) continue;
+        if (target.name.length + value.length > 256 || /[\s\p{Cc}\p{Cf}]/u.test(value)) return false;
+        target.name += value;
+      } else {
+        this.toolBytes += Buffer.byteLength(value);
+        if (this.toolBytes > MAX_STREAM_TOOL_BYTES) return false;
+        target.args += value;
+      }
+    }
+    return true;
   }
 
   chunk(j) {
     let out = this.start();
     if (j.usage) { this.inTokens = j.usage.prompt_tokens ?? this.inTokens; this.outTokens = j.usage.completion_tokens ?? this.outTokens; }
     if (j.error) {
-      this.finished = true;
       const message = j.error.message || (typeof j.error === 'string' ? j.error : 'The provider stream failed.');
-      return out + this.closeBlock() + sse('error', { type: 'error', error: { type: 'api_error', message } });
+      return out + this.fail(message);
     }
     const choice = j.choices?.[0];
     if (!choice) return out;
     const d = choice.delta || {};
     if (typeof d.content === 'string' && d.content) {
-      if (this.open?.kind !== 'text') {
-        out += this.closeBlock();
-        this.index++; this.open = { kind: 'text' };
+      if (!this.textOpen) {
+        this.index++; this.textOpen = true;
         out += sse('content_block_start', { type: 'content_block_start', index: this.index, content_block: { type: 'text', text: '' } });
       }
       out += sse('content_block_delta', { type: 'content_block_delta', index: this.index, delta: { type: 'text_delta', text: d.content } });
     }
-    for (const tc of d.tool_calls || []) {
-      const oi = tc.index ?? 0;
-      if (!this.tools.has(oi)) {
-        out += this.closeBlock();
-        this.index++; this.open = { kind: 'tool', openaiIndex: oi }; this.tools.set(oi, this.index);
-        out += sse('content_block_start', { type: 'content_block_start', index: this.index,
-          content_block: { type: 'tool_use', id: tc.id || `toolu_ik${crypto.randomBytes(8).toString('hex')}`, name: tc.function?.name || '', input: {} } });
-      }
-      const args = tc.function?.arguments;
-      if (args) {
-        // Arguments for an earlier tool call (rare: providers interleave them) can't reopen a closed block; they're dropped.
-        if (this.open?.kind === 'tool' && this.open.openaiIndex === oi) {
-          out += sse('content_block_delta', { type: 'content_block_delta', index: this.index, delta: { type: 'input_json_delta', partial_json: args } });
-        }
-      }
+    if (d.tool_calls != null && (!Array.isArray(d.tool_calls) || !d.tool_calls.every(tc => this.trackTool(tc)))) {
+      return out + this.fail('The provider returned invalid or oversized streamed tool calls. No tool calls were forwarded.');
     }
     if (choice.finish_reason) this.stop = STOP_REASON[choice.finish_reason] || 'end_turn';
     return out;
@@ -198,27 +226,52 @@ export class OpenAIToAnthropicStream {
 
   feed(bytes) {
     if (this.finished) return '';
-    this.buf += Buffer.isBuffer(bytes) ? bytes.toString('utf8') : String(bytes);
+    this.buf += ArrayBuffer.isView(bytes) ? this.decoder.write(bytes) : String(bytes);
     let out = '';
     let m;
     while ((m = this.buf.match(/\r?\n\r?\n/))) {
       const ev = this.buf.slice(0, m.index); this.buf = this.buf.slice(m.index + m[0].length);
-      const data = ev.split(/\r?\n/).filter(l => l.startsWith('data:')).map(l => l.slice(5).trim()).join('');
+      if (Buffer.byteLength(ev) > MAX_STREAM_EVENT_BYTES) return out + this.fail('The provider sent an oversized stream event.');
+      const data = ev.split(/\r?\n/).filter(l => l.startsWith('data:')).map(l => l.slice(5).trimStart()).join('\n').trim();
       if (!data) continue;
-      if (data === '[DONE]') { out += this.end(); continue; }
-      let j; try { j = JSON.parse(data); } catch { continue; }
+      if (data === '[DONE]') { this.buf = ''; return out + this.end(); }
+      let j; try { j = JSON.parse(data); } catch { return out + this.fail('The provider sent an invalid stream event.'); }
+      if (!j || typeof j !== 'object' || Array.isArray(j)) return out + this.fail('The provider sent an invalid stream event.');
       out += this.chunk(j);
-      if (this.finished) break;
+      if (this.finished) return out;
     }
-    return out;
+    return Buffer.byteLength(this.buf) > MAX_STREAM_EVENT_BYTES ? out + this.fail('The provider sent an oversized stream event.') : out;
   }
 
   end() {
     if (this.finished) return '';
+    if (this.buf.trim() || this.decoder.end()) return this.fail('The provider stream ended with an incomplete event.');
+    // OpenAI can interleave several tool arguments. Messages clients expect contiguous blocks.
+    // Buffer only tools, validate the entire batch, then emit complete blocks in tool-index order.
+    const tools = [];
+    if (this.tools.size) {
+      if (!['tool_use', 'end_turn'].includes(this.stop)) return this.fail('The provider did not finish its tool calls.');
+      const ids = new Set();
+      for (const [, tool] of [...this.tools].sort(([a], [b]) => a - b)) {
+        const id = tool.id || `toolu_ik${crypto.randomBytes(8).toString('hex')}`;
+        let input;
+        try { input = JSON.parse(tool.args || '{}'); } catch { return this.fail('The provider sent incomplete tool arguments.'); }
+        if (!tool.name || !input || typeof input !== 'object' || Array.isArray(input) || ids.has(id))
+          return this.fail('The provider sent invalid tool arguments or duplicate call IDs.');
+        ids.add(id);
+        tools.push({ id, name: tool.name, input });
+      }
+    }
     this.finished = true;
-    let out = this.start() + this.closeBlock();
-    const stop = this.tools.size && (this.stop === 'end_turn' || !this.stop) ? 'tool_use' : this.stop || 'end_turn';
-    out += sse('message_delta', { type: 'message_delta', delta: { stop_reason: stop, stop_sequence: null },
+    let out = this.start() + this.closeText();
+    for (const { id, name, input } of tools) {
+      const index = ++this.index;
+      out += sse('content_block_start', { type: 'content_block_start', index, content_block: { type: 'tool_use', id, name, input: {} } });
+      out += sse('content_block_delta', { type: 'content_block_delta', index, delta: { type: 'input_json_delta', partial_json: JSON.stringify(input) } });
+      out += sse('content_block_stop', { type: 'content_block_stop', index });
+    }
+    this.tools.clear();
+    out += sse('message_delta', { type: 'message_delta', delta: { stop_reason: tools.length ? 'tool_use' : this.stop || 'end_turn', stop_sequence: null },
       usage: { input_tokens: this.inTokens, output_tokens: this.outTokens } });
     out += sse('message_stop', { type: 'message_stop' });
     return out;

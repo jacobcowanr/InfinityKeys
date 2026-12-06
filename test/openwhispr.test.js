@@ -42,7 +42,19 @@ test('OpenWhispr keys save without network checks and cannot enter the fallback 
   assert.equal(vault.getKey(direct.id).check, null);
   assert.deepEqual(vault.setChain([{ keyId: direct.id }, { keyId: misplaced.id }]), []);
   assert.deepEqual(vault.chainOptions(), []);
-  vault.mutate(d => { d.chain.push({ keyId: misplaced.id, model: 'auto' }); }); // Older versions could persist this label.
+  vault.mutate(d => {
+    d.chain.push({ keyId: misplaced.id, model: 'openrouter/free' });
+    d.settings.combos = [{ name: 'old-combo', strategy: 'priority', targets: [{ keyId: misplaced.id, model: 'openrouter/free' }] }];
+  }); // Older versions could persist this label.
+  const protectedRoute = (model, prefix) => fetch(`http://127.0.0.1:${gw.port}${prefix}`, {
+    method: 'POST', headers: { Authorization: `Bearer ${vault.getSettings().universalKey}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model, messages: [{ role: 'user', content: 'Fixture only.' }] })
+  });
+  for (const [model, prefix] of [['ik:free', '/v1/chat/completions'], ['old-combo', '/deepseek/v1/messages']]) {
+    const denied = await protectedRoute(model, prefix);
+    assert.equal(denied.ok, false);
+    await denied.text();
+  }
   const response = await fetch(`http://127.0.0.1:${gw.port}/v1/chat/completions`, { method: 'POST',
     headers: { Authorization: `Bearer ${vault.getSettings().universalKey}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ model: 'auto', messages: [{ role: 'user', content: 'Fixture only.' }] }) });
