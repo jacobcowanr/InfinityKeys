@@ -18,7 +18,7 @@ On every platform the **vault passphrase** (below) wraps the data key, so the st
 
 **What this document covers:** the desktop app, its local gateway, the CLI and the MCP server in this repository. **Not covered:** the web vault and website at infinitykeys.app (a separate code base and backend), and any agent or provider you connect.
 
-**Before you add keys, know the main limit:** the app lock, Touch ID and the MCP approval dialogs stop agents that only use the gateway or the MCP tools. They do **not** stop an agent that can run shell commands as you. Only the vault passphrase protects the key at rest from such an agent (see **Keychain** and **Vault passphrase**).
+**Before you add keys, know the main limit:** the app lock with Touch ID, Windows Hello, or an app passcode, and MCP approval dialogs, limit agents that use only the gateway or the MCP tools. They do **not** stop an agent that can run shell commands as you. Only the vault passphrase protects the key at rest from such an agent (see **Keychain** and **Vault passphrase**).
 
 ## Assets
 
@@ -61,6 +61,7 @@ Everything running as your macOS user can, in the end, read the vault (see **Key
 - Locking hides the vault in the app and refuses every IPC call except `state:get` (which then carries nothing from the vault), unlock and a few cosmetic reads. Agent approval requests are denied and the remote dashboard refuses login and reads. Any configured lock also applies at launch.
 - The lock does **not** stop the gateway (agents keep working) and does not affect the MCP server or CLI, which are separate processes that open the vault themselves.
 - On a Mac without Touch ID, set an **app passcode** (Settings → Security). It is then needed to unlock and to approve security changes. Without Touch ID and without a passcode, the lock checks nothing; the Settings page says so.
+- On Windows 11, set an app passcode before enabling **Windows Hello**. In 0.3.6, Hello can unlock the app and confirm sensitive actions such as revealing/copying protected keys and changing security settings. The operating system verifies your PIN or biometric; InfinityKeys does not receive it. The app passcode remains a fallback. Hello protects access in the app, not the stored vault data key; enable the vault passphrase to protect that key at rest.
 
 ## Packaged app
 
