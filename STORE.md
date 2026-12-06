@@ -19,9 +19,11 @@ Center account) — nothing here publishes automatically.
 
 ## One-time setup (your account)
 
-1. Create a Microsoft developer/Partner Center account (individual account,
-   one-time fee — check current pricing at Partner Center) and complete
-   identity verification.
+1. Create a Microsoft developer/Partner Center account at
+   https://storedeveloper.microsoft.com/ (Individual account). Registration
+   is currently **free** — Microsoft waived the old $19 individual fee in
+   the new onboarding flow — but you must complete identity verification
+   (government ID + selfie) in that flow.
 2. In Partner Center, create a Windows app and **reserve the name**
    "InfinityKeys".
 3. Open the app's **Product identity** page and copy these exact values:
