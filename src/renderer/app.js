@@ -1218,7 +1218,7 @@ const accountOf = (prov, url) => {
   return /^[0-9a-f]{32}$/i.test(id) ? id : '';
 };
 
-const vaultOnlyProvider = id => id === 'openwhispr' || id === 'nous';
+const vaultOnlyProvider = id => id === 'openwhispr';
 function keyModal({ key = null, provider = '' } = {}) {
   const opts = providersAZ().map(p => `<option value="${esc(p.id)}" ${p.id === (key?.provider || provider) ? 'selected' : ''}>${esc(p.name)}</option>`).join('');
   const prov = providers.providers.find(p => p.id === (key?.provider || provider));
@@ -1383,7 +1383,7 @@ function keyModal({ key = null, provider = '' } = {}) {
       }
     } else {
       const r = await safely(() => call('keys:add', { ...payload, secret, asKey, addToChain: $('#fChain').checked, model: $('#fModel').value.trim() }));
-      toast(r?.savedAsToken ? `Saved under Tokens: ${r.name}` : r?.provider === 'nous' ? tr('Nous Portal key saved to vault') : r?.provider === 'openwhispr' ? tr('OpenWhispr key saved to vault') : 'Key added — checking…');
+      toast(r?.savedAsToken ? `Saved under Tokens: ${r.name}` : r?.provider === 'nous' ? tr('Nous Portal key added (it spends Nous credits when used)') : r?.provider === 'openwhispr' ? tr('OpenWhispr key saved to vault') : 'Key added — checking…');
     }
     refresh();
   };

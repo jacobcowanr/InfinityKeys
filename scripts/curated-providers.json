@@ -98,9 +98,11 @@
     "name": "Nous Portal (Hermes)",
     "category": "llm",
     "free": false,
-    "freeTier": "API keys from Nous Portal use pay-as-you-go credits for inference. InfinityKeys stores this key without a network check or chat routing.",
+    "freeTier": "Pay-as-you-go: every request routed to Nous Portal spends your Nous API credits. Nous has no free way to verify a key, so its first request through the chain shows whether it works.",
     "signupUrl": "https://portal.nousresearch.com/",
     "docsUrl": "https://portal.nousresearch.com/api-docs",
+    "openaiBaseUrl": "https://inference-api.nousresearch.com/v1",
+    "defaultModel": "deepseek/deepseek-v4-flash",
     "keyPrefixes": []
   },
   {

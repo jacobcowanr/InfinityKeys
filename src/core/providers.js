@@ -87,10 +87,15 @@ export const isTypeSafeCredential = (key) => key?.provider === 'typesafe' || isT
 // Known non-chat credentials are never sent through gateway routing, even if mislabeled or given a custom URL.
 export const isOpenWhisprSecret = (secret = '') => typeof secret === 'string' && /^(?:owk_live_|ow_wks_live_)[A-Za-z0-9_-]+$/.test(secret);
 export const isOpenWhisprCredential = (key) => key?.provider === 'openwhispr' || isOpenWhisprSecret(key?.secret);
-export const isDirectNonChatCredential = (key) => isOpenWhisprCredential(key) || isTypeSafeCredential(key) || key?.provider === 'nous';
-export const NOUS_VAULT_ONLY = 'Nous Portal (Hermes) keys are stored without automatic verification or chat routing. No request was sent.';
+export const isDirectNonChatCredential = (key) => isOpenWhisprCredential(key) || isTypeSafeCredential(key);
 export function vaultOnlyNotice(provider) {
-  return provider === 'openwhispr' ? OPENWHISPR_VAULT_ONLY : provider === 'nous' ? NOUS_VAULT_ONLY : '';
+  return provider === 'openwhispr' ? OPENWHISPR_VAULT_ONLY : '';
+}
+// Nous Portal serves chat (pay-as-you-go), but its /v1/models answers without a key and it has no free
+// authenticated endpoint, so a "check" would pass any key or spend credits. Its keys are not probed.
+export const NOUS_NO_CHECK = 'Nous Portal has no free way to verify a key, so InfinityKeys does not check it. Its first request through the chain shows whether it works. No request was sent.';
+export function noCheckNotice(provider) {
+  return provider === 'nous' ? NOUS_NO_CHECK : '';
 }
 export const OPENWHISPR_VAULT_ONLY = 'OpenWhispr API keys are stored in the vault without automatic verification or chat routing. No request was sent.';
 
