@@ -35,7 +35,7 @@ Everything running as your macOS user can, in the end, read the vault (see **Key
 | Surface | Trust | Controls |
 |---|---|---|
 | Main process | Trusted | Holds secrets, talks to providers, reads the clipboard |
-| Renderer | Untrusted | Gets masked keys only; CSP `connect-src 'none'`; no raw clipboard read; every IPC call is refused while locked except a few reads |
+| Renderer | Untrusted | Gets masked keys only; CSP `connect-src 'none'`; no raw clipboard read; Chromium permissions denied; IPC only from the desktop window’s main frame; every IPC call is refused while locked except a few reads |
 | MCP stdio | Semi-trusted | `get_secret` is off / ask / on. Vault writes (`add_key`, real imports, chain and route changes, `create_scoped_key`, `import_leaked_key`) need the same Allow/Deny dialog unless the mode is "on". The universal key is never returned. Arbitrary file reads (`import_keys_from_file`) are off unless `INFINITYKEYS_MCP_FILE_IMPORT=1`. Approval dialogs are rate-limited |
 | Gateway `:8790` | Semi-trusted | Universal key (this Mac only), network key, or unique key; Host and Origin checks (no web page but the gateway's own); `/health` counters need the universal key; approvals only as signed requests |
 | Network key | Powerful | Spends every key in the chain with no budget. Prefer a unique key with a budget for other machines. Tailscale addresses by default; plain LAN only after an explicit opt-in |
@@ -66,6 +66,12 @@ Everything running as your macOS user can, in the end, read the vault (see **Key
 ## Packaged app
 
 The packaged app refuses to start with `--remote-debugging-port`, `--remote-debugging-pipe` or `--inspect*`, and the Electron fuses for `NODE_OPTIONS` and Node inspect arguments are off. **Limits:** `RunAsNode` stays on (agents start the MCP server that way), the sources are not in a signed archive, and the build has no Developer ID signature, so a program running as you can still modify the app. The vault passphrase protects a vault at rest; it does not defend against such a program once you unlock.
+
+## Defensive release validation
+
+Use a clean OS account or disposable VM with a new local vault, synthetic keys and sample documents. Do not mount a real home directory or expose a personal Keychain, provider credentials, clipboard, network shares or production systems. Keep runtime checks on loopback with mocked providers. If a model reviews code or a sanitized report, don't give it tool or host access.
+
+Before distributing a new build, verify that the installed app starts, locked operations remain unavailable, user-approved actions still work, and a recovery backup restores on a new profile without carrying across the old gateway credentials or device authentication. Confirm the artifact has no vault, recovery backups, .env files or debug maps. The build rejects known local artifact names; that is not a substitute for reviewing the shipped code for embedded secrets. Record the build hash, OS, checks run and untested surfaces. Treat this as developer verification, not an independent penetration test.
 
 ## Profiles
 

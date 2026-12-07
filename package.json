@@ -74,7 +74,10 @@
       "data/providers.json",
       "data/storage.json",
       "package.json",
-      "node_modules/**"
+      "node_modules/**",
+      "!**/*.map",
+      "!node_modules/pdfjs-dist/build/*.min.mjs",
+      "!node_modules/pdfjs-dist/legacy/build/*.min.mjs"
     ],
     "mac": {
       "category": "public.app-category.developer-tools",

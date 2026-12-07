@@ -45,7 +45,8 @@ test('security-lowering changes are detected (and raising security is not)', asy
 
 test('main process routes every IPC call through the lock check and never hands the renderer the clipboard', () => {
   const main = read('src/main/main.js');
-  assert.match(main, /try \{ await authorize\(channel, args\); return \{ ok: true/);
+  const handler = main.slice(main.indexOf('function handle(channel'), main.indexOf('async function authorize(channel'));
+  assert.match(handler, /trustedDesktopSender\(event, win\?\.webContents, rendererUrl\)[\s\S]*await authorize\(channel, args\);\s*return \{ ok: true, data: await fn/);
   assert.ok(!main.includes("handle('clipboard:readText'"), 'renderer has no raw clipboard read');
   assert.match(main, /handle\('clipboard:scanPaste'/);
   assert.match(main, /if \(sec\.appPass\?\.hash\) throw new Error\(PASSCODE_REQUIRED\)/, 'no Touch ID: the app passcode stands in');

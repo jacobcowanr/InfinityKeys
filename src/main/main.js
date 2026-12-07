@@ -2,7 +2,7 @@
 import './testing-env.js';   // first: the (Testing) bundle self-configures before anything reads the env
 import { app, BrowserWindow, ipcMain, shell, clipboard, Notification, nativeTheme, dialog, Tray, Menu, nativeImage, systemPreferences, powerMonitor } from 'electron';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Vault, secretAccessMode, SECRET_ACCESS_MODES, newUniversalKey } from '../core/vault.js';
 import { usageSummary, capStatus } from '../core/usage.js';
 import { cacheStats, cacheClear } from '../core/cache.js';
@@ -21,7 +21,7 @@ import { keystoreMode, resetKeyCache, keyProtection, keyAvailable, unlockWithPas
 import { runMonitor, findHermes, mcpSnippets, writeMcpConfig, MONITOR_TOOLS, monitorOptions, normalizeMonitorChoice, monitorSnapshot } from '../agent/monitor.js';
 import { detectInterfaces, isTailscaleIp } from '../core/net.js';
 import { createRemoteUI, hashPasscode, verifyPasscode } from '../core/remoteui.js';
-import { LOCKED_ALLOWED, securityLowering, PASSCODE_REQUIRED, lockAtLaunch, revealNeedsAuth, rendererSettings, lockedState } from './policy.js';
+import { trustedDesktopSender, LOCKED_ALLOWED, securityLowering, PASSCODE_REQUIRED, lockAtLaunch, revealNeedsAuth, rendererSettings, lockedState } from './policy.js';
 import { refusedLaunchSwitch } from './launch-guard.js';
 import { packagedWindowsHello, windowsUnlockMethod, verifyWindowsHello } from './windows-hello.js';
 import { checkWindowsRelease, downloadsPage } from './update-check.js';
@@ -59,6 +59,8 @@ const leakScans = new Map();   // scanId -> leak findings (with secrets); never 
 let leakScanRunning = false;
 
 const here = path.dirname(fileURLToPath(import.meta.url));
+const rendererFile = path.join(here, '..', 'renderer', 'index.html');
+const rendererUrl = pathToFileURL(rendererFile).href;
 let win = null;
 const windowsHello = packagedWindowsHello({ platform: process.platform, packaged: app.isPackaged, resources: process.resourcesPath });
 let vault;
@@ -202,7 +204,11 @@ function createWindow() {
     visualEffectState: 'active',
     webPreferences: { preload: path.join(here, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true }
   });
-  win.loadFile(path.join(here, '..', 'renderer', 'index.html'));
+  // The desktop renderer needs no Chromium permissions; native operations use explicit main-process IPC.
+  const rendererSession = win.webContents.session;
+  rendererSession.setPermissionCheckHandler(() => false);
+  rendererSession.setPermissionRequestHandler((_contents, _permission, reply) => reply(false));
+  win.loadFile(rendererFile);
   win.webContents.on('did-finish-load', () => { try { applyAppearanceNative(); } catch {} });
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//.test(url)) shell.openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', e => e.preventDefault());
@@ -382,8 +388,14 @@ async function checkForAppUpdates(manual = false) {
 
 // ---- IPC ----
 function handle(channel, fn) {
-  ipcMain.handle(channel, async (_e, ...args) => {
-    try { await authorize(channel, args); return { ok: true, data: await fn(...args) }; } catch (e) { return { ok: false, error: e.message }; }
+  ipcMain.handle(channel, async (event, ...args) => {
+    try {
+      if (!trustedDesktopSender(event, win?.webContents, rendererUrl)) {
+        throw new Error('Only the InfinityKeys desktop window can use this channel.');
+      }
+      await authorize(channel, args);
+      return { ok: true, data: await fn(...args) };
+    } catch (e) { return { ok: false, error: e.message }; }
   });
 }
 
