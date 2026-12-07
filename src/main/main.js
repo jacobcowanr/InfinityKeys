@@ -1311,21 +1311,33 @@ function registerUpgradeIpc() {
   // ---- backup / restore
   handle('backup:create', async (passphrase, locale) => {
     if (!passphrase || String(passphrase).length < MIN_PASSPHRASE) throw new Error(`Use a passphrase of at least ${MIN_PASSPHRASE} characters`);
+    const owner = win, id = profileId(), revision = lockRevision;
+    assertSameUnlockedContext(owner, id, revision);
     await requireUnlock('create a recovery backup');
+    assertSameUnlockedContext(owner, id, revision);
     const dir = defaultBackupDir();
     const r = await dialog.showSaveDialog(win, { title: translate(locale, 'Save InfinityKeys recovery backup'), defaultPath: path.join(dir, `InfinityKeys-${new Date().toISOString().slice(0, 10)}.ikbackup`),
       filters: [{ name: translate(locale, 'InfinityKeys backup'), extensions: ['ikbackup'] }] });
     if (r.canceled || !r.filePath) return null;
+    assertSameUnlockedContext(owner, id, revision);
     const w = writeBackup(vault, r.filePath, passphrase);
     appendAudit({ event: 'backup_created', agent: 'app', agentLabel: 'InfinityKeys app', ok: true, file: path.basename(w.file) });
     return w;
   });
-  handle('backup:restore', async ({ passphrase, mode }, locale) => {
-    const r = await dialog.showOpenDialog(win, { title: translate(locale, 'Restore InfinityKeys backup'), defaultPath: defaultBackupDir(), properties: ['openFile'], filters: [{ name: translate(locale, 'InfinityKeys backup'), extensions: ['ikbackup', 'json'] }] });
-    if (r.canceled || !r.filePaths[0]) return null;
-    const out = restoreBackup(vault, fs.readFileSync(r.filePaths[0], 'utf8'), passphrase, { mode: mode === 'replace' ? 'replace' : 'merge' });
+  handle('backup:restore', async ({ passphrase, mode = 'merge' } = {}, locale) => {
+    if (!['merge', 'replace', 'recover'].includes(mode)) throw new Error('Unknown restore mode.');
+    if (!passphrase || typeof passphrase !== 'string') throw new Error('Enter your backup passphrase.');
+    const owner = win, id = profileId(), revision = lockRevision;
+    assertSameUnlockedContext(owner, id, revision);
+    await requireUnlock('restore a recovery backup');
+    assertSameUnlockedContext(owner, id, revision);
+    const r = await dialog.showOpenDialog(owner, { title: translate(locale, 'Restore InfinityKeys backup'), defaultPath: defaultBackupDir(), properties: ['openFile'], filters: [{ name: translate(locale, 'InfinityKeys backup'), extensions: ['ikbackup', 'json'] }] });
+    if (r.canceled || r.filePaths.length !== 1) return null;
+    assertSameUnlockedContext(owner, id, revision);
+    const out = restoreBackup(vault, fs.readFileSync(r.filePaths[0], 'utf8'), passphrase, { mode });
     appendAudit({ event: 'backup_restored', agent: 'app', agentLabel: 'InfinityKeys app', ok: true, mode: out.mode });
-    await startGateway(); schedule();
+    noteFacts();
+    if (mode !== 'recover') { await startGateway(); schedule(); }
     return out;
   });
 

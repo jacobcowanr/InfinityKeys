@@ -341,7 +341,7 @@ const views = {
       ${state.keys.length ? `<div class="row" data-style="margin:0 0 10px"><input type="search" id="vaultQ" value="${esc(vaultQuery)}" placeholder="Search name, provider, purpose, tags, notes, K-001… (${paletteKey()} to jump)" data-style="max-width:390px" data-i18n-label="Search vault" aria-label="Search vault">${vaultStateFilter !== 'all' ? `<button type="button" class="btn sm" data-vault-filter="all">Showing: ${esc(STATE_LABEL[vaultStateFilter] || vaultStateFilter)} ✕</button>` : ''}</div>` : ''}
       <div class="tablewrap">${statePool.length ? `<table><thead><tr><th data-i18n="Key">Key</th><th data-i18n="Secret">Secret</th><th data-i18n="Status">Status</th><th data-i18n="Checked">Checked</th><th></th></tr></thead><tbody>${rows}</tbody></table><div id="vaultEmptyFilter" class="empty"${shown.length ? ' hidden' : ''}><p data-i18n="No keys match your filter.">No keys match your filter.</p></div>`
         : state.keys.length ? `<div class="empty"><p>No ${esc((STATE_LABEL[vaultStateFilter] || vaultStateFilter).toLowerCase())} keys.</p><button type="button" class="btn sm" data-vault-filter="all" data-i18n="Show all keys">Show all keys</button></div>`
-        : `<div class="empty"><span class="eyebrow" data-i18n="Local vault">Local vault</span><h2 data-i18n="Your vault is empty">Your vault is empty</h2><p>Keys you add are encrypted on ${thisMachine()}. Drop a <span class="mono">.env</span>, JSON, PDF, spreadsheet or screenshot anywhere on this window and InfinityKeys finds the keys in it, or get a free key from a provider first.</p><button class="btn primary" data-act="import" data-i18n="Import files">Import files</button> <button class="btn" data-act="paste" data-i18n="Paste keys">Paste keys</button> <button class="btn" data-act="add" data-i18n="Add a key">Add a key</button> <button class="btn" data-goto="providers" data-i18n="Browse free providers">Browse free providers</button><p class="small muted" data-style="margin-top:14px"><b>Before you add keys:</b> the app lock and the Allow / Deny prompts stop agents that use the gateway or the MCP tools. An agent that can run shell commands as you can still open the vault, unless you turn on a vault passphrase in Settings → Security. Make a Recovery Backup first: nothing can recover a forgotten passphrase.</p></div>`}</div>
+        : `<div class="empty"><span class="eyebrow" data-i18n="Local vault">Local vault</span><h2 data-i18n="Your vault is empty">Your vault is empty</h2><p>Keys you add are encrypted on ${thisMachine()}. Drop a <span class="mono">.env</span>, JSON, PDF, spreadsheet or screenshot anywhere on this window and InfinityKeys finds the keys in it, or get a free key from a provider first.</p><button class="btn primary" data-act="import" data-i18n="Import files">Import files</button> <button class="btn" data-act="paste" data-i18n="Paste keys">Paste keys</button> <button class="btn" data-act="add" data-i18n="Add a key">Add a key</button> <button class="btn" data-goto="providers" data-i18n="Browse free providers">Browse free providers</button> <button class="btn" data-act="backupOpen" data-i18n="Restore a recovery backup">Restore a recovery backup</button><p class="small muted" data-style="margin-top:14px"><b>Before you add keys:</b> the app lock and the Allow / Deny prompts stop agents that use the gateway or the MCP tools. An agent that can run shell commands as you can still open the vault, unless you turn on a vault passphrase in Settings → Security. Make a Recovery Backup first: nothing can recover a forgotten passphrase.</p></div>`}</div>
       <div class="panel" id="cloudPanel"><div class="muted small">Loading cloud credentials…</div></div>`;
   },
 
@@ -717,13 +717,12 @@ const views = {
         <h3 class="sub-h" data-i18n="Import an export">Import an export</h3>
         <div class="row"><input type="password" id="imPass" data-i18n-placeholder="Export password (blank for a plain file)" placeholder="Export password (blank for a plain file)" autocomplete="off" data-style="max-width:280px">${pwShow('imPass')}
           <button class="btn" data-act="importExport" data-i18n="Import export file…">Import export file…</button><span class="small muted" data-i18n="Keys you already have are skipped.">Keys you already have are skipped.</span></div></section>
-      <section class="panel settings-sec">${secH('backup', 'Recovery Backup')}
-        <p class="small muted">${esc(tr(state.platform === 'darwin' || !state.platform
-          ? 'The vault\'s key lives in the macOS Keychain, so a new Mac or a Keychain reset makes the vault unreadable. A backup is the whole vault encrypted with a passphrase you choose (scrypt + AES-256-GCM). It is saved to iCloud Drive → InfinityKeys Backups by default. Without the passphrase nobody, including you, can open it.'
-          : 'A backup is the whole vault encrypted with a passphrase you choose (scrypt + AES-256-GCM). It is saved to your Documents folder by default. Without the passphrase nobody, including you, can open it.'))}</p>
-        <div class="row"><input type="password" id="bkPass" data-i18n-placeholder="Backup passphrase (10+ characters)" placeholder="Backup passphrase (10+ characters)" autocomplete="new-password" data-style="max-width:300px">${pwShow('bkPass')}
+      <section class="panel settings-sec" id="recoveryBackup">${secH('backup', 'Recovery Backup')}
+        <p class="small muted" data-i18n="Keep the encrypted backup file somewhere you can reach without this device. Save its backup passphrase separately. You need both to recover your keys; a Web Vault login reset cannot decrypt a backup.">Keep the encrypted backup file somewhere you can reach without this device. Save its backup passphrase separately. You need both to recover your keys; a Web Vault login reset cannot decrypt a backup.</p>
+        <p class="small muted" data-i18n="Restore on a new device brings API keys, stored credentials, and fallback order into an empty profile. It keeps this device’s security settings and Universal Key. Set up device unlock again and review routing and spend limits before reconnecting your agents.">Restore on a new device brings API keys, stored credentials, and fallback order into an empty profile. It keeps this device’s security settings and Universal Key. Set up device unlock again and review routing and spend limits before reconnecting your agents.</p>
+        <div class="row"><input type="password" id="bkPass" aria-label="${esc(tr('Backup passphrase'))}" data-i18n-placeholder="Backup passphrase (10+ characters)" placeholder="Backup passphrase (10+ characters)" autocomplete="new-password" data-style="max-width:300px">${pwShow('bkPass')}
           <button class="btn primary" data-act="backupCreate" data-i18n="Create backup…">Create backup…</button>
-          <select id="bkMode" data-style="width:auto"><option value="merge" data-i18n="Restore: merge into this vault">Restore: merge into this vault</option><option value="replace" data-i18n="Restore: replace this vault">Restore: replace this vault</option></select>
+          <select id="bkMode" aria-label="${esc(tr('Restore mode'))}" data-style="width:auto"><option value="recover" data-i18n="Restore on a new device">Restore on a new device</option><option value="merge" data-i18n="Restore: merge into this vault">Restore: merge into this vault</option><option value="replace" data-i18n="Restore: replace this vault">Restore: replace this vault</option></select>
           <button class="btn" data-act="backupRestore" data-i18n="Restore…">Restore…</button></div></section>
       <section class="panel settings-sec">${secH('git', 'Git Pre-commit Hook')}
         <p class="small muted">Blocks a commit when the staged files contain an API key, using the same detector as Leak Scan. Bypass once with <span class="mono">git commit --no-verify</span>. Existing hooks you wrote are never overwritten.</p>
@@ -1668,16 +1667,23 @@ document.addEventListener('click', async (e) => {
     }
     case 'saveSecurity': await safely(() => call('settings:upgrade', { autoLockMin: Number($('#setLock').value), ...($('#setTouch') ? { touchId: $('#setTouch').checked } : {}), ...($('#setHello') && !$('#setHello').disabled ? { windowsHello: $('#setHello').checked } : {}), clipboardWatch: $('#setClip').checked, clipboardClearSec: Number($('#setClipClear')?.value), ...($('#setHook')?.value ? { webhookUrl: $('#setHook').value } : {}) }), 'Security settings saved'); return refresh();
     case 'hookRemove': await safely(() => call('settings:upgrade', { webhookUrl: '' }), 'Alert webhook removed'); return refresh();
+    case 'backupOpen':
+      view = 'settings'; render();
+      $('#recoveryBackup')?.scrollIntoView({ block: 'start' });
+      $('#bkPass')?.focus();
+      return;
     case 'backupCreate': {
       const p = $('#bkPass').value;
-      const r = await safely(() => call('backup:create', p, locale)); if (!r) return;
-      $('#bkPass').value = ''; return toast(`Backup saved: ${r.keys} key(s), ${r.credentials} credential(s)${r.oauthTokens ? `, ${r.oauthTokens} OAuth token(s)` : ''}`);
+      const r = await safely(() => call('backup:create', p, locale)).catch(() => null); if (!r) return;
+      if ($('#bkPass')) $('#bkPass').value = ''; return toast(`Backup saved: ${r.keys} key(s), ${r.credentials} credential(s)${r.oauthTokens ? `, ${r.oauthTokens} OAuth token(s)` : ''}`);
     }
     case 'backupRestore': {
       const p = $('#bkPass').value; const mode = $('#bkMode').value;
       if (mode === 'replace' && !confirm(tr('Replace everything in this vault with the backup?'))) return;
-      const r = await safely(() => call('backup:restore', { passphrase: p, mode }, locale)); if (!r) return;
-      $('#bkPass').value = ''; toast(`Restored ${r.keys} key(s), ${r.credentials} credential(s)${r.oauthTokens ? `, ${r.oauthTokens} OAuth token(s)` : ''}`); return refresh();
+      const r = await safely(() => call('backup:restore', { passphrase: p, mode }, locale)).catch(() => null); if (!r) return;
+      if ($('#bkPass')) $('#bkPass').value = '';
+      if (mode === 'recover') view = 'vault';
+      toast(`Restored ${r.keys} key(s), ${r.credentials} credential(s)${r.oauthTokens ? `, ${r.oauthTokens} OAuth token(s)` : ''}`); return refresh();
     }
     case 'exportEnc': {
       const p = $('#exPass').value; const p2 = $('#exPass2').value;
