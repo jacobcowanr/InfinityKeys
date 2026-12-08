@@ -62,6 +62,10 @@ jobs:
           GH_TOKEN: ""
         run: npx electron-builder ${{ matrix.flag }} --publish never
 
+      - name: Check the final macOS disk images for shipped secrets
+        if: runner.os == 'macOS'
+        run: node build/check-dmg.cjs dist/*.dmg
+
       - name: Verify Windows Hello is packaged for both architectures
         if: runner.os == 'Windows'
         run: node build/windows-hello/check-packed.cjs
