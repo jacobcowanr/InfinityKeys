@@ -1395,7 +1395,11 @@ function registerUpgradeIpc() {
   });
 
   // ---- model picker
-  handle('models:list', async keyId => { const k = vault.getKey(keyId); if (!k) throw new Error('Key not found'); return listModels(k); });
+  handle('models:list', async (keyId, withPricing) => {
+    const k = vault.getKey(keyId);
+    if (!k) throw new Error('Key not found');
+    return listModels(k, { withPricing: withPricing === true });
+  });
 
   // ---- git pre-commit hook
   handle('hooks:install', async locale => {

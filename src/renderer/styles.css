@@ -247,6 +247,9 @@ details summary { cursor: pointer; color: var(--muted); margin-top: 16px; font-s
 .onekey { font-family: var(--mono); font-size: 13px; padding: 12px; border-radius: calc(10px * var(--rf, 1)); background: rgba(var(--s0), .7); border: 1px solid var(--line-strong); word-break: break-all; user-select: all; }
 .route-row { display: grid; grid-template-columns: 90px 1fr; gap: 10px; align-items: start; padding: 10px 0; border-top: 1px solid var(--line); }
 .route-row:first-of-type { border-top: 0; }
+.route-editor { display: grid; gap: 6px; min-width: 0; margin-top: 8px; }
+.route-editor .route-free-filter { margin: 0; white-space: nowrap; }
+.route-editor [data-route-model] { min-width: 12ch; }
 .route-targets { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 6px; }
 .route-targets .tag.off { opacity: .55; text-decoration: line-through; }
 .combo-row { grid-template-columns: minmax(90px, auto) 1fr; }
