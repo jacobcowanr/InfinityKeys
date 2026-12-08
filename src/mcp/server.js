@@ -335,14 +335,15 @@ server.registerTool('create_scoped_key', {
     models: z.array(z.string()).optional().describe('Allowed models; a trailing * is a prefix wildcard (empty = all)'),
     budgetUsd: z.number().min(0).optional(), budgetPeriod: z.enum(['daily', 'monthly', 'total']).optional(),
     allowLocalWorkflows: z.boolean().optional().describe('Opt in to local workflows only; requires explicit Ollama-only provider and model scopes. Never enables hosted workflows.'),
-    expiresInDays: z.number().positive().optional(), expiresAt: z.string().optional().describe('ISO date; overrides expiresInDays')
+    expiresInDays: z.number().positive().optional(), expiresAt: z.string().optional().describe('ISO date; overrides expiresInDays'),
+    tier: z.enum(['free', 'cheap', 'paid']).optional().describe('Lock the key to a price tier: free ($0 models only), cheap (free and cheap models) or paid (any model). "auto" then uses ik:free, ik:cheap or ik:best.')
   }
-}, async ({ label, providers, models, budgetUsd, budgetPeriod, expiresInDays, expiresAt, allowLocalWorkflows = false }) => {
+}, async ({ label, providers, models, budgetUsd, budgetPeriod, expiresInDays, expiresAt, allowLocalWorkflows = false, tier }) => {
   try {
-    const ap = await approveWrite('create_scoped_key', { keyName: label, summary: `Create unique key "${label}"${providers?.length ? ` for ${providers.join(', ')}` : ' for all providers'}${budgetUsd ? `, budget $${budgetUsd}` : ', no budget'}${allowLocalWorkflows ? ', allow local Ollama workflows' : ''}` });
+    const ap = await approveWrite('create_scoped_key', { keyName: label, summary: `Create unique key "${label}"${providers?.length ? ` for ${providers.join(', ')}` : ' for all providers'}${tier ? `, ${tier} tier` : ''}${budgetUsd ? `, budget $${budgetUsd}` : ', no budget'}${allowLocalWorkflows ? ', allow local Ollama workflows' : ''}` });
     if (!ap.approved) return notApproved(ap);
     const exp = expiresAt || (expiresInDays ? new Date(Date.now() + expiresInDays * 86400000).toISOString() : null);
-    const r = vault.createScopedKey({ label, providers: providers || [], models: models || [], budgetUsd: budgetUsd || 0, budgetPeriod: budgetPeriod || 'monthly', expiresAt: exp, allowLocalWorkflows });
+    const r = vault.createScopedKey({ label, providers: providers || [], models: models || [], budgetUsd: budgetUsd || 0, budgetPeriod: budgetPeriod || 'monthly', expiresAt: exp, allowLocalWorkflows, tier: tier || null });
     appendAudit({ event: 'scoped_key_created', agent: 'mcp', agentLabel: 'MCP agent', scopedKeyId: r.scoped.id, label: r.scoped.label, ok: true });
     const s = vault.getSettings();
     return ok({ scopedKey: r.key, details: r.scoped, openaiBaseUrl: `http://127.0.0.1:${s.gatewayPort}/v1`, anthropicBaseUrl: `http://127.0.0.1:${s.gatewayPort}/anthropic`,

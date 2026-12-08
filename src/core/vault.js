@@ -11,6 +11,7 @@ import { newCredential, normalizeCredential, publicCredential, CLOUD_FIELDS } fr
 import { newOAuthToken, normalizeOAuth, publicOAuth, OAUTH_FIELDS } from './oauth.js';
 import { LIFECYCLES, ENVIRONMENT_SUGGESTIONS, isRetired, regLabel } from './lifecycle.js';
 import { statusLine } from '../renderer/status-line.js';
+import { TIER_IDS } from './tiers.js';
 
 export const STATES = ['valid', 'invalid', 'rate_limited', 'no_credits', 'provider_down', 'error', 'unchecked'];
 
@@ -444,7 +445,9 @@ export class Vault {
   static publicScoped(s) { const { hash, ...rest } = s; return rest; }
 
   /** Mint a scoped key. Returns { scoped, key }; the plaintext key is only returned here, once. */
-  createScopedKey({ label, providers = [], models = [], budgetUsd = 0, budgetPeriod = 'monthly', expiresAt = null, kind = 'agent', allowLocalWorkflows = false }) {
+  createScopedKey({ label, providers = [], models = [], budgetUsd = 0, budgetPeriod = 'monthly', expiresAt = null, kind = 'agent', allowLocalWorkflows = false, tier = null }) {
+    // A tier locks the key to a price tier (see tiers.js); none (null or '') keeps today's limits-only key.
+    if (tier !== null && tier !== undefined && tier !== '' && !TIER_IDS.includes(tier)) throw new Error('tier must be free, cheap or paid');
     if (!['agent', 'member'].includes(kind)) throw new Error('kind must be "agent" or "member"');
     if (!label || !String(label).trim()) throw new Error('label is required');
     if (!['daily', 'monthly', 'total'].includes(budgetPeriod)) throw new Error('budgetPeriod must be daily, monthly or total');
@@ -459,6 +462,7 @@ export class Vault {
       providers: [...new Set(providers.map(String).filter(Boolean))], models: [...new Set(models.map(String).filter(Boolean))],
       budgetUsd: Math.max(0, Number(budgetUsd) || 0), budgetPeriod, expiresAt: expiresAt ? new Date(expiresAt).toISOString() : null,
       ...(allowLocalWorkflows === true ? { allowLocalWorkflows: true } : {}),
+      ...(tier ? { tier } : {}),
       revokedAt: null, createdAt: new Date().toISOString(), lastUsedAt: null
     };
     return this.mutate(d => {
