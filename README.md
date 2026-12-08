@@ -354,6 +354,7 @@ Hermes is set up through its own `hermes config set` commands rather than by edi
 - **Leak Scanner & Pre-Commit Hook:** Scans `~/Projects`, added folders, optional Obsidian vaults, and git history (last 300 commits) for known key formats or SHA-256 matches against your vault. Install a git pre-commit hook from **Settings → Git pre-commit hook** (`infinitykeys precommit`).
 - **Key Register:** Assigns stable `K-001` numbers, purpose, environment, issue date, lifecycle (`active` / `superseded` / `revoked`), and `replacedBy`. Exports a **metadata-only** Markdown register (mode `600`).
 - **Encrypted Backups & Exports:** Recovery backups (`scrypt` + `AES-256-GCM`) and portable `.ikexport.json` exports (`scrypt N=2^17` + `AES-256-GCM` with header AAD).
+  For a device change, open **Settings → Recovery Backup** and choose **Restore on a new device** in an empty profile. This needs the saved `.ikbackup` file and its backup passphrase, not your old device or Web Vault login. Your keys, stored credentials and fallback order come over. Device unlock, gateway access keys and other settings do not. Set up unlock again and review routing and spend limits before reconnecting your clients with the new Universal Key.
 - **Profiles:** Multiple isolated vaults under `~/.infinitykeys/profiles/<id>/`, each with its own keystore entry, theme, gateway state, and lock.
 - **Audit Trail:** Append-only `~/.infinitykeys/audit.jsonl` (mode `600`, rotates at 5 MB) with secret redaction.
 

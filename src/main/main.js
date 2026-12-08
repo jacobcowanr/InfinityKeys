@@ -46,6 +46,7 @@ import { ensureIndex, listProfiles, getProfile, createProfile, renameProfile, de
 import { scanFiles, scanUploads, publicCandidate, normalizeSecret } from '../core/importer.js';
 import crypto from 'node:crypto';
 import { installPipeGuards, log } from './safe-log.js';
+import { userDataOverride } from './user-data.js';
 // A closed stdout (detached launch) must never crash the app; other uncaught errors still show Electron's usual dialog.
 installPipeGuards(process, (e) => { try { dialog.showErrorBox('InfinityKeys error', String(e?.stack || e)); } catch { /* app not ready */ } });
 import fs from 'node:fs';
@@ -69,10 +70,10 @@ let chainPruned = 0;   // stale chain entries dropped at startup (shown once in 
 const timers = {};
 const updateState = { status: 'idle', message: '' };
 
-// Dev smoke mode runs beside the installed app with its own profile, so it doesn't hit the single-instance lock.
-if (process.env.INFINITYKEYS_SMOKE_DIR) app.setPath('userData', path.join(process.env.INFINITYKEYS_SMOKE_DIR, 'userdata'));
-// A second install ("InfinityKeys (Testing)") keeps its own Electron state and single-instance lock, so both apps can run at once.
-if (process.env.INFINITYKEYS_USER_DATA) app.setPath('userData', process.env.INFINITYKEYS_USER_DATA);
+// Dev smoke mode and a second install ("InfinityKeys (Testing)") keep their own Electron state and single-instance
+// lock, so they run beside the installed app. The folder is created first: setPath throws on a missing one.
+const userDataDir = userDataOverride(process.env);
+if (userDataDir) app.setPath('userData', userDataDir);
 if (!app.requestSingleInstanceLock()) app.quit();
 
 function clipboardClearMs() {
@@ -1328,21 +1329,33 @@ function registerUpgradeIpc() {
   // ---- backup / restore
   handle('backup:create', async (passphrase, locale) => {
     if (!passphrase || String(passphrase).length < MIN_PASSPHRASE) throw new Error(`Use a passphrase of at least ${MIN_PASSPHRASE} characters`);
+    const owner = win, id = profileId(), revision = lockRevision;
+    assertSameUnlockedContext(owner, id, revision);
     await requireUnlock('create a recovery backup');
+    assertSameUnlockedContext(owner, id, revision);
     const dir = defaultBackupDir();
     const r = await dialog.showSaveDialog(win, { title: translate(locale, 'Save InfinityKeys recovery backup'), defaultPath: path.join(dir, `InfinityKeys-${new Date().toISOString().slice(0, 10)}.ikbackup`),
       filters: [{ name: translate(locale, 'InfinityKeys backup'), extensions: ['ikbackup'] }] });
     if (r.canceled || !r.filePath) return null;
+    assertSameUnlockedContext(owner, id, revision);
     const w = writeBackup(vault, r.filePath, passphrase);
     appendAudit({ event: 'backup_created', agent: 'app', agentLabel: 'InfinityKeys app', ok: true, file: path.basename(w.file) });
     return w;
   });
-  handle('backup:restore', async ({ passphrase, mode }, locale) => {
-    const r = await dialog.showOpenDialog(win, { title: translate(locale, 'Restore InfinityKeys backup'), defaultPath: defaultBackupDir(), properties: ['openFile'], filters: [{ name: translate(locale, 'InfinityKeys backup'), extensions: ['ikbackup', 'json'] }] });
-    if (r.canceled || !r.filePaths[0]) return null;
-    const out = restoreBackup(vault, fs.readFileSync(r.filePaths[0], 'utf8'), passphrase, { mode: mode === 'replace' ? 'replace' : 'merge' });
+  handle('backup:restore', async ({ passphrase, mode = 'merge' } = {}, locale) => {
+    if (!['merge', 'replace', 'recover'].includes(mode)) throw new Error('Unknown restore mode.');
+    if (!passphrase || typeof passphrase !== 'string') throw new Error('Enter your backup passphrase.');
+    const owner = win, id = profileId(), revision = lockRevision;
+    assertSameUnlockedContext(owner, id, revision);
+    await requireUnlock('restore a recovery backup');
+    assertSameUnlockedContext(owner, id, revision);
+    const r = await dialog.showOpenDialog(owner, { title: translate(locale, 'Restore InfinityKeys backup'), defaultPath: defaultBackupDir(), properties: ['openFile'], filters: [{ name: translate(locale, 'InfinityKeys backup'), extensions: ['ikbackup', 'json'] }] });
+    if (r.canceled || r.filePaths.length !== 1) return null;
+    assertSameUnlockedContext(owner, id, revision);
+    const out = restoreBackup(vault, fs.readFileSync(r.filePaths[0], 'utf8'), passphrase, { mode });
     appendAudit({ event: 'backup_restored', agent: 'app', agentLabel: 'InfinityKeys app', ok: true, mode: out.mode });
-    await startGateway(); schedule();
+    noteFacts();
+    if (mode !== 'recover') { await startGateway(); schedule(); }
     return out;
   });
 

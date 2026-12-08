@@ -53,9 +53,31 @@ export function writeBackup(vault, file, passphrase, opts) {
 /**
  * Restore. mode 'merge' (default) adds keys, credentials and scoped keys that aren't already stored and keeps
  * current settings; 'replace' swaps the whole vault for the backup.
+ * 'recover' moves vault contents to an empty profile without bringing over device settings or access keys.
  */
 export function restoreBackup(vault, blob, passphrase, { mode = 'merge' } = {}) {
   const data = decryptBackup(blob, passphrase);
+  if (mode === 'recover') {
+    const fields = ['keys', 'chain', 'credentials', 'oauthTokens'];
+    const records = list => Array.isArray(list) && list.every(item => item && typeof item === 'object' && !Array.isArray(item));
+    if (!data || data.version !== 1 || !records(data.keys) ||
+        fields.some(field => data[field] !== undefined && !records(data[field])) ||
+        data.keys.some(key => typeof key.id !== 'string' || typeof key.secret !== 'string' || !key.secret)) {
+      throw new Error('This backup does not contain a supported vault.');
+    }
+    return vault.mutate(d => {
+      if ([...fields, 'scopedKeys', 'honeyTokens', 'reports'].some(field => d[field]?.length)) {
+        throw new Error('New-device restore needs an empty profile. Create a new profile or choose Merge.');
+      }
+      const ids = new Set(data.keys.map(key => key.id));
+      d.keys = data.keys;
+      d.chain = (data.chain || []).filter(entry => ids.has(entry.keyId));
+      d.credentials = data.credentials || [];
+      d.oauthTokens = data.oauthTokens || [];
+      d.registerSeq = d.keys.reduce((max, key) => Math.max(max, Number(key.regNo) || 0), d.registerSeq || 0);
+      return { mode, keys: d.keys.length, credentials: d.credentials.length, oauthTokens: d.oauthTokens.length, scopedKeys: 0 };
+    });
+  }
   return vault.mutate(d => {
     if (mode === 'replace') {
       for (const k of Object.keys(d)) delete d[k];
