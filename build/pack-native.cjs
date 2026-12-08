@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const { createHash } = require('node:crypto');
 const { verifyAppFiles } = require('./check-package.cjs');
+const { assertNoLeaks } = require('./leak-gate.cjs');
 
 async function fetchElectronBuildInput(base, name, digests) {
   const response = await fetch(base + name, { redirect: 'error', signal: AbortSignal.timeout(60_000) });
@@ -52,10 +53,11 @@ module.exports = async function packNative(context) {
     ? path.join(context.appOutDir, context.packager.appInfo.productFilename + '.app', 'Contents', 'Resources')
     : path.join(context.appOutDir, 'resources');
   verifyAppFiles(resources);
-  if (platform === 'win32') return packWindowsHello(context);
-  if (platform !== 'darwin') return;
-  execFileSync('/usr/bin/xcrun', ['--sdk', 'macosx', 'clang', '-O2', '-fobjc-arc', '-arch', 'arm64', '-arch', 'x86_64',
+  if (platform === 'win32') await packWindowsHello(context);
+  if (platform === 'darwin') execFileSync('/usr/bin/xcrun', ['--sdk', 'macosx', 'clang', '-O2', '-fobjc-arc', '-arch', 'arm64', '-arch', 'x86_64',
     '-mmacosx-version-min=12.0', '-framework', 'Foundation', '-framework', 'CoreGraphics',
     '-framework', 'ImageIO', '-framework', 'Vision', '-framework', 'CoreML', path.join(__dirname, 'image-text.m'),
     '-o', path.join(resources, 'infinitykeys-image-text')], { stdio: 'inherit' });
+  const { filesScanned, skippedBinary, skippedOversize } = assertNoLeaks(resources);
+  console.log(`  • leak gate passed (${filesScanned} text files; skipped content: ${skippedBinary} binary, ${skippedOversize} oversized)`);
 };
