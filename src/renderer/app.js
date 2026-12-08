@@ -1071,7 +1071,12 @@ async function loadRoutes() {
   const [routes, groups] = await Promise.all([call('routes:get'), call('chain:options').catch(() => [])]);
   routeCache = routes;
   const el = $('#routesPanel'); if (!el || view !== 'universal') return;
-  const provOpts = groups.map(g => `<option value="${esc(g.provider)}">${esc(g.providerName)} (${g.keys.length} key${g.keys.length === 1 ? '' : 's'})</option>`).join('');
+  const provOpts = groups.map(g => {
+    // Discover with one saved key for this provider, preferring a healthy key already in the chain.
+    const key = [...g.keys].sort((a, b) => Number(b.state === 'valid') - Number(a.state === 'valid')
+      || (a.chainPosition ?? Infinity) - (b.chainPosition ?? Infinity))[0];
+    return `<option value="${esc(g.provider)}" data-catalog-key="${esc(key?.id || '')}">${esc(g.providerName)} (${g.keys.length} key${g.keys.length === 1 ? '' : 's'})</option>`;
+  }).join('');
   const desc = { 'ik:free': 'Free-tier keys only', 'ik:cheap': 'Lowest estimated price first', 'ik:fast': 'Free tiers first, then the fastest providers', 'ik:best': 'Most capable models first, free tiers win ties' };
   el.innerHTML = `<h2>Smart routing</h2>
     <p class="small muted">Send one of these as the <span class="mono">model</span> and the gateway picks a healthy key and model for you, then falls back down the list like the chain does. Leave an alias on automatic, or pick providers you have saved keys for, in the order you want.</p>
@@ -1080,11 +1085,81 @@ async function loadRoutes() {
       <div class="row" data-style="margin-top:6px">${r.entries.length ? r.entries.map((e, i) => `<span class="tag">${i + 1}. ${esc(provName(e.provider))}${e.model ? ` · <span class="mono">${esc(e.model)}</span>` : ''}
           ${i ? `<button class="btn sm" data-act="routeUp" data-alias="${esc(r.alias)}" data-i="${i}" aria-label="Move up">↑</button>` : ''}<button class="btn sm" data-act="routeDel" data-alias="${esc(r.alias)}" data-i="${i}" aria-label="Remove">✕</button></span>`).join('')
           + ` <button class="btn sm" data-act="routeAuto" data-alias="${esc(r.alias)}">Back to automatic</button>` : '<span class="small muted">Automatic</span>'}</div>
-      ${groups.length ? `<div class="row" data-style="margin-top:6px"><select data-route-prov="${esc(r.alias)}" data-style="width:auto">${provOpts}</select>
-        <input type="text" data-route-model="${esc(r.alias)}" placeholder="model (blank = chain/provider default)" class="mono small grow">
-        <button class="btn sm" data-act="routeAdd" data-alias="${esc(r.alias)}">Add</button></div>` : '<div class="small muted">Save a key first to pick providers here.</div>'}
+      ${groups.length ? `<div class="route-editor">
+        <div class="row">
+          <select data-route-prov="${esc(r.alias)}" aria-label="${esc(tr('Provider'))}">${provOpts}</select>
+          <button type="button" class="btn sm" data-act="routeRefreshModels">${esc(tr('Refresh models'))}</button>
+          <label class="check small route-free-filter"><input type="checkbox" data-route-free disabled ${r.alias === 'ik:free' ? 'checked' : ''}> ${esc(tr('Free only'))}</label>
+          <select data-route-picker aria-label="${esc(tr('Available models'))}" hidden></select>
+        </div>
+        <div data-route-status class="small muted" role="status"></div>
+        <div class="row">
+          <input type="text" data-route-model="${esc(r.alias)}" aria-label="${esc(tr('Model'))}"
+            placeholder="${esc(tr('model (blank = chain/provider default)'))}" class="mono small grow" autocomplete="off" spellcheck="false">
+          <button type="button" class="btn sm" data-act="routeAdd" data-alias="${esc(r.alias)}">${esc(tr('Add'))}</button>
+        </div>
+      </div>` : '<div class="small muted">Save a key first to pick providers here.</div>'}
       <div class="route-targets">${r.targets.length ? r.targets.slice(0, 8).map((t, i) => `<span class="tag">${i + 1}. ${esc(t.keyName)} · <span class="mono">${esc(t.model)}</span></span>`).join('') : '<span class="small muted">No matching keys yet.</span>'}</div>
     </div></div>`).join('')}`;
+}
+
+// Ignore results from an old provider selection, even if the user switches away and back.
+const routeModelLoads = new WeakMap();
+const routeModelLists = new WeakMap();
+function showRouteModels(editor) {
+  const models = routeModelLists.get(editor) || [];
+  const filter = editor.querySelector('[data-route-free]');
+  const picker = editor.querySelector('[data-route-picker]');
+  const selected = editor.querySelector('[data-route-model]').value;
+  const shown = filter.checked ? models.filter(model => model.free) : models;
+  const hint = shown.length ? 'Choose a model…' : 'No free models reported';
+  const dollars = new Intl.NumberFormat(locale, {
+    style: 'currency', currency: 'USD', currencyDisplay: 'narrowSymbol', maximumFractionDigits: 6
+  });
+  const format = n => n > 0 && n < 0.000001 ? `<${dollars.format(0.000001)}` : dollars.format(n);
+  picker.replaceChildren(new Option(tr(hint), ''), ...shown.map(({ id, free, price }) => {
+    const parts = [id];
+    if (free) parts.push(tr('Free'));
+    else if (price) {
+      if (price.lowCost) parts.push(tr('Low cost'));
+      parts.push(`${format(price.input)} / ${format(price.output)}`);
+    }
+    return new Option(parts.join(' · '), id);
+  }));
+  picker.value = shown.some(model => model.id === selected) ? selected : '';
+  picker.hidden = !models.length;
+  picker.disabled = !shown.length;
+  filter.disabled = !models.length;
+}
+async function refreshRouteModels(btn) {
+  const editor = btn.closest('.route-editor');
+  const provider = editor.querySelector('[data-route-prov]');
+  const keyId = provider.selectedOptions[0]?.dataset.catalogKey;
+  if (!keyId) return;
+  const picker = editor.querySelector('[data-route-picker]');
+  const status = editor.querySelector('[data-route-status]');
+  const request = {};
+  routeModelLoads.set(editor, request);
+  const current = () => editor.isConnected && !state?.locked && routeModelLoads.get(editor) === request;
+  btn.disabled = true;
+  status.textContent = tr('Loading models…');
+  try {
+    const models = await call('models:list', keyId, true);
+    if (!current()) return;
+    routeModelLists.set(editor, models);
+    showRouteModels(editor);
+    status.textContent = models.length
+      ? models.some(model => model.price)
+        ? tr('Provider rates: input / output per 1M tokens. Labels do not enforce a spending limit.')
+        : tr('Free means the provider reports zero pricing. This filter does not change routing or billing.')
+      : tr('No models reported. You can still enter a model ID.');
+  } catch {
+    if (current()) status.textContent = picker.hidden
+      ? tr('Could not load models. Retry or enter a model ID.')
+      : tr('Could not refresh models. Showing the previous list.');
+  } finally {
+    if (current()) btn.disabled = false;
+  }
 }
 
 // ---- Provider health: circuit breaker and per-model lockout (src/core/breaker.js)
@@ -1922,6 +1997,7 @@ document.addEventListener('click', async (e) => {
     case 'revokeScoped': if (!await confirmModal({ title: tr('Revoke unique key?'), body: tr('Any agent using it stops working right away.'), confirmLabel: tr('Revoke'), danger: true })) return;
       await safely(() => call('scoped:revoke', id), tr('Key revoked')); return loadScoped();
     case 'gotoNetwork': view = 'settings'; render(); $('#networkPanel')?.scrollIntoView({ block: 'start' }); return;
+    case 'routeRefreshModels': return refreshRouteModels(b);
     case 'routeAdd': case 'routeDel': case 'routeUp': case 'routeAuto': {
       const a = b.dataset.alias; const cur = (routeCache.find(r => r.alias === a)?.entries || []).map(e => ({ ...e }));
       if (b.dataset.act === 'routeAdd') cur.push({ provider: document.querySelector(`[data-route-prov="${CSS.escape(a)}"]`).value, model: document.querySelector(`[data-route-model="${CSS.escape(a)}"]`).value.trim() });
@@ -1985,6 +2061,22 @@ document.addEventListener('change', async (e) => {
     else if (c.kind !== 'cloud' && c.kind !== 'oauth') { c.provider = t.value; c.name = c.nameHint && !/^\d+$/.test(c.nameHint) ? c.nameHint : provShort(t.value); }
     return renderImport();
   }
+  if (t.matches('[data-route-prov], [data-route-picker], [data-route-free]')) {
+    const editor = t.closest('.route-editor');
+    const input = editor.querySelector('[data-route-model]');
+    if (t.matches('[data-route-free]')) return showRouteModels(editor);
+    if (t.matches('[data-route-picker]')) {
+      if (t.value) input.value = t.value;
+      return;
+    }
+    routeModelLoads.delete(editor);
+    routeModelLists.delete(editor);
+    showRouteModels(editor);
+    editor.querySelector('[data-route-status]').textContent = '';
+    editor.querySelector('[data-act="routeRefreshModels"]').disabled = false;
+    input.value = '';
+    return;
+  }
   if (t.dataset.model !== undefined) {
     await safely(() => call('chain:model', { keyId: t.dataset.model, model: t.value }), 'Model saved'); return refresh();
   }
@@ -2011,6 +2103,10 @@ document.addEventListener('change', async (e) => {
   if (t.id === 'provFree') { provFilter.freeOnly = t.checked; render(); }
 });
 document.addEventListener('input', (e) => {
+  if (e.target.matches('[data-route-model]')) {
+    e.target.closest('.route-editor').querySelector('[data-route-picker]').value = '';
+    return;
+  }
   const auMap = { auQ: 'q', auAgent: 'agent', auProvider: 'provider' };
   if (auMap[e.target.id]) { auditFilter[auMap[e.target.id]] = e.target.value; clearTimeout(loadAudit.t); loadAudit.t = setTimeout(loadAudit, 250); return; }
   if (e.target.id === 'provQ') { provFilter.q = e.target.value; render(); }
