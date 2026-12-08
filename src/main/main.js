@@ -471,12 +471,13 @@ function registerIpc() {
     if (sealed()) return { ...lockedState({ ...who(), unlockWith: 'passphrase', keyProtection: 'passphrase' }), sealed: true };
     // Locked: only what the lock screen needs. No key names, health, paths or settings.
     if (locked) return lockedState({ ...who(), unlockWith: unlockMethod(), keyProtection: keyProtection(), gateway: { running: !!gateway?.running, port: gateway?.port } });
-    const s = vault.getSettings();
+    const data = vault.read();
+    const s = data.settings;
     return {
-      ...who(), locked: false, unlockWith: unlockMethod(), keyProtection: keyProtection(), home: home(),
-      keys: vault.listKeys(), chain: vault.getChain(), chainPruned,
+      ...who(), locked: false, unlockWith: unlockMethod(s.security || {}), keyProtection: keyProtection(), home: home(),
+      keys: vault.listKeys(data), chain: vault.getChain(data), chainPruned,
       settings: rendererSettings({ ...s, secretAccess: secretAccessMode(s) }),
-      health: healthReport(vault), checking: checkingIds(),
+      health: healthReport(vault, data), checking: checkingIds(),
       gateway: { running: !!gateway?.running, port: gateway?.port ?? s.gatewayPort, error: gatewayError, stats: gateway?.stats, resilience: gateway?.resilience?.() || { circuits: [], lockouts: [] } },
       network: { enabled: !!s.network?.enabled, bound: gateway?.hosts || [] }
     };
@@ -925,9 +926,9 @@ function noteFacts() {
 }
 
 /** Profiles that share this Mac: Touch ID belongs to the Mac, so with several profiles a passcode wins. */
-function unlockMethod() {
+function unlockMethod(settingsSecurity) {
   try { if (!keyAvailable() && keyProtection() === 'passphrase') return 'passphrase'; } catch {}
-  const security = vault.getSettings().security || {};
+  const security = settingsSecurity ?? vault.getSettings().security ?? {};
   const hasPass = !!security.appPass?.hash;
   const profiles = listProfiles().profiles.length;
   const hello = windowsUnlockMethod({ enabled: security.windowsHello, profiles, platform: process.platform });

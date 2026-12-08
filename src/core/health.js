@@ -8,8 +8,7 @@ import { statusLine } from '../renderer/status-line.js';
 
 const DAY = 24 * 3600 * 1000;
 
-export function healthReport(vault) {
-  const d = vault.read();
+export function healthReport(vault, d = vault.read()) {
   // Health covers active keys only; superseded / revoked keys are counted separately.
   const active = d.keys.filter(k => !isRetired(k));
   const counts = { total: active.length, valid: 0, invalid: 0, rate_limited: 0, no_credits: 0, provider_down: 0, error: 0, unchecked: 0,

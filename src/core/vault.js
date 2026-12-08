@@ -174,8 +174,7 @@ export class Vault {
     return pub;
   }
 
-  listKeys() {
-    const d = this.read();
+  listKeys(d = this.read()) {
     return d.keys.map(k => Vault.publicKey(k, d.chain));
   }
 
@@ -338,10 +337,10 @@ export class Vault {
   }
 
   // ---- fallback chain -----------------------------------------------------
-  getChain() {
-    const d = this.read();
+  getChain(d = this.read()) {
+    const byId = new Map(d.keys.map(k => [k.id, k]));
     return d.chain.map(c => {
-      const k = d.keys.find(x => x.id === c.keyId);
+      const k = byId.get(c.keyId);
       return k ? { ...c, name: k.name, provider: k.provider, state: k.status.state, notes: k.notes || '' } : null;
     }).filter(Boolean);
   }
