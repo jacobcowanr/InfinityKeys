@@ -21,7 +21,7 @@ test('model discovery uses the saved credential and marks only explicit zero cat
     ] });
   };
   const models = await listModels(key, { fetchImpl, withPricing: true });
-  assert.deepEqual(models.filter(m => m.free), [{ id: 'zero-price', free: true, price: null }]);
+  assert.deepEqual(models.filter(m => m.free), [{ id: 'zero-price', free: true, price: null, priceClass: 'free', listPrice: null, created: null }]);
   assert.equal(models[0].id, 'zero-price');
   assert.equal(models.length, 7);
   assert.deepEqual((await listModels(key, { fetchImpl })).slice(0, 2), ['paid:free', 'unknown:free']);
@@ -45,4 +45,58 @@ test('official token pricing marks low cost only when both rates are low and the
   }
   const proxy = await listModels({ provider: 'openrouter', baseUrl: 'https://fixture.invalid/v1', secret: 'fake' }, { fetchImpl, withPricing: true });
   assert.equal(proxy.find(m => m.id === 'budget').price, null, 'a proxy has no known currency or units');
+});
+
+const openaiKey = { provider: 'openai', secret: 'fixture-key', baseUrl: 'https://api.openai.com/v1' };
+const listing = data => async () => Response.json({ data });
+
+test('newest first within a price group', async () => {
+  const models = await listModels(openaiKey, { withPricing: true, fetchImpl: listing([
+    { id: 'gpt-5', created: 100 }, { id: 'gpt-5-2025-08-07', created: 200 }
+  ]) });
+  assert.deepEqual(models.map(m => m.id), ['gpt-5-2025-08-07', 'gpt-5']);
+  assert.equal(models[0].created, 200_000);
+  assert.ok(models.every(m => m.priceClass === 'full'));
+});
+
+test('undated after dated', async () => {
+  const models = await listModels(openaiKey, { withPricing: true, fetchImpl: listing([
+    { id: 'gpt-5-a' }, { id: 'gpt-5-b', created: 50 }
+  ]) });
+  assert.deepEqual(models.map(m => m.id), ['gpt-5-b', 'gpt-5-a']);
+  assert.equal(models[1].created, null);
+});
+
+test('anthropic created_at parsed', async () => {
+  const [m] = await listModels({ provider: 'acme', secret: 'fixture-key', baseUrl: 'https://fixture.invalid/v1' },
+    { withPricing: true, fetchImpl: listing([{ id: 'claude-x', created_at: '2026-11-01T00:00:00Z' }]) });
+  assert.equal(m.created, Date.parse('2026-11-01T00:00:00Z'));
+});
+
+test('labels come from priceClassFor', async () => {
+  const models = await listModels(openaiKey, { withPricing: true, fetchImpl: listing([
+    { id: 'brand-new-model-x', created: 300 }, { id: 'gpt-5-nano', created: 1 }, { id: 'gpt-5', created: 2 }
+  ]) });
+  assert.deepEqual(models.map(m => [m.id, m.priceClass]), [['gpt-5-nano', 'cheap'], ['gpt-5', 'full'], ['brand-new-model-x', 'unknown']]);
+  const discounted = await listModels(openaiKey, { withPricing: true, overrides: { 'gpt-5': { in: 1, out: 8 } },
+    fetchImpl: listing([{ id: 'gpt-5' }]) });
+  assert.equal(discounted[0].priceClass, 'discounted');
+});
+
+test('ids only without withPricing', async () => {
+  const ids = await listModels(openaiKey, { fetchImpl: listing([{ id: 'gpt-5', created: 1 }, { id: 'gpt-5-nano', created: 2 }]) });
+  assert.ok(ids.every(id => typeof id === 'string'));
+  assert.deepEqual(ids, ['gpt-5', 'gpt-5-nano']);
+});
+
+test('catalog providers are not labelled from name suffixes', async () => {
+  const models = await listModels({ provider: 'openrouter', secret: 'fixture-key' }, { withPricing: true,
+    fetchImpl: listing([{ id: 'vendor/x:free' }, { id: 'vendor/y', pricing: { prompt: '0', completion: '0' } }]) });
+  assert.deepEqual(models.map(m => [m.id, m.priceClass]), [['vendor/y', 'free'], ['vendor/x:free', 'unknown']]);
+});
+
+test('picker does not label every model of a free-tier provider as free', async () => {
+  const models = await listModels({ provider: 'google', secret: 'fixture-key', baseUrl: 'https://fixture.invalid/v1' }, { withPricing: true,
+    fetchImpl: listing([{ id: 'gemini-2.5-flash' }, { id: 'gemini-2.5-pro' }]) });
+  assert.deepEqual(models.map(m => [m.id, m.priceClass]), [['gemini-2.5-flash', 'free'], ['gemini-2.5-pro', 'full']]);
 });

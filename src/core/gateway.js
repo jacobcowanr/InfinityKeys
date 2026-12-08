@@ -15,6 +15,7 @@ import { secretSafeUrl, allowedGatewayHost, allowedHostFor, isLoopbackAddress, i
 import { usageFromJson, SseUsage, promptChars, estimateTokens, recordUsage, capStatus, spent } from './usage.js';
 import { estimateCost, isFree, priceFor, listPriceCost } from './pricing.js';
 import { isAlias, resolveAlias, anthropicModelFor, ALIASES } from './routing.js';
+import { TIERS, tierAllows, tierClass } from './tiers.js';
 import { findCombo, comboCandidates, createComboState, contextRequirement } from './combos.js';
 import { createResilience, modelUnavailable } from './breaker.js';
 import { anthropicToOpenAIRequest, openAIToAnthropicResponse, openAIErrorToAnthropic, OpenAIToAnthropicStream, anthropicMessageToSse, estimateInputTokens } from './translate.js';
@@ -579,7 +580,9 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
     const requested = gem ? gem.model : parsed?.model || '';
     const wantStream = gem ? gem.stream : !!parsed?.stream;
     const gemSse = !!(gem?.stream && gem.sse);   // streamed as events; a stream without alt=sse is one JSON array
-    const alias = isAlias(requested) ? requested.toLowerCase() : null;
+    // A tier key's "auto" (or no model) goes through its tier's smart-routing alias.
+    const tierAlias = sk?.tier && (!requested || requested === 'auto') ? TIERS[sk.tier]?.alias || null : null;
+    const alias = tierAlias || (isAlias(requested) ? requested.toLowerCase() : null);
     if (alias && !ALIASES.includes(alias)) return json(res, 400, { error: { type: 'infinitykeys_alias', message: `Unknown alias ${requested}. Use ${ALIASES.join(', ')}.` } });
     // A combo name sent as the model: its targets, in the order its strategy picks.
     const combo = !alias && requested && requested !== 'auto' ? findCombo(settings.combos, requested) : null;
@@ -646,6 +649,13 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
     }
     if (sk?.providers?.length) list = list.filter(c => sk.providers.includes(c.key.provider));
     if (sk?.models?.length) list = list.filter(c => modelAllowed(sk.models, effModel(c)));
+    // Tier keys reach only models whose price label the tier allows (a $0 override never counts as free).
+    if (sk?.tier && list.length) {
+      const name = { free: 'Free', cheap: 'Cheap', paid: 'Paid' }[sk.tier];
+      const allowed = name ? list.filter(c => tierAllows(sk.tier, tierClass(c.key.provider, effModel(c), settings.pricingOverrides, { trustedModel: c.model }))) : [];
+      if (!allowed.length) return deny(403, 'infinitykeys_tier', `${name || 'Tier'} key "${sk.label}" has no ${(name || 'allowed').toLowerCase()} model for this request.`);
+      list = allowed;
+    }
     list = list.filter(c => caps.keys[c.key.id]?.state !== 'over');
     // A budget can only be enforced when the price is known.
     if (sk?.budgetUsd > 0 && list.length) {

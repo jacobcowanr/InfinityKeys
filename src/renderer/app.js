@@ -1,5 +1,6 @@
 import { LANGUAGES, readLocale, translate, writeLocale } from './i18n.js';
 import { statusLine, providerBit, visibleTags, shortProviderName } from './status-line.js';
+import { groupModels, GROUP_LABELS } from './model-groups.js';
 // InfinityKeys renderer. All data comes from the main process over window.ik.
 const $ = (s, el = document) => el.querySelector(s);
 const main = $('#main');
@@ -579,8 +580,17 @@ const views = {
       <div class="panel"><h2 data-i18n="New unique key">New unique key</h2>
         <div class="formgrid">
           <div><label for="skLabel" data-i18n="Label">Label</label><input type="text" id="skLabel" placeholder="e.g. Hermes, Cursor" maxlength="80"></div>
+          <div><label for="skTier" data-i18n="Tier">Tier</label><select id="skTier" aria-describedby="skTierHint">
+            <option value="free" data-i18n="Free: $0 models only">Free: $0 models only</option>
+            <option value="cheap" data-i18n="Cheap: free and cheap models">Cheap: free and cheap models</option>
+            <option value="paid" data-i18n="Paid: any model, best first">Paid: any model, best first</option>
+            <option value="" selected data-i18n="Custom: provider and model limits only">Custom: provider and model limits only</option></select>
+            <p id="skTierHint" class="small muted" data-i18n="A tier key sends model “auto” through ik:free, ik:cheap or ik:best and refuses models outside its tier.">A tier key sends model “auto” through ik:free, ik:cheap or ik:best and refuses models outside its tier.</p></div>
           <div><label for="skProviders" data-i18n="Providers (comma separated, blank = all)">Providers (comma separated, blank = all)</label><input type="text" id="skProviders" placeholder="${esc(provOpts.slice(0, 3).join(', ') || 'groq, google')}"></div>
           <div><label for="skModels" data-i18n="Models (blank = all, * = prefix)">Models (blank = all, * = prefix)</label><input type="text" id="skModels" placeholder="e.g. llama-3.3*, ik:free"></div>
+        </div>
+        <h3 class="sub-h" data-i18n="Limits (optional)">Limits (optional)</h3>
+        <div class="formgrid">
           <div><label for="skBudget" data-i18n="Estimated budget (USD, 0 = none)">Estimated budget (USD, 0 = none)</label><input type="number" id="skBudget" min="0" step="0.5" value="0"></div>
           <div><label for="skPeriod" data-i18n="Budget period">Budget period</label><select id="skPeriod"><option value="monthly" data-i18n="Monthly">Monthly</option><option value="daily" data-i18n="Daily">Daily</option><option value="total" data-i18n="Total">Total</option></select></div>
           <div><label for="skExpires" data-i18n="Expires (optional)">Expires (optional)</label><input type="date" id="skExpires"></div>
@@ -1041,11 +1051,14 @@ async function loadSpend() {
     </div>`;
 }
 
+const TIER_LABELS = { free: 'Free', cheap: 'Cheap', paid: 'Paid' };
+const tierBadge = tier => (TIER_LABELS[tier] ? ` <span class="badge tier-badge">${esc(tr(TIER_LABELS[tier]))}</span>` : '');
+
 async function loadScoped() {
   const list = await call('scoped:list');
   const el = $('#scopedList'); if (!el || view !== 'agentkeys') return;
   el.innerHTML = `<h2 data-i18n="Unique keys">Unique keys</h2>${list.length ? `<div class="tablewrap"><table class="mini"><thead><tr><th data-i18n="Label">Label</th><th data-i18n="Key">Key</th><th data-i18n="Allowed">Allowed</th><th data-i18n="Est. budget">Est. budget</th><th data-i18n="Expires">Expires</th><th data-i18n="Last used">Last used</th><th data-i18n="Status">Status</th><th></th></tr></thead><tbody>
-    ${list.map(k => `<tr><td><b>${esc(k.label)}</b></td><td class="mono">${esc(k.hint)}</td>
+    ${list.map(k => `<tr><td><b>${esc(k.label)}</b>${tierBadge(k.tier)}</td><td class="mono">${esc(k.hint)}</td>
       <td class="small">${k.providers.length ? k.providers.map(p => `<span class="tag">${esc(p)}</span>`).join(' ') : '<span data-i18n="all providers">all providers</span>'}${k.models.length ? `<div>${k.models.map(m => `<span class="tag mono">${esc(m)}</span>`).join(' ')}</div>` : ''}</td>
       <td class="small">${k.budgetUsd ? `${money(k.spentUsd)} / ${money(k.budgetUsd)} ${esc(k.budgetPeriod)}<div class="meter ${k.spentUsd >= k.budgetUsd ? 'over' : ''}"><span data-style="width:${Math.min(100, (k.spentUsd / k.budgetUsd) * 100).toFixed(1)}%"></span></div>` : `${money(k.spentUsd)} · <span data-i18n="no budget">no budget</span>`}</td>
       <td class="small">${esc(dateOnly(k.expiresAt))}</td><td class="small muted">${esc(ago(k.lastUsedAt))}</td>
@@ -1123,20 +1136,19 @@ function showRouteModels(editor) {
   const filter = editor.querySelector('[data-route-free]');
   const picker = editor.querySelector('[data-route-picker]');
   const selected = editor.querySelector('[data-route-model]').value;
-  const shown = filter.checked ? models.filter(model => model.free) : models;
+  const shown = filter.checked ? models.filter(model => model.priceClass === 'free') : models;
   const hint = shown.length ? 'Choose a model…' : 'No free models reported';
   const dollars = new Intl.NumberFormat(locale, {
     style: 'currency', currency: 'USD', currencyDisplay: 'narrowSymbol', maximumFractionDigits: 6
   });
   const format = n => n > 0 && n < 0.000001 ? `<${dollars.format(0.000001)}` : dollars.format(n);
-  picker.replaceChildren(new Option(tr(hint), ''), ...shown.map(({ id, free, price }) => {
-    const parts = [id];
-    if (free) parts.push(tr('Free'));
-    else if (price) {
-      if (price.lowCost) parts.push(tr('Low cost'));
-      parts.push(`${format(price.input)} / ${format(price.output)}`);
-    }
-    return new Option(parts.join(' · '), id);
+  // Grouped by price label (Free, Cheap, Discounted, Full price, Price unknown), newest first within each group.
+  picker.replaceChildren(new Option(tr(hint), ''), ...groupModels(shown).map(group => {
+    const og = document.createElement('optgroup');
+    og.label = tr(group.label);
+    og.append(...group.models.map(({ id, price, priceClass }) => new Option(
+      price && priceClass !== 'free' ? `${id} · ${format(price.input)} / ${format(price.output)}` : id, id)));
+    return og;
   }));
   picker.value = shown.some(model => model.id === selected) ? selected : '';
   picker.hidden = !models.length;
@@ -1162,8 +1174,8 @@ async function refreshRouteModels(btn) {
     showRouteModels(editor);
     status.textContent = models.length
       ? models.some(model => model.price)
-        ? tr('Provider rates: input / output per 1M tokens. Labels do not enforce a spending limit.')
-        : tr('Free means the provider reports zero pricing. This filter does not change routing or billing.')
+        ? tr("Provider rates: input / output per 1M tokens. Labels do not enforce a spending limit; tier keys use InfinityKeys' own price list.")
+        : tr('Newest first. Without provider rates, labels use approximate list prices and do not enforce a spending limit.')
       : tr('No models reported. You can still enter a model ID.');
   } catch {
     if (current()) status.textContent = picker.hidden
@@ -1980,7 +1992,7 @@ document.addEventListener('click', async (e) => {
       const list = (v) => v.split(',').map(x => x.trim()).filter(Boolean);
       const exp = $('#skExpires').value;
       const r = await safely(() => call('scoped:create', { label, providers: list($('#skProviders').value), models: list($('#skModels').value),
-        allowLocalWorkflows: $('#skLocalWorkflows').checked,
+        allowLocalWorkflows: $('#skLocalWorkflows').checked, tier: $('#skTier').value || null,
         budgetUsd: Number($('#skBudget').value) || 0, budgetPeriod: $('#skPeriod').value, expiresAt: exp ? new Date(exp + 'T23:59:59').toISOString() : null }));
       mintedKey = { label: r.scoped.label, key: r.key }; return render();
     }
@@ -2090,9 +2102,11 @@ document.addEventListener('change', async (e) => {
     routeModelLists.delete(editor);
     showRouteModels(editor);
     editor.querySelector('[data-route-status]').textContent = '';
-    editor.querySelector('[data-act="routeRefreshModels"]').disabled = false;
+    const refresh = editor.querySelector('[data-act="routeRefreshModels"]');
+    refresh.disabled = false;
     input.value = '';
-    return;
+    // Picking a provider fetches its current model list straight away.
+    return refreshRouteModels(refresh);
   }
   if (t.dataset.model !== undefined) {
     await safely(() => call('chain:model', { keyId: t.dataset.model, model: t.value }), 'Model saved'); return refresh();
@@ -2270,7 +2284,7 @@ window.ik.on('monitor:output', (chunk) => {
 
 // ================================================================ network, remote UI, cloud, security, lock (renderer)
 let agentBase = null;      // selected base URL for agent snippets
-let modelCache = {};       // keyId -> [model ids]
+const modelLoads = new Map(); // keyId -> in-flight model list request (never cached: lists are fetched fresh)
 
 // ---- Paste keys
 // Unencrypted export: a clear warning plus typing EXPORT; the main process also asks for Touch ID when the Mac has it.
@@ -2520,11 +2534,13 @@ async function loadNetwork() {
 async function pickModels(i, keyId, btn) {
   btn.disabled = true; btn.textContent = '…';
   try {
-    const ids = modelCache[keyId] || (modelCache[keyId] = await call('models:list', keyId));
+    if (!modelLoads.has(keyId)) modelLoads.set(keyId, call('models:list', keyId, true).finally(() => modelLoads.delete(keyId)));
+    const models = await modelLoads.get(keyId);
     const dl = document.getElementById(`models-${i}`);
-    if (dl) dl.innerHTML = ids.map(m => `<option value="${esc(m)}"></option>`).join('');
+    if (dl) dl.innerHTML = groupModels(models).flatMap(g => g.models.map(m =>
+      `<option value="${esc(m.id)}" label="${esc(`${m.id} · ${tr(GROUP_LABELS[g.priceClass])}`)}"></option>`)).join('');
     const inp = document.querySelector(`[data-model="${CSS.escape(keyId)}"]`); if (inp) { inp.focus(); inp.select(); }
-    toast(`${ids.length} model(s) available; pick one from the list`);
+    toast(tr('{n} model(s), newest first').replace('{n}', models.length));
   } catch (e) { toast(e.message); } finally { btn.disabled = false; btn.textContent = tr('Models'); }
 }
 
