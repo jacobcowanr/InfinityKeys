@@ -422,3 +422,24 @@ test('Local Models shows capabilities and a copy-only command, and handles capti
   await page.getByRole('button', { name: 'Refresh', exact: true }).click();
   await models.getByText('Local Ollama is unavailable.', { exact: false }).waitFor();
 });
+
+test('Unique Keys offers Free, Cheap and Paid presets with optional limits', async () => {
+  await page.locator('[data-view="agentkeys"]').first().click();
+  await page.waitForSelector('#skTier');
+  assert.equal(await page.inputValue('#skTier'), 'free', 'Free is the default preset');
+  assert.deepEqual(await page.locator('#skTier option').evaluateAll(os => os.map(o => o.value)), ['free', 'cheap', 'paid', '']);
+  await page.getByRole('heading', { name: 'Limits (optional)' }).waitFor();
+  await page.fill('#skLabel', 'Cheap fixture agent');
+  await page.selectOption('#skTier', 'cheap');
+  await page.fill('#skBudget', '5');
+  await page.selectOption('#skPeriod', 'monthly');
+  await page.click('[data-act="mintKey"]');
+  await page.locator('.onekey').waitFor();
+  await page.click('[data-act="mintDone"]');
+  const row = page.locator('#scopedList tr').filter({ hasText: 'Cheap fixture agent' });
+  await row.locator('.tier-badge').getByText('Cheap', { exact: true }).waitFor();
+  assert.match(await row.textContent(), /\$5\.00 monthly/);
+  const listed = (await ik('scoped:list')).d.find(k => k.label === 'Cheap fixture agent');
+  assert.equal(listed.tier, 'cheap');
+  assert.equal(listed.budgetUsd, 5);
+});

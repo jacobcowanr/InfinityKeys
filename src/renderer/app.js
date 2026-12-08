@@ -580,8 +580,17 @@ const views = {
       <div class="panel"><h2 data-i18n="New unique key">New unique key</h2>
         <div class="formgrid">
           <div><label for="skLabel" data-i18n="Label">Label</label><input type="text" id="skLabel" placeholder="e.g. Hermes, Cursor" maxlength="80"></div>
+          <div><label for="skTier" data-i18n="Tier">Tier</label><select id="skTier" aria-describedby="skTierHint">
+            <option value="free" selected data-i18n="Free: $0 models only">Free: $0 models only</option>
+            <option value="cheap" data-i18n="Cheap: free and cheap models">Cheap: free and cheap models</option>
+            <option value="paid" data-i18n="Paid: any model, best first">Paid: any model, best first</option>
+            <option value="" data-i18n="Custom: provider and model limits only">Custom: provider and model limits only</option></select>
+            <p id="skTierHint" class="small muted" data-i18n="A tier key sends model “auto” through ik:free, ik:cheap or ik:best and refuses models outside its tier.">A tier key sends model “auto” through ik:free, ik:cheap or ik:best and refuses models outside its tier.</p></div>
           <div><label for="skProviders" data-i18n="Providers (comma separated, blank = all)">Providers (comma separated, blank = all)</label><input type="text" id="skProviders" placeholder="${esc(provOpts.slice(0, 3).join(', ') || 'groq, google')}"></div>
           <div><label for="skModels" data-i18n="Models (blank = all, * = prefix)">Models (blank = all, * = prefix)</label><input type="text" id="skModels" placeholder="e.g. llama-3.3*, ik:free"></div>
+        </div>
+        <h3 class="sub-h" data-i18n="Limits (optional)">Limits (optional)</h3>
+        <div class="formgrid">
           <div><label for="skBudget" data-i18n="Estimated budget (USD, 0 = none)">Estimated budget (USD, 0 = none)</label><input type="number" id="skBudget" min="0" step="0.5" value="0"></div>
           <div><label for="skPeriod" data-i18n="Budget period">Budget period</label><select id="skPeriod"><option value="monthly" data-i18n="Monthly">Monthly</option><option value="daily" data-i18n="Daily">Daily</option><option value="total" data-i18n="Total">Total</option></select></div>
           <div><label for="skExpires" data-i18n="Expires (optional)">Expires (optional)</label><input type="date" id="skExpires"></div>
@@ -1030,11 +1039,14 @@ async function loadSpend() {
     </div>`;
 }
 
+const TIER_LABELS = { free: 'Free', cheap: 'Cheap', paid: 'Paid' };
+const tierBadge = tier => (TIER_LABELS[tier] ? ` <span class="badge tier-badge">${esc(tr(TIER_LABELS[tier]))}</span>` : '');
+
 async function loadScoped() {
   const list = await call('scoped:list');
   const el = $('#scopedList'); if (!el || view !== 'agentkeys') return;
   el.innerHTML = `<h2 data-i18n="Unique keys">Unique keys</h2>${list.length ? `<div class="tablewrap"><table class="mini"><thead><tr><th data-i18n="Label">Label</th><th data-i18n="Key">Key</th><th data-i18n="Allowed">Allowed</th><th data-i18n="Est. budget">Est. budget</th><th data-i18n="Expires">Expires</th><th data-i18n="Last used">Last used</th><th data-i18n="Status">Status</th><th></th></tr></thead><tbody>
-    ${list.map(k => `<tr><td><b>${esc(k.label)}</b></td><td class="mono">${esc(k.hint)}</td>
+    ${list.map(k => `<tr><td><b>${esc(k.label)}</b>${tierBadge(k.tier)}</td><td class="mono">${esc(k.hint)}</td>
       <td class="small">${k.providers.length ? k.providers.map(p => `<span class="tag">${esc(p)}</span>`).join(' ') : '<span data-i18n="all providers">all providers</span>'}${k.models.length ? `<div>${k.models.map(m => `<span class="tag mono">${esc(m)}</span>`).join(' ')}</div>` : ''}</td>
       <td class="small">${k.budgetUsd ? `${money(k.spentUsd)} / ${money(k.budgetUsd)} ${esc(k.budgetPeriod)}<div class="meter ${k.spentUsd >= k.budgetUsd ? 'over' : ''}"><span data-style="width:${Math.min(100, (k.spentUsd / k.budgetUsd) * 100).toFixed(1)}%"></span></div>` : `${money(k.spentUsd)} · <span data-i18n="no budget">no budget</span>`}</td>
       <td class="small">${esc(dateOnly(k.expiresAt))}</td><td class="small muted">${esc(ago(k.lastUsedAt))}</td>
@@ -1968,7 +1980,7 @@ document.addEventListener('click', async (e) => {
       const list = (v) => v.split(',').map(x => x.trim()).filter(Boolean);
       const exp = $('#skExpires').value;
       const r = await safely(() => call('scoped:create', { label, providers: list($('#skProviders').value), models: list($('#skModels').value),
-        allowLocalWorkflows: $('#skLocalWorkflows').checked,
+        allowLocalWorkflows: $('#skLocalWorkflows').checked, tier: $('#skTier').value || null,
         budgetUsd: Number($('#skBudget').value) || 0, budgetPeriod: $('#skPeriod').value, expiresAt: exp ? new Date(exp + 'T23:59:59').toISOString() : null }));
       mintedKey = { label: r.scoped.label, key: r.key }; return render();
     }

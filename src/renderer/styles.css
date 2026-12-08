@@ -816,3 +816,6 @@ html[data-effects="off"][data-theme="graphite"] :is(.sidebar, main > .head) { ba
 
 /* Settings → Universal Key: inline first-byte wait fields */
 input[type=number].fbwait { width: 5.5em; display: inline-block; padding: 2px 6px; margin: 2px 2px; }
+
+/* Tier badge on unique keys (Free / Cheap / Paid) */
+.badge.tier-badge { margin-left: 6px; }
