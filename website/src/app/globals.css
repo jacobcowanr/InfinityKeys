@@ -1738,16 +1738,29 @@ html {
   color: #fff;
 }
 
-.nav-source {
+/* Header star: icon, "Star" and the live count, as a compact outlined pill. */
+.site-header nav a.nav-star {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  min-height: 36px;
+  padding: 0 10px 0 9px;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1.5px #c8c6d8;
+  font-size: 0.92rem;
+  white-space: nowrap;
 }
-
-.nav-source svg {
-  width: 18px;
-  height: 18px;
-  flex: none;
+.site-header nav a.nav-star:hover { background: var(--mist); text-decoration: none; }
+.site-header nav a.nav-star:focus-visible { outline: 3px solid var(--violet); outline-offset: 2px; }
+.nav-star .star-count { padding: 0 7px; }
+/* Mid widths: icon and count only, so the header stays on one row (the label stays in aria-label). */
+@media (min-width: 861px) and (max-width: 1180px) {
+  .site-header nav { column-gap: 15px; }
+  .site-header nav a.nav-star { padding: 0 8px; }
+  .nav-star .star-label { display: none; }
+}
+@media (max-width: 860px) {
+  .site-header nav a.nav-star { align-self: flex-start; min-height: 44px; padding: 0 14px; }
 }
 
 main.about-main {
@@ -4777,10 +4790,8 @@ main.about-main {
 .menu-icon.is-open i:nth-child(1) { transform: translateY(6px) rotate(45deg); }
 .menu-icon.is-open i:nth-child(2) { opacity: 0; }
 .menu-icon.is-open i:nth-child(3) { transform: translateY(-6px) rotate(-45deg); }
-.nav-source-label { display: none; }
 @media (max-width: 860px) {
   .menu-toggle { display: inline-flex; }
-  .site-header nav .nav-source-label { display: inline; }
 }
 @media (prefers-reduced-motion: reduce) { .menu-icon i { transition: none; } }
 

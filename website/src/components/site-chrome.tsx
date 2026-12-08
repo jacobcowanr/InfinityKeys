@@ -2,6 +2,7 @@ import Link from "next/link";
 import { discordInviteUrl } from "@/lib/site";
 import { InfinityMark } from "./infinity-mark";
 import { SiteNav, type NavCurrent } from "./site-nav";
+import { StarButton } from "./star-button";
 
 export function SiteHeader({ current }: { current?: NavCurrent }) {
   return (
@@ -14,7 +15,7 @@ export function SiteHeader({ current }: { current?: NavCurrent }) {
           <InfinityMark className="brand-mark" title="InfinityKeys" />
           <span>InfinityKeys</span>
         </Link>
-        <SiteNav current={current} />
+        <SiteNav current={current} star={<StarButton variant="nav" />} />
       </div>
     </header>
   );
