@@ -710,6 +710,7 @@ const views = {
         <div class="muted small" data-i18n="Provider list feed">Provider list feed</div><div><input type="url" id="setFeed" data-i18n-placeholder="https://…/providers.json (optional)" placeholder="https://…/providers.json (optional)" value="${esc(s.providersFeedUrl)}"><div class="small muted" data-i18n="Refreshed daily. Leave blank to use the bundled list.">Refreshed daily. Leave blank to use the bundled list.</div></div>
         ${state.platform === 'win32' ? '<div class="muted small">App updates</div><div><div class="small muted">Check for a new Windows release. Downloads are installed manually.</div>' : `<div class="muted small" data-i18n="App auto-update">App auto-update</div><div><label class="check" data-style="margin:0"><input type="checkbox" id="setAuto" ${s.autoUpdate ? 'checked' : ''}> <span data-i18n="Download and install updates automatically (signed builds only)">Download and install updates automatically (signed builds only)</span></label>
           ${state.signedBuild ? '' : '<div class="small muted" data-i18n="This build is not Developer ID signed, so it never updates itself, whatever this box says. Off by default.">This build is not Developer ID signed, so it never updates itself, whatever this box says. Off by default.</div>'}`}
+          <label class="check" data-style="margin:8px 0 0"><input type="checkbox" id="setNotices" ${s.updateNotices === false ? '' : 'checked'}> <span data-i18n="Tell me when a new version is out (checks GitHub once a day)">Tell me when a new version is out (checks GitHub once a day)</span></label>
           <div class="small muted" id="updMsg">${esc(state.update.message || '')}</div></div>
       </div>
       <div class="row" data-style="margin-top:16px"><button class="btn primary" data-act="saveSettings" data-i18n="Save">Save</button><button class="btn" data-act="updCheck" data-i18n="Check for updates">Check for updates</button>
@@ -786,6 +787,16 @@ function tokenStrayPanel(strays, compact = false) {
       <button class="btn sm" data-act="moveTokens" data-ids="${esc(k.id)}">Move to Tokens</button></div>`).join('')}</div>`;
 }
 
+// "Version X is out" above every view, until the person downloads it or picks Not now for that version.
+const UPDATE_DISMISSED = 'ik-update-dismissed';
+function updateBanner() {
+  const u = state.update || {};
+  if (u.status !== 'available' || !u.version) return '';
+  try { if (languageStorage()?.getItem(UPDATE_DISMISSED) === u.version) return ''; } catch {}
+  return `<div class="update-banner" role="status"><span class="grow"><b>${esc(tr('A new version of InfinityKeys is out:'))} ${esc(u.version)}</b> <span class="muted">${esc(tr('You have'))} ${esc(state.version || '')}.</span></span>
+    <button class="btn sm primary" data-act="updDownloads" data-i18n="Download">Download</button><button class="btn sm" data-act="updDismiss" data-i18n="Not now">Not now</button></div>`;
+}
+
 function render() {
   if (!state) return;
   clearRevealedSecrets();
@@ -803,6 +814,7 @@ function render() {
   if (!views[view]) view = 'vault';
   document.documentElement.setAttribute('data-view', view);
   main.innerHTML = views[view]();
+  main.insertAdjacentHTML('afterbegin', updateBanner());
   if (focusId && $('#' + focusId)) { const el = $('#' + focusId); el.focus(); if (pos != null && el.setSelectionRange) el.setSelectionRange(pos, pos); }
   if (view === 'universal') { loadLog(); loadAgents(); }
   if (view === 'vault') loadCloud();
@@ -1959,7 +1971,7 @@ document.addEventListener('click', async (e) => {
       const port = Number($('#setPort').value);
       if (!(port >= 1024 && port <= 65535)) return toast('Port must be 1024–65535');
       await safely(() => call('settings:update', { gatewayPort: port, checkIntervalMin: Number($('#setCheck').value),
-        providersFeedUrl: $('#setFeed').value.trim(), ...($('#setAuto') ? { autoUpdate: $('#setAuto').checked } : {}), reminderLeadDays: Number($('#setLead').value) }), 'Settings saved');
+        providersFeedUrl: $('#setFeed').value.trim(), ...($('#setAuto') ? { autoUpdate: $('#setAuto').checked } : {}), updateNotices: $('#setNotices').checked, reminderLeadDays: Number($('#setLead').value) }), 'Settings saved');
       return refresh();
     }
     case 'markRotated': await safely(() => call('keys:update', id, { markRotated: true }), 'Marked as rotated'); return refresh();
@@ -2047,6 +2059,11 @@ document.addEventListener('click', async (e) => {
       return;
     }
     case 'updDownloads': return call('update:downloads');
+    case 'updDismiss': {
+      try { if (state.update?.version) languageStorage()?.setItem(UPDATE_DISMISSED, state.update.version); } catch {}
+      document.querySelector('.update-banner')?.remove();
+      return;
+    }
     case 'updInstall': return call('update:install');
     case 'openHome': return call('open:home');
   }

@@ -53,6 +53,7 @@ function defaults() {
       allowAgentSecretRead: false,
       providersFeedUrl: '',
       autoUpdate: false,         // off until builds are Developer ID signed and notarized
+      updateNotices: true,       // say when a newer release is out (public GitHub release metadata, at most daily)
       caps: { dailyUsd: 0, monthlyUsd: 0, warnAtPct: 80, action: 'fallback', perKey: {} },
       cache: { enabled: false, ttlSeconds: 3600, maxMb: 50 },
       guardrails: { secrets: 'log', pii: 'off', injection: 'log' },   // gateway request checks: off / log / redact / block (guardrails.js)
