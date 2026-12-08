@@ -24,7 +24,7 @@ import { createRemoteUI, hashPasscode, verifyPasscode } from '../core/remoteui.j
 import { LOCKED_ALLOWED, securityLowering, PASSCODE_REQUIRED, lockAtLaunch, revealNeedsAuth, rendererSettings, lockedState } from './policy.js';
 import { refusedLaunchSwitch } from './launch-guard.js';
 import { packagedWindowsHello, windowsUnlockMethod, verifyWindowsHello } from './windows-hello.js';
-import { checkWindowsRelease, downloadsPage } from './update-check.js';
+import { checkRelease, downloadsPage } from './update-check.js';
 import { sendAlert, validWebhookUrl } from '../core/alerts.js';
 import { CLOUD_PROVIDERS, CLOUD_FIELDS, cloudSnippets, maskedForSnippets, publicCredential, endpointFor } from '../core/cloud.js';
 import { agentSnippets, agentSnippet } from '../core/agents.js';
@@ -352,6 +352,7 @@ async function getUpdater() {
 let signedCache = null;
 function isDeveloperIdSigned() {
   if (signedCache !== null) return signedCache;
+  if (process.platform !== 'darwin') return (signedCache = false);
   try {
     const bundle = path.resolve(process.execPath, '..', '..', '..');
     const r = spawnSync('/usr/bin/codesign', ['-dv', '--verbose=2', bundle], { encoding: 'utf8', timeout: 5000 });
@@ -360,16 +361,31 @@ function isDeveloperIdSigned() {
   return signedCache;
 }
 
+// Release notices: at most one automatic check a day (on by default, Settings → General turns it off).
+// Reads GitHub's public latest-release metadata only; nothing about the person or their vault is sent.
+let lastNoticeCheck = 0;
+async function checkReleaseNotice(manual) {
+  if (updateState.status === 'checking') return updateState;
+  if (!manual && (vault.getSettings().updateNotices === false || Date.now() - lastNoticeCheck < 23 * 3600_000)) return updateState;
+  lastNoticeCheck = Date.now();
+  const before = { ...updateState };
+  Object.assign(updateState, { status: 'checking', message: 'Checking for updates…', version: undefined });
+  try {
+    Object.assign(updateState, await checkRelease(app.getVersion(), { platform: process.platform, arch: process.arch, appImage: !!process.env.APPIMAGE }));
+  } catch {
+    // An automatic check that fails (offline, rate-limited) keeps what the person last saw.
+    if (manual) Object.assign(updateState, { status: 'error', message: 'Unable to check for updates. Try again later.' });
+    else Object.assign(updateState, before);
+  }
+  if (updateState.status === 'available') send('state:changed', { what: 'update' });   // redraws, so the banner shows
+  return updateState;
+}
+
 async function checkForAppUpdates(manual = false) {
   if (!app.isPackaged) { Object.assign(updateState, { status: 'dev', message: 'Auto-update runs in packaged builds only (you are running from source).' }); return updateState; }
-  if (process.platform === 'win32') {
-    if (!manual || updateState.status === 'checking') return updateState;
-    Object.assign(updateState, { status: 'checking', message: 'Checking for updates…' });
-    try { Object.assign(updateState, await checkWindowsRelease(app.getVersion())); }
-    catch { Object.assign(updateState, { status: 'error', message: 'Unable to check for updates. Try again later.' }); }
-    return updateState;
-  }
-  if (!isDeveloperIdSigned()) { Object.assign(updateState, { status: 'unsigned', message: 'This build is not Developer ID signed, so it never updates itself. Install new versions by hand.' }); return updateState; }
+  // Windows, Linux and unsigned Mac builds can't update themselves: tell the person when a new release is out.
+  if (process.platform === 'win32') return checkReleaseNotice(manual);
+  if (!isDeveloperIdSigned()) return checkReleaseNotice(manual);   // unsigned builds never auto-update: notice only
   if (!vault.getSettings().autoUpdate && !manual) return updateState;
   if (updateState.status === 'checking' || updateState.status === 'downloading') return updateState;
   try {
@@ -589,9 +605,10 @@ function registerIpc() {
   handle('chain:dismissPruned', () => { chainPruned = 0; return true; });
   handle('settings:update', async patch => {
     const prev = vault.getSettings();
-    const allowed = ['gatewayPort', 'checkIntervalMin', 'monitorIntervalMin', 'providersFeedUrl', 'autoUpdate', 'secretAccess', 'reminderLeadDays', 'pricingOverrides'];
+    const allowed = ['gatewayPort', 'checkIntervalMin', 'monitorIntervalMin', 'providersFeedUrl', 'autoUpdate', 'updateNotices', 'secretAccess', 'reminderLeadDays', 'pricingOverrides'];
     const clean = Object.fromEntries(Object.entries(patch).filter(([k]) => allowed.includes(k)));
     if (clean.secretAccess !== undefined && !SECRET_ACCESS_MODES.includes(clean.secretAccess)) throw new Error('Unknown secret access mode');
+    if (clean.updateNotices !== undefined) clean.updateNotices = clean.updateNotices === true;
     if (clean.reminderLeadDays !== undefined) clean.reminderLeadDays = Math.max(0, Math.min(365, Number(clean.reminderLeadDays) || 0));
     if (clean.pricingOverrides !== undefined) {
       const po = clean.pricingOverrides;
@@ -788,7 +805,7 @@ function registerIpc() {
   handle('monitor:running', () => monitorRunning);
   handle('update:check', () => checkForAppUpdates(true));
   handle('update:downloads', () => {
-    if (process.platform !== 'win32' || !downloadsPage || updateState.status !== 'available') throw new Error('No Windows update is available.');
+    if (!downloadsPage || updateState.status !== 'available') throw new Error('No update is available.');
     return shell.openExternal(downloadsPage);
   });
   handle('update:install', async () => (await getUpdater()).quitAndInstall());
