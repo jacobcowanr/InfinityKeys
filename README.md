@@ -201,7 +201,7 @@ hermes config set model.api_key "<universal key>"   # copy it under Universal Ke
 | `ik:fast` | Free tiers first, then low-latency providers (Groq, Cerebras, SambaNova, Gemini…) |
 | `ik:best` | Strong-model heuristic first (Opus, GPT-5, o3, Gemini 2.5 Pro, Sonnet…); free tiers win ties |
 
-Override any alias in **Universal Key → Smart routing** or via MCP `set_model_routes`.
+Override any alias in **Universal Key → Smart routing** or via MCP `set_model_routes`. Select a provider and click **Refresh models** to see what it reports for a saved key. Choose a model, enter an ID manually, or leave it blank for the chain/provider default, then click **Add**. **Free** marks models whose discovery response reports zero pricing. **Free only** hides models without that confirmation. The OpenRouter and Nous Portal catalogs also show input/output USD rates per million tokens. **Low cost** means no listed per-request fee and base rates of at most $0.50 input and $2 output per million tokens; it is not a sale or a quality score. Optional tools, caching, or media can cost extra. The labels and filter do not change routing or enforce a spending limit.
 
 ### Combos
 
