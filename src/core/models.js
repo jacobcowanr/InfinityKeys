@@ -1,6 +1,7 @@
 // Model picker: ask a key's provider which models it serves (GET <base>/models).
 import { getProvider, isTypeSafeCredential } from './providers.js';
 import { secretSafeUrl, fetchSameOrigin } from './net.js';
+import { LOW_COST_PER_MILLION } from './price-class.js';
 
 // Only explicit zero prices count. A name suffix, missing fields, a free account
 // tier or InfinityKeys' cost estimates do not establish this model's price.
@@ -14,7 +15,6 @@ const TOKEN_PRICE_ORIGINS = new Set([
   'https://openrouter.ai', 'https://eu.openrouter.ai', 'https://us.openrouter.ai',
   'https://inference-api.nousresearch.com'
 ]);
-const LOW_COST_PER_MILLION = { input: 0.50, output: 2.00 };
 const rate = v => {
   if (typeof v !== 'number' && !(typeof v === 'string' && /^\d+(?:\.\d+)?$/.test(v) && v.trim() === v)) return null;
   const n = Number(v) * 1_000_000;
