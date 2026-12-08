@@ -8,7 +8,8 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
-const root = fileURLToPath(new URL('../..', import.meta.url));
+// path.join, not new URL('../..'): on Windows a trailing backslash escapes the launch argument's closing quote, so Electron never loads the app.
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const require = createRequire(import.meta.url);
 const { _electron } = require('playwright-core');
 
