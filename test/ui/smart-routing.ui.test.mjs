@@ -12,7 +12,7 @@ const root = fileURLToPath(new URL('../..', import.meta.url));
 const require = createRequire(import.meta.url);
 const { _electron } = require('playwright-core');
 
-test('Smart routing refreshes just the selected provider and filters its zero-priced models', { timeout: 120000 }, async () => {
+test('Smart routing loads models when a provider is picked, grouped by price, newest first', { timeout: 120000 }, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ik-ui-route-models-'));
   let app, releaseFirst, firstCount = 0;
   let receivedFirst;
@@ -73,23 +73,24 @@ test('Smart routing refreshes just the selected provider and filters its zero-pr
     const picker = row.locator('[data-route-picker]');
     const freeOnly = row.getByRole('checkbox', { name: 'Free only' });
     const manual = row.getByRole('textbox', { name: 'Model', exact: true });
+    assert.deepEqual(requests, [], 'nothing is fetched until a provider is picked');
     await provider.selectOption('custom');
-    assert.deepEqual(requests, [], 'discovery only runs after clicking refresh');
-    await refresh.click();
     await row.getByText('Loading models…').waitFor();
     assert.equal(await refresh.isDisabled(), true);
     await firstReceived;
+    // Switching provider while the first load is pending: only the second provider's models are shown.
     await provider.selectOption('openrouter');
-    await refresh.click();
     await picker.locator('option[value="vendor/zero"]').waitFor({ state: 'attached' });
     releaseFirst();
     await page.waitForFunction(() => document.querySelectorAll('[data-route-picker] option').length > 1);
+    assert.deepEqual(await picker.locator('optgroup').evaluateAll(gs => gs.map(g => g.label)),
+      ['Free', 'Cheap', 'Full price', 'Price unknown']);
     assert.deepEqual(await picker.locator('option').allTextContents(), [
-      'Choose a model…', 'vendor/zero · Free', 'vendor/budget · Low cost · $0.20 / $0.80',
+      'Choose a model…', 'vendor/zero', 'vendor/budget · $0.20 / $0.80',
       'vendor/costly · $3.00 / $15.00', 'vendor/unknown:free'
     ]);
     await freeOnly.check();
-    assert.deepEqual(await picker.locator('option').allTextContents(), ['Choose a model…', 'vendor/zero · Free']);
+    assert.deepEqual(await picker.locator('option').allTextContents(), ['Choose a model…', 'vendor/zero']);
     await picker.selectOption('vendor/zero');
     assert.equal(await manual.inputValue(), 'vendor/zero');
     await row.getByRole('button', { name: 'Add', exact: true }).click();
@@ -97,8 +98,6 @@ test('Smart routing refreshes just the selected provider and filters its zero-pr
     const route = await page.evaluate(async () => (await window.ik.call('routes:get')).find(r => r.alias === 'ik:cheap'));
     assert.deepEqual(route.entries, [{ provider: 'openrouter', model: 'vendor/zero' }]);
     await provider.selectOption('custom');
-    assert.equal(await picker.isVisible(), false);
-    await refresh.click();
     await picker.locator('option[value="first-fixture"]').waitFor({ state: 'attached' });
     await freeOnly.check();
     assert.deepEqual(await picker.locator('option').allTextContents(), ['No free models reported']);

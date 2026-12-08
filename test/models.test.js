@@ -88,3 +88,9 @@ test('ids only without withPricing', async () => {
   assert.ok(ids.every(id => typeof id === 'string'));
   assert.deepEqual(ids, ['gpt-5', 'gpt-5-nano']);
 });
+
+test('catalog providers are not labelled from name suffixes', async () => {
+  const models = await listModels({ provider: 'openrouter', secret: 'fixture-key' }, { withPricing: true,
+    fetchImpl: listing([{ id: 'vendor/x:free' }, { id: 'vendor/y', pricing: { prompt: '0', completion: '0' } }]) });
+  assert.deepEqual(models.map(m => [m.id, m.priceClass]), [['vendor/y', 'free'], ['vendor/x:free', 'unknown']]);
+});

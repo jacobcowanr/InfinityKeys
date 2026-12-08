@@ -71,8 +71,11 @@ export async function listModels(key, { fetchImpl = fetch, timeoutMs = 15000, wi
   }
   // Grouped by price label (free, cheap, discounted, full, unknown), newest first within each, undated last.
   const choices = [...available.values()].map(({ id, free, price, perRequest, created }) => {
+    // A catalog that reports prices is the authority: no usable price there means unknown, not a name-based guess.
     const label = free ? { priceClass: 'free', listPrice: null }
-      : priceClassFor(key.provider, id, overrides, price ? { input: price.input, output: price.output, perRequest } : null);
+      : price ? priceClassFor(key.provider, id, overrides, { input: price.input, output: price.output, perRequest })
+      : knownUnits ? { priceClass: 'unknown', listPrice: null }
+      : priceClassFor(key.provider, id, overrides);
     return { id, free, price, priceClass: label.priceClass, listPrice: label.listPrice ?? null, created };
   });
   const rank = m => PRICE_CLASSES.indexOf(m.priceClass);
