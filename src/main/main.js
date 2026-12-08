@@ -16,6 +16,7 @@ import { searchAudit, appendAudit } from '../core/audit.js';
 import { checkAllKeys, checkOne, checkingIds, onCheckingChange } from '../core/checker.js';
 import { loadProviders, loadStorage, detectProvider, updateProvidersFromFeed } from '../core/providers.js';
 import { createGateway, readGatewayLog } from '../core/gateway.js';
+import { checkClientConnection } from '../core/connection-check.js';
 import { healthReport } from '../core/health.js';
 import { keystoreMode, resetKeyCache, keyProtection, keyAvailable, unlockWithPassphrase, enablePassphrase, disablePassphrase, changePassphrase, PASSPHRASE_REQUIRED, WRONG_PASSPHRASE, MIN_PASSPHRASE as MIN_VAULT_PASS } from '../core/crypto.js';
 import { runMonitor, findHermes, mcpSnippets, writeMcpConfig, MONITOR_TOOLS, monitorOptions, normalizeMonitorChoice, monitorSnapshot } from '../agent/monitor.js';
@@ -67,6 +68,7 @@ const windowsHello = packagedWindowsHello({ platform: process.platform, packaged
 let vault;
 let gateway;
 let gatewayError = null;
+let gatewayPortBusy = false;
 let monitorRunning = false;
 let chainPruned = 0;   // stale chain entries dropped at startup (shown once in the UI)
 const timers = {};
@@ -281,8 +283,9 @@ async function startGateway() {
     if (e.type === 'cap_reached' || e.type === 'cap_warning' || e.type === 'budget_reached') send('state:changed', { what: 'usage' });
   });
   gateway.setApprover(approveSecretRequest);
+  gatewayPortBusy = false;
   try { await gateway.start(vault.getSettings().gatewayPort, { extraHosts: networkHostsToBind() }); gatewayError = null; }
-  catch (e) { gatewayError = e.code === 'EADDRINUSE' ? `Port ${vault.getSettings().gatewayPort} is already in use` : e.message; }
+  catch (e) { gatewayPortBusy = e.code === 'EADDRINUSE'; gatewayError = gatewayPortBusy ? `Port ${vault.getSettings().gatewayPort} is already in use` : e.message; }
   send('state:changed', { what: 'gateway' });
   updateTray();
 }
@@ -807,6 +810,14 @@ function registerIpc() {
   handle('storage:list', () => loadStorage());
   handle('providers:update', () => refreshProviders());
   handle('gateway:log', limit => readGatewayLog(limit || 100));
+  handle('gateway:checkClient', async () => {
+    const owner = win, id = profileId(), revision = lockRevision, current = gateway;
+    assertSameUnlockedContext(owner, id, revision);
+    const result = await checkClientConnection({ gateway: current, data: vault.read(), portBusy: gatewayPortBusy });
+    assertSameUnlockedContext(owner, id, revision);
+    if (gateway !== current) return { status: 'restarted' };
+    return result;
+  });
   handle('gateway:restart', () => startGateway());
   handle('mcp:info', () => ({ snippets: mcpSnippets(), configPath: writeMcpConfig(), hermes: findHermes(), tools: MONITOR_TOOLS }));
   handle('monitor:run', () => doMonitor());

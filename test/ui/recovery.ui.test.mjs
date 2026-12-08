@@ -41,6 +41,14 @@ test('a clean desktop restores from the empty vault and reads its keys after res
     }, file);
     let page = await app.firstWindow();
     assert.equal(await page.evaluate(async () => (await navigator.permissions.query({ name: 'geolocation' })).state), 'denied');
+    await page.locator('#nav [data-view="universal"]').click();
+    assert.equal(await page.locator('#connectUrl').textContent(), 'http://127.0.0.1:19287/v1');
+    assert.match(await page.locator('#connectClientHelp').textContent(), /hermes model/);
+    await page.locator('#connectClient').selectOption('opencode');
+    assert.match(await page.locator('#connectClientHelp').textContent(), /OpenCode configuration/);
+    await page.getByRole('button', { name: 'Test local connection' }).click();
+    await page.locator('#connectResult').filter({ hasText: /no chat-capable keys/ }).waitFor();
+    await page.locator('#nav [data-view="vault"]').click();
     await page.locator('[data-act="backupOpen"]').click();
     assert.equal(await page.locator('#bkMode').inputValue(), 'recover');
     await page.locator('#bkPass').fill('wrong backup passphrase');
@@ -55,6 +63,9 @@ test('a clean desktop restores from the empty vault and reads its keys after res
     assert.equal(restored.settings.security.autoLockMin, 0);
     assert.equal(restored.settings.security.windowsHello, undefined);
     assert.equal(restored.network.enabled, false);
+    await page.locator('#nav [data-view="universal"]').click();
+    await page.getByRole('button', { name: 'Test local connection' }).click();
+    await page.locator('#connectResult').filter({ hasText: /no fallback target is marked healthy/ }).waitFor();
     await app.close();
     app = await launch();
     page = await app.firstWindow();

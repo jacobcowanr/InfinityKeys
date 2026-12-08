@@ -55,8 +55,8 @@ Get **[InfinityKeys 0.3.6](https://github.com/jacobcowanr/InfinityKeys/releases/
 
 1. Install InfinityKeys and start the desktop gateway. Leave it bound to `127.0.0.1:8790` for local testing.
 2. In **Vault → Add key**, add a chat-capable provider key and enable it in the fallback chain. Add a second route to try failover. A hosted provider may bill requests; use a local Ollama model if you want to avoid hosted inference.
-3. Open **Universal Key** and copy your `ik-…` key. Point your agent at `http://127.0.0.1:8790/v1`, enter the InfinityKeys key, and choose model `auto`. Never paste a real key into an issue, screenshot, or shared shell history.
-4. Send one prompt and open gateway activity to see the responding provider and number of attempts. The [Quick Start](https://infinitykeys.app/quick-start) has copy-ready **PowerShell** and **macOS/Linux** examples.
+3. Open **Universal Key → Connect your first client**. Choose Hermes, OpenCode, or another OpenAI-compatible client. Copy the displayed local URL, Universal Key, and model `auto` into the client. **Test local connection** verifies the app’s key against the local gateway without sending a prompt. Never paste a real key into an issue, screenshot, or shared shell history.
+4. Send a short prompt from the client to verify that it can reach a provider. Open gateway activity to see the responding provider and number of attempts. The [Quick Start](https://infinitykeys.app/quick-start) has copy-ready **PowerShell** and **macOS/Linux** examples.
 
 [Set up OpenCode](https://infinitykeys.app/how-it-works#try) · [See client endpoints and a real Hermes demo](#universal-key--gateway) · [Start with local Ollama](#local-models-ollama)
 

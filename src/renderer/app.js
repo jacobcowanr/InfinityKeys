@@ -6,6 +6,23 @@ const main = $('#main');
 const modal = $('#modal');
 const modalForm = $('#modalForm');
 // Platform words for user-facing copy. state.platform comes from the main process; until it loads, assume macOS.
+const connectClients = {
+  hermes: ['Hermes Agent', 'Run hermes model in Terminal and choose Custom endpoint. Enter the URL, Universal Key, and model below.'],
+  opencode: ['OpenCode', 'In your OpenCode configuration, use an OpenAI-compatible custom provider and enter these values. See Connect an agent below for an example.'],
+  other: ['Other OpenAI-compatible client', 'Choose an OpenAI-compatible custom provider with the Chat Completions protocol and enter these values.']
+};
+const connectionResults = {
+  stopped: 'The gateway is stopped. Restart it, then try again.',
+  port_in_use: 'The configured port is already in use. Change the gateway port in Settings → General, then retry with its updated URL.',
+  key_rejected: 'The local gateway rejected this profile’s key. Confirm the active profile and restart the gateway, then copy its current key.',
+  unreachable: 'InfinityKeys did not get a response from the local gateway. Check the port shown above and restart the gateway.',
+  model_missing: 'The gateway responded but did not list auto. Restart the gateway and check the model again.',
+  no_targets: 'The gateway accepted the key, but there are no chat-capable keys in the fallback chain. Add one below.',
+  none_verified: 'The gateway accepted the key, but no fallback target is marked healthy. Check your provider keys before sending a prompt.',
+  restarted: 'The gateway changed during the check. Try again with the current URL.',
+  ready: 'The local gateway accepted this profile’s key and lists auto. At least one fallback key is marked healthy. Now send “Reply with OK” from your client to verify a real reply.'
+};
+let connectClient = 'hermes';
 const onMac = () => !state?.platform || state.platform === 'darwin';
 const thisMachine = () => (onMac() ? 'this Mac' : state.platform === 'win32' ? 'this PC' : 'this computer');
 const ThisMachine = () => thisMachine().replace(/^t/, 'T');
@@ -360,6 +377,21 @@ const views = {
     return `
       <div class="head"><div><h1 data-i18n="Universal Key">Universal Key</h1><p class="sub" data-i18n="One local key for every agent. Requests go to the first working key in the chain; if a key fails (invalid, out of credits, rate-limited, provider down) the next one takes over in the same request, so the agent session keeps going.">One local key for every agent. Requests go to the first working key in the chain; if a key fails (invalid, out of credits, rate-limited, provider down) the next one takes over in the same request, so the agent session keeps going.</p></div>
         <button class="btn" data-act="gwRestart" data-i18n="Restart gateway">Restart gateway</button></div>
+      <section class="panel" id="guidedConnect" aria-labelledby="guidedConnectTitle">
+        <h2 id="guidedConnectTitle" data-i18n="Connect your first client">Connect your first client</h2>
+        <p class="small muted" data-i18n="For a client on this computer. Choose your client, then use the three values below.">For a client on this computer. Choose your client, then use the three values below.</p>
+        <div class="row"><label for="connectClient" data-i18n="Client">Client</label><select id="connectClient" data-style="width:auto">
+          ${Object.entries(connectClients).map(([id, [name]]) => `<option value="${id}" ${id === connectClient ? 'selected' : ''}>${esc(tr(name))}</option>`).join('')}
+        </select></div>
+        <p class="small muted" id="connectClientHelp">${esc(tr(connectClients[connectClient][1]))}</p>
+        <div class="kv">
+          <span class="small muted" data-i18n="Base URL">Base URL</span><div class="row"><code id="connectUrl">${esc(base)}/v1</code><button class="btn sm" data-copy="${esc(base)}/v1" data-i18n="Copy URL">Copy URL</button></div>
+          <span class="small muted" data-i18n="API key">API key</span><div><button class="btn sm" data-act="ukCopy" data-i18n="Copy Universal Key">Copy Universal Key</button></div>
+          <span class="small muted" data-i18n="Model">Model</span><div class="row"><code>auto</code><button class="btn sm" data-copy="auto" data-i18n="Copy model">Copy model</button></div>
+        </div>
+        <div class="row"><button class="btn primary" data-act="checkClient" data-i18n="Test local connection">Test local connection</button><span class="small muted" data-i18n="No prompt is sent to a provider.">No prompt is sent to a provider.</span></div>
+        <p class="small" id="connectResult" role="status"></p>
+      </section>
       <div class="panel">
         <div class="kv">
           <div class="muted small" data-i18n="Universal key">Universal key</div>
@@ -1819,6 +1851,18 @@ document.addEventListener('click', async (e) => {
     case 'chainPrunedOk': await call('chain:dismissPruned'); return refresh();
     case 'chainRemove': await safely(() => call('chain:remove', id), tr('Removed from the chain')); return refresh();
     case 'up': case 'down': await safely(() => call('chain:move', { keyId: id, to: b.dataset.act === 'up' ? i - 1 : i + 1 })); return refresh();
+    case 'checkClient': {
+      const out = $('#connectResult');
+      if (!out || b.disabled) return;
+      b.disabled = true; out.textContent = tr('Checking the local gateway…');
+      try {
+        const result = await call('gateway:checkClient');
+        if (out.isConnected) out.textContent = tr(connectionResults[result.status] || connectionResults.unreachable);
+      } catch {
+        if (out.isConnected) out.textContent = tr('The check could not finish. Make sure this profile is unlocked and try again.');
+      } finally { b.disabled = false; }
+      return;
+    }
     case 'ukCopy': return safely(() => call('universal:copy'), tr('Universal key copied'));
     case 'ukShow': $('#ukey').textContent = await safely(() => call('universal:reveal')); setTimeout(() => { const el = $('#ukey'); if (el) el.textContent = state.settings.universalKey; }, 15000); return;
     case 'ukRotate': if (!await confirmModal({ title: tr('Rotate universal key?'), body: tr('Agents using the old universal key will stop working until you update them.'), confirmLabel: tr('Rotate key'), danger: true })) return;
@@ -1967,6 +2011,11 @@ document.addEventListener('change', async (e) => {
   if (t.id === 'leakFilter') { leak.filter = t.value; return render(); }
   if (t.dataset.leakSel !== undefined) { const n = Number(t.dataset.leakSel); if (t.checked) leak.selected.add(n); else leak.selected.delete(n); return render(); }
   if (['auEvent', 'auStatus'].includes(t.id)) { auditFilter[t.id === 'auEvent' ? 'event' : 'status'] = t.value; return loadAudit(); }
+  if (t.id === 'connectClient' && Object.hasOwn(connectClients, t.value)) {
+    connectClient = t.value;
+    $('#connectClientHelp').textContent = tr(connectClients[connectClient][1]);
+    return;
+  }
   if (t.id === 'agentBase') { agentBase = t.value; return loadAgents(); }
   if (t.id === 'appEffects') return setAppearance({ effects: t.checked });
   if (t.id === 'oProv') { const h = $('#oHelp'); if (h) h.innerHTML = oauthHelpHtml(t.value); return; }
