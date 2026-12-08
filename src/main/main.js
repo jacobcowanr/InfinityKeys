@@ -1434,7 +1434,7 @@ function registerUpgradeIpc() {
   handle('models:list', async (keyId, withPricing) => {
     const k = vault.getKey(keyId);
     if (!k) throw new Error('Key not found');
-    return listModels(k, { withPricing: withPricing === true });
+    return listModels(k, { withPricing: withPricing === true, overrides: vault.getSettings().pricingOverrides || {} });
   });
 
   // ---- git pre-commit hook
