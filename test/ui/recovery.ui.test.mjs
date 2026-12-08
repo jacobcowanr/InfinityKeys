@@ -40,6 +40,7 @@ test('a clean desktop restores from the empty vault and reads its keys after res
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [backupPath] });
     }, file);
     let page = await app.firstWindow();
+    assert.equal(await page.evaluate(async () => (await navigator.permissions.query({ name: 'geolocation' })).state), 'denied');
     await page.locator('[data-act="backupOpen"]').click();
     assert.equal(await page.locator('#bkMode').inputValue(), 'recover');
     await page.locator('#bkPass').fill('wrong backup passphrase');

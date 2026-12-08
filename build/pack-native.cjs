@@ -4,6 +4,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
 const { createHash } = require('node:crypto');
+const { verifyAppFiles } = require('./check-package.cjs');
 
 async function fetchElectronBuildInput(base, name, digests) {
   const response = await fetch(base + name, { redirect: 'error', signal: AbortSignal.timeout(60_000) });
@@ -46,9 +47,13 @@ async function packWindowsHello(context) {
 }
 
 module.exports = async function packNative(context) {
-  if (context.electronPlatformName === 'win32') return packWindowsHello(context);
-  if (context.electronPlatformName !== 'darwin') return;
-  const resources = path.join(context.appOutDir, context.packager.appInfo.productFilename + '.app', 'Contents', 'Resources');
+  const platform = context.electronPlatformName;
+  const resources = platform === 'darwin'
+    ? path.join(context.appOutDir, context.packager.appInfo.productFilename + '.app', 'Contents', 'Resources')
+    : path.join(context.appOutDir, 'resources');
+  verifyAppFiles(resources);
+  if (platform === 'win32') return packWindowsHello(context);
+  if (platform !== 'darwin') return;
   execFileSync('/usr/bin/xcrun', ['--sdk', 'macosx', 'clang', '-O2', '-fobjc-arc', '-arch', 'arm64', '-arch', 'x86_64',
     '-mmacosx-version-min=12.0', '-framework', 'Foundation', '-framework', 'CoreGraphics',
     '-framework', 'ImageIO', '-framework', 'Vision', '-framework', 'CoreML', path.join(__dirname, 'image-text.m'),
