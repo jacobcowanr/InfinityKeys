@@ -8,10 +8,9 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
-const root = fileURLToPath(new URL('../..', import.meta.url));
+// path.join, not new URL('../..'): on Windows a trailing backslash escapes the launch argument's closing quote, so Electron never loads the app.
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const require = createRequire(import.meta.url);
-// TEMPORARY (Windows CI hang diagnosis): Playwright prints the app's own stdout/stderr while it launches.
-process.env.DEBUG ||= 'pw:browser';
 const { _electron } = require('playwright-core');
 
 test('a clean desktop restores from the empty vault and reads its keys after restart', { timeout: 120000 }, async () => {
