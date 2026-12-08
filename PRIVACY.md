@@ -1,6 +1,6 @@
 # InfinityKeys Privacy Policy
 
-Last updated: 2026-12-06
+Last updated: 2026-12-07
 
 InfinityKeys is a local, encrypted API key vault that runs on your own
 computer. This policy describes what the app does with your data.
@@ -16,13 +16,18 @@ computer. This policy describes what the app does with your data.
 
 ## What the app sends, and when
 
-InfinityKeys only talks to third parties at your direction:
+InfinityKeys only talks to third parties at your direction, plus one version check you can turn off:
 
 - **Provider health checks and requests.** When you check a key, use the
   gateway/universal key, or ask an agent to use a key, the app sends the
   relevant API key and your request to the provider you configured for
   that key (for example OpenAI, Anthropic, Groq, or a local/self-hosted
   endpoint you set up). This is how the keys you stored are used.
+- **New-version check.** Once a day the app asks GitHub's public releases
+  page for the latest InfinityKeys version number, so it can tell you when a
+  newer one is out. No keys, vault data or usage are sent; GitHub sees an
+  ordinary request from your computer. Turn it off in Settings → General
+  ("Tell me when a new version is out").
 - **Nothing else.** The app contains no advertising or analytics
   trackers. Delegated agent runs launched from InfinityKeys have
   third-party telemetry disabled (for example `DSH_TELEMETRY_DISABLED`).
