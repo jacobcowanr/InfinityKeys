@@ -46,6 +46,7 @@ import { ensureIndex, listProfiles, getProfile, createProfile, renameProfile, de
 import { scanFiles, scanUploads, publicCandidate, normalizeSecret } from '../core/importer.js';
 import crypto from 'node:crypto';
 import { installPipeGuards, log } from './safe-log.js';
+import { userDataOverride } from './user-data.js';
 // A closed stdout (detached launch) must never crash the app; other uncaught errors still show Electron's usual dialog.
 installPipeGuards(process, (e) => { try { dialog.showErrorBox('InfinityKeys error', String(e?.stack || e)); } catch { /* app not ready */ } });
 import fs from 'node:fs';
@@ -69,10 +70,10 @@ let chainPruned = 0;   // stale chain entries dropped at startup (shown once in 
 const timers = {};
 const updateState = { status: 'idle', message: '' };
 
-// Dev smoke mode runs beside the installed app with its own profile, so it doesn't hit the single-instance lock.
-if (process.env.INFINITYKEYS_SMOKE_DIR) app.setPath('userData', path.join(process.env.INFINITYKEYS_SMOKE_DIR, 'userdata'));
-// A second install ("InfinityKeys (Testing)") keeps its own Electron state and single-instance lock, so both apps can run at once.
-if (process.env.INFINITYKEYS_USER_DATA) app.setPath('userData', process.env.INFINITYKEYS_USER_DATA);
+// Dev smoke mode and a second install ("InfinityKeys (Testing)") keep their own Electron state and single-instance
+// lock, so they run beside the installed app. The folder is created first: setPath throws on a missing one.
+const userDataDir = userDataOverride(process.env);
+if (userDataDir) app.setPath('userData', userDataDir);
 if (!app.requestSingleInstanceLock()) app.quit();
 
 function clipboardClearMs() {

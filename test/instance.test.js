@@ -37,5 +37,8 @@ test('first-run gateway port can come from INFINITYKEYS_GATEWAY_PORT', async () 
 });
 
 test('a second install can keep its own Electron user-data folder (own single-instance lock)', () => {
-  assert.match(read('src/main/main.js'), /if \(process\.env\.INFINITYKEYS_USER_DATA\) app\.setPath\('userData', process\.env\.INFINITYKEYS_USER_DATA\)/);
+  const main = read('src/main/main.js');
+  const set = main.indexOf("const userDataDir = userDataOverride(process.env);\nif (userDataDir) app.setPath('userData', userDataDir);");
+  assert.ok(set > 0, 'main.js sets userData from userDataOverride (INFINITYKEYS_USER_DATA, created if missing)');
+  assert.ok(set < main.indexOf('app.requestSingleInstanceLock()'), 'before taking the single-instance lock');
 });
