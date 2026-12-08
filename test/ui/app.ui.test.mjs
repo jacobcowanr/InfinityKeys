@@ -426,7 +426,7 @@ test('Local Models shows capabilities and a copy-only command, and handles capti
 test('Unique Keys offers Free, Cheap and Paid presets with optional limits', async () => {
   await page.locator('[data-view="agentkeys"]').first().click();
   await page.waitForSelector('#skTier');
-  assert.equal(await page.inputValue('#skTier'), 'free', 'Free is the default preset');
+  assert.equal(await page.inputValue('#skTier'), '', 'Custom (no tier) is the default, as unique keys worked before tiers');
   assert.deepEqual(await page.locator('#skTier option').evaluateAll(os => os.map(o => o.value)), ['free', 'cheap', 'paid', '']);
   await page.getByRole('heading', { name: 'Limits (optional)' }).waitFor();
   await page.fill('#skLabel', 'Cheap fixture agent');

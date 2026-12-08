@@ -22,7 +22,8 @@ before(async () => {
   v = new Vault().init();
   const groq = v.addKey({ name: 'Groq fixture', provider: 'groq', secret: 'fixture-groq', baseUrl: `http://127.0.0.1:${port}/groq/v1` });
   const openai = v.addKey({ name: 'OpenAI fixture', provider: 'openai', secret: 'fixture-openai', baseUrl: `http://127.0.0.1:${port}/openai/v1` });
-  v.setChain([{ keyId: groq.id, model: 'llama-3.3-70b-versatile' }, { keyId: openai.id }]);
+  const google = v.addKey({ name: 'Google fixture', provider: 'google', secret: 'fixture-google', baseUrl: `http://127.0.0.1:${port}/google/v1` });
+  v.setChain([{ keyId: groq.id, model: 'llama-3.3-70b-versatile' }, { keyId: openai.id }, { keyId: google.id }]);
   gw = createGateway({ vault: v }); base = `http://127.0.0.1:${await gw.start(0)}`;
 });
 after(async () => { await gw.stop(); upstream.close(); fs.rmSync(home, { recursive: true, force: true }); });
@@ -93,4 +94,22 @@ test('untiered key unchanged', async () => {
 
 test('bad tier rejected', () => {
   assert.throws(() => v.createScopedKey({ label: 'x', tier: 'gold' }), /tier must be free, cheap or paid/);
+});
+
+test('free key cannot reach a paid model on a free-tier provider', async () => {
+  seen = [];
+  const k = key({ tier: 'free', providers: ['google'] });
+  const paid = await chat(k, 'gemini-2.5-pro');
+  assert.equal(paid.status, 403);
+  assert.equal(await errorType(paid), 'infinitykeys_tier');
+  assert.equal(seen.length, 0);
+  assert.equal((await chat(k, 'gemini-2.5-flash')).status, 200, "the provider's free default model is allowed");
+});
+
+test('cheap key cannot reach a model that only shares a cheap prefix', async () => {
+  seen = [];
+  const r = await chat(key({ tier: 'cheap', providers: ['openai'] }), 'gpt-4o-mini-search-preview');
+  assert.equal(r.status, 403);
+  assert.equal(await errorType(r), 'infinitykeys_tier');
+  assert.equal(seen.length, 0);
 });

@@ -52,9 +52,9 @@ const listing = data => async () => Response.json({ data });
 
 test('newest first within a price group', async () => {
   const models = await listModels(openaiKey, { withPricing: true, fetchImpl: listing([
-    { id: 'gpt-5', created: 100 }, { id: 'gpt-5-pro', created: 200 }
+    { id: 'gpt-5', created: 100 }, { id: 'gpt-5-2025-08-07', created: 200 }
   ]) });
-  assert.deepEqual(models.map(m => m.id), ['gpt-5-pro', 'gpt-5']);
+  assert.deepEqual(models.map(m => m.id), ['gpt-5-2025-08-07', 'gpt-5']);
   assert.equal(models[0].created, 200_000);
   assert.ok(models.every(m => m.priceClass === 'full'));
 });
@@ -93,4 +93,10 @@ test('catalog providers are not labelled from name suffixes', async () => {
   const models = await listModels({ provider: 'openrouter', secret: 'fixture-key' }, { withPricing: true,
     fetchImpl: listing([{ id: 'vendor/x:free' }, { id: 'vendor/y', pricing: { prompt: '0', completion: '0' } }]) });
   assert.deepEqual(models.map(m => [m.id, m.priceClass]), [['vendor/y', 'free'], ['vendor/x:free', 'unknown']]);
+});
+
+test('picker does not label every model of a free-tier provider as free', async () => {
+  const models = await listModels({ provider: 'google', secret: 'fixture-key', baseUrl: 'https://fixture.invalid/v1' }, { withPricing: true,
+    fetchImpl: listing([{ id: 'gemini-2.5-flash' }, { id: 'gemini-2.5-pro' }]) });
+  assert.deepEqual(models.map(m => [m.id, m.priceClass]), [['gemini-2.5-flash', 'free'], ['gemini-2.5-pro', 'full']]);
 });

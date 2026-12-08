@@ -581,10 +581,10 @@ const views = {
         <div class="formgrid">
           <div><label for="skLabel" data-i18n="Label">Label</label><input type="text" id="skLabel" placeholder="e.g. Hermes, Cursor" maxlength="80"></div>
           <div><label for="skTier" data-i18n="Tier">Tier</label><select id="skTier" aria-describedby="skTierHint">
-            <option value="free" selected data-i18n="Free: $0 models only">Free: $0 models only</option>
+            <option value="free" data-i18n="Free: $0 models only">Free: $0 models only</option>
             <option value="cheap" data-i18n="Cheap: free and cheap models">Cheap: free and cheap models</option>
             <option value="paid" data-i18n="Paid: any model, best first">Paid: any model, best first</option>
-            <option value="" data-i18n="Custom: provider and model limits only">Custom: provider and model limits only</option></select>
+            <option value="" selected data-i18n="Custom: provider and model limits only">Custom: provider and model limits only</option></select>
             <p id="skTierHint" class="small muted" data-i18n="A tier key sends model “auto” through ik:free, ik:cheap or ik:best and refuses models outside its tier.">A tier key sends model “auto” through ik:free, ik:cheap or ik:best and refuses models outside its tier.</p></div>
           <div><label for="skProviders" data-i18n="Providers (comma separated, blank = all)">Providers (comma separated, blank = all)</label><input type="text" id="skProviders" placeholder="${esc(provOpts.slice(0, 3).join(', ') || 'groq, google')}"></div>
           <div><label for="skModels" data-i18n="Models (blank = all, * = prefix)">Models (blank = all, * = prefix)</label><input type="text" id="skModels" placeholder="e.g. llama-3.3*, ik:free"></div>
@@ -1162,7 +1162,7 @@ async function refreshRouteModels(btn) {
     showRouteModels(editor);
     status.textContent = models.length
       ? models.some(model => model.price)
-        ? tr('Provider rates: input / output per 1M tokens. Labels do not enforce a spending limit.')
+        ? tr("Provider rates: input / output per 1M tokens. Labels do not enforce a spending limit; tier keys use InfinityKeys' own price list.")
         : tr('Newest first. Without provider rates, labels use approximate list prices and do not enforce a spending limit.')
       : tr('No models reported. You can still enter a model ID.');
   } catch {

@@ -2,6 +2,8 @@
 import { getProvider, isTypeSafeCredential } from './providers.js';
 import { secretSafeUrl, fetchSameOrigin } from './net.js';
 import { LOW_COST_PER_MILLION, PRICE_CLASSES, priceClassFor } from './price-class.js';
+import { tierClass } from './tiers.js';
+import { strictListPriceFor } from './pricing.js';
 
 // Only explicit zero prices count. A name suffix, missing fields, a free account
 // tier or InfinityKeys' cost estimates do not establish this model's price.
@@ -33,6 +35,16 @@ function createdAt(model) {
   if (Number.isFinite(model?.created) && model.created > 0) return model.created * 1000;
   const t = typeof model?.created_at === 'string' ? Date.parse(model.created_at) : NaN;
   return Number.isFinite(t) ? t : null;
+}
+
+const strictList = id => { const l = strictListPriceFor(id); return l ? { input: l.in, output: l.out } : null; };
+
+// Same rules as tier keys, so the picker never calls a model free or cheap that a tier key would refuse.
+// An owner's own rate can still show as discounted (a display label: no tier allows it either way).
+function tierLabel(provider, id, overrides) {
+  const priceClass = tierClass(provider, id, overrides);
+  const discounted = priceClass === 'full' && priceClassFor(provider, id, overrides).priceClass === 'discounted';
+  return { priceClass: discounted ? 'discounted' : priceClass, listPrice: strictList(id) };
 }
 
 export async function listModels(key, { fetchImpl = fetch, timeoutMs = 15000, withPricing = false, overrides = {} } = {}) {
@@ -75,7 +87,7 @@ export async function listModels(key, { fetchImpl = fetch, timeoutMs = 15000, wi
     const label = free ? { priceClass: 'free', listPrice: null }
       : price ? priceClassFor(key.provider, id, overrides, { input: price.input, output: price.output, perRequest })
       : knownUnits ? { priceClass: 'unknown', listPrice: null }
-      : priceClassFor(key.provider, id, overrides);
+      : tierLabel(key.provider, id, overrides);
     return { id, free, price, priceClass: label.priceClass, listPrice: label.listPrice ?? null, created };
   });
   const rank = m => PRICE_CLASSES.indexOf(m.priceClass);

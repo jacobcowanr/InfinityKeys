@@ -26,6 +26,7 @@ test('a model without a label counts as price unknown', () => {
 test('group labels and picker messages have Spanish', async () => {
   const { translate } = await import('../src/renderer/i18n.js');
   for (const s of [...Object.values(GROUP_LABELS), '{n} model(s), newest first',
+    "Provider rates: input / output per 1M tokens. Labels do not enforce a spending limit; tier keys use InfinityKeys' own price list.",
     'Newest first. Without provider rates, labels use approximate list prices and do not enforce a spending limit.']) {
     assert.notEqual(translate('es', s), s, s);
   }

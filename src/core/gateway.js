@@ -652,7 +652,7 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
     // Tier keys reach only models whose price label the tier allows (a $0 override never counts as free).
     if (sk?.tier && list.length) {
       const name = { free: 'Free', cheap: 'Cheap', paid: 'Paid' }[sk.tier];
-      const allowed = name ? list.filter(c => tierAllows(sk.tier, tierClass(c.key.provider, effModel(c), settings.pricingOverrides))) : [];
+      const allowed = name ? list.filter(c => tierAllows(sk.tier, tierClass(c.key.provider, effModel(c), settings.pricingOverrides, { trustedModel: c.model }))) : [];
       if (!allowed.length) return deny(403, 'infinitykeys_tier', `${name || 'Tier'} key "${sk.label}" has no ${(name || 'allowed').toLowerCase()} model for this request.`);
       list = allowed;
     }

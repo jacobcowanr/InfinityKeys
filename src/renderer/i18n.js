@@ -480,7 +480,7 @@ const spanish = Object.freeze({
   "Provider health": "Estado de los proveedores",
   "Free": "Gratis",
   "Add": "Añadir",
-  "Provider rates: input / output per 1M tokens. Labels do not enforce a spending limit.": "Tarifas del proveedor: entrada / salida por 1 millón de tokens. Las etiquetas no imponen límites de gasto.",
+  "Provider rates: input / output per 1M tokens. Labels do not enforce a spending limit; tier keys use InfinityKeys' own price list.": "Tarifas del proveedor: entrada / salida por 1 millón de tokens. Las etiquetas no imponen límites de gasto; las claves por nivel usan la lista de precios propia de InfinityKeys.",
   "Refresh models": "Actualizar modelos",
   "Available models": "Modelos disponibles",
   "Loading models…": "Cargando modelos…",
