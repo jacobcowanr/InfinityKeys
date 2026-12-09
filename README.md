@@ -10,7 +10,7 @@ InfinityKeys is an **open-source AI gateway and encrypted API key vault** for ma
 
 [**Download InfinityKeys**](https://infinitykeys.app/download) · [**Watch real failover**](https://infinitykeys.app/how-it-works#walkthrough) · [**Send your first request**](#quick-start)
 
-[![Release](https://img.shields.io/github/v/release/jacobcowanr/InfinityKeys?style=flat-square&color=111827)](https://github.com/jacobcowanr/InfinityKeys/releases/tag/v0.3.6)
+[![Release](https://img.shields.io/github/v/release/jacobcowanr/InfinityKeys?style=flat-square&color=111827)](https://github.com/jacobcowanr/InfinityKeys/releases/latest)
 [![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux-2563eb?style=flat-square)](https://infinitykeys.app/download)
 [![License](https://img.shields.io/badge/license-MIT-16a34a?style=flat-square)](LICENSE)
 
@@ -31,25 +31,27 @@ InfinityKeys is an **open-source AI gateway and encrypted API key vault** for ma
 
 ### Watch the overview (1:53)
 
-https://github.com/user-attachments/assets/1ed8156a-4256-47b0-8fc3-f0db053adf33
+[Watch the InfinityKeys overview on the website](https://infinitykeys.app/#walkthrough).
 
 The [72-second OpenCode recording](https://infinitykeys.app/how-it-works#walkthrough) shows the important part: a revoked Groq key fails, the next provider answers, and OpenCode gets an answer without restarting the request or seeing a provider secret. This is one verified example, not a guarantee that every request has a working fallback.
 
 ## Download
 
-Get **[InfinityKeys 0.3.6](https://github.com/jacobcowanr/InfinityKeys/releases/tag/v0.3.6)**. The [download page](https://infinitykeys.app/download) has all package formats, SHA-256 checksums, and first-launch notes.
+This README also describes development features on `main`. For what you can download today, see the published release notes.
+
+Get the **[latest published desktop release](https://github.com/jacobcowanr/InfinityKeys/releases/latest)**. The [download page](https://infinitykeys.app/download) has all package formats, SHA-256 checksums, and first-launch notes.
 
 | Platform | Downloads | Platform-specific features |
 |---|---|---|
 | **macOS** | Apple Silicon: `.dmg`, `.zip` | Touch ID when available, macOS Keychain, system-voice WAV, Apple Vision image text/labels and video-frame text, and offline English transcription with a separately installed Whisper model |
 | **Windows** | x64 and Arm64: Setup `.exe` or portable `.zip` | Windows Hello on Windows 11 for unlock and sensitive approvals; gateway stays active when the window closes to the tray; manual update check; system-voice WAV |
 | **Linux** | x64 and Arm64: `.AppImage`, `.deb` | App-passcode lock; the Mac-specific media tools and system-voice speech are not available |
-| **Arch Linux / Omarchy** | [Native pacman packages](https://github.com/jacobcowanr/InfinityKeys/releases/tag/omarchy-v0.3.6) for x86_64 and ARM64 | Omarchy theme following and an optional Hyprland screen-sharing rule |
+| **Arch Linux / Omarchy** | [Native pacman packages](https://github.com/jacobcowanr/InfinityKeys/releases/tag/omarchy-v0.3.8) for x86_64 and ARM64 | Omarchy theme following and an optional Hyprland screen-sharing rule |
 
 > [!NOTE]
-> Current installers are not publisher-signed. Download only from the official [release](https://github.com/jacobcowanr/InfinityKeys/releases/tag/v0.3.6), verify the checksum, and follow the platform instructions. Windows can check for updates, but unsigned releases do not install automatically.
+> Current installers are not publisher-signed. Download only from the official [release](https://github.com/jacobcowanr/InfinityKeys/releases/latest), verify the checksum, and follow the platform instructions. Windows can check for updates, but unsigned releases do not install automatically.
 
-[Read the full 0.3.6 feature and platform guide](https://infinitykeys.app/whats-new).
+[See what’s new in the published release](https://infinitykeys.app/whats-new).
 
 ## Quick start
 
@@ -131,12 +133,12 @@ The separate web vault at **[infinitykeys.app/vault](https://infinitykeys.app/va
 
 ## Run from source
 
-The published download is 0.3.6. To build that exact release rather than the default branch, check out its tag. The release source requires Node.js 24 or newer.
+To reproduce a published release rather than build the default branch, check out its tag. The example below builds v0.3.8. The release source requires Node.js 24 or newer.
 
 ```bash
 git clone https://github.com/jacobcowanr/InfinityKeys.git
 cd InfinityKeys
-git checkout v0.3.6
+git checkout v0.3.8
 npm ci
 npm start
 ```
@@ -181,7 +183,7 @@ https://github.com/user-attachments/assets/8c8f3964-a2ce-4b0d-bd94-8e690dba1e51
 
 ### Hermes Agent on the universal key (1:51)
 
-https://github.com/user-attachments/assets/ff400a47-d9c5-452e-ac9a-182ffef4a9bd
+[Watch the Hermes Agent demo](https://infinitykeys.app/media/infinitykeys-hermes-universal-key.mp4).
 
 <p align="center"><sub>Real footage of the InfinityKeys app beside Hermes Agent, recorded in a Docker container with a fake demo vault. The universal key is copied in the app and pasted into Hermes, then the app's live activity shows each request Hermes makes: the Groq key is rejected (401) and the same request fails over to a local model on Ollama. Every <code>ik-</code> key is blanked.</sub></p>
 
