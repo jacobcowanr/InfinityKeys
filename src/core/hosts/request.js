@@ -24,7 +24,7 @@ export function hostRequest({ name, base, token, fetchImpl = fetch }) {
     let data = null;
     try { data = text ? JSON.parse(text) : null; } catch {}
     if (!res.ok) {
-      const why = clean(data?.message || data?.error?.message || data?.error || data?.title);
+      const why = clean(data?.detail || data?.message || data?.error?.message || data?.error || data?.title);   // `title` alone is just the status name
       throw new HostError(`${name} answered ${res.status}${why ? `: ${why}` : ''}`, res.status);
     }
     return data;

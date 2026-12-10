@@ -112,3 +112,11 @@ test('a pod has no snapshot button behind it, and needs an address to link', asy
   assert.throws(() => cleanServerLink({ host: 'runpod', accountKeyId: 'a', podId: 'pod1' },
     { key: { id: 'k', provider: 'runpod' }, keys: [{ id: 'a', provider: 'runpod' }] }), /base URL/);
 });
+
+test('a refusal carries the reason RunPod gives, not just its heading', async () => {
+  const fetchImpl = async () => new Response(JSON.stringify({ title: 'Bad Request', status: 400, detail: 'no free GPUs for rpa_made_up_token on this host' }), { status: 400 });
+  await assert.rejects(createRunpod({ token: 'rpa_made_up_token', fetchImpl }).action('pod1', 'start'), (e) => {
+    assert.equal(e.message, 'RunPod answered 400: no free GPUs for ••• on this host');
+    return true;
+  });
+});
