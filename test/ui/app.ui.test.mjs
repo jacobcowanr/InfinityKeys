@@ -157,22 +157,27 @@ test('OpenWhispr appears in the provider catalog and its keys can be saved witho
   await page.waitForSelector('#guardrailsPanel');
 });
 
-test('Add Key and the provider catalog show provider names in alphabetical order within each section', async () => {
+test('Add Key lists used providers first, then the unused rest, each alphabetical; the catalog stays alphabetical', async () => {
   const compare = (a, b) => a.localeCompare(b, 'en', { sensitivity: 'base', numeric: true });
   const assertSorted = names => {
     assert.ok(names.length > 10, 'the unfiltered view lists many providers');
     assert.deepEqual(names, [...names].sort(compare));
+  };
+  // Used-providers-first: the list is two alphabetical runs (the vault's providers, then the rest).
+  const assertUsedFirst = names => {
+    assert.ok(names.length > 10, 'the unfiltered view lists many providers');
+    const breaks = names.filter((n, i) => i && compare(names[i - 1], n) > 0).length;
+    assert.ok(breaks <= 1, `expected at most one used/unused boundary, saw ${breaks} in ${names.join(', ')}`);
   };
   await page.locator('[data-view="vault"]').click();
   try {
     await page.locator('[data-act="add"]').first().click();
     const options = await page.locator('#fProvider option').evaluateAll(nodes =>
       nodes.map(o => ({ id: o.value, name: o.textContent.trim(), group: o.parentElement?.label || '' })));
-    assert.equal(options.at(-1)?.id, 'custom', 'keep the manual entry at the bottom');
     assert.ok(options.some(o => o.id === 'nous' && o.name === 'Nous Portal (Hermes)'));
     assert.deepEqual([...new Set(options.map(o => o.group))], ['Model providers', 'API providers']);
     for (const group of ['Model providers', 'API providers']) {
-      assertSorted(options.filter(o => o.group === group && o.id !== 'custom').map(o => o.name));
+      assertUsedFirst(options.filter(o => o.group === group).map(o => o.name));
     }
     assert.equal(options.find(o => o.id === 'custom')?.group, 'API providers');
   } finally {
@@ -213,7 +218,7 @@ test('Hermes is searchable in the catalog and a Nous Portal key can join the cha
     await page.getByRole('button', { name: 'Add & check', exact: true }).click();
     await page.locator('#toast').filter({ hasText: 'Nous Portal key added' }).waitFor({ state: 'visible' });
     await page.click('[data-view="vault"]');
-    const row = page.locator('tr', { hasText: 'Nous Portal UI test' });
+    const row = page.locator('[data-vault-row]', { hasText: 'Nous Portal UI test' });
     await row.getByText(/No request was sent/).waitFor();
   } finally {
     await page.evaluate(() => document.querySelector('dialog[open]')?.close('cancel'));
@@ -346,7 +351,7 @@ test('desktop language switches navigation, survives view changes and preserves 
     assert.equal(await page.locator('#fSave').textContent(), 'Añadir a la bóveda');
     await page.getByRole('button', { name: 'Cancelar', exact: true }).click();
     await page.getByRole('button', { name: 'Bóveda', exact: true }).click();
-    await page.locator('tr', { hasText: 'OpenWhispr UI test' }).locator('[data-act="edit"]').click();
+    await page.locator('[data-vault-row]', { hasText: 'OpenWhispr UI test' }).locator('[data-act="edit"]').click();
     await page.getByRole('heading', { name: 'Editar clave', exact: true }).waitFor();
     await page.getByRole('button', { name: 'Guardar', exact: true }).waitFor();
     await page.getByRole('button', { name: 'Cancelar', exact: true }).click();

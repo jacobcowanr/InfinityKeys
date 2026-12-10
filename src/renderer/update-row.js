@@ -13,8 +13,9 @@ export function updateControls({ updateFrom, update = {}, platform, signedBuild,
     row: `${head}
           <label class="check" data-style="margin:8px 0 0"><input type="checkbox" id="setNotices" ${settings.updateNotices === false ? '' : 'checked'}> <span data-i18n="Tell me when a new version is out (checks GitHub once a day)">Tell me when a new version is out (checks GitHub once a day)</span></label>
           <div class="small muted" id="updMsg">${esc(update.message || '')}</div></div>`,
+    // The download button glows blue while a release is waiting (update.status 'available').
     buttons: `<button class="btn" data-act="updCheck" data-i18n="Check for updates">Check for updates</button>
-        <button class="btn" data-act="updDownloads" id="updDownloads" ${update.status === 'available' ? '' : 'hidden'}>Open downloads</button>
+        <button class="btn${update.status === 'available' ? ' upd-glow' : ''}" data-act="updDownloads" id="updDownloads" ${update.status === 'available' ? '' : 'hidden'}>Open downloads</button>
         ${update.status === 'ready' ? '<button class="btn primary" data-act="updInstall" data-i18n="Restart &amp; install">Restart &amp; install</button>' : ''}`
   };
 }

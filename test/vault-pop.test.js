@@ -17,10 +17,10 @@ test('the Vault page leads with a health banner and sizes its bar without inline
   assert.ok(!/<i class="seg-[^>]*\sstyle="/.test(js), 'bar segments use data-style, not style=, so the CSP allows them');
 });
 
-test('stat cards dim at zero and key rows carry a status stripe', () => {
+test('stat cards dim at zero and key cards carry a status stripe', () => {
   assert.match(js, /stat-\$\{k\}\$\{k !== 'total' && !\(c\[k\] > 0\) \? ' zero'/);
-  assert.match(js, /`st-\$\{esc\(k\.status\?\.state \|\| 'unchecked'\)\}`/);
+  assert.match(js, /` ?st-\$\{esc\(k\.status\?\.state \|\| 'unchecked'\)\}`/);
   assert.match(css, /\.stat\.zero \{ opacity/);
-  assert.match(css, /tbody tr\.st-invalid td:first-child/);
+  assert.match(css, /\.keycard\.st-invalid/);
   assert.match(css, /\.vh-bad \{ --t: var\(--bad-fill-rgb\)/);
 });

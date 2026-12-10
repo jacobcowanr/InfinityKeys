@@ -27,9 +27,9 @@ test('uncensored keys have their own section, and the checkbox moves a key into 
     const page = await app.firstWindow();
     page.setDefaultTimeout(10000);
     const section = (id) => page.locator(`[data-vault-group="${id}"]`);
-    const names = (id) => section(id).locator('tr[data-vault-row]:not([hidden])').evaluateAll(els => els.map(el => el.querySelector('.key-name').textContent));
+    const names = (id) => section(id).locator('[data-vault-row]:not([hidden])').evaluateAll(els => els.map(el => el.querySelector('.key-name').textContent));
     const until = async (want, id) => { for (let n = 0; n < 100; n++) { if (JSON.stringify(await names(id)) === JSON.stringify(want)) return; await page.waitForTimeout(100); } assert.deepEqual(await names(id), want); };
-    const edit = (id, name) => section(id).locator('tr', { hasText: name }).locator('[data-act="edit"]').click();
+    const edit = (id, name) => section(id).locator('[data-vault-row]', { hasText: name }).locator('[data-act="edit"]').click();
     const tab = (id) => page.locator(`[data-vault-cat="${id}"]`).click();
 
     await tab('uncensored');

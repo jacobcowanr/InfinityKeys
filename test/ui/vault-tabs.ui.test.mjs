@@ -37,7 +37,7 @@ test('vault category tabs filter and count keys by kind, and a tag can refile a 
     const page = await app.firstWindow();
     page.setDefaultTimeout(10000);
     const section = (id) => page.locator(`[data-vault-group="${id}"]`);
-    const names = (id) => section(id).locator('tr[data-vault-row]:not([hidden])').evaluateAll(els => els.map(el => el.querySelector('.key-name').textContent));
+    const names = (id) => section(id).locator('[data-vault-row]:not([hidden])').evaluateAll(els => els.map(el => el.querySelector('.key-name').textContent));
     const until = async (want, id) => { for (let n = 0; n < 100; n++) { if (JSON.stringify(await names(id)) === JSON.stringify(want)) return; await page.waitForTimeout(100); } assert.deepEqual(await names(id), want); };
     const tab = (id) => page.locator(`[data-vault-cat="${id}"], .subtabs [data-goto="${id}"]`).first();
     const countOf = (id) => tab(id).locator('.pill').textContent();
@@ -99,7 +99,7 @@ test('vault category tabs filter and count keys by kind, and a tag can refile a 
     await until(['Alpha', 'Gamma'], 'regular');
 
     // Tagging a regular key with ssh refiles it under SSH.
-    await section('regular').locator('tr', { hasText: 'Gamma' }).locator('[data-act="edit"]').click();
+    await section('regular').locator('[data-vault-row]', { hasText: 'Gamma' }).locator('[data-act="edit"]').click();
     await page.locator('#fTags').fill('ssh');
     await page.locator('#fSave').click();
     await tab('ssh').click();
@@ -111,7 +111,7 @@ test('vault category tabs filter and count keys by kind, and a tag can refile a 
     // The Edit form files a key by hand: Category beats the name heuristics.
     const window = await app.browserWindow(page);
     await window.evaluate(win => win.setContentSize(1024, 600));
-    await section('regular').locator('tr', { hasText: 'Alpha' }).locator('[data-act="edit"]').click();
+    await section('regular').locator('[data-vault-row]', { hasText: 'Alpha' }).locator('[data-act="edit"]').click();
     await page.locator('#modal summary[data-i18n="Advanced"]').click();
     const actionsVisible = await page.locator('#modal .foot button').evaluateAll(buttons => buttons.every(button => {
       const { left, right, top, bottom } = button.getBoundingClientRect();
@@ -143,7 +143,7 @@ test('vault category tabs filter and count keys by kind, and a tag can refile a 
     await tab('secrets').click();
     await until(['deploy_SECRET', 'HandFiled'], 'secrets');
 
-    await section('secrets').locator('tr', { hasText: 'HandFiled' }).locator('[data-act="edit"]').click();
+    await section('secrets').locator('[data-vault-row]', { hasText: 'HandFiled' }).locator('[data-act="edit"]').click();
     const providerBeforeFiling = await page.locator('#fProvider').inputValue();
     await page.selectOption('#fCategory', 'providers');
     await page.locator('#fSave').click();

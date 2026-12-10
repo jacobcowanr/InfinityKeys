@@ -404,9 +404,10 @@ table.mini th, table.mini td.num { white-space: nowrap; }
 .stat-total .n { color: var(--accent-text); text-shadow: 0 0 24px rgba(var(--a1), .65); }
 
 .tablewrap thead th { background: rgba(var(--a1), .08); }
-tbody tr.st-valid td:first-child { box-shadow: inset 3px 0 0 rgba(var(--ok-rgb), .75); }
-tbody tr.st-invalid td:first-child, tbody tr.st-error td:first-child, tbody tr.st-provider_down td:first-child { box-shadow: inset 3px 0 0 rgba(var(--bad-fill-rgb), .9); }
-tbody tr.st-rate_limited td:first-child, tbody tr.st-no_credits td:first-child { box-shadow: inset 3px 0 0 rgba(var(--warn-rgb), .85); }
+/* Status stripe: the card's left edge carries the key's health color. */
+.keycard.st-valid { box-shadow: inset 3px 0 0 rgba(var(--ok-rgb), .75); }
+.keycard.st-invalid, .keycard.st-error, .keycard.st-provider_down { box-shadow: inset 3px 0 0 rgba(var(--bad-fill-rgb), .9); }
+.keycard.st-rate_limited, .keycard.st-no_credits { box-shadow: inset 3px 0 0 rgba(var(--warn-rgb), .85); }
 .tablewrap tbody tr:hover { background: rgba(var(--a1), .11); }
 .swap-panel { background: linear-gradient(100deg, rgba(var(--bad-fill-rgb), .10), transparent 55%), var(--panel); }
 @media (max-width: 900px) { .vh { flex-direction: column; align-items: flex-start; } }
@@ -591,6 +592,25 @@ html[data-effects="off"] .wm-logo { filter: none; opacity: calc(var(--wm-a, .08)
   background: color-mix(in srgb, currentColor 15%, transparent);
   border-color: color-mix(in srgb, currentColor 40%, transparent);
 }
+
+/* ---------- Vault key cards: one full-width card per key ---------- */
+/* Name across the screen, notes and status underneath, actions bottom-right. */
+.keycards { display: flex; flex-direction: column; gap: 10px; }
+.keycard { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; }
+.keycard:hover { border-color: rgba(var(--a1), .35); }
+.keycard-top { font-weight: 600; }
+.keycard-body { margin-top: 6px; display: flex; flex-direction: column; gap: 4px; }
+.keycard-status { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 2px; }
+.keycard-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; flex-wrap: wrap; }
+.keycard-foot .actions { justify-content: flex-end; margin-left: auto; }
+.keycard.retired { opacity: .6; }
+
+/* ---------- Update glow: blue pulse while a release waits to be downloaded ---------- */
+@keyframes updPulse { 0%, 100% { box-shadow: 0 0 6px rgba(77, 163, 255, .55); } 50% { box-shadow: 0 0 16px rgba(77, 163, 255, .95); } }
+.upd-glow { animation: updPulse 1.8s ease-in-out infinite; border-color: #5db2ff !important; }
+button.upd-glow { background: linear-gradient(180deg, #2f7fd6, #1d5fa8); color: #fff; }
+.nav-bottom .nav-icon-btn { position: relative; }
+.nav-bottom .nav-icon-btn.upd-glow::after { content: ''; position: absolute; top: 0; right: 0; width: 10px; height: 10px; border-radius: 50%; background: #4da3ff; box-shadow: 0 0 8px #4da3ff; }
 
 /* ---------- Settings: bold, consistent section headings ---------- */
 .settings-sec .sec-h { display: flex; align-items: center; gap: 10px; font-size: 17px; font-weight: 800; letter-spacing: .2px; color: var(--hi);

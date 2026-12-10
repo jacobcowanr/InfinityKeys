@@ -389,36 +389,42 @@ function vaultHealth(c) {
 
 const vaultKeySearchText = (k) => [k.name, k.provider, provName(k.provider), k.notes, k.purpose, k.environment, k.lifecycle, regLabel(k.regNo), ...(k.tags || [])].join('\n').toLowerCase();
 function vaultKeyGroup(id, keys, heading, q = '') {
-  const rowOf = (k) => {
+  // One full-width card per key: the name runs across the screen, notes and status sit under it,
+  // and a bottom row carries the masked secret and status on the left with the actions right-aligned.
+  const cardOf = (k) => {
     const txt = vaultKeySearchText(k);
     const hide = q && !txt.includes(q);
     return `
-    <tr class="${isRetired(k) ? 'retired' : `st-${esc(k.status?.state || 'unchecked')}`}" data-vault-row="${esc(txt)}"${hide ? ' hidden' : ''}>
-      <td><div data-style="font-weight:600">${k.regNo ? `<span class="regno">${esc(regLabel(k.regNo))}</span> ` : ''}<span class="key-name">${esc(k.name)}</span></div>
-          ${keyMeta(k.name, k.provider, k)}
-          ${k.purpose ? `<div class="small purpose-line" title="Purpose">↳ ${esc(noteSnippet(k.purpose, 70))}</div>` : ''}
-          ${noteLine(k.notes)}
-          ${serverControls(k, esc, tr)}
-          ${addedLine(k.createdAt)}</td>
-      <td class="mono" data-secret="${esc(k.id)}">${esc(k.masked)}</td>
-      <td>${k.token ? `<span class="badge s-token">Token</span><div class="small muted status-msg">Not an API key, so it is not health-checked.</div><a href="#" class="keylink small" data-act="moveTokens" data-ids="${esc(k.id)}">Move to Tokens</a>`
-        : isRetired(k) ? `${lifeBadge(k.lifecycle)}<div class="small muted status-msg">Not used or checked${k.lifecycleAt ? ` since ${esc(dateOnly(k.lifecycleAt))}` : ''}</div>`
-        : `${badge(k.status?.state, k.id)}${!checking.has(k.id) && statusLine(k.status?.message) ? `<div class="small muted status-msg">${esc(statusLine(k.status?.message))}</div>` : ''}`}
-        ${isBad(k) && looksOAuth(k.name) ? `<a href="#" class="keylink small" data-act="oauthFromKey" data-provider="${esc(oauthProviderFor(k.provider))}" data-name="${esc(k.name)}">Where to get a new token ↗</a>` : isBad(k) && k.keyPage ? `<a href="#" class="keylink small" data-open="${esc(k.keyPage)}">Get a new ${esc(provShort(k.provider))} key ↗</a>` : ''}</td>
-      <td class="small muted" data-style="white-space:nowrap">${esc(ago(k.status?.checkedAt))}${k.status?.latencyMs ? ` · ${k.status.latencyMs}ms` : ''}</td>
-      <td><div class="row actions">
-        ${isBad(k) && !k.token ? `<button class="btn sm swap" data-act="swap" data-id="${esc(k.id)}">Swap ↗</button>` : ''}
-        ${k.token ? '' : `<button class="btn sm" data-act="check" data-id="${esc(k.id)}" ${checking.has(k.id) ? 'disabled' : ''}>${checking.has(k.id) ? 'Checking…' : 'Check'}</button>`}
-        ${isBad(k) && !k.token ? '' : `<button class="btn sm" data-act="reveal" data-id="${esc(k.id)}">Show</button>
-        <button class="btn sm" data-act="copy" data-id="${esc(k.id)}">Copy</button>`}
-        <button class="btn sm" data-act="edit" data-id="${esc(k.id)}">Edit</button>
-        <button class="btn sm danger" data-act="delete" data-id="${esc(k.id)}">Delete</button>
-      </div></td>
-    </tr>`;
+    <div class="keycard${isRetired(k) ? ' retired' : ` st-${esc(k.status?.state || 'unchecked')}`}" data-vault-row="${esc(txt)}"${hide ? ' hidden' : ''}>
+      <div class="keycard-top" data-style="font-weight:600">${k.regNo ? `<span class="regno">${esc(regLabel(k.regNo))}</span> ` : ''}<span class="key-name">${esc(k.name)}</span>
+        ${keyMeta(k.name, k.provider, k)}</div>
+      <div class="keycard-body">
+        ${k.purpose ? `<div class="small purpose-line" title="Purpose">↳ ${esc(noteSnippet(k.purpose, 70))}</div>` : ''}
+        ${noteLine(k.notes)}
+        ${serverControls(k, esc, tr)}
+        ${addedLine(k.createdAt)}
+        ${k.token ? `<div class="keycard-status"><span class="badge s-token">Token</span><span class="small muted status-msg">Not an API key, so it is not health-checked.</span><a href="#" class="keylink small" data-act="moveTokens" data-ids="${esc(k.id)}">Move to Tokens</a></div>`
+        : isRetired(k) ? `<div class="keycard-status">${lifeBadge(k.lifecycle)}<span class="small muted status-msg">Not used or checked${k.lifecycleAt ? ` since ${esc(dateOnly(k.lifecycleAt))}` : ''}</span></div>`
+        : `<div class="keycard-status"><span class="mono" data-secret="${esc(k.id)}">${esc(k.masked)}</span>${badge(k.status?.state, k.id)}${!checking.has(k.id) && statusLine(k.status?.message) ? `<span class="small muted status-msg">${esc(statusLine(k.status?.message))}</span>` : ''}
+        <span class="small muted">${esc(ago(k.status?.checkedAt))}${k.status?.latencyMs ? ` · ${k.status.latencyMs}ms` : ''}</span></div>`}
+        ${isBad(k) && looksOAuth(k.name) ? `<a href="#" class="keylink small" data-act="oauthFromKey" data-provider="${esc(oauthProviderFor(k.provider))}" data-name="${esc(k.name)}">Where to get a new token ↗</a>` : isBad(k) && k.keyPage ? `<a href="#" class="keylink small" data-open="${esc(k.keyPage)}">Get a new ${esc(provShort(k.provider))} key ↗</a>` : ''}
+      </div>
+      <div class="keycard-foot">
+        ${k.token ? `<span class="mono small muted" data-secret="${esc(k.id)}">${esc(k.masked)}</span>` : ''}
+        <div class="row actions">
+          ${isBad(k) && !k.token ? `<button class="btn sm swap" data-act="swap" data-id="${esc(k.id)}">Swap ↗</button>` : ''}
+          ${k.token ? '' : `<button class="btn sm" data-act="check" data-id="${esc(k.id)}" ${checking.has(k.id) ? 'disabled' : ''}>${checking.has(k.id) ? 'Checking…' : 'Check'}</button>`}
+          ${isBad(k) && !k.token ? '' : `<button class="btn sm" data-act="reveal" data-id="${esc(k.id)}">Show</button>
+          <button class="btn sm" data-act="copy" data-id="${esc(k.id)}">Copy</button>`}
+          <button class="btn sm" data-act="edit" data-id="${esc(k.id)}">Edit</button>
+          <button class="btn sm danger" data-act="delete" data-id="${esc(k.id)}">Delete</button>
+        </div>
+      </div>
+    </div>`;
   };
   return keys.length ? `<section data-vault-group="${id}"${keys.some(k => !q || vaultKeySearchText(k).includes(q)) ? '' : ' hidden'}>
       <h2 class="vault-group-h">${esc(tr(heading))}</h2>
-      <div class="tablewrap"><table><thead><tr><th data-i18n="Key">Key</th><th data-i18n="Secret">Secret</th><th data-i18n="Status">Status</th><th data-i18n="Checked">Checked</th><th></th></tr></thead><tbody>${keys.map(rowOf).join('')}</tbody></table></div></section>` : '';
+      <div class="keycards">${keys.map(cardOf).join('')}</div></section>` : '';
 }
 
 // ---------------------------------------------------------------- views
@@ -942,6 +948,14 @@ function render() {
   const extraKeys = $('#additionalGatewayKeys');
   extraKeys?.addEventListener('toggle', () => { if (extraKeys.isConnected) additionalGatewayKeysOpen = extraKeys.open; });
   main.insertAdjacentHTML('afterbegin', updateBanner());
+  // The settings gear glows blue while an update is waiting (same dismissal as the banner).
+  const gear = document.querySelector('.nav-bottom [data-view="settings"]');
+  if (gear) {
+    const u = state.update || {};
+    let dismissed = false;
+    try { dismissed = u.version && languageStorage()?.getItem(UPDATE_DISMISSED) === u.version; } catch {}
+    gear.classList.toggle('upd-glow', u.status === 'available' && !dismissed);
+  }
   if (focusId && $('#' + focusId)) { const el = $('#' + focusId); el.focus(); if (pos != null && el.setSelectionRange) el.setSelectionRange(pos, pos); }
   if (view === 'universal') { loadLog(); loadAgents(); }
   if (view === 'vault') loadCloud();
@@ -2372,12 +2386,12 @@ document.addEventListener('input', (e) => {
     vaultQuery = e.target.value;
     const q = vaultQuery.trim().toLowerCase();
     let visible = 0;
-    for (const tr of document.querySelectorAll('tr[data-vault-row]')) {
-      const show = !q || tr.dataset.vaultRow.includes(q);
-      tr.hidden = !show;
+    for (const row of document.querySelectorAll('[data-vault-row]')) {
+      const show = !q || row.dataset.vaultRow.includes(q);
+      row.hidden = !show;
       if (show) visible++;
     }
-    for (const g of document.querySelectorAll('[data-vault-group]')) g.hidden = !g.querySelector('tr[data-vault-row]:not([hidden])');
+    for (const g of document.querySelectorAll('[data-vault-group]')) g.hidden = !g.querySelector('[data-vault-row]:not([hidden])');
     const empty = $('#vaultEmptyFilter'); if (empty) empty.hidden = visible > 0;
     return;
   }

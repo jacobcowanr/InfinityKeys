@@ -4,6 +4,8 @@ User-facing changes, newest first.
 
 ### Unreleased
 
+- **One full-width card per key.** Every key in the Vault is a card: the name runs across the screen, the notes, purpose and status sit underneath, and the Check / Show / Copy / Edit / Delete buttons line up at the bottom right. The card's left edge keeps the health-color stripe.
+- **A blue glow when an update is waiting.** While a newer release is on GitHub and not dismissed, the Settings gear in the sidebar carries a glowing blue dot and the **Open downloads** button in Settings → General pulses blue.
 - **Vault tabs.** The Vault header now files your keys in tabs with counts: **All keys**, **Regular keys**, **Uncensored keys**, **Web scrapers** (search and scraping providers such as Tavily and Firecrawl), **Tokens**, **Secrets** and **SSH**, then **Providers** and **Leak Scan**. A category with nothing in it keeps a dimmed tab with no count, and the strip wraps on narrow windows.
 - **File a key where you want it.** The Add key and Edit forms have a **Category** choice. **Automatic** (the default) files by name, provider and tags as before; picking **Regular keys**, **Uncensored keys**, **Web scrapers**, **Secrets** or **SSH** always wins, and **Automatic** puts it back. Tokens stay classified by the app.
 - **Name your universal keys from the picker row, and search the chain picker.** The name field for the selected universal key now sits beside the key 1 / 2 / 3 switch. **Add from saved keys** has a search box that filters by key name, provider and notes, so you can find the keys you want without scrolling through every provider.

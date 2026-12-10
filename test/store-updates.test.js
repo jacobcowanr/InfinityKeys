@@ -46,6 +46,8 @@ test('Settings in a Store install offers only the Microsoft Store', () => {
 test('Settings elsewhere keeps the check button, the daily-notice box and the download button', () => {
   const win = controls('notice', { status: 'available', version: '9.9.9', message: 'Version 9.9.9 is available.' });
   assert.deepEqual(acts(win.buttons), ['updCheck', 'updDownloads']);
+  assert.match(win.buttons, /class="btn upd-glow"/, 'the download button glows blue while a release waits');
+  assert.doesNotMatch(controls('notice').buttons, /upd-glow/);
   assert.match(win.row, /id="setNotices"/);
   assert.match(win.row, /Version 9\.9\.9 is available\./);
   assert.doesNotMatch(win.row, /id="setAuto"/);
