@@ -134,6 +134,7 @@ label { display: block; font-size: 12px; color: var(--muted); margin: 14px 0 6px
 .update-banner { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; padding: 10px 14px;
   border: 1px solid var(--line-strong); border-radius: var(--radius); background: rgba(var(--a1), .08); font-size: 13.5px; }
 .tablewrap { overflow: hidden; }
+.vault-group-h { margin: 18px 0 8px; }
 .stat { position: relative; overflow: hidden; }
 .stat .n { font-family: var(--display); font-size: 34px; font-weight: 700; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
 .stat .l { display: block; color: var(--muted); font-size: 11px; letter-spacing: .09em; text-transform: uppercase; line-height: 1.45; overflow-wrap: break-word; }
