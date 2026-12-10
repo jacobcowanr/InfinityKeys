@@ -25,6 +25,7 @@ export function createServerControl({
   hostFor = null, notify = () => {}, onChange = () => {}
 }) {
   const ops = new Map();   // keyId -> { kind, promise, cancelled }
+  const warned = new Map();   // keyId -> last use at the time of the warning (one warning per idle spell)
 
   const adapterFor = hostFor || ((link, token) => createThunder({ token, fetchImpl }));
 
@@ -127,7 +128,7 @@ export function createServerControl({
     const { host, keyId } = s;
     const link = s.link();
     if (!link.uuid) throw new Error(`InfinityKeys does not know this server's ID. Check the ${SERVER_HOSTS.thunder.name} website.`);
-    if (!(await s.instance(link.uuid))) { s.set({ state: 'stopped', message: '' }); return { state: 'stopped' }; }
+    if (!(await s.instance(link.uuid))) { s.set({ state: 'stopped', message: '' }); return { state: 'stopped', already: true }; }
 
     const snaps = await host.snapshots();
     const saving = link.savingSnapshot;
@@ -225,10 +226,39 @@ export function createServerControl({
     }
   }
 
+  // ---- idle auto-stop -------------------------------------------------------
+  const canBeUp = (link) => link.state === 'running' || (link.state === 'failed' && !!link.uuid);
+
+  function warnOnce(keyId, title, body) {
+    const spell = use.lastUsed(keyId);
+    if (warned.get(keyId) === spell) return;
+    warned.set(keyId, spell);
+    notify(title, body);
+  }
+
+  /** Once a minute: stop every server that has been idle long enough. Never throws. */
+  async function idleTick() {
+    let keys;
+    try { keys = getVault().read().keys; } catch { return; }
+    await Promise.all(keys.map(async (k) => {
+      const link = k.server;
+      if (!link || !(link.idleMinutes > 0) || !canBeUp(link) || ops.has(k.id) || !idleFor(link.idleMinutes)(k.id)) return;
+      try {
+        const r = await stop(k.id, { auto: true });
+        if (r?.state === 'stopped' && !r.already) notify('InfinityKeys: server stopped', `Stopped ${k.name} after ${link.idleMinutes} idle minutes.`);
+      } catch (e) {
+        warnOnce(k.id, 'InfinityKeys: server still billing', e.code === 'NO_SNAPSHOT'
+          ? `${k.name} is idle but has no ready snapshot, so it is still running and billing.`
+          : `Could not stop ${k.name}: ${sentence(e.message)} It will try again.`);
+      }
+    }));
+  }
+
   return {
     start: (keyId) => run('start', keyId, startThunder),
     stop,
     saveSnapshot: (keyId) => run('snapshot', keyId, snapshotThunder),
-    reconcile
+    reconcile,
+    idleTick
   };
 }
