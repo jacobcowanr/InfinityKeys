@@ -1,4 +1,4 @@
-export const omarchyReleaseUrl = "https://github.com/jacobcowanr/InfinityKeys/releases/tag/omarchy-v0.3.8";
+export const omarchyReleaseUrl = "https://github.com/jacobcowanr/InfinityKeys/releases/tag/omarchy-v0.3.9";
 export const repoUrl = "https://github.com/jacobcowanr/InfinityKeys";
 export const discordInviteUrl = "https://discord.gg/B5VYZBbZa";
 

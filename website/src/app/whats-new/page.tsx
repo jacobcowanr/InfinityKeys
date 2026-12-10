@@ -3,14 +3,49 @@ import { omarchyReleaseUrl } from "@/lib/site";
 import Link from "next/link";
 import { SiteFooter, SiteHeader } from "@/components/site-chrome";
 
-const release = "https://github.com/jacobcowanr/InfinityKeys/releases/tag/v0.3.8";
+const release = "https://github.com/jacobcowanr/InfinityKeys/releases/tag/v0.3.9";
 
 export const metadata = publicMetadata("/whats-new",
-  "What’s New in 0.3.8",
-  "See Nous Portal in the fallback chain, the Edit button for saved keys, GitHub tokens under Tokens, OpenCode (Zen), Windows Hello, local Ollama tools, and what each InfinityKeys platform supports.",
+  "What’s New in 0.3.9",
+  "See RunPod and cheaper server providers, Free, Cheap and Paid agent keys, new-version notices, vault recovery, and what each InfinityKeys platform supports.",
 );
 
 const changes = [
+  {
+    id: "server-providers",
+    title: "RunPod and cheaper server providers",
+    body: "The catalog now lists seven GPU server providers: RunPod, Vast.ai, Akash, SaladCloud, Thunder Compute, Hyperstack, and JarvisLabs. It also adds five low-cost chat providers: DeepInfra, CoreWeave, AkashML, Prime Intellect, and Crusoe. All are paid, so turn off Free only to see them.",
+    href: "/features#current-release",
+    link: "See desktop features",
+  },
+  {
+    id: "price-tiers",
+    title: "Keep an agent on free or cheap models",
+    body: "When you create a unique key, pick Free, Cheap, or Paid. A Free or Cheap key refuses models outside its tier, using InfinityKeys’ own price list. Custom stays the default and works as before. A tier isn’t a spending limit, so set a budget too if you need one.",
+    href: "/features#current-release",
+    link: "See desktop features",
+  },
+  {
+    id: "model-choice",
+    title: "Choose a Smart routing model by price",
+    body: "Choosing a provider loads its models, grouped by price with the newest first. Models with no known price are marked unknown instead of guessed.",
+    href: "/features#current-release",
+    link: "See desktop features",
+  },
+  {
+    id: "update-notices",
+    title: "Know when a new version is out",
+    body: "InfinityKeys checks GitHub for a new release at most once a day and shows a notice with a Download button. Nothing downloads by itself, and nothing about you or your vault is sent. You can turn the notice off in Settings.",
+    href: "/download",
+    link: "Get the latest version",
+  },
+  {
+    id: "recovery",
+    title: "Restore your vault on a new computer",
+    body: "A fresh install can restore keys, stored credentials, and fallback order from an encrypted backup. You need both the backup file and its passphrase. A web vault login reset can’t decrypt a backup.",
+    href: "/security#security-boundaries",
+    link: "Read the security boundaries",
+  },
   {
     id: "nous",
     title: "Nous Portal keys can join the fallback chain",
@@ -90,11 +125,11 @@ export default function WhatsNewPage() {
       <SiteHeader />
       <main id="content" className="page-main">
         <div className="wrap quick-start release-page">
-          <p className="eyebrow">Desktop release · 0.3.8</p>
+          <p className="eyebrow">Desktop release · 0.3.9</p>
           <h1>What’s new in InfinityKeys</h1>
           <p className="lede">
-            Route through Nous Portal, edit saved keys in place, and keep tokens apart from API keys.
-            Windows Hello, local Ollama models, and offline speech from 0.3.6 are still here.
+            Add RunPod and cheaper server providers, keep agents on free or cheap models, and hear when a new version is out.
+            Highlights from 0.3.6 to 0.3.8 are still here.
           </p>
           <div className="actions release-actions">
             <Link href="/download" className="button">Download InfinityKeys</Link>
@@ -113,14 +148,14 @@ export default function WhatsNewPage() {
             <h2 id="platform-heading">What runs on your computer?</h2>
             <div className="release-table-scroll" tabIndex={0} role="region" aria-label="Desktop platform comparison">
               <table className="release-table">
-                <caption className="sr-only">InfinityKeys 0.3.8 support by desktop platform</caption>
+                <caption className="sr-only">InfinityKeys 0.3.9 support by desktop platform</caption>
                 <thead><tr><th scope="col">Capability</th><th scope="col">macOS</th><th scope="col">Windows</th><th scope="col">Linux</th></tr></thead>
                 <tbody>{capabilities.map(([feature, ...platforms]) => (
                   <tr key={feature}><th scope="row">{feature}</th>{platforms.map((value, i) => <td key={i}>{value}</td>)}</tr>
                 ))}</tbody>
               </table>
             </div>
-            <p className="fine"><a href={omarchyReleaseUrl}>Arch Linux and Omarchy</a> also have separate native 0.3.8 packages for x86_64 and ARM64. The Omarchy variant follows your active theme.</p>
+            <p className="fine"><a href={omarchyReleaseUrl}>Arch Linux and Omarchy</a> also have separate native 0.3.9 packages for x86_64 and ARM64. The Omarchy variant follows your active theme.</p>
             <p className="fine">The browser vault is separate from the desktop vault. The phone dashboard connects to your desktop; it does not run a gateway on your phone.</p>
           </section>
         </div>

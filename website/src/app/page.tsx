@@ -65,7 +65,7 @@ export default function HomePage() {
               <StarButton />
             </div>
             <p className="discovery-trust">Free and open source · Mac, Windows, and Linux · Bring your own keys</p>
-            <p className="release-teaser"><Link href="/whats-new">New in 0.3.8:</Link> Nous Portal in the fallback chain, an Edit button for saved keys, and GitHub tokens kept in Tokens.</p>
+            <p className="release-teaser"><Link href="/whats-new">New in 0.3.9:</Link> RunPod and cheaper server providers, agent keys limited to free or cheap models, and a notice when a new version is out.</p>
             <WaysToUse />
             <Link className="hero-pill" href="/security#artex">
               <span className="hero-pill-dot" aria-hidden="true" />

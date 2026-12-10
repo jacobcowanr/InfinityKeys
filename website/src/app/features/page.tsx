@@ -55,10 +55,10 @@ export default function FeaturesPage() {
           <Link href="/local-ai" className="button button-quiet">Local and offline AI</Link>
         </nav>
         <section className="wrap release-guide" id="current-release" aria-labelledby="current-release-h">
-          <h2 id="current-release-h">New in 0.3.8</h2>
+          <h2 id="current-release-h">New in 0.3.9</h2>
           <div className="release-grid">
-            <div className="release-card"><h3>Nous Portal in the fallback chain</h3><p>Nous Portal (Hermes) keys can now join the chain and serve requests. Nous bills pay-as-you-go, so each request it serves spends your Nous credits.</p><Link href="/whats-new#nous">Read the details</Link></div>
-            <div className="release-card"><h3>Edit a saved key</h3><p>Swap a key that failed for a new one, or load the saved key to fix a typo, without deleting and re-adding it.</p><Link href="/whats-new#edit-keys">See what changed</Link></div>
+            <div className="release-card"><h3>RunPod and cheaper providers</h3><p>The catalog now lists RunPod and six other GPU server providers, plus five low-cost chat providers. All of them are paid.</p><Link href="/whats-new#server-providers">See the list</Link></div>
+            <div className="release-card"><h3>Free, Cheap and Paid agent keys</h3><p>Give an agent a key that refuses models outside its price tier. Budgets and expiry dates still work on any key.</p><Link href="/whats-new#price-tiers">How tiers work</Link></div>
             <div className="release-card"><h3>Windows Hello and the system tray</h3><p>Unlock and approve sensitive actions with Windows Hello. Keep the gateway running when you close the app window.</p><Link href="/security#windows-hello">How the lock works</Link></div>
             <div className="release-card"><h3>Local models and hosted catalogs</h3><p>See which installed Ollama models support tools or vision, and caption images locally. Preview free hosted listings without adding routes.</p><Link href="/quick-start#local-ollama">Explore local models</Link></div>
           </div>
