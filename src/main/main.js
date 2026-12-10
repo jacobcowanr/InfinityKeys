@@ -658,7 +658,7 @@ function registerIpc() {
   handle('servers:unlink', id => { whenIdle(id); return vault.setServer(id, null); });
   handle('servers:detect', (id, accountKeyId) => detectServer(id, accountKeyId));
   handle('servers:busy', id => serverUse.inFlight(id) > 0);
-  handle('servers:start', id => serverAction(id, () => servers().start(id)));
+  handle('servers:start', (id, anyway) => serverAction(id, () => servers().start(id, { anyway: anyway === true })));
   handle('servers:stop', id => serverAction(id, () => servers().stop(id)));
   handle('servers:snapshot', id => serverAction(id, () => servers().saveSnapshot(id)));
   // The chain is built only from saved keys: pick a provider's key(s), reorder, set a model, remove.

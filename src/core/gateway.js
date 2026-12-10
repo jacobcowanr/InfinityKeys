@@ -800,6 +800,13 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
       const note = (ok) => { if (combo) comboState.record(combo, cand, ok, now() - tAttempt); };
       // Counted until this attempt is over, a whole stream included, so an idle stop never cuts a reply off.
       const release = cand.key.server ? use?.begin(cand.key.id) : null;
+      // The state read when the request arrived may be old by now. Counted first, then looked at again with no
+      // pause between, so either a stop sees this request or this request sees the stop.
+      if (cand.key.server && serverDown(vault.getKey(cand.key.id))) {
+        release?.();
+        attempts.push({ key: cand.key.name, provider: cand.key.provider, error: 'server stopped' });
+        continue;
+      }
       try {
         let tFirst = 0;
         const upRes = await fetchImpl(up.url, { method: req.method, headers: up.headers, body: body && body.length ? body : undefined,

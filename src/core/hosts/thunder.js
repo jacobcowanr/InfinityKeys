@@ -21,7 +21,9 @@ export function createThunder({ token, fetchImpl }) {
     async snapshots() {
       const data = await request('GET', '/snapshots/list');
       if (!Array.isArray(data)) throw odd();
-      return data.map(s => ({ name: s.name, status: s.status, minimumDiskSizeGb: Number(s.minimumDiskSizeGb) || 0, createdAt: s.createdAt }));
+      // createdAt is Unix seconds; the app works in milliseconds.
+      return data.map(s => ({ name: s.name, status: s.status, minimumDiskSizeGb: Number(s.minimumDiskSizeGb) || 0,
+        createdAt: typeof s.createdAt === 'number' && s.createdAt < 1e12 ? s.createdAt * 1000 : s.createdAt }));
     },
     async create({ snapshotName, gpuType, numGpus, cpuCores, diskGb }) {
       const data = await request('POST', '/instances/create',

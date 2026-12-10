@@ -21,6 +21,8 @@ const POD_OFF = new Set(['EXITED', 'TERMINATED']);
 const POD_STATE = { RUNNING: 'running', EXITED: 'stopped', TERMINATED: 'stopped', PROVISIONING: 'starting', STARTING: 'starting', ERROR: 'failed' };
 const checkWebsite = (host) => `Check the ${SERVER_HOSTS[host].name} website: a server may have been created.`;
 const sentence = (s) => String(s).replace(/\.?$/, '.');
+const STARTING_NOTE = 'Not running yet. It may be billing.';
+const STRAY = 'Another server';   // prefix of both stray-server messages
 
 export function createServerControl({
   getVault, use, fetchImpl = fetch, now = () => Date.now(),
@@ -38,6 +40,9 @@ export function createServerControl({
     if (!key?.server) throw new Error('This key is not linked to a server.');
     const account = vault.getKey(key.server.accountKeyId);
     if (!account) throw new Error('The account key for this server is gone. Link the server again.');
+    // The account key may have been edited since it was linked: never send another company's key to this host.
+    const wanted = SERVER_HOSTS[key.server.host];
+    if (account.provider !== wanted.accountProvider) throw new Error(`${account.name} is no longer a ${wanted.name} account key. Link the server again.`);
     const host = adapterFor(key.server, account.secret);
     return {
       vault, keyId, host,
@@ -69,8 +74,21 @@ export function createServerControl({
     return op.promise;
   }
 
+  /** Instances on this account that no link in this vault tracks (started on the website, for example). */
+  const strays = (vault, instances) => {
+    const tracked = new Set(vault.read().keys.map(k => k.server?.uuid).filter(Boolean));
+    return instances.filter(i => !tracked.has(i.uuid));
+  };
+
+  /** A start that Stop interrupted: say it may be up, so it never sits at "Starting" if the stop then fails. */
+  function cancelled(s, what) {
+    use.touch(s.keyId);
+    s.set({ state: 'failed', message: `Start cancelled. The ${what} may be billing.` });
+    return { cancelled: true };
+  }
+
   // ---- start ----------------------------------------------------------------
-  async function startThunder(s, op) {
+  async function startThunder(s, op, { anyway = false } = {}) {
     const { host, keyId, vault } = s;
     const link = s.link();
     const deadline = now() + START_LIMIT;
@@ -82,6 +100,12 @@ export function createServerControl({
     } else {
       const ready = (await host.snapshots()).filter(x => x.name === link.snapshotName && isReady(x));
       if (!ready.length) throw new Error(`No ready snapshot named ${link.snapshotName}. Save one first.`);
+      const stray = anyway ? null : strays(vault, await host.list())[0];
+      if (stray) {
+        const message = `${STRAY} (${stray.uuid}) is running on this Thunder Compute account, so none was started. Check the Thunder Compute website. To use that one, put its address in this key and choose Edit link.`;
+        s.set({ state: 'stopped', message });
+        throw new Error(message);
+      }
       s.set({ state: 'starting', uuid: null });
       try {
         ({ uuid } = await host.create({
@@ -98,11 +122,11 @@ export function createServerControl({
     try {
       const late = 'The server was not ready within 20 minutes';
       const inst = await waitFor(async () => { const i = await s.instance(uuid); return i?.status === 'RUNNING' ? i : null; }, { deadline, every: POLL, op, late });
-      if (!inst) return { cancelled: true };
+      if (!inst) return cancelled(s, 'server');
       if (!inst.httpPorts.includes(link.port)) await host.addPort(inst.id, link.port);
       const base = thunderAddress(uuid, link.port);
       vault.updateKey(keyId, { baseUrl: base });
-      if (!(await waitForModel(s, base, { deadline, op, late }))) return { cancelled: true };
+      if (!(await waitForModel(s, base, { deadline, op, late }))) return cancelled(s, 'server');
       return finishStart(s);
     } catch (e) {
       use.touch(keyId);
@@ -146,8 +170,8 @@ export function createServerControl({
     }
     try {
       const late = 'The pod was not ready within 20 minutes';
-      if (!(await waitFor(async () => (await host.get(podId)).status === 'RUNNING', { deadline, every: POLL, op, late }))) return { cancelled: true };
-      if (!(await waitForModel(s, s.key().baseUrl, { deadline, op, late }))) return { cancelled: true };
+      if (!(await waitFor(async () => (await host.get(podId)).status === 'RUNNING', { deadline, every: POLL, op, late }))) return cancelled(s, 'pod');
+      if (!(await waitForModel(s, s.key().baseUrl, { deadline, op, late }))) return cancelled(s, 'pod');
       return finishStart(s);
     } catch (e) {
       use.touch(keyId);
@@ -255,16 +279,27 @@ export function createServerControl({
     const saving = link.savingSnapshot;
     if (saving && snaps.some(x => x.name === saving.name && isReady(x))) s.set({ snapshotName: saving.name, savingSnapshot: null, message: '' });
     link = s.link();
-    const newest = snaps.filter(x => x.name === link.snapshotName && isReady(x)).map(x => x.createdAt).sort().at(-1);
-    if (newest !== undefined && newest !== link.snapshotAt) s.set({ snapshotAt: newest });
+    const made = snaps.filter(x => x.name === link.snapshotName && isReady(x) && x.createdAt).map(x => x.createdAt);
+    const newest = made.length ? Math.max(...made) : null;
+    if (newest !== null && newest !== link.snapshotAt) s.set({ snapshotAt: newest });
 
     if (!link.uuid) {
       if (link.state === 'starting') s.set({ state: 'failed', message: checkWebsite('thunder') });
       return;
     }
     const inst = instances.find(i => i.uuid === link.uuid);
-    if (!inst) { if (link.state !== 'stopped') s.set({ state: 'stopped', message: '' }); return; }
-    if (inst.status !== 'RUNNING') { if (link.state !== 'starting') s.set({ state: 'starting' }); return; }
+    if (!inst) {
+      const stray = strays(vault, instances)[0];
+      const note = stray ? `${STRAY} (${stray.uuid}) is running on this Thunder Compute account. Check the website: it may be billing.` : '';
+      if (link.state !== 'stopped') s.set({ state: 'stopped', message: note });
+      else if (note ? link.message !== note : link.message?.startsWith(STRAY)) s.set({ message: note });
+      return;
+    }
+    if (inst.status !== 'RUNNING') {
+      // Not up yet, or stuck: the idle clock runs, so it is still stopped if nothing comes of it.
+      if (link.state !== 'starting') { use.touch(keyId); s.set({ state: 'starting', message: STARTING_NOTE }); }
+      return;
+    }
     if (link.state !== 'running') { use.touch(keyId); s.set({ state: 'running', message: '' }); }
     const base = thunderAddress(link.uuid, link.port);
     if (inst.httpPorts.includes(link.port) && s.key().baseUrl !== base) vault.updateKey(keyId, { baseUrl: base });
@@ -275,8 +310,8 @@ export function createServerControl({
     const { status } = await host.get(s.link().podId);
     const state = POD_STATE[status];
     if (ops.has(keyId) || !state || !s.link() || s.link().state === state) return;
-    if (state === 'running') use.touch(keyId);
-    s.set({ state, message: state === 'failed' ? 'RunPod reports an error for this pod. It may be billing.' : '' });
+    if (state === 'running' || state === 'starting') use.touch(keyId);
+    s.set({ state, message: state === 'failed' ? 'RunPod reports an error for this pod. It may be billing.' : state === 'starting' ? STARTING_NOTE : '' });
   }
 
   async function reconcile() {
@@ -288,7 +323,8 @@ export function createServerControl({
   }
 
   // ---- idle auto-stop -------------------------------------------------------
-  const canBeUp = (link) => link.state === 'running' || (link.state === 'failed' && !!(link.uuid || link.podId));
+  // "starting" with no operation running (ops are skipped below) is a start this app no longer drives.
+  const canBeUp = (link) => link.state === 'running' || (['failed', 'starting'].includes(link.state) && !!(link.uuid || link.podId));
 
   function warnOnce(keyId, title, body) {
     const spell = use.lastUsed(keyId);
@@ -316,7 +352,7 @@ export function createServerControl({
   }
 
   return {
-    start: (keyId) => run('start', keyId, (s, op) => (s.link().host === 'runpod' ? startRunpod : startThunder)(s, op)),
+    start: (keyId, opts) => run('start', keyId, (s, op) => (s.link().host === 'runpod' ? startRunpod(s, op) : startThunder(s, op, opts))),
     stop,
     saveSnapshot: (keyId) => run('snapshot', keyId, snapshotThunder),
     reconcile,

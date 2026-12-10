@@ -1911,8 +1911,9 @@ document.addEventListener('click', async (e) => {
     case 'serverLink': return serverLinkModal(state.keys.find(k => k.id === id));
     case 'serverStart': {
       const k = state.keys.find(x => x.id === id);
-      if (/website/.test(k.server?.message || '') && !await confirmModal({ title: 'Start another server?', body: esc(k.server.message), confirmLabel: 'Start', danger: true })) return;
-      await safely(() => call('servers:start', id), 'Starting the server'); return refresh();
+      const warned = /website/.test(k.server?.message || '');
+      if (warned && !await confirmModal({ title: 'Start another server?', body: esc(k.server.message), confirmLabel: 'Start', danger: true })) return;
+      await safely(() => call('servers:start', id, warned), 'Starting the server'); return refresh();
     }
     case 'serverStop': {
       const k = state.keys.find(x => x.id === id);

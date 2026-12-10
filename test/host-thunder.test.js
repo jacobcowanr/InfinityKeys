@@ -25,7 +25,7 @@ test('list turns the object keyed by id into instances', async () => {
 
 test('snapshots are returned as listed', async () => {
   const { host } = fake({ '/snapshots/list': [200, [{ id: 's1', name: 'qwen', status: 'READY', minimumDiskSizeGb: 100, createdAt: 1 }]] });
-  assert.deepEqual(await host.snapshots(), [{ name: 'qwen', status: 'READY', minimumDiskSizeGb: 100, createdAt: 1 }]);
+  assert.deepEqual(await host.snapshots(), [{ name: 'qwen', status: 'READY', minimumDiskSizeGb: 100, createdAt: 1000 }]);   // Thunder answers in seconds
 });
 
 test('create restores the named snapshot with the saved hardware', async () => {

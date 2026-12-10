@@ -324,6 +324,11 @@ export class Vault {
   removeKey(id) {
     return this.mutate(d => {
       const before = d.keys.length;
+      // Deleting either key would leave a server billing with nothing watching it.
+      const key = d.keys.find(k => k.id === id);
+      if (key?.server) throw new Error(`${key.name} is linked to a server. Unlink it first (unlinking does not stop the server).`);
+      const user = d.keys.find(k => k.server?.accountKeyId === id);
+      if (key && user) throw new Error(`${key.name} is the account key for ${user.name}'s server. Unlink that server first.`);
       d.keys = d.keys.filter(k => k.id !== id);
       d.chain = d.chain.filter(c => c.keyId !== id);
       return before !== d.keys.length;

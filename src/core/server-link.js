@@ -65,6 +65,10 @@ export function linkFor(key, input, keys) {
   // The tracked ID is newer than the address while a server is starting; once it is gone, the address is the better guess.
   const uuid = old?.uuid && old.state !== 'stopped' ? old.uuid : address?.uuid || old?.uuid;
   const link = cleanServerLink({ ...input, uuid, port: input.port || address?.port }, { key, keys });
+  // One key per server: with two, one key's idle stop would delete the server the other is using.
+  const same = (k) => k.server?.host === link.host && (link.host === 'runpod' ? k.server.podId === link.podId : !!link.uuid && k.server.uuid === link.uuid);
+  const other = (keys || []).find(k => k.id !== key.id && same(k));
+  if (other) throw new Error(`${other.name} is already linked to this server. Unlink it first.`);
   return { ...link, snapshotAt: old && old.snapshotName === link.snapshotName ? old.snapshotAt ?? null : null };
 }
 
