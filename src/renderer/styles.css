@@ -76,6 +76,10 @@ nav button:focus-visible { outline: 2px solid var(--violet); outline-offset: 1px
 [data-theme="pro-terminal"] .gear-ic { filter: grayscale(1); }
 
 main { overflow: auto; padding: 44px 44px 80px; }
+/* Windows draws its window buttons on the page. titlebar-area-height is only set there, so nothing moves on Mac or Linux:
+   the page scrolls below the buttons, its heading stays where the Mac has it, and the strip above drags the window. */
+main { margin-top: env(titlebar-area-height, 0px); padding-top: max(12px, calc(44px - env(titlebar-area-height, 0px))); }
+.app::before { content: ""; position: fixed; inset: 0 0 auto; height: env(titlebar-area-height, 0px); -webkit-app-region: drag; }
 .head { display: flex; align-items: flex-end; justify-content: space-between; gap: 18px; margin-bottom: 30px; }
 h1 { font-family: var(--display); font-size: 30px; font-weight: 750; margin: 0 0 6px; letter-spacing: -.45px; color: var(--hi);
   text-shadow: 0 0 24px rgba(var(--a1), var(--glow-a)); }
@@ -301,12 +305,12 @@ table.mini th, table.mini td.num { white-space: nowrap; }
 
 /* ---- responsive: narrow windows */
 @media (max-width: 900px) {
-  .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); height: 100vh; }
-  main { min-width: 0; overflow-x: hidden; }
+  .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); height: 100vh; padding-top: env(titlebar-area-height, 0px); }
+  main { min-width: 0; overflow-x: hidden; margin-top: 0; }
   main > *, .panel, .head > * { min-width: 0; max-width: 100%; box-sizing: border-box; }
   .row { flex-wrap: wrap; }
   .codebox, pre, .mono { overflow-wrap: anywhere; }
-  .sidebar { flex-direction: row !important; flex-wrap: wrap; align-items: center; border-right: 0; border-bottom: 1px solid var(--line); padding: 34px 10px 8px !important; gap: 6px; }
+  .sidebar { flex-direction: row !important; flex-wrap: wrap; align-items: center; border-right: 0; border-bottom: 1px solid var(--line); padding: max(8px, calc(34px - env(titlebar-area-height, 0px))) 10px 8px !important; gap: 6px; }
   .sidebar nav { display: flex; flex-direction: row; overflow-x: auto; gap: 4px; flex: 1 1 100%; scrollbar-width: none; }
   .sidebar nav button { white-space: nowrap; flex: none; width: auto !important; }
   .nav-bottom { flex: 1 1 100%; margin-top: 4px; border-top: 0; padding: 0 2px; }

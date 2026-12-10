@@ -1,6 +1,7 @@
 import { LANGUAGES, readLocale, translate, writeLocale } from './i18n.js';
 import { statusLine, providerBit, visibleTags, shortProviderName } from './status-line.js';
 import { serverControls } from './server-row.js';
+import { updateControls } from './update-row.js';
 import { groupModels, GROUP_LABELS } from './model-groups.js';
 // InfinityKeys renderer. All data comes from the main process over window.ik.
 const $ = (s, el = document) => el.querySelector(s);
@@ -751,6 +752,7 @@ const views = {
 
   settings() {
     const s = state.settings;
+    const updates = updateControls(state, esc, tr);
     return `
       <div class="head"><div><h1 data-i18n="Settings">Settings</h1><p class="sub">InfinityKeys ${esc(state.version)} · data in <span class="mono">${esc(state.home)}</span></p></div></div>
       <section class="panel settings-sec" id="languagePanel">
@@ -768,14 +770,9 @@ const views = {
           .map(([v, l]) => `<option value="${v}" ${Number(s.checkIntervalMin) === v ? 'selected' : ''} data-i18n="${l}">${l}</option>`).join('')}</select></div>
         <div class="muted small" data-i18n="Rotation reminders">Rotation reminders</div><div class="row"><input type="number" id="setLead" min="0" max="365" value="${esc(s.reminderLeadDays ?? 7)}" data-style="width:90px"><span class="small muted" data-i18n="days before a key expires or is due for rotation">days before a key expires or is due for rotation</span></div>
         <div class="muted small" data-i18n="Provider list feed">Provider list feed</div><div><input type="url" id="setFeed" data-i18n-placeholder="https://…/providers.json (optional)" placeholder="https://…/providers.json (optional)" value="${esc(s.providersFeedUrl)}"><div class="small muted" data-i18n="Refreshed daily. Leave blank to use the bundled list.">Refreshed daily. Leave blank to use the bundled list.</div></div>
-        ${state.platform === 'win32' ? '<div class="muted small">App updates</div><div><div class="small muted">Check for a new Windows release. Downloads are installed manually.</div>' : `<div class="muted small" data-i18n="App auto-update">App auto-update</div><div><label class="check" data-style="margin:0"><input type="checkbox" id="setAuto" ${s.autoUpdate ? 'checked' : ''}> <span data-i18n="Download and install updates automatically (signed builds only)">Download and install updates automatically (signed builds only)</span></label>
-          ${state.signedBuild ? '' : '<div class="small muted" data-i18n="This build is not Developer ID signed, so it never updates itself, whatever this box says. Off by default.">This build is not Developer ID signed, so it never updates itself, whatever this box says. Off by default.</div>'}`}
-          <label class="check" data-style="margin:8px 0 0"><input type="checkbox" id="setNotices" ${s.updateNotices === false ? '' : 'checked'}> <span data-i18n="Tell me when a new version is out (checks GitHub once a day)">Tell me when a new version is out (checks GitHub once a day)</span></label>
-          <div class="small muted" id="updMsg">${esc(state.update.message || '')}</div></div>
+        ${updates.row}
       </div>
-      <div class="row" data-style="margin-top:16px"><button class="btn primary" data-act="saveSettings" data-i18n="Save">Save</button><button class="btn" data-act="updCheck" data-i18n="Check for updates">Check for updates</button>
-        <button class="btn" data-act="updDownloads" id="updDownloads" ${state.update.status === 'available' ? '' : 'hidden'}>Open downloads</button>
-        ${state.update.status === 'ready' ? '<button class="btn primary" data-act="updInstall" data-i18n="Restart &amp; install">Restart &amp; install</button>' : ''}<button class="btn" data-act="openHome" data-i18n="Open data folder">Open data folder</button></div></section>
+      <div class="row" data-style="margin-top:16px"><button class="btn primary" data-act="saveSettings" data-i18n="Save">Save</button>${updates.buttons}<button class="btn" data-act="openHome" data-i18n="Open data folder">Open data folder</button></div></section>
       <section class="panel settings-sec" id="networkPanel">${secH('tailscale', 'Tailscale Settings')}<div class="muted small" data-i18n="Loading network settings…">Loading network settings…</div></section>
       <section class="panel settings-sec" id="profilesPanel">${profilesPanel()}</section>
       <section class="panel settings-sec">${secH('security', 'Security')}<div class="kv">
@@ -2055,7 +2052,7 @@ document.addEventListener('click', async (e) => {
       const port = Number($('#setPort').value);
       if (!(port >= 1024 && port <= 65535)) return toast('Port must be 1024–65535');
       await safely(() => call('settings:update', { gatewayPort: port, checkIntervalMin: Number($('#setCheck').value),
-        providersFeedUrl: $('#setFeed').value.trim(), ...($('#setAuto') ? { autoUpdate: $('#setAuto').checked } : {}), updateNotices: $('#setNotices').checked, reminderLeadDays: Number($('#setLead').value) }), 'Settings saved');
+        providersFeedUrl: $('#setFeed').value.trim(), ...($('#setAuto') ? { autoUpdate: $('#setAuto').checked } : {}), ...($('#setNotices') ? { updateNotices: $('#setNotices').checked } : {}), reminderLeadDays: Number($('#setLead').value) }), 'Settings saved');
       return refresh();
     }
     case 'markRotated': await safely(() => call('keys:update', id, { markRotated: true }), 'Marked as rotated'); return refresh();

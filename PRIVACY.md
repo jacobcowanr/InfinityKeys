@@ -31,7 +31,8 @@ InfinityKeys only talks to third parties at your direction, plus one version che
   page for the latest InfinityKeys version number, so it can tell you when a
   newer one is out. No keys, vault data or usage are sent; GitHub sees an
   ordinary request from your computer. Turn it off in Settings → General
-  ("Tell me when a new version is out").
+  ("Tell me when a new version is out"). A copy installed from the Microsoft
+  Store never makes this check; the Store updates it.
 - **Nothing else.** The app contains no advertising or analytics
   trackers. Delegated agent runs launched from InfinityKeys have
   third-party telemetry disabled (for example `DSH_TELEMETRY_DISABLED`).

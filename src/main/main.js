@@ -25,7 +25,8 @@ import { createRemoteUI, hashPasscode, verifyPasscode } from '../core/remoteui.j
 import { trustedDesktopSender, LOCKED_ALLOWED, securityLowering, PASSCODE_REQUIRED, lockAtLaunch, revealNeedsAuth, rendererSettings, lockedState } from './policy.js';
 import { refusedLaunchSwitch } from './launch-guard.js';
 import { packagedWindowsHello, windowsUnlockMethod, verifyWindowsHello } from './windows-hello.js';
-import { checkRelease, downloadsPage } from './update-check.js';
+import { checkRelease, updatePage, updateSource } from './update-check.js';
+import { titleBarOverlay, translucency, windowChrome } from './window-chrome.js';
 import { sendAlert, validWebhookUrl } from '../core/alerts.js';
 import { CLOUD_PROVIDERS, CLOUD_FIELDS, cloudSnippets, maskedForSnippets, publicCredential, endpointFor } from '../core/cloud.js';
 import { agentSnippets, agentSnippet } from '../core/agents.js';
@@ -193,12 +194,18 @@ function applyAppearanceNative() {
   const a = appearance();
   nativeTheme.themeSource = a.theme === 'system' ? 'system' : (LIGHT_THEMES.includes(a.theme) ? 'light' : 'dark');
   if (!win || win.isDestroyed()) return;
-  // Pro Terminal is translucent like Terminal's Pro profile: macOS vibrancy behind a see-through page. Solid #1e1e1e elsewhere or with effects off.
-  const vibrant = process.platform === 'darwin' && !SMOKE_DIR && a.effects !== false && effectiveTheme(a, nativeTheme.shouldUseDarkColors) === 'pro-terminal';
+  // Pro Terminal is translucent like Terminal's Pro profile: macOS vibrancy or Windows 11 acrylic behind a see-through page. Solid #1e1e1e elsewhere or with effects off.
+  const theme = effectiveTheme(a, nativeTheme.shouldUseDarkColors);
+  const glass = SMOKE_DIR ? null : translucency({ platform: process.platform, release: os.release(), theme, effects: a.effects });
+  const vibrant = glass === 'vibrancy';
+  if (process.platform === 'win32') {
+    try { win.setTitleBarOverlay(titleBarOverlay(theme)); } catch { /* the window is closing */ }
+    try { win.setBackgroundMaterial(glass === 'acrylic' ? 'acrylic' : 'none'); } catch { /* older Windows */ }
+  }
   try { win.setVibrancy(vibrant ? 'under-window' : null); } catch { /* older macOS */ }
-  win.setBackgroundColor(vibrant ? '#00000000' : windowBg());
+  win.setBackgroundColor(glass ? '#00000000' : windowBg());
   win.webContents.setZoomFactor(FONT_SIZES[a.fontSize] || 1);
-  win.webContents.executeJavaScript(`document.documentElement.dataset.vibrancy = ${JSON.stringify(vibrant ? 'on' : 'off')}`).catch(() => {});
+  win.webContents.executeJavaScript(`document.documentElement.dataset.vibrancy = ${JSON.stringify(glass ? 'on' : 'off')}`).catch(() => {});
 }
 
 function createWindow() {
@@ -207,7 +214,7 @@ function createWindow() {
     width: 1280, height: 840, minWidth: 400, minHeight: 560, title: 'InfinityKeys',
     icon: path.join(here, '..', '..', 'build', process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
     backgroundColor: windowBg(),
-    titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
+    ...windowChrome(process.platform, effectiveTheme(appearance(), nativeTheme.shouldUseDarkColors)),
     visualEffectState: 'active',
     webPreferences: { preload: path.join(here, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true }
   });
@@ -221,6 +228,12 @@ function createWindow() {
   win.webContents.on('will-navigate', e => e.preventDefault());
   win.on('closed', () => { win = null; });
 }
+
+// Windows: "System default" follows a light/dark switch, so the window buttons must too.
+if (process.platform === 'win32') nativeTheme.on('updated', () => {
+  if (!win || win.isDestroyed()) return;
+  try { win.setTitleBarOverlay(titleBarOverlay(effectiveTheme(appearance(), nativeTheme.shouldUseDarkColors))); } catch { /* the window is closing */ }
+});
 
 function openView(v) {
   if (!win) createWindow();
@@ -443,10 +456,13 @@ async function checkReleaseNotice(manual) {
   return updateState;
 }
 
+const updatesFrom = () => updateSource({ packaged: app.isPackaged, platform: process.platform, windowsStore: process.windowsStore === true, signed: isDeveloperIdSigned });
+
 async function checkForAppUpdates(manual = false) {
-  if (!app.isPackaged) { Object.assign(updateState, { status: 'dev', message: 'Auto-update runs in packaged builds only (you are running from source).' }); return updateState; }
+  const source = updatesFrom();
+  if (source === 'store') return updateState;   // the Store updates this install, so GitHub is never asked
+  if (source === 'dev') { Object.assign(updateState, { status: 'dev', message: 'Auto-update runs in packaged builds only (you are running from source).' }); return updateState; }
   // Windows, Linux and unsigned Mac builds can't update themselves: tell the person when a new release is out.
-  if (process.platform === 'win32') return checkReleaseNotice(manual);
   if (!isDeveloperIdSigned()) return checkReleaseNotice(manual);   // unsigned builds never auto-update: notice only
   if (!vault.getSettings().autoUpdate && !manual) return updateState;
   if (updateState.status === 'checking' || updateState.status === 'downloading') return updateState;
@@ -531,7 +547,7 @@ function registerIpc() {
   handle('local-models:caption', pickAndCaptionLocalImage);
   handle('state:get', () => {
     const who = () => ({
-      version: app.getVersion(), update: updateState, platform: process.platform,
+      version: app.getVersion(), update: updateState, updateFrom: updatesFrom(), platform: process.platform,
       profile: { id: profileId(), name: getProfile(profileId())?.name || profileId() },
       profiles: listProfiles().profiles.map(p => ({ id: p.id, name: p.name, hasPasscode: !!p.hasPasscode, keyCount: p.keyCount })),
       touchIdAvailable: !!systemPreferences.canPromptTouchID?.(), windowsHelloIncluded: !!windowsHello, signedBuild: app.isPackaged ? isDeveloperIdSigned() : false
@@ -889,8 +905,9 @@ function registerIpc() {
   handle('monitor:running', () => monitorRunning);
   handle('update:check', () => checkForAppUpdates(true));
   handle('update:downloads', () => {
-    if (!downloadsPage || updateState.status !== 'available') throw new Error('No update is available.');
-    return shell.openExternal(downloadsPage);
+    const page = updatePage(updatesFrom(), updateState.status);
+    if (!page) throw new Error('No update is available.');
+    return shell.openExternal(page);
   });
   handle('update:install', async () => (await getUpdater()).quitAndInstall());
   handle('open:external', url => { if (!/^https:\/\//.test(url)) throw new Error('Only https links can be opened'); return shell.openExternal(url); });

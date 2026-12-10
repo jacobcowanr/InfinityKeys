@@ -9,6 +9,9 @@ User-facing changes, newest first.
 - **Thunder Compute is stopped by deleting the server**, so InfinityKeys does it only when a ready snapshot of the linked name exists. **Save snapshot** keeps your latest changes first.
 - **Stopped servers are skipped.** The universal key moves on to the next key in your chain instead of waiting on a server that is off, and a stopped server is not reported as a broken key.
 
+- **Windows looks like the Mac app.** The separate title bar and menu bar are gone: the sidebar runs to the top of the window, and minimize, maximize and close sit on the page. On Windows 11 22H2 and newer, Pro Terminal is see-through as it is on a Mac.
+- **Microsoft Store installs update from the Store.** They no longer check GitHub or offer its installer; **Settings → General** opens the Microsoft Store instead.
+
 ### 0.3.9 (2026-12-09)
 
 - **RunPod and cheaper server providers.** The catalog now lists RunPod, Vast.ai, Akash, SaladCloud, Thunder Compute, Hyperstack and JarvisLabs under a new **server** category, plus the low-cost chat providers DeepInfra, CoreWeave, AkashML, Prime Intellect and Crusoe. All are paid, so turn off **Free only** to see them. RunPod keys are recognized when pasted.
