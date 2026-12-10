@@ -41,6 +41,7 @@ export function cleanServerLink(input, { key, keys }) {
   if (input.host === 'runpod') {
     const podId = String(input.podId || '').trim();
     if (!/^[A-Za-z0-9-]{1,64}$/.test(podId)) throw new Error('Enter the pod ID (letters, numbers and dashes).');
+    if (!key.baseUrl) throw new Error('Set this key\'s base URL to the pod\'s address first (Edit).');
     return { ...link, podId };
   }
 

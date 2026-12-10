@@ -6,6 +6,7 @@
 //  - "stopped" is shown only after the host's own list says so;
 //  - when something is unclear, say the server may be billing and change nothing else.
 import { createThunder } from './hosts/thunder.js';
+import { createRunpod } from './hosts/runpod.js';
 import { SERVER_HOSTS, thunderAddress } from './server-link.js';
 
 const MIN = 60_000;
@@ -16,6 +17,8 @@ const POLL = 10_000;
 const SNAPSHOT_POLL = 30_000;
 
 const isReady = (s) => s.status === 'READY';
+const POD_OFF = new Set(['EXITED', 'TERMINATED']);
+const POD_STATE = { RUNNING: 'running', EXITED: 'stopped', TERMINATED: 'stopped', PROVISIONING: 'starting', STARTING: 'starting', ERROR: 'failed' };
 const checkWebsite = (host) => `Check the ${SERVER_HOSTS[host].name} website: a server may have been created.`;
 const sentence = (s) => String(s).replace(/\.?$/, '.');
 
@@ -27,7 +30,7 @@ export function createServerControl({
   const ops = new Map();   // keyId -> { kind, promise, cancelled }
   const warned = new Map();   // keyId -> last use at the time of the warning (one warning per idle spell)
 
-  const adapterFor = hostFor || ((link, token) => createThunder({ token, fetchImpl }));
+  const adapterFor = hostFor || ((link, token) => (link.host === 'runpod' ? createRunpod : createThunder)({ token, fetchImpl }));
 
   /** Everything one operation works with. The vault is read once, so a profile switch cannot move it elsewhere. */
   function open(vault, keyId) {
@@ -123,6 +126,36 @@ export function createServerControl({
     return { state: 'running' };
   }
 
+  async function startRunpod(s, op) {
+    const { host, keyId } = s;
+    const { podId } = s.link();
+    const deadline = now() + START_LIMIT;
+    let { status } = await host.get(podId);
+    s.set({ state: 'starting', message: '' });
+    if (status !== 'RUNNING' && POD_STATE[status] !== 'starting') {
+      try {
+        await host.action(podId, 'start');
+      } catch (e) {
+        // Refused (no GPU free, for example) or just unanswered? The pod's own status settles it.
+        const after = await host.get(podId).catch(() => null);
+        if (after && POD_OFF.has(after.status)) { s.set({ state: 'stopped', message: e.message }); throw e; }
+        use.touch(keyId);
+        s.set({ state: 'failed', message: `${sentence(e.message)} The pod may be billing.` });
+        throw e;
+      }
+    }
+    try {
+      const late = 'The pod was not ready within 20 minutes';
+      if (!(await waitFor(async () => (await host.get(podId)).status === 'RUNNING', { deadline, every: POLL, op, late }))) return { cancelled: true };
+      if (!(await waitForModel(s, s.key().baseUrl, { deadline, op, late }))) return { cancelled: true };
+      return finishStart(s);
+    } catch (e) {
+      use.touch(keyId);
+      s.set({ state: 'failed', message: `${sentence(e.message)} The pod may be billing.` });
+      throw e;
+    }
+  }
+
   // ---- stop -----------------------------------------------------------------
   async function stopThunder(s, { auto, idleFor }) {
     const { host, keyId } = s;
@@ -158,6 +191,24 @@ export function createServerControl({
     return { state: 'stopped' };
   }
 
+  async function stopRunpod(s, { auto, idleFor }) {
+    const { host, keyId } = s;
+    const { podId, state: before } = s.link();
+    if (POD_OFF.has((await host.get(podId)).status)) { s.set({ state: 'stopped', message: '' }); return { state: 'stopped', already: true }; }
+    s.set({ state: 'stopping', message: '' });
+    if (auto && !idleFor(keyId)) { s.set({ state: before }); return { skipped: 'busy' }; }
+    try {
+      await host.action(podId, 'stop');
+      await waitFor(async () => POD_OFF.has((await host.get(podId)).status),
+        { deadline: now() + DELETE_LIMIT, every: POLL, late: 'RunPod has not confirmed the stop' });
+    } catch (e) {
+      s.set({ state: 'running', message: `${sentence(e.message)} The pod may be billing.` });
+      throw e;
+    }
+    s.set({ state: 'stopped', message: '' });
+    return { state: 'stopped' };
+  }
+
   const idleFor = (minutes) => (keyId) => use.inFlight(keyId) === 0 && now() - use.lastUsed(keyId) >= minutes * MIN;
 
   function stop(keyId, { auto = false } = {}) {
@@ -168,13 +219,14 @@ export function createServerControl({
       return current.promise.catch(() => {}).then(() => stop(keyId, { auto }));
     }
     if (current?.kind === 'snapshot') return Promise.reject(new Error('A snapshot is still being saved, so the server was not deleted. Stop it when the snapshot is ready.'));
-    return run('stop', keyId, (s) => stopThunder(s, { auto, idleFor: idleFor(s.link().idleMinutes) }));
+    return run('stop', keyId, (s) => (s.link().host === 'runpod' ? stopRunpod : stopThunder)(s, { auto, idleFor: idleFor(s.link().idleMinutes) }));
   }
 
   // ---- snapshot -------------------------------------------------------------
   async function snapshotThunder(s) {
     const { host } = s;
     const link = s.link();
+    if (link.host !== 'thunder') throw new Error('Snapshots are only for Thunder Compute servers.');
     const inst = link.uuid ? await s.instance(link.uuid) : null;
     if (inst?.status !== 'RUNNING') throw new Error('Start the server before saving a snapshot.');
     const stamp = new Date(now()).toISOString().replace(/\D/g, '').slice(0, 12);
@@ -218,16 +270,25 @@ export function createServerControl({
     if (inst.httpPorts.includes(link.port) && s.key().baseUrl !== base) vault.updateKey(keyId, { baseUrl: base });
   }
 
+  async function reconcileRunpod(s) {
+    const { host, keyId } = s;
+    const { status } = await host.get(s.link().podId);
+    const state = POD_STATE[status];
+    if (ops.has(keyId) || !state || !s.link() || s.link().state === state) return;
+    if (state === 'running') use.touch(keyId);
+    s.set({ state, message: state === 'failed' ? 'RunPod reports an error for this pod. It may be billing.' : '' });
+  }
+
   async function reconcile() {
     const vault = getVault();
     for (const k of vault.read().keys) {
       if (!k.server || ops.has(k.id)) continue;
-      try { await reconcileThunder(open(vault, k.id)); } catch { /* host unreachable: keep what we had */ }
+      try { await (k.server.host === 'runpod' ? reconcileRunpod : reconcileThunder)(open(vault, k.id)); } catch { /* host unreachable: keep what we had */ }
     }
   }
 
   // ---- idle auto-stop -------------------------------------------------------
-  const canBeUp = (link) => link.state === 'running' || (link.state === 'failed' && !!link.uuid);
+  const canBeUp = (link) => link.state === 'running' || (link.state === 'failed' && !!(link.uuid || link.podId));
 
   function warnOnce(keyId, title, body) {
     const spell = use.lastUsed(keyId);
@@ -255,7 +316,7 @@ export function createServerControl({
   }
 
   return {
-    start: (keyId) => run('start', keyId, startThunder),
+    start: (keyId) => run('start', keyId, (s, op) => (s.link().host === 'runpod' ? startRunpod : startThunder)(s, op)),
     stop,
     saveSnapshot: (keyId) => run('snapshot', keyId, snapshotThunder),
     reconcile,
