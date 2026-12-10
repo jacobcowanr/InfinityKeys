@@ -8,6 +8,7 @@
 import { createThunder } from './hosts/thunder.js';
 import { createRunpod } from './hosts/runpod.js';
 import { SERVER_HOSTS, thunderAddress } from './server-link.js';
+import { isPodAddress } from '../renderer/pod-key.js';
 
 const MIN = 60_000;
 const START_LIMIT = 20 * MIN;
@@ -23,6 +24,9 @@ const checkWebsite = (host) => `Check the ${SERVER_HOSTS[host].name} website: a 
 const sentence = (s) => String(s).replace(/\.?$/, '.');
 const STARTING_NOTE = 'Not running yet. It may be billing.';
 const STRAY = 'Another server';   // prefix of both stray-server messages
+const CHECK_WEBSITE = /^Check the .* website: a server may have been created\./;
+const NO_FREE_GPU = /free GPU/i;   // RunPod's refusal when the stopped pod's own machine is full
+const price = (n) => (n === null ? 'an unknown price' : `$${n.toFixed(2)} an hour`);
 
 export function createServerControl({
   getVault, use, fetchImpl = fetch, now = () => Date.now(),
@@ -79,6 +83,9 @@ export function createServerControl({
     const tracked = new Set(vault.read().keys.map(k => k.server?.uuid).filter(Boolean));
     return instances.filter(i => !tracked.has(i.uuid));
   };
+
+  /** Some key in this vault is linked to this pod. */
+  const podTracked = (vault, podId) => vault.read().keys.some(k => k.server?.podId === podId);
 
   /** A start that Stop interrupted: say it may be up, so it never sits at "Starting" if the stop then fails. */
   function cancelled(s, what) {
@@ -143,17 +150,76 @@ export function createServerControl({
     return res.ok;
   }, { ...opts, every: POLL });
 
-  function finishStart(s) {
+  function finishStart(s, message = '') {
     use.touch(s.keyId);
-    s.set({ state: 'running', message: '' });
+    s.set({ state: 'running', message });
     s.vault.setStatus(s.keyId, { state: 'unchecked', message: 'Server started', checkedAt: null, httpStatus: null });
     return { state: 'running' };
   }
 
-  async function startRunpod(s, op) {
-    const { host, keyId } = s;
+  /**
+   * The pod's machine is full: make the same pod on another machine and point the key at it. The old pod stays, stopped.
+   * Returns the new pod's ID, or null when Stop was pressed first. When anything is unclear, nothing is made.
+   */
+  async function movePod(s, op, refusal, { anyway }) {
+    const { host, keyId, vault } = s;
     const { podId } = s.link();
-    const deadline = now() + START_LIMIT;
+    const base = s.key().baseUrl;
+    const address = `https://${podId}-`;
+    const stay = (why) => {
+      const message = `${sentence(refusal.message)} ${sentence(why)}`;
+      s.set({ state: 'stopped', message });
+      throw new Error(message);
+    };
+    if (!isPodAddress(base) || !base.startsWith(address)) stay('This key\'s address is not the pod\'s own, so the pod was not copied to another machine');
+    let copy;
+    try {
+      copy = await host.copyOf(podId);
+      const up = anyway ? null : (await host.list()).find(p => p.id !== podId && p.name === copy.body.name && !POD_OFF.has(p.status) && !podTracked(vault, p.id));
+      if (up) throw new Error(`Another pod with the same name (${up.id}) is already on, so no new one was made. Check the RunPod website`);
+    } catch (e) { stay(e.message); }
+    if (op.cancelled) { s.set({ state: 'stopped', message: '' }); return null; }
+
+    s.set({ message: 'That machine is full. Starting the same pod on another one.' });
+    let made;
+    try {
+      made = await host.create(copy.body);
+    } catch (e) {
+      if (e.status >= 400 && e.status < 500) stay(e.message);
+      s.set({ state: 'failed', message: `${checkWebsite('runpod')} (${e.message})` });
+      throw e;
+    }
+    s.set({ podId: made.id });   // first, so the new pod is never lost track of
+    vault.updateKey(keyId, { baseUrl: base.replace(address, `https://${made.id}-`), notes: (s.key().notes || '').replaceAll(podId, made.id) });
+    if (made.cost === null || made.cost > copy.cost + 0.001) await stopDearer(s, made, copy.cost);
+    return made.id;
+  }
+
+  /** The new pod costs more than the old one did: stop it, so the user decides. Always throws. */
+  async function stopDearer(s, made, was) {
+    const change = `The new pod costs ${price(made.cost)} instead of ${price(was)}`;
+    const off = async () => POD_OFF.has((await s.host.get(made.id)).status);
+    try {
+      await waitFor(async () => {
+        if (await off()) return true;
+        await s.host.action(made.id, 'stop');
+        return off();
+      }, { deadline: now() + DELETE_LIMIT, every: POLL, late: 'RunPod has not confirmed the stop' });
+    } catch (e) {
+      use.touch(s.keyId);
+      s.set({ state: 'failed', message: `${change} and did not stop. ${sentence(e.message)} It may be billing.` });
+      throw e;
+    }
+    const message = `${change}, so it was stopped. Press Start to use it at that price.`;
+    s.set({ state: 'stopped', message });
+    throw new Error(message);
+  }
+
+  async function startRunpod(s, op, { anyway = false } = {}) {
+    const { host, keyId } = s;
+    let { podId } = s.link();
+    let deadline = now() + START_LIMIT;
+    let note = '';
     let { status } = await host.get(podId);
     s.set({ state: 'starting', message: '' });
     if (status !== 'RUNNING' && POD_STATE[status] !== 'starting') {
@@ -162,17 +228,23 @@ export function createServerControl({
       } catch (e) {
         // Refused (no GPU free, for example) or just unanswered? The pod's own status settles it.
         const after = await host.get(podId).catch(() => null);
-        if (after && POD_OFF.has(after.status)) { s.set({ state: 'stopped', message: e.message }); throw e; }
-        use.touch(keyId);
-        s.set({ state: 'failed', message: `${sentence(e.message)} The pod may be billing.` });
-        throw e;
+        if (!after || !POD_OFF.has(after.status)) {
+          use.touch(keyId);
+          s.set({ state: 'failed', message: `${sentence(e.message)} The pod may be billing.` });
+          throw e;
+        }
+        if (!NO_FREE_GPU.test(e.message)) { s.set({ state: 'stopped', message: e.message }); throw e; }
+        note = `Moved to a new pod because the old machine was full. The old pod (${podId}) is still on RunPod, stopped.`;
+        podId = await movePod(s, op, e, { anyway });
+        if (!podId) return { cancelled: true };
+        deadline = now() + START_LIMIT;   // a new pod downloads everything again
       }
     }
     try {
       const late = 'The pod was not ready within 20 minutes';
       if (!(await waitFor(async () => (await host.get(podId)).status === 'RUNNING', { deadline, every: POLL, op, late }))) return cancelled(s, 'pod');
       if (!(await waitForModel(s, s.key().baseUrl, { deadline, op, late }))) return cancelled(s, 'pod');
-      return finishStart(s);
+      return finishStart(s, note);
     } catch (e) {
       use.touch(keyId);
       s.set({ state: 'failed', message: `${sentence(e.message)} The pod may be billing.` });
@@ -311,6 +383,8 @@ export function createServerControl({
     const state = POD_STATE[status];
     if (ops.has(keyId) || !state || !s.link() || s.link().state === state) return;
     if (state === 'running' || state === 'starting') use.touch(keyId);
+    // "A server may have been created" is about another pod than this one, so this pod's status does not settle it.
+    if (state === 'stopped' && CHECK_WEBSITE.test(s.link().message || '')) return s.set({ state });
     s.set({ state, message: state === 'failed' ? 'RunPod reports an error for this pod. It may be billing.' : state === 'starting' ? STARTING_NOTE : '' });
   }
 
@@ -352,7 +426,7 @@ export function createServerControl({
   }
 
   return {
-    start: (keyId, opts) => run('start', keyId, (s, op) => (s.link().host === 'runpod' ? startRunpod(s, op) : startThunder(s, op, opts))),
+    start: (keyId, opts) => run('start', keyId, (s, op) => (s.link().host === 'runpod' ? startRunpod(s, op, opts) : startThunder(s, op, opts))),
     stop,
     saveSnapshot: (keyId) => run('snapshot', keyId, snapshotThunder),
     reconcile,
