@@ -7,7 +7,7 @@
 //  - when something is unclear, say the server may be billing and change nothing else.
 import { createThunder } from './hosts/thunder.js';
 import { createRunpod } from './hosts/runpod.js';
-import { SERVER_HOSTS, thunderAddress } from './server-link.js';
+import { SERVER_HOSTS, stoppedStatus, thunderAddress } from './server-link.js';
 import { isPodAddress } from '../renderer/pod-key.js';
 
 const MIN = 60_000;
@@ -52,7 +52,11 @@ export function createServerControl({
       vault, keyId, host,
       key: () => vault.getKey(keyId),
       link: () => vault.getKey(keyId)?.server,
-      set(patch) { vault.patchServer(keyId, patch); onChange(keyId); },
+      set(patch) {
+        vault.patchServer(keyId, patch);
+        if (patch.state === 'stopped') vault.setStatus(keyId, stoppedStatus());
+        onChange(keyId);
+      },
       instance: async (uuid) => (await host.list()).find(i => i.uuid === uuid) || null
     };
   }

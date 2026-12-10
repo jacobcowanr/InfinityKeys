@@ -1,6 +1,6 @@
 // Key health checks. Each provider defines a cheap authenticated request; the
 // HTTP status tells us whether the key is good. Secrets never appear in output.
-import { serverDown } from './server-link.js';
+import { serverDown, stoppedStatus } from './server-link.js';
 import { getProvider, isTypeSafeCredential, isOpenWhisprCredential, isDirectNonChatCredential, vaultOnlyNotice, noCheckNotice } from './providers.js';
 import { secretSafeUrl, fetchSameOrigin, REDIRECT_REFUSED } from './net.js';
 import { isRetired } from './lifecycle.js';
@@ -121,7 +121,7 @@ async function discoverAndCheck(vault, k, { fetchImpl, timeoutMs, force = false 
 
 export async function checkWithDiscovery(vault, k, opts = {}) {
   // A stopped server cannot answer; probing it would file a good key under "Keys to swap".
-  if (serverDown(k)) return { state: 'unchecked', checkedAt: new Date().toISOString(), httpStatus: null, latencyMs: null, message: 'Server stopped, so it was not checked.' };
+  if (serverDown(k)) return stoppedStatus();
   const { noCheck, ...status } = await discoverAndCheck(vault, k, opts);   // the flag is internal, never stored
   return status;
 }
@@ -148,7 +148,8 @@ export async function checkAllKeys(vault, { concurrency = 4, fetchImpl, onResult
     while (i < keys.length) {
       const k = keys[i++];
       mark(k.id, true);
-      const status = await checkWithDiscovery(vault, k, { fetchImpl }).finally(() => mark(k.id, false));
+      let status = await checkWithDiscovery(vault, k, { fetchImpl }).finally(() => mark(k.id, false));
+      if (serverDown(vault.getKey(k.id))) status = stoppedStatus();
       vault.setStatus(k.id, status);
       const r = { id: k.id, name: k.name, provider: k.provider, ...status };
       results.push(r);
@@ -163,7 +164,8 @@ export async function checkOne(vault, id, opts = {}) {
   const k = vault.read().keys.find(x => x.id === id);
   if (!k) throw new Error('Key not found');
   mark(id, true);
-  const status = await checkWithDiscovery(vault, k, { ...opts, force: true }).finally(() => mark(id, false));
+  let status = await checkWithDiscovery(vault, k, { ...opts, force: true }).finally(() => mark(id, false));
+  if (serverDown(vault.getKey(id))) status = stoppedStatus();
   vault.setStatus(id, status);
   return { id, name: k.name, provider: k.provider, ...status };
 }

@@ -12,6 +12,12 @@ export const SERVER_HOSTS = {
 const DOWN = new Set(['stopped', 'starting', 'stopping']);
 export const serverDown = (key) => DOWN.has(key?.server?.state);
 
+/** A stopped server cannot be checked, so an earlier health result no longer applies. */
+export const stoppedStatus = () => ({
+  state: 'unchecked', checkedAt: new Date().toISOString(), httpStatus: null, latencyMs: null,
+  message: 'Server stopped, so it was not checked.'
+});
+
 export const thunderAddress = (uuid, port) => `https://${uuid}-${port}.thundercompute.net/v1`;
 
 /** { uuid, port } when the address is a Thunder forwarded port, else null. */
