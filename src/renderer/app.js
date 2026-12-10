@@ -1117,6 +1117,7 @@ async function loadRoutes() {
   const desc = { [explicitAlias]: 'Opt-in only. Choose a saved endpoint and the exact model it serves. This alias does not change guardrails or use the ordinary fallback chain.', 'ik:free': 'Free-tier keys only', 'ik:cheap': 'Lowest estimated price first', 'ik:fast': 'Free tiers first, then the fastest providers', 'ik:best': 'Most capable models first, free tiers win ties' };
   el.innerHTML = `<h2>Smart routing</h2>
     <p class="small muted" data-i18n="Moderation labels describe catalog metadata, not model behavior or InfinityKeys guardrails.">Moderation labels describe catalog metadata, not model behavior or InfinityKeys guardrails.</p>
+    <p class="small muted" data-i18n="Choose a provider, click Choose model, then select a model and click Add to save it to that route.">Choose a provider, click Choose model, then select a model and click Add to save it to that route.</p>
     <p class="small muted">Send one of these as the <span class="mono">model</span> and the gateway picks a healthy key and model for you, then falls back down the list like the chain does. Leave an alias on automatic, or pick providers you have saved keys for, in the order you want.</p>
     ${routes.map(r => `<div class="route-row"><div>${r.alias === explicitAlias ? '<h3 class="sub-h">Uncensored models</h3>' : ''}<span class="pill mono">${esc(r.alias)}</span></div><div>
       <div class="small muted">${esc(desc[r.alias] || '')}</div>
@@ -1126,9 +1127,12 @@ async function loadRoutes() {
       ${groups.length ? `<div class="route-editor">
         <div class="row">
           <select data-route-prov="${esc(r.alias)}" aria-label="${esc(tr(r.alias === explicitAlias ? 'Saved key' : 'Provider'))}">${r.alias === explicitAlias ? exactKeys : provOpts}</select>
+          <button type="button" class="btn sm primary" data-act="routeChooseModel">${esc(tr('Choose model'))}</button>
           <button type="button" class="btn sm" data-act="routeRefreshModels">${esc(tr('Refresh models'))}</button>
           <label class="check small route-free-filter"><input type="checkbox" data-route-free disabled ${r.alias === 'ik:free' ? 'checked' : ''}> ${esc(tr('Free only'))}</label>
-          <select data-route-picker aria-label="${esc(tr('Available models'))}" hidden></select>
+          <select data-route-picker aria-label="${esc(tr('Available models'))}" disabled>
+            <option value="">${esc(tr('Catalog not loaded'))}</option>
+          </select>
         </div>
         <div data-route-status class="small muted" role="status"></div>
         <div class="row">
@@ -1150,7 +1154,8 @@ function showRouteModels(editor) {
   const picker = editor.querySelector('[data-route-picker]');
   const selected = editor.querySelector('[data-route-model]').value;
   const shown = filter.checked ? models.filter(model => model.priceClass === 'free') : models;
-  const hint = shown.length ? 'Choose a model…' : 'No free models reported';
+  const hint = shown.length ? 'Choose a model…' : !routeModelLists.has(editor)
+    ? 'Catalog not loaded' : !models.length ? 'No models reported' : 'No free models reported';
   const dollars = new Intl.NumberFormat(locale, {
     style: 'currency', currency: 'USD', currencyDisplay: 'narrowSymbol', maximumFractionDigits: 6
   });
@@ -1167,25 +1172,32 @@ function showRouteModels(editor) {
     return og;
   }));
   picker.value = shown.some(model => model.id === selected) ? selected : '';
-  picker.hidden = !models.length;
   picker.disabled = !shown.length;
   filter.disabled = !models.length;
 }
-async function refreshRouteModels(btn) {
+async function chooseRouteModel(btn) {
   const editor = btn.closest('.route-editor');
+  const picker = editor.querySelector('[data-route-picker]');
+  if (!routeModelLists.has(editor) && !await refreshRouteModels(editor)) return;
+  if (!picker.disabled) {
+    picker.focus();
+    try { picker.showPicker?.(); } catch {} // Async catalog loads may end the click's user activation.
+  }
+}
+async function refreshRouteModels(editor) {
   const provider = editor.querySelector('[data-route-prov]');
   const keyId = provider.selectedOptions[0]?.dataset.catalogKey;
-  if (!keyId) return;
-  const picker = editor.querySelector('[data-route-picker]');
+  if (!keyId) return false;
+  const controls = editor.querySelectorAll('[data-act="routeChooseModel"], [data-act="routeRefreshModels"]');
   const status = editor.querySelector('[data-route-status]');
   const request = {};
   routeModelLoads.set(editor, request);
   const current = () => editor.isConnected && !state?.locked && routeModelLoads.get(editor) === request;
-  btn.disabled = true;
+  controls.forEach(button => { button.disabled = true; });
   status.textContent = tr('Loading models…');
   try {
     const models = await call('models:list', keyId, true);
-    if (!current()) return;
+    if (!current()) return false;
     routeModelLists.set(editor, models);
     showRouteModels(editor);
     status.textContent = models.length
@@ -1193,12 +1205,14 @@ async function refreshRouteModels(btn) {
         ? tr("Provider rates: input / output per 1M tokens. Labels do not enforce a spending limit; tier keys use InfinityKeys' own price list.")
         : tr('Newest first. Without provider rates, labels use approximate list prices and do not enforce a spending limit.')
       : tr('No models reported. You can still enter a model ID.');
+    return true;
   } catch {
-    if (current()) status.textContent = picker.hidden
+    if (current()) status.textContent = !routeModelLists.get(editor)?.length
       ? tr('Could not load models. Retry or enter a model ID.')
       : tr('Could not refresh models. Showing the previous list.');
+    return false;
   } finally {
-    if (current()) btn.disabled = false;
+    if (current()) controls.forEach(button => { button.disabled = false; });
   }
 }
 
@@ -2039,7 +2053,8 @@ document.addEventListener('click', async (e) => {
     case 'revokeScoped': if (!await confirmModal({ title: tr('Revoke unique key?'), body: tr('Any agent using it stops working right away.'), confirmLabel: tr('Revoke'), danger: true })) return;
       await safely(() => call('scoped:revoke', id), tr('Key revoked')); return loadScoped();
     case 'gotoNetwork': view = 'settings'; render(); $('#networkPanel')?.scrollIntoView({ block: 'start' }); return;
-    case 'routeRefreshModels': return refreshRouteModels(b);
+    case 'routeChooseModel': return chooseRouteModel(b);
+    case 'routeRefreshModels': return refreshRouteModels(b.closest('.route-editor'));
     case 'routeAdd': case 'routeDel': case 'routeUp': case 'routeAuto': {
       const a = b.dataset.alias; const cur = (routeCache.find(r => r.alias === a)?.entries || []).map(e => ({ ...e }));
       if (b.dataset.act === 'routeAdd') {
@@ -2126,11 +2141,9 @@ document.addEventListener('change', async (e) => {
     routeModelLists.delete(editor);
     showRouteModels(editor);
     editor.querySelector('[data-route-status]').textContent = '';
-    const refresh = editor.querySelector('[data-act="routeRefreshModels"]');
-    refresh.disabled = false;
     input.value = '';
     // Picking a provider fetches its current model list straight away.
-    return refreshRouteModels(refresh);
+    return refreshRouteModels(editor);
   }
   if (t.dataset.model !== undefined) {
     await safely(() => call('chain:model', { keyId: t.dataset.model, model: t.value }), 'Model saved'); return refresh();

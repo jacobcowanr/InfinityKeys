@@ -75,7 +75,11 @@ test('Smart routing loads models when a provider is picked, grouped by price, ne
     const freeOnly = row.getByRole('checkbox', { name: 'Free only' });
     const manual = row.getByRole('textbox', { name: 'Model', exact: true });
     assert.deepEqual(requests, [], 'nothing is fetched until a provider is picked');
-    await provider.selectOption('custom');
+    const choose = row.getByRole('button', { name: 'Choose model', exact: true });
+    assert.equal(await picker.isVisible(), true);
+    assert.equal(await picker.isDisabled(), true);
+    assert.deepEqual(await picker.locator('option').allTextContents(), ['Catalog not loaded']);
+    await choose.click();
     await row.getByText('Loading models…').waitFor();
     assert.equal(await refresh.isDisabled(), true);
     await firstReceived;
