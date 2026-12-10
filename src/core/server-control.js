@@ -1,0 +1,234 @@
+// Start, stop, snapshot and watch the server behind a linked key.
+//
+// The rules that protect money and data:
+//  - a Thunder instance is deleted only when a READY snapshot of the linked name exists;
+//  - one link never gets a second instance (the new ID is saved the moment it is known);
+//  - "stopped" is shown only after the host's own list says so;
+//  - when something is unclear, say the server may be billing and change nothing else.
+import { createThunder } from './hosts/thunder.js';
+import { SERVER_HOSTS, thunderAddress } from './server-link.js';
+
+const MIN = 60_000;
+const START_LIMIT = 20 * MIN;
+const DELETE_LIMIT = 5 * MIN;
+const SNAPSHOT_LIMIT = 60 * MIN;
+const POLL = 10_000;
+const SNAPSHOT_POLL = 30_000;
+
+const isReady = (s) => s.status === 'READY';
+const checkWebsite = (host) => `Check the ${SERVER_HOSTS[host].name} website: a server may have been created.`;
+const sentence = (s) => String(s).replace(/\.?$/, '.');
+
+export function createServerControl({
+  getVault, use, fetchImpl = fetch, now = () => Date.now(),
+  sleep = (ms) => new Promise(r => setTimeout(r, ms)),
+  hostFor = null, notify = () => {}, onChange = () => {}
+}) {
+  const ops = new Map();   // keyId -> { kind, promise, cancelled }
+
+  const adapterFor = hostFor || ((link, token) => createThunder({ token, fetchImpl }));
+
+  /** Everything one operation works with. The vault is read once, so a profile switch cannot move it elsewhere. */
+  function open(vault, keyId) {
+    const key = vault.getKey(keyId);
+    if (!key?.server) throw new Error('This key is not linked to a server.');
+    const account = vault.getKey(key.server.accountKeyId);
+    if (!account) throw new Error('The account key for this server is gone. Link the server again.');
+    const host = adapterFor(key.server, account.secret);
+    return {
+      vault, keyId, host,
+      key: () => vault.getKey(keyId),
+      link: () => vault.getKey(keyId)?.server,
+      set(patch) { vault.patchServer(keyId, patch); onChange(keyId); },
+      instance: async (uuid) => (await host.list()).find(i => i.uuid === uuid) || null
+    };
+  }
+
+  /** Repeat `check` until it returns something. Errors are retried until the deadline. null when cancelled. */
+  async function waitFor(check, { deadline, every, op, late }) {
+    let last = null;
+    for (;;) {
+      if (op?.cancelled) return null;
+      try { const v = await check(); if (v) return v; last = null; } catch (e) { last = e; }
+      if (now() >= deadline) throw last || new Error(late);
+      await sleep(every);
+    }
+  }
+
+  function run(kind, keyId, fn) {
+    const current = ops.get(keyId);
+    if (current?.kind === kind) return current.promise;
+    if (current) return Promise.reject(new Error(`Wait: this server is still busy (${current.kind}).`));
+    const op = { kind, cancelled: false };
+    ops.set(keyId, op);
+    op.promise = (async () => fn(open(getVault(), keyId), op))().finally(() => { ops.delete(keyId); onChange(keyId); });
+    return op.promise;
+  }
+
+  // ---- start ----------------------------------------------------------------
+  async function startThunder(s, op) {
+    const { host, keyId, vault } = s;
+    const link = s.link();
+    const deadline = now() + START_LIMIT;
+    s.set({ message: '' });
+    let uuid = link.uuid;
+    const existing = uuid ? await s.instance(uuid) : null;
+    if (existing) {
+      s.set({ state: 'starting' });
+    } else {
+      const ready = (await host.snapshots()).filter(x => x.name === link.snapshotName && isReady(x));
+      if (!ready.length) throw new Error(`No ready snapshot named ${link.snapshotName}. Save one first.`);
+      s.set({ state: 'starting', uuid: null });
+      try {
+        ({ uuid } = await host.create({
+          snapshotName: link.snapshotName, gpuType: link.gpuType, numGpus: link.numGpus, cpuCores: link.cpuCores,
+          diskGb: Math.max(link.diskGb, ...ready.map(x => x.minimumDiskSizeGb || 0))
+        }));
+      } catch (e) {
+        const refused = e.status >= 400 && e.status < 500;
+        s.set(refused ? { state: 'stopped', message: e.message } : { state: 'failed', message: `${checkWebsite('thunder')} (${e.message})` });
+        throw e;
+      }
+      s.set({ uuid });
+    }
+    try {
+      const late = 'The server was not ready within 20 minutes';
+      const inst = await waitFor(async () => { const i = await s.instance(uuid); return i?.status === 'RUNNING' ? i : null; }, { deadline, every: POLL, op, late });
+      if (!inst) return { cancelled: true };
+      if (!inst.httpPorts.includes(link.port)) await host.addPort(inst.id, link.port);
+      const base = thunderAddress(uuid, link.port);
+      vault.updateKey(keyId, { baseUrl: base });
+      if (!(await waitForModel(s, base, { deadline, op, late }))) return { cancelled: true };
+      return finishStart(s);
+    } catch (e) {
+      use.touch(keyId);
+      s.set({ state: 'failed', message: `${sentence(e.message)} The server may be billing.` });
+      throw e;
+    }
+  }
+
+  const waitForModel = (s, base, opts) => waitFor(async () => {
+    const res = await fetchImpl(`${base.replace(/\/+$/, '')}/models`, {
+      headers: { Authorization: `Bearer ${s.key().secret}` }, redirect: 'error', signal: AbortSignal.timeout(POLL)
+    });
+    await res.body?.cancel().catch(() => {});
+    return res.ok;
+  }, { ...opts, every: POLL });
+
+  function finishStart(s) {
+    use.touch(s.keyId);
+    s.set({ state: 'running', message: '' });
+    s.vault.setStatus(s.keyId, { state: 'unchecked', message: 'Server started', checkedAt: null, httpStatus: null });
+    return { state: 'running' };
+  }
+
+  // ---- stop -----------------------------------------------------------------
+  async function stopThunder(s, { auto, idleFor }) {
+    const { host, keyId } = s;
+    const link = s.link();
+    if (!link.uuid) throw new Error(`InfinityKeys does not know this server's ID. Check the ${SERVER_HOSTS.thunder.name} website.`);
+    if (!(await s.instance(link.uuid))) { s.set({ state: 'stopped', message: '' }); return { state: 'stopped' }; }
+
+    const snaps = await host.snapshots();
+    const saving = link.savingSnapshot;
+    if (saving && now() - saving.at < SNAPSHOT_LIMIT && snaps.some(x => x.name === saving.name && !isReady(x))) {
+      throw new Error('A snapshot is still being saved, so the server was not deleted. Stop it when the snapshot is ready.');
+    }
+    if (!snaps.some(x => x.name === link.snapshotName && isReady(x))) {
+      const e = new Error(`No ready snapshot named ${link.snapshotName}, so the server was not deleted.`);
+      e.code = 'NO_SNAPSHOT';
+      throw e;
+    }
+
+    const before = link.state;
+    s.set({ state: 'stopping', message: '' });   // the gateway sends nothing new from here on
+    // A request may have arrived while we were asking the host: an automatic stop then stands down.
+    if (auto && !idleFor(keyId)) { s.set({ state: before }); return { skipped: 'busy' }; }
+    try {
+      const inst = await s.instance(link.uuid);
+      if (inst) await host.remove(inst.id);
+      await waitFor(async () => !(await s.instance(link.uuid)),
+        { deadline: now() + DELETE_LIMIT, every: POLL, late: `${SERVER_HOSTS.thunder.name} has not confirmed the delete` });
+    } catch (e) {
+      s.set({ state: 'running', message: `${sentence(e.message)} The server may be billing.` });
+      throw e;
+    }
+    s.set({ state: 'stopped', message: '' });
+    return { state: 'stopped' };
+  }
+
+  const idleFor = (minutes) => (keyId) => use.inFlight(keyId) === 0 && now() - use.lastUsed(keyId) >= minutes * MIN;
+
+  function stop(keyId, { auto = false } = {}) {
+    const current = ops.get(keyId);
+    if (current?.kind === 'start') {
+      // Stopping a server that is still starting: end the start first, then delete what it made.
+      current.cancelled = true;
+      return current.promise.catch(() => {}).then(() => stop(keyId, { auto }));
+    }
+    if (current?.kind === 'snapshot') return Promise.reject(new Error('A snapshot is still being saved, so the server was not deleted. Stop it when the snapshot is ready.'));
+    return run('stop', keyId, (s) => stopThunder(s, { auto, idleFor: idleFor(s.link().idleMinutes) }));
+  }
+
+  // ---- snapshot -------------------------------------------------------------
+  async function snapshotThunder(s) {
+    const { host } = s;
+    const link = s.link();
+    const inst = link.uuid ? await s.instance(link.uuid) : null;
+    if (inst?.status !== 'RUNNING') throw new Error('Start the server before saving a snapshot.');
+    const stamp = new Date(now()).toISOString().replace(/\D/g, '').slice(0, 12);
+    const name = `${link.snapshotName.replace(/-\d{12}$/, '')}-${stamp}`;
+    s.set({ savingSnapshot: { name, at: now() }, message: 'Saving a snapshot…' });
+    try {
+      await host.saveSnapshot(inst.id, name);
+      const done = await waitFor(async () => (await host.snapshots()).find(x => x.name === name && isReady(x)),
+        { deadline: now() + SNAPSHOT_LIMIT, every: SNAPSHOT_POLL, late: 'The snapshot was not ready within 60 minutes' });
+      s.set({ snapshotName: name, snapshotAt: done.createdAt ?? now(), savingSnapshot: null, message: '' });
+      return { snapshotName: name };
+    } catch (e) {
+      s.set({ savingSnapshot: null, message: sentence(e.message) });
+      throw e;
+    }
+  }
+
+  // ---- reconcile: show what the host really has -------------------------------
+  async function reconcileThunder(s) {
+    const { host, keyId, vault } = s;
+    const [instances, snaps] = [await host.list(), await host.snapshots()];
+    if (ops.has(keyId)) return;   // an operation began while we were asking; its word is newer
+    let link = s.link();
+    if (!link) return;
+
+    const saving = link.savingSnapshot;
+    if (saving && snaps.some(x => x.name === saving.name && isReady(x))) s.set({ snapshotName: saving.name, savingSnapshot: null, message: '' });
+    link = s.link();
+    const newest = snaps.filter(x => x.name === link.snapshotName && isReady(x)).map(x => x.createdAt).sort().at(-1);
+    if (newest !== undefined && newest !== link.snapshotAt) s.set({ snapshotAt: newest });
+
+    if (!link.uuid) {
+      if (link.state === 'starting') s.set({ state: 'failed', message: checkWebsite('thunder') });
+      return;
+    }
+    const inst = instances.find(i => i.uuid === link.uuid);
+    if (!inst) { if (link.state !== 'stopped') s.set({ state: 'stopped', message: '' }); return; }
+    if (inst.status !== 'RUNNING') { if (link.state !== 'starting') s.set({ state: 'starting' }); return; }
+    if (link.state !== 'running') { use.touch(keyId); s.set({ state: 'running', message: '' }); }
+    const base = thunderAddress(link.uuid, link.port);
+    if (inst.httpPorts.includes(link.port) && s.key().baseUrl !== base) vault.updateKey(keyId, { baseUrl: base });
+  }
+
+  async function reconcile() {
+    const vault = getVault();
+    for (const k of vault.read().keys) {
+      if (!k.server || ops.has(k.id)) continue;
+      try { await reconcileThunder(open(vault, k.id)); } catch { /* host unreachable: keep what we had */ }
+    }
+  }
+
+  return {
+    start: (keyId) => run('start', keyId, startThunder),
+    stop,
+    saveSnapshot: (keyId) => run('snapshot', keyId, snapshotThunder),
+    reconcile
+  };
+}
