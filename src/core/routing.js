@@ -6,7 +6,8 @@ import { priceFor } from './pricing.js';
 import { isRetired } from './lifecycle.js';
 import { isTokenKey } from '../renderer/token-kind.js';
 
-export const ALIASES = ['ik:cheap', 'ik:fast', 'ik:best', 'ik:free'];
+export const EXPLICIT_ALIAS = 'ik:uncensored';
+export const ALIASES = ['ik:cheap', 'ik:fast', 'ik:best', 'ik:free', EXPLICIT_ALIAS];
 export const isAlias = (m) => typeof m === 'string' && /^ik:/i.test(m);
 
 // Providers known for low latency, fastest first.
@@ -41,6 +42,12 @@ export function resolveAlias(alias, data, overrides = {}) {
   const modelFor = (k, m) => m || chainModel.get(k.id) || getProvider(k.provider)?.defaultModel || '';
 
   const custom = routes[a];
+  // Never infer an endpoint or model for this alias, even if a different key shares the provider.
+  if (a === EXPLICIT_ALIAS) return (Array.isArray(custom) ? custom : []).flatMap(e => {
+    if (!e?.keyId || typeof e.model !== 'string' || !e.model.trim() || isAlias(e.model.trim()) || e.model.trim().toLowerCase() === 'auto') return [];
+    const key = keys.find(k => k.id === e.keyId && k.provider === e.provider);
+    return key ? [{ key, model: e.model.trim() }] : [];
+  });
   if (Array.isArray(custom) && custom.length) {
     const out = [];
     for (const e of custom) {
@@ -71,14 +78,22 @@ function rankFast(c) { const i = FAST.indexOf(c.key.provider); return i < 0 ? FA
  * Validate a custom route: every entry must name a provider that has at least one saved key.
  * Returns the cleaned [{ provider, model }] list or throws.
  */
-export function cleanRouteEntries(entries, keys) {
+export function cleanRouteEntries(entries, keys, alias) {
   const have = new Set((keys || []).map(k => k.provider));
   const out = []; const seen = new Set();
   for (const e of entries || []) {
     const provider = String(e?.provider || '').trim(); const model = String(e?.model || '').trim().slice(0, 200);
     if (!have.has(provider)) throw new Error(`No saved key for provider "${provider}". Add a key for it first.`);
-    const tag = `${provider}/${model}`; if (seen.has(tag)) continue; seen.add(tag);
-    out.push({ provider, model });
+    const keyId = alias === EXPLICIT_ALIAS ? String(e?.keyId || '') : '';
+    if (alias === EXPLICIT_ALIAS) {
+      const key = (keys || []).find(k => k.id === keyId && k.provider === provider);
+      if (!key || isRetired(key) || isTokenKey(key) || isDirectNonChatCredential(key) || !(key.baseUrl || getProvider(key.provider)?.openaiBaseUrl)) {
+        throw new Error('Choose a specific saved key for an OpenAI-compatible chat endpoint.');
+      }
+      if (!model || model.toLowerCase() === 'auto' || isAlias(model)) throw new Error('Enter the exact upstream model ID for ik:uncensored.');
+    }
+    const tag = JSON.stringify([provider, keyId, model]); if (seen.has(tag)) continue; seen.add(tag);
+    out.push({ provider, model, ...(keyId ? { keyId } : {}) });
   }
   return out;
 }
@@ -94,7 +109,7 @@ export function anthropicModelFor(alias, settings = {}) {
 export function previewRoutes(data, overrides) {
   return ALIASES.map(alias => ({
     alias, custom: !!(data.settings?.routes?.[alias]?.length), text: routeText(data.settings?.routes?.[alias] || []),
-    entries: (data.settings?.routes?.[alias] || []).map(e => ({ provider: e.provider, model: e.model || '' })),
+    entries: (data.settings?.routes?.[alias] || []).map(e => ({ provider: e.provider, model: e.model || '', ...(alias === EXPLICIT_ALIAS ? { keyId: e.keyId, keyName: data.keys.find(k => k.id === e.keyId)?.name } : {}) })),
     targets: resolveAlias(alias, data, overrides).map(c => ({ keyId: c.key.id, keyName: c.key.name, provider: c.key.provider, model: c.model, state: c.key.status?.state }))
   }));
 }

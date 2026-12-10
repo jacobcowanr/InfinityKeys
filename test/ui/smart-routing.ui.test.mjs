@@ -114,6 +114,32 @@ test('Smart routing loads models when a provider is picked, grouped by price, ne
       ['GET', '/first/models', 'Bearer fixture-key-first-only'],
       ['GET', '/first/models', 'Bearer fixture-key-first-only']
     ]);
+    const explicit = page.locator('#routesPanel .route-row').filter({ hasText: 'ik:uncensored' });
+    await explicit.getByText('Off until configured').waitFor();
+    const saved = explicit.getByRole('combobox', { name: 'Saved key', exact: true });
+    await saved.selectOption({ label: 'OpenRouter · Second fixture' });
+    const exact = explicit.getByRole('textbox', { name: 'Model', exact: true });
+    await exact.fill('fixture/explicit-model');
+    await explicit.getByRole('button', { name: 'Add', exact: true }).click();
+    await explicit.locator('.tag').getByText('fixture/explicit-model', { exact: true }).first().waitFor();
+    const entries = await page.evaluate(async () => (await window.ik.call('routes:get')).find(r => r.alias === 'ik:uncensored').entries);
+    assert.equal(entries[0].keyName, 'Second fixture');
+    assert.ok(entries[0].keyId);
+    await explicit.getByRole('button', { name: 'Disable route' }).click();
+    await explicit.getByText('Off until configured').waitFor();
+    await page.getByText('Additional gateway keys', { exact: true }).click();
+    await page.locator('#skLabel').fill('UI client A');
+    await page.getByRole('button', { name: 'Create key', exact: true }).click();
+    await page.getByText('Copy this key now').waitFor();
+    const tokenA = await page.locator('#additionalGatewayKeys .onekey').textContent();
+    await page.getByRole('button', { name: "I've saved it" }).click();
+    await page.locator('#skLabel').fill('UI client B');
+    await page.getByRole('button', { name: 'Create key', exact: true }).click();
+    await page.getByText('Copy this key now').waitFor();
+    const tokenB = await page.locator('#additionalGatewayKeys .onekey').textContent();
+    assert.ok(tokenA.startsWith('ik-') && tokenB.startsWith('ik-') && tokenA !== tokenB);
+    await page.locator('#scopedList').getByText('UI client A', { exact: true }).waitFor();
+    await page.locator('#scopedList').getByText('UI client B', { exact: true }).waitFor();
   } finally {
     try { await app?.close(); } finally {
       releaseFirst?.();

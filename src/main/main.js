@@ -754,7 +754,7 @@ function registerIpc() {
   handle('routes:set', ({ alias, entries: picked } = {}) => {
     if (!ALIASES.includes(alias)) throw new Error('Unknown alias');
     const routes = { ...(vault.getSettings().routes || {}) };
-    const entries = cleanRouteEntries(picked, vault.read().keys);   // only providers that have saved keys
+    const entries = cleanRouteEntries(picked, vault.read().keys, alias);   // only providers that have saved keys
     if (entries.length) routes[alias] = entries; else delete routes[alias];
     vault.updateSettings({ routes });
     const d = vault.read();

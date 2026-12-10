@@ -217,6 +217,11 @@ hermes config set model.api_key "<universal key>"   # copy it under Universal Ke
 
 Override any alias in **Universal Key → Smart routing** or via MCP `set_model_routes`. Picking a provider loads the models it reports for a saved key; **Refresh models** loads them again. Choose a model, enter an ID manually, or leave it blank for the chain/provider default, then click **Add**. Models are grouped by price label (see Tier keys below). **Free only** shows only the Free group. The OpenRouter and Nous Portal catalogs also show input/output USD rates per million tokens. **Cheap** means no listed per-request fee and base rates of at most $0.50 input and $2 output per million tokens; it is not a sale or a quality score. Optional tools, caching, or media can cost extra. In this picker, the labels and filter do not change routing or enforce a spending limit; tier keys do.
 
+
+**Development build:** In **Universal Key → Smart routing → Uncensored models**, pick a specific saved OpenAI-compatible endpoint and its exact model ID. Select `ik:uncensored` in the client to use those targets. The alias starts off, never borrows the default fallback chain, and does not alter gateway guardrails, key limits, or the upstream model's behavior. Setting this route does not change which saved keys other aliases or the ordinary chain can use.
+
+**Universal Key → Additional gateway keys** exposes the same independently revocable client keys as **Unique Keys**. Use the same gateway URL with a separate `ik-…` key per client. To use a target outside the default chain with an additional key, include its provider in that key's provider allowlist, and use an exact upstream model ID if setting a model limit.
+
 ### Tier keys
 
 When you create a unique key (**Unique Keys → New unique key**), pick a tier. A tier key sends model `auto` through its smart-routing alias and refuses any model outside its tier, so a Free key never reaches a paid model.

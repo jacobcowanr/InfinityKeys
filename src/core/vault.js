@@ -57,7 +57,7 @@ function defaults() {
       caps: { dailyUsd: 0, monthlyUsd: 0, warnAtPct: 80, action: 'fallback', perKey: {} },
       cache: { enabled: false, ttlSeconds: 3600, maxMb: 50 },
       guardrails: { secrets: 'log', pii: 'off', injection: 'log' },   // gateway request checks: off / log / redact / block (guardrails.js)
-      routes: {},                // alias -> [{ provider, model }]; empty = automatic
+      routes: {},                // alias -> [{ provider, model, keyId? }]; empty = automatic except opt-in aliases
       combos: [],                // [{ name, strategy, targets: [{ keyId, model, weight }] }]; see combos.js
       pricingOverrides: {},      // model prefix -> { in, out } USD per 1M tokens
       reminderLeadDays: 7,
