@@ -18,6 +18,15 @@ export const stoppedStatus = () => ({
   message: 'Server stopped, so it was not checked.'
 });
 
+/** A key whose endpoint is a rented GPU server InfinityKeys controls: linked to one, at a Thunder address, or a RunPod pod's own key. */
+export const serverControlled = (key) => !!key?.server || !!uuidFromAddress(key?.baseUrl) || isPodKey(key);
+
+/** An uncensored model on your own server is only as reachable as that server, so it is never flagged as not working. */
+export const serverUncensoredStatus = () => ({
+  state: 'unchecked', checkedAt: new Date().toISOString(), httpStatus: null, latencyMs: null,
+  message: 'Uncensored model on your own server, so it was not checked. It is used only while that server is running.'
+});
+
 export const thunderAddress = (uuid, port) => `https://${uuid}-${port}.thundercompute.net/v1`;
 
 /** { uuid, port } when the address is a Thunder forwarded port, else null. */

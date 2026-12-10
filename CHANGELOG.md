@@ -6,6 +6,7 @@ User-facing changes, newest first.
 
 - **Vault tabs.** The Vault's **Keys** list now has tabs with counts: **All keys**, **Regular keys**, **Uncensored keys**, **Web scrapers** (search and scraping providers such as Tavily and Firecrawl), **Tokens**, **Secrets** and **SSH**. Keys are filed automatically by provider, name, purpose and tags; tag a key `scraper`, `ssh`, `secret` or `token` to file it under that tab.
 - **Name your universal keys from the picker row, and search the chain picker.** The name field for the selected universal key now sits beside the key 1 / 2 / 3 switch. **Add from saved keys** has a search box that filters by key name, provider and notes, so you can find the keys you want without scrolling through every provider.
+- **Uncensored server models are never flagged as not working.** A key whose uncensored model is served by your own rented server (linked server, Thunder address, or RunPod pod key) is skipped by health checks and counts, so a stopped server no longer marks a good key invalid. It still serves requests while its server is running, and is skipped while it is not.
 
 ### 0.3.10 (2026-12-10)
 

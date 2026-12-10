@@ -1,6 +1,7 @@
 // Key health checks. Each provider defines a cheap authenticated request; the
 // HTTP status tells us whether the key is good. Secrets never appear in output.
-import { serverDown, stoppedStatus } from './server-link.js';
+import { serverDown, stoppedStatus, serverControlled, serverUncensoredStatus } from './server-link.js';
+import { isUncensored } from '../renderer/uncensored.js';
 import { getProvider, isTypeSafeCredential, isOpenWhisprCredential, isDirectNonChatCredential, vaultOnlyNotice, noCheckNotice } from './providers.js';
 import { secretSafeUrl, fetchSameOrigin, REDIRECT_REFUSED } from './net.js';
 import { isRetired } from './lifecycle.js';
@@ -122,6 +123,10 @@ async function discoverAndCheck(vault, k, { fetchImpl, timeoutMs, force = false 
 export async function checkWithDiscovery(vault, k, opts = {}) {
   // A stopped server cannot answer; probing it would file a good key under "Keys to swap".
   if (serverDown(k)) return stoppedStatus();
+  // An uncensored model on your own server is only as reachable as that server, so probing it
+  // whenever the server is off would flag a good key as not working. Skip it entirely (like a
+  // token); the gateway still uses it while the server is running and skips it when it is not.
+  if (isUncensored(k) && serverControlled(k)) return serverUncensoredStatus();
   const { noCheck, ...status } = await discoverAndCheck(vault, k, opts);   // the flag is internal, never stored
   return status;
 }
