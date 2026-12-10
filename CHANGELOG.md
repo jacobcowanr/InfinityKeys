@@ -5,6 +5,7 @@ User-facing changes, newest first.
 ### Unreleased
 
 - **Vault tabs.** The Vault's **Keys** list now has tabs with counts: **All keys**, **Regular keys**, **Uncensored keys**, **Web scrapers** (search and scraping providers such as Tavily and Firecrawl), **Tokens**, **Secrets** and **SSH**. Keys are filed automatically by provider, name, purpose and tags; tag a key `scraper`, `ssh`, `secret` or `token` to file it under that tab.
+- **Name your universal keys from the picker row, and search the chain picker.** The name field for the selected universal key now sits beside the key 1 / 2 / 3 switch. **Add from saved keys** has a search box that filters by key name, provider and notes, so you can find the keys you want without scrolling through every provider.
 
 ### 0.3.10 (2026-12-10)
 

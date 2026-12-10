@@ -464,6 +464,7 @@ const views = {
       <div class="head"><div><h1 data-i18n="Universal Key">Universal Key</h1><p class="sub" data-i18n="One local key for every agent. Requests go to the first working key in the chain; if a key fails (invalid, out of credits, rate-limited, provider down) the next one takes over in the same request, so the agent session keeps going.">One local key for every agent. Requests go to the first working key in the chain; if a key fails (invalid, out of credits, rate-limited, provider down) the next one takes over in the same request, so the agent session keeps going.</p></div>
         <button class="btn" data-act="gwRestart" data-i18n="Restart gateway">Restart gateway</button></div>
       <div class="row uk-pick"><div class="seg" role="group" aria-label="${esc(tr('Universal keys'))}">${state.universals.map(x => `<button type="button" data-act="ukSlot" data-i="${x.slot}" aria-pressed="${x.slot === u.slot}">${esc(tr(x.name))}</button>`).join('')}</div>
+        <label class="muted small" for="ukName" data-i18n="Name">Name</label><input type="text" id="ukName" maxlength="40" value="${esc(u.name === `Universal key ${u.slot}` ? '' : u.name)}" placeholder="${esc(tr(`Universal key ${u.slot}`))}" autocomplete="off" data-style="width:190px" aria-label="${esc(tr('Universal key name'))}" title="${esc(tr('Name this universal key'))}" data-i18n-title="Name this universal key">
         <span class="small muted" data-i18n="Three keys, each with its own fallback chain. Unique keys, team members and network access use key 1's chain.">Three keys, each with its own fallback chain. Unique keys, team members and network access use key 1's chain.</span></div>
       <section class="panel" id="guidedConnect" aria-labelledby="guidedConnectTitle">
         <h2 id="guidedConnectTitle" data-i18n="Connect your first client">Connect your first client</h2>
@@ -482,7 +483,6 @@ const views = {
       </section>
       <div class="panel">
         <div class="kv">
-          <label class="muted small" for="ukName" data-i18n="Name">Name</label><div><input type="text" id="ukName" maxlength="40" value="${esc(u.name === `Universal key ${u.slot}` ? '' : u.name)}" placeholder="${esc(tr(`Universal key ${u.slot}`))}" autocomplete="off"></div>
           <div class="muted small" data-i18n="Universal key">Universal key</div>
           <div class="row"><span class="mono" id="ukey">${esc(u.masked)}</span>
             <button class="btn sm" data-act="ukCopy" data-i18n="Copy">Copy</button><button class="btn sm" data-act="ukShow" data-i18n="Show">Show</button><button class="btn sm danger" data-act="ukRotate" data-i18n="Rotate">Rotate</button></div>
@@ -2739,11 +2739,13 @@ async function chainPickModal() {
   const free = groups.filter(g => g.keys.some(k => !k.inChain));
   modalForm.innerHTML = `<h2>Add to the fallback chain</h2>
     <p class="small muted">Pick from the providers you already have keys for. Keys are added to the end of the chain; reorder them afterwards.</p>
+    ${groups.length ? `<input type="search" id="chainPickQ" placeholder="${esc(tr('Search by name, provider or notes…'))}" data-style="margin:0 0 12px" aria-label="${esc(tr('Search saved keys'))}" autocomplete="off">
+    <p class="small muted" id="chainPickNone" data-i18n="No saved keys match your search." hidden>No saved keys match your search.</p>` : ''}
     ${groups.length ? `<div class="pick-list">${groups.map(g => `
       <div class="pick-group">
         <div class="row"><b class="grow">${esc(g.providerName)}</b>${g.free ? '<span class="tag">free tier</span>' : ''}<span class="small muted">${g.keys.length} key${g.keys.length === 1 ? '' : 's'}</span>
           ${g.keys.filter(k => !k.inChain).length > 1 ? `<button type="button" class="btn sm" data-act="chainPickAll" data-prov="${esc(g.provider)}">Select all</button>` : ''}</div>
-        ${g.keys.map(k => `<label class="pick-key ${k.inChain ? 'off' : ''}"><input type="checkbox" data-pick-prov="${esc(g.provider)}" value="${esc(k.id)}" ${k.inChain ? 'disabled checked' : ''}>
+        ${g.keys.map(k => `<label class="pick-key ${k.inChain ? 'off' : ''}" data-pick-search="${esc(`${g.providerName} ${k.name} ${k.notes || ''}`.toLowerCase())}"><input type="checkbox" data-pick-prov="${esc(g.provider)}" value="${esc(k.id)}" ${k.inChain ? 'disabled checked' : ''}>
           <span class="grow"><span>${esc(k.name)}</span> <span class="mono small muted">${esc(k.masked)}</span>${k.notes ? `<div class="small muted notes-snip" title="${esc(k.notes)}">${esc(noteSnippet(k.notes))}</div>` : ''}</span>
           ${badge(k.state, k.id)}${k.inChain ? ` <span class="pill">chain #${k.chainPosition}</span>` : ''}</label>`).join('')}
       </div>`).join('')}</div>
@@ -2751,7 +2753,26 @@ async function chainPickModal() {
     : `<div class="empty">No saved keys can go in the chain yet. Add one first, then come back here.</div>`}
     <div class="row small"><span class="muted grow">Need another provider?</span><button type="button" class="btn sm" data-act="chainPickGoAdd" data-i18n="Add a key">Add a key</button><button type="button" class="btn sm" data-act="chainPickGoPaste" data-i18n="Paste keys">Paste keys</button></div>
     <div class="foot"><button class="btn" value="cancel" formnovalidate>Cancel</button><button class="btn primary" value="add" disabled>Add to chain</button></div>`;
+  // Search filters the picker rows in place, so anything already ticked stays ticked.
+  const pickQ = modalForm.querySelector('#chainPickQ');
+  pickQ?.addEventListener('input', () => {
+    const needle = pickQ.value.trim().toLowerCase();
+    let any = false;
+    modalForm.querySelectorAll('.pick-group').forEach(g => {
+      let vis = 0;
+      g.querySelectorAll('.pick-key').forEach(row => {
+        const hit = !needle || (row.dataset.pickSearch || '').includes(needle);
+        row.style.display = hit ? '' : 'none';
+        if (hit) vis++;
+      });
+      g.style.display = vis ? '' : 'none';
+      if (vis) any = true;
+    });
+    const none = modalForm.querySelector('#chainPickNone');
+    if (none) none.hidden = any;
+  });
   modal.showModal();
+  pickQ?.focus();
   modal.onclose = async () => {
     modal.onclose = null;
     if (modal.returnValue !== 'add') return;
