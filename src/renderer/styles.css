@@ -551,9 +551,9 @@ html[data-effects="off"] .wm-logo { filter: none; opacity: calc(var(--wm-a, .08)
 .subtabs button:hover { color: var(--text); background: rgba(var(--a1), .10); }
 .subtabs button[aria-selected="true"] { color: var(--on-accent, #fff); background: var(--grad-btn); }
 .subtabs button:focus-visible { outline: 2px solid var(--violet); outline-offset: 2px; }
-/* Vault header tabs: bigger, with an icon before each name. */
-.subtabs.tabs-lg button { padding: 10px 20px; font-size: 15px; display: inline-flex; align-items: center; }
-.subtabs .tab-ic { width: 17px; height: 17px; flex: none; margin-right: 7px; }
+/* Vault header tabs: same size as the header buttons above, with an icon before each name. */
+.subtabs.tabs-lg button { padding: 7px 13px; font-size: inherit; display: inline-flex; align-items: center; flex: none; white-space: nowrap; }
+.subtabs .tab-ic { width: 16px; height: 16px; flex: none; margin-right: 7px; }
 
 /* ---------- Settings: bold, consistent section headings ---------- */
 .settings-sec .sec-h { display: flex; align-items: center; gap: 10px; font-size: 17px; font-weight: 800; letter-spacing: .2px; color: var(--hi);

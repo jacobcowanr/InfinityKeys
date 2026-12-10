@@ -57,6 +57,10 @@ test('vault category tabs filter and count keys by kind, and a tag can refile a 
     const tabLabels = await page.locator('.subtabs button').evaluateAll(els => els.map(el => el.textContent.trim().replace(/\s+/g, ' ')));
     assert.equal(tabLabels.at(-1), 'Leak Scan');
     assert.ok(await page.locator('.subtabs svg.tab-ic').count() >= 8, 'each tab has an icon');
+    // Tabs match the header buttons' size (Check all / Add key row above).
+    const tabH = (await tab('all').boundingBox()).height;
+    const btnH = (await page.locator('.head-actions .btn').first().boundingBox()).height;
+    assert.ok(Math.abs(tabH - btnH) <= 2, `tab height ${tabH} matches header button height ${btnH}`);
 
     await tab('scrapers').click();
     await until(['TavilySearch'], 'scrapers');
