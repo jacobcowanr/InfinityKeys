@@ -232,6 +232,7 @@ function vaultPool() {
   });
 }
 function providerCatOfKey(k) { return (providers.providers || []).find(p => p.id === k.provider)?.category || ''; }
+function savedProviderKeys() { return state.keys.filter(k => k.category === 'providers'); }
 const VAULT_TAB_ICONS = {
   providers: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
   regular: '<circle cx="8" cy="9" r="4"/><path d="m11 12 8 8m-3-3 3-3m-1 5 3-3"/>',
@@ -241,18 +242,19 @@ const VAULT_TAB_ICONS = {
   secrets: '<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/>',
   ssh: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m7 9 3 3-3 3m6 0h4"/>',
 };
-// Counts follow the Vault's status filter. Providers opens the catalog and has no key count.
+// Providers always shows all keys filed there, regardless of the Vault's status filter.
 const vaultTabs = (cur) => {
   const counts = vaultCategoryCounts(vaultPool(), providerCatOfKey);
+  counts.providers = savedProviderKeys().length;
   const tab = ({ id, label }) => {
     const opensPage = id === 'providers' || id === 'tokens';
     const selected = opensPage ? cur === id : cur === 'vault' && vaultCategoryFilter === id;
     const count = counts[id];
-    return `<button type="button" role="tab" ${opensPage ? 'data-goto' : 'data-vault-cat'}="${id}" aria-selected="${selected}"${count === 0 ? ' data-empty="1"' : ''}>
+    return `<button type="button" role="tab" ${opensPage ? 'data-goto' : 'data-vault-cat'}="${id}" aria-selected="${selected}"${id !== 'providers' && count === 0 ? ' data-empty="1"' : ''}>
       <svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${VAULT_TAB_ICONS[id]}</svg>
       <span data-i18n="${esc(label)}">${esc(label)}</span>${count ? `<span class="pill">${count}</span>` : ''}</button>`;
   };
-  return `<div class="subtabs vault-tabs" role="tablist" data-i18n-label="Vault sections" aria-label="Vault sections">${[{ id: 'providers', label: 'Providers' }, ...VAULT_TABS].map(tab).join('')}</div>`;
+  return `<div class="subtabs vault-tabs" role="tablist" data-i18n-label="Vault sections" aria-label="Vault sections">${VAULT_TABS.map(tab).join('')}</div>`;
 };
 const diagnosticsTabs = (cur) => `<div class="subtabs diagnostics-tabs" role="tablist" data-i18n-label="Diagnostics sections" aria-label="Diagnostics sections">
   <button type="button" role="tab" data-goto="diagnostics" aria-selected="${cur === 'diagnostics'}"><span data-i18n="Diagnostics">Diagnostics</span></button>
@@ -385,46 +387,49 @@ function vaultHealth(c) {
       <div class="vh-legend">${segs.map(([k, l]) => `<span class="vh-key seg-${k}"><b>${c[k]}</b> ${esc(l)}</span>`).join('')}</div></div></div>`;
 }
 
+const vaultKeySearchText = (k) => [k.name, k.provider, provName(k.provider), k.notes, k.purpose, k.environment, k.lifecycle, regLabel(k.regNo), ...(k.tags || [])].join('\n').toLowerCase();
+function vaultKeyGroup(id, keys, heading, q = '') {
+  const rowOf = (k) => {
+    const txt = vaultKeySearchText(k);
+    const hide = q && !txt.includes(q);
+    return `
+    <tr class="${isRetired(k) ? 'retired' : `st-${esc(k.status?.state || 'unchecked')}`}" data-vault-row="${esc(txt)}"${hide ? ' hidden' : ''}>
+      <td><div data-style="font-weight:600">${k.regNo ? `<span class="regno">${esc(regLabel(k.regNo))}</span> ` : ''}<span class="key-name">${esc(k.name)}</span></div>
+          ${keyMeta(k.name, k.provider, k)}
+          ${k.purpose ? `<div class="small purpose-line" title="Purpose">↳ ${esc(noteSnippet(k.purpose, 70))}</div>` : ''}
+          ${noteLine(k.notes)}
+          ${serverControls(k, esc, tr)}
+          ${addedLine(k.createdAt)}</td>
+      <td class="mono" data-secret="${esc(k.id)}">${esc(k.masked)}</td>
+      <td>${k.token ? `<span class="badge s-token">Token</span><div class="small muted status-msg">Not an API key, so it is not health-checked.</div><a href="#" class="keylink small" data-act="moveTokens" data-ids="${esc(k.id)}">Move to Tokens</a>`
+        : isRetired(k) ? `${lifeBadge(k.lifecycle)}<div class="small muted status-msg">Not used or checked${k.lifecycleAt ? ` since ${esc(dateOnly(k.lifecycleAt))}` : ''}</div>`
+        : `${badge(k.status?.state, k.id)}${!checking.has(k.id) && statusLine(k.status?.message) ? `<div class="small muted status-msg">${esc(statusLine(k.status?.message))}</div>` : ''}`}
+        ${isBad(k) && looksOAuth(k.name) ? `<a href="#" class="keylink small" data-act="oauthFromKey" data-provider="${esc(oauthProviderFor(k.provider))}" data-name="${esc(k.name)}">Where to get a new token ↗</a>` : isBad(k) && k.keyPage ? `<a href="#" class="keylink small" data-open="${esc(k.keyPage)}">Get a new ${esc(provShort(k.provider))} key ↗</a>` : ''}</td>
+      <td class="small muted" data-style="white-space:nowrap">${esc(ago(k.status?.checkedAt))}${k.status?.latencyMs ? ` · ${k.status.latencyMs}ms` : ''}</td>
+      <td><div class="row actions">
+        ${isBad(k) && !k.token ? `<button class="btn sm swap" data-act="swap" data-id="${esc(k.id)}">Swap ↗</button>` : ''}
+        ${k.token ? '' : `<button class="btn sm" data-act="check" data-id="${esc(k.id)}" ${checking.has(k.id) ? 'disabled' : ''}>${checking.has(k.id) ? 'Checking…' : 'Check'}</button>`}
+        ${isBad(k) && !k.token ? '' : `<button class="btn sm" data-act="reveal" data-id="${esc(k.id)}">Show</button>
+        <button class="btn sm" data-act="copy" data-id="${esc(k.id)}">Copy</button>`}
+        <button class="btn sm" data-act="edit" data-id="${esc(k.id)}">Edit</button>
+        <button class="btn sm danger" data-act="delete" data-id="${esc(k.id)}">Delete</button>
+      </div></td>
+    </tr>`;
+  };
+  return keys.length ? `<section data-vault-group="${id}"${keys.some(k => !q || vaultKeySearchText(k).includes(q)) ? '' : ' hidden'}>
+      <h2 class="vault-group-h">${esc(tr(heading))}</h2>
+      <div class="tablewrap"><table><thead><tr><th data-i18n="Key">Key</th><th data-i18n="Secret">Secret</th><th data-i18n="Status">Status</th><th data-i18n="Checked">Checked</th><th></th></tr></thead><tbody>${keys.map(rowOf).join('')}</tbody></table></div></section>` : '';
+}
+
 // ---------------------------------------------------------------- views
 const views = {
   vault() {
     const c = state.health.counts;
     const q = vaultQuery.trim().toLowerCase();
-    const keySearchText = (k) => [k.name, k.provider, provName(k.provider), k.notes, k.purpose, k.environment, k.lifecycle, regLabel(k.regNo), ...(k.tags || [])].join('\n').toLowerCase();
     const statePool = vaultPool();
     const catPool = statePool.filter(k => vaultCategory(k, providerCatOfKey(k)) === vaultCategoryFilter);
     const catLabel = VAULT_TABS.find(t => t.id === vaultCategoryFilter).label;
-    const shown = q ? catPool.filter(k => keySearchText(k).includes(q)) : catPool;
-    const rowOf = (k) => {
-      const txt = keySearchText(k);
-      const hide = q && !txt.includes(q);
-      return `
-      <tr class="${isRetired(k) ? 'retired' : `st-${esc(k.status?.state || 'unchecked')}`}" data-vault-row="${esc(txt)}"${hide ? ' hidden' : ''}>
-        <td><div data-style="font-weight:600">${k.regNo ? `<span class="regno">${esc(regLabel(k.regNo))}</span> ` : ''}<span class="key-name">${esc(k.name)}</span></div>
-            ${keyMeta(k.name, k.provider, k)}
-            ${k.purpose ? `<div class="small purpose-line" title="Purpose">↳ ${esc(noteSnippet(k.purpose, 70))}</div>` : ''}
-            ${noteLine(k.notes)}
-            ${serverControls(k, esc, tr)}
-            ${addedLine(k.createdAt)}</td>
-        <td class="mono" data-secret="${esc(k.id)}">${esc(k.masked)}</td>
-        <td>${k.token ? `<span class="badge s-token">Token</span><div class="small muted status-msg">Not an API key, so it is not health-checked.</div><a href="#" class="keylink small" data-act="moveTokens" data-ids="${esc(k.id)}">Move to Tokens</a>`
-          : isRetired(k) ? `${lifeBadge(k.lifecycle)}<div class="small muted status-msg">Not used or checked${k.lifecycleAt ? ` since ${esc(dateOnly(k.lifecycleAt))}` : ''}</div>`
-          : `${badge(k.status?.state, k.id)}${!checking.has(k.id) && statusLine(k.status?.message) ? `<div class="small muted status-msg">${esc(statusLine(k.status?.message))}</div>` : ''}`}
-          ${isBad(k) && looksOAuth(k.name) ? `<a href="#" class="keylink small" data-act="oauthFromKey" data-provider="${esc(oauthProviderFor(k.provider))}" data-name="${esc(k.name)}">Where to get a new token ↗</a>` : isBad(k) && k.keyPage ? `<a href="#" class="keylink small" data-open="${esc(k.keyPage)}">Get a new ${esc(provShort(k.provider))} key ↗</a>` : ''}</td>
-        <td class="small muted" data-style="white-space:nowrap">${esc(ago(k.status?.checkedAt))}${k.status?.latencyMs ? ` · ${k.status.latencyMs}ms` : ''}</td>
-        <td><div class="row actions">
-          ${isBad(k) && !k.token ? `<button class="btn sm swap" data-act="swap" data-id="${esc(k.id)}">Swap ↗</button>` : ''}
-          ${k.token ? '' : `<button class="btn sm" data-act="check" data-id="${esc(k.id)}" ${checking.has(k.id) ? 'disabled' : ''}>${checking.has(k.id) ? 'Checking…' : 'Check'}</button>`}
-          ${isBad(k) && !k.token ? '' : `<button class="btn sm" data-act="reveal" data-id="${esc(k.id)}">Show</button>
-          <button class="btn sm" data-act="copy" data-id="${esc(k.id)}">Copy</button>`}
-          <button class="btn sm" data-act="edit" data-id="${esc(k.id)}">Edit</button>
-          <button class="btn sm danger" data-act="delete" data-id="${esc(k.id)}">Delete</button>
-        </div></td>
-      </tr>`;
-    };
-    const keyGroup = (id, keys, heading) => keys.length ? `<section data-vault-group="${id}"${keys.some(k => shown.includes(k)) ? '' : ' hidden'}>
-        <h2 class="vault-group-h">${esc(tr(heading))}</h2>
-        <div class="tablewrap"><table><thead><tr><th data-i18n="Key">Key</th><th data-i18n="Secret">Secret</th><th data-i18n="Status">Status</th><th data-i18n="Checked">Checked</th><th></th></tr></thead><tbody>${keys.map(rowOf).join('')}</tbody></table></div></section>` : '';
+    const shown = q ? catPool.filter(k => vaultKeySearchText(k).includes(q)) : catPool;
     return `
       <div class="head vault-head"><div><h1 data-i18n="Vault">Vault</h1><p class="sub">${state.platform === 'darwin' || !state.platform ? 'Every key is encrypted on this Mac (AES-256-GCM, key held in the macOS Keychain)' : 'Every key is encrypted on this device (AES-256-GCM, key held in a local 0600 key file)'} and health-checked against its provider.</p></div>
         <div class="row head-actions"><button class="btn tone tone-ok" data-act="checkAll" ${checking.size ? 'disabled' : ''}><svg class="btn-ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span${checking.size ? '' : ' data-i18n="Check all"'}>${checking.size ? `Checking ${checking.size}…` : 'Check all'}</span></button><button class="btn tone tone-warn" data-act="import"><svg class="btn-ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/><path d="M12 18v-6"/><path d="m9 15 3 3 3-3"/></svg><span data-i18n="Import files">Import files</span></button><button class="btn tone tone-info" data-act="paste"><svg class="btn-ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg><span data-i18n="Paste keys">Paste keys</span></button><button class="btn primary" data-act="add"><svg class="btn-ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span data-i18n="Add key">Add key</span></button><button class="btn tone tone-bad" data-act="lockNow" data-i18n-title="Lock now" title="Lock now"><svg class="btn-ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><span data-i18n="Lock">Lock</span></button></div></div>
@@ -456,7 +461,7 @@ const views = {
       ${state.health.issues.length ? `<div class="panel"><h2>Needs attention</h2><ul class="issues small">${state.health.issues.map(i => `<li>${esc(i)}</li>`).join('')}</ul></div>` : ''}
       ${tokenStrayPanel(state.keys.filter(k => k.token), true)}
       ${state.keys.length ? `<div class="row" data-style="margin:0 0 10px"><input type="search" id="vaultQ" value="${esc(vaultQuery)}" placeholder="Search name, provider, purpose, tags, notes, K-001… (${paletteKey()} to jump)" data-style="max-width:390px" data-i18n-label="Search vault" aria-label="Search vault">${vaultStateFilter !== 'all' ? `<button type="button" class="btn sm" data-vault-filter="all">Showing: ${esc(STATE_LABEL[vaultStateFilter] || vaultStateFilter)} ✕</button>` : ''}</div>` : ''}
-      ${keyGroup(vaultCategoryFilter, catPool, catLabel)}
+      ${vaultKeyGroup(vaultCategoryFilter, catPool, catLabel, q)}
       <div class="tablewrap"${statePool.length ? ` id="vaultEmptyFilter"${shown.length ? ' hidden' : ''}` : ''}>${statePool.length ? `<div class="empty">${!catPool.length ? `<p>No keys in the ${esc(tr(catLabel))} tab.</p>` : `<p data-i18n="No keys match your filter.">No keys match your filter.</p>`}</div>`
         : state.keys.length ? `<div class="empty"><p>No ${esc((STATE_LABEL[vaultStateFilter] || vaultStateFilter).toLowerCase())} keys.</p><button type="button" class="btn sm" data-vault-filter="all" data-i18n="Clear status filter">Clear status filter</button></div>`
         : `<div class="empty"><span class="eyebrow" data-i18n="Local vault">Local vault</span><h2 data-i18n="Your vault is empty">Your vault is empty</h2><p>Keys you add are encrypted on ${thisMachine()}. Drop a <span class="mono">.env</span>, JSON, PDF, spreadsheet or screenshot anywhere on this window and InfinityKeys finds the keys in it, or get a free key from a provider first.</p><button class="btn primary" data-act="import" data-i18n="Import files">Import files</button> <button class="btn" data-act="paste" data-i18n="Paste keys">Paste keys</button> <button class="btn" data-act="add" data-i18n="Add a key">Add a key</button> <button class="btn" data-goto="providers" data-i18n="Browse free providers">Browse free providers</button> <button class="btn" data-act="backupOpen" data-i18n="Restore a recovery backup">Restore a recovery backup</button><p class="small muted" data-style="margin-top:14px"><b>Before you add keys:</b> the app lock and the Allow / Deny prompts stop agents that use the gateway or the MCP tools. An agent that can run shell commands as you can still open the vault, unless you turn on a vault passphrase in Settings → Security. Make a Recovery Backup first: nothing can recover a forgotten passphrase.</p></div>`}</div>
@@ -598,6 +603,7 @@ const views = {
       <div class="head"><div><h1 data-i18n="Free Providers">Free Providers</h1><p class="sub">${providers.providers.filter(p => p.free).length} providers with free API keys. Click <b>Get key</b> to open the signup page, then <b data-i18n="Insert">Insert</b> to store it. Free tiers change, so confirm terms on each site. Providers marked <b data-i18n="unverified third party">unverified third party</b> come from a community list and were not reviewed: some are small resellers or proxies, and your prompts and key pass through them. List version ${esc(providers.version)} (${esc(providers.origin)}).</p></div>
         <button class="btn" data-act="provUpdate" data-i18n="Update list">Update list</button></div>
       ${vaultTabs('providers')}
+      ${vaultKeyGroup('providers', savedProviderKeys(), 'Saved provider keys')}
       <div class="row" data-style="margin-bottom:14px">
         <input type="text" class="search" id="provQ" placeholder="Search providers" data-i18n-placeholder="Search providers" value="${esc(provFilter.q)}">
         <select id="provCat" data-style="width:auto"><option value="all">${esc(tr('All categories'))} (${pool.length + (sPool.length || 0)})</option>${cats.map(c => `<option value="${esc(c)}" ${c === provFilter.cat ? 'selected' : ''}>${esc(c)} (${catCount[c]})</option>`).join('')}${sPool.length ? `<option value="storage" ${storageOnly ? 'selected' : ''}>${esc(tr('cloud storage'))} (${sPool.length})</option>` : ''}</select>

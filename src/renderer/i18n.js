@@ -641,6 +641,7 @@ const spanish = Object.freeze({
   'Keys Audit': 'Auditoría de claves',
   'Free Providers': 'Proveedores gratuitos',
   'Providers': 'Proveedores',
+  'Saved provider keys': 'Claves de proveedores guardadas',
   'Clear status filter': 'Quitar filtro de estado',
   'Keys tagged as tokens': 'Claves etiquetadas como tokens',
   'Providers': 'Proveedores',

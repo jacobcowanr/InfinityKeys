@@ -120,7 +120,7 @@ test('vault category tabs filter and count keys by kind, and a tag can refile a 
     }));
     assert.ok(actionsVisible, 'Save and Cancel stay visible with Advanced open in a short window');
     assert.deepEqual(await page.locator('#fCategory option').evaluateAll(o => o.map(x => x.value)),
-      ['', 'regular', 'uncensored', 'scrapers', 'secrets', 'ssh'], 'Automatic plus the fileable categories');
+      ['', 'providers', 'regular', 'uncensored', 'scrapers', 'secrets', 'ssh'], 'Automatic plus the fileable categories');
     await page.selectOption('#fCategory', 'uncensored');
     await page.locator('#fSave').click();
     await tab('uncensored').click();
@@ -129,13 +129,24 @@ test('vault category tabs filter and count keys by kind, and a tag can refile a 
     // The Add form offers the same picker, and a hand-picked category files the new key.
     await page.locator('.head-actions [data-act="add"]').click();
     assert.deepEqual(await page.locator('#fCategory option').evaluateAll(o => o.map(x => x.value)),
-      ['', 'regular', 'uncensored', 'scrapers', 'secrets', 'ssh']);
+      ['', 'providers', 'regular', 'uncensored', 'scrapers', 'secrets', 'ssh']);
     await page.fill('#fSecret', 'fixture-key-only-8');
     await page.fill('#fName', 'HandFiled');
     await page.selectOption('#fCategory', 'secrets');
     await page.locator('#fSave').click();
     await tab('secrets').click();
     await until(['deploy_SECRET', 'HandFiled'], 'secrets');
+
+    await section('secrets').locator('tr', { hasText: 'HandFiled' }).locator('[data-act="edit"]').click();
+    const providerBeforeFiling = await page.locator('#fProvider').inputValue();
+    await page.selectOption('#fCategory', 'providers');
+    await page.locator('#fSave').click();
+    await tab('providers').click();
+    await until(['HandFiled'], 'providers');
+    assert.equal(await countOf('providers'), '1');
+    await section('providers').locator('[data-act="edit"]').click();
+    assert.equal(await page.locator('#fCategory').inputValue(), 'providers');
+    assert.equal(await page.locator('#fProvider').inputValue(), providerBeforeFiling);
   } finally {
     await app?.close().catch(() => {});
     fs.rmSync(dir, { recursive: true, force: true });

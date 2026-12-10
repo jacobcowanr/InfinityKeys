@@ -13,6 +13,7 @@
 import { isUncensored } from './uncensored.js';
 
 export const VAULT_TABS = [
+  { id: 'providers', label: 'Providers' },
   { id: 'regular', label: 'Regular keys' },
   { id: 'uncensored', label: 'Uncensored keys' },
   { id: 'scrapers', label: 'Web scrapers' },

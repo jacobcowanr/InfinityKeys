@@ -17,7 +17,7 @@ export const STATES = ['valid', 'invalid', 'rate_limited', 'no_credits', 'provid
 
 // The filing categories a hand-set Category can take in the Add/Edit form ('' = Automatic: the
 // renderer's heuristics decide). Labels live in src/renderer/vault-categories.js; tests pin the two lists together.
-export const FILEABLE_CATEGORIES = ['regular', 'uncensored', 'scrapers', 'secrets', 'ssh'];
+export const FILEABLE_CATEGORIES = ['providers', 'regular', 'uncensored', 'scrapers', 'secrets', 'ssh'];
 
 // ---- key register fields (lifecycle, purpose, environment, issued date) ----------------------
 export { LIFECYCLES, ENVIRONMENT_SUGGESTIONS, isRetired, regLabel };

@@ -58,8 +58,10 @@ test('precedence: explicit tags win, then ssh, uncensored, tokens, scrapers, sec
 });
 
 test('every key lands in exactly one tab, and the tab list is stable', () => {
-  assert.deepEqual(VAULT_TABS.map(t => t.id), ['regular', 'uncensored', 'scrapers', 'tokens', 'secrets', 'ssh']);
+  const ids = ['providers', 'regular', 'uncensored', 'scrapers', 'tokens', 'secrets', 'ssh'];
+  assert.deepEqual(VAULT_TABS.map(t => t.id), ids);
   const keys = [
+    { name: 'Hosted key', provider: 'custom', category: 'providers' },
     { name: 'Alpha', provider: 'groq' },
     { name: 'Beta-Heretic', provider: 'custom' },
     { name: 'search', provider: 'exa' },
@@ -69,11 +71,9 @@ test('every key lands in exactly one tab, and the tab list is stable', () => {
   ];
   const counts = vaultCategoryCounts(keys);
   assert.equal(counts.all, keys.length);
-  const parts = ['regular', 'uncensored', 'scrapers', 'tokens', 'secrets', 'ssh'].reduce((n, id) => n + counts[id], 0);
+  const parts = ids.reduce((n, id) => n + counts[id], 0);
   assert.equal(parts, keys.length);
-  assert.deepEqual(
-    ['regular', 'uncensored', 'scrapers', 'tokens', 'secrets', 'ssh'].map(id => counts[id]),
-    [1, 1, 1, 1, 1, 1]);
+  assert.deepEqual(ids.map(id => counts[id]), [1, 1, 1, 1, 1, 1, 1]);
 });
 
 test('a hand-set Category outranks every heuristic', () => {
@@ -83,19 +83,21 @@ test('a hand-set Category outranks every heuristic', () => {
   assert.equal(cat({ name: 'search', provider: 'exa', category: 'secrets' }), 'secrets');
   assert.equal(cat({ name: 'whatever', category: 'tokens' }), 'regular', 'Tokens is the app\'s own classification, not a hand-set filing');
   assert.equal(cat({ name: 'whatever', category: 'bogus' }), 'regular', 'an unknown stored value is ignored');
-  assert.deepEqual(FILEABLE_CATEGORIES.map(c => c.id), ['regular', 'uncensored', 'scrapers', 'secrets', 'ssh']);
+  assert.deepEqual(FILEABLE_CATEGORIES.map(c => c.id), ['providers', 'regular', 'uncensored', 'scrapers', 'secrets', 'ssh']);
 });
 
 test('the core vault stores, exposes and validates a hand-set category', async () => {
   const { tempHome } = await import('./helpers.js');
   tempHome();
   const { Vault, FILEABLE_CATEGORIES: coreIds } = await import('../src/core/vault.js');
-  // The two lists are the same five ids: the renderer names them, the core validates them.
+  // The renderer names the categories and the core validates them.
   assert.deepEqual(coreIds, FILEABLE_CATEGORIES.map(c => c.id));
   const v = new Vault().init();
   const k = v.addKey({ name: 'Plain name', provider: 'custom', secret: 'fixture-key-only-1', category: 'ssh' });
   assert.equal(k.category, 'ssh');
   assert.equal(v.updateKey(k.id, { category: 'secrets' }).category, 'secrets');
+  assert.equal(v.updateKey(k.id, { category: 'providers' }).category, 'providers');
+  assert.equal(v.getKey(k.id).provider, 'custom');
   assert.equal(v.updateKey(k.id, { category: '' }).category, '', 'empty is back to Automatic');
   assert.equal(v.updateKey(k.id, { category: 'nope' }).category, '', 'an unknown value clears back to Automatic');
   assert.equal(v.addKey({ name: 'Other', provider: 'custom', secret: 'fixture-key-only-2', category: 'nope' }).category, '');
