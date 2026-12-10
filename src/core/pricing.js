@@ -63,10 +63,39 @@ export function isFree(provider, model, overrides) {
  * tier gave. null when the model has no list price (most free-only models), so nothing is claimed for them.
  */
 export function listPriceCost({ model, tokensIn = 0, tokensOut = 0 }) {
+  const b = listPriceFor(model);
+  if (!b) return null;
+  return (tokensIn * b.in + tokensOut * b.out) / 1e6;
+}
+
+// A longer id is a different model ("grok-3-mini-fast" is not "grok-3-mini"): only a date or version suffix keeps the price.
+const VERSION_SUFFIX = /^-(?:\d{4}-\d{2}-\d{2}|\d{3,}|latest)$/;
+function strictMatch(table, model) {
+  let best = null;
+  for (const [prefix, price] of Object.entries(table || {})) {
+    const p = prefix.toLowerCase();
+    const hit = model === p || (model.startsWith(p) && VERSION_SUFFIX.test(model.slice(p.length)));
+    if (hit && (!best || p.length > best.len)) best = { len: p.length, price };
+  }
+  return best?.price || null;
+}
+
+/** Like listPriceFor, but only for the listed model itself or a dated/versioned id of it. For tier checks. */
+export function strictListPriceFor(model) {
+  const m = norm(model).replace(/:free$/, '');
+  if (!m || m === 'openrouter/free' || m === 'auto') return null;
+  const bare = m.includes('/') ? m.slice(m.lastIndexOf('/') + 1) : m;
+  const b = strictMatch(bundledPricing().models, bare) || strictMatch(bundledPricing().models, m);
+  if (!b || (!b.in && !b.out)) return null;
+  return { in: b.in, out: b.out };
+}
+
+/** The model's approximate list price ({ in, out } per 1M tokens), ignoring free tiers, ":free" and overrides; null when unknown. */
+export function listPriceFor(model) {
   const m = norm(model).replace(/:free$/, '');
   if (!m || m === 'openrouter/free' || m === 'auto') return null;
   const bare = m.includes('/') ? m.slice(m.lastIndexOf('/') + 1) : m;
   const b = longestPrefix(bundledPricing().models, bare) || longestPrefix(bundledPricing().models, m);
   if (!b || (!b.in && !b.out)) return null;
-  return (tokensIn * b.in + tokensOut * b.out) / 1e6;
+  return { in: b.in, out: b.out };
 }

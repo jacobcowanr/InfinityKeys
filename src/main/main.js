@@ -2,7 +2,7 @@
 import './testing-env.js';   // first: the (Testing) bundle self-configures before anything reads the env
 import { app, BrowserWindow, ipcMain, shell, clipboard, Notification, nativeTheme, dialog, Tray, Menu, nativeImage, systemPreferences, powerMonitor } from 'electron';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Vault, secretAccessMode, SECRET_ACCESS_MODES, newUniversalKey } from '../core/vault.js';
 import { usageSummary, capStatus } from '../core/usage.js';
 import { cacheStats, cacheClear } from '../core/cache.js';
@@ -16,15 +16,16 @@ import { searchAudit, appendAudit } from '../core/audit.js';
 import { checkAllKeys, checkOne, checkingIds, onCheckingChange } from '../core/checker.js';
 import { loadProviders, loadStorage, detectProvider, updateProvidersFromFeed } from '../core/providers.js';
 import { createGateway, readGatewayLog } from '../core/gateway.js';
+import { checkClientConnection } from '../core/connection-check.js';
 import { healthReport } from '../core/health.js';
 import { keystoreMode, resetKeyCache, keyProtection, keyAvailable, unlockWithPassphrase, enablePassphrase, disablePassphrase, changePassphrase, PASSPHRASE_REQUIRED, WRONG_PASSPHRASE, MIN_PASSPHRASE as MIN_VAULT_PASS } from '../core/crypto.js';
 import { runMonitor, findHermes, mcpSnippets, writeMcpConfig, MONITOR_TOOLS, monitorOptions, normalizeMonitorChoice, monitorSnapshot } from '../agent/monitor.js';
 import { detectInterfaces, isTailscaleIp } from '../core/net.js';
 import { createRemoteUI, hashPasscode, verifyPasscode } from '../core/remoteui.js';
-import { LOCKED_ALLOWED, securityLowering, PASSCODE_REQUIRED, lockAtLaunch, revealNeedsAuth, rendererSettings, lockedState } from './policy.js';
+import { trustedDesktopSender, LOCKED_ALLOWED, securityLowering, PASSCODE_REQUIRED, lockAtLaunch, revealNeedsAuth, rendererSettings, lockedState } from './policy.js';
 import { refusedLaunchSwitch } from './launch-guard.js';
 import { packagedWindowsHello, windowsUnlockMethod, verifyWindowsHello } from './windows-hello.js';
-import { checkWindowsRelease, downloadsPage } from './update-check.js';
+import { checkRelease, downloadsPage } from './update-check.js';
 import { sendAlert, validWebhookUrl } from '../core/alerts.js';
 import { CLOUD_PROVIDERS, CLOUD_FIELDS, cloudSnippets, maskedForSnippets, publicCredential, endpointFor } from '../core/cloud.js';
 import { agentSnippets, agentSnippet } from '../core/agents.js';
@@ -47,6 +48,7 @@ import { ensureIndex, listProfiles, getProfile, createProfile, renameProfile, de
 import { scanFiles, scanUploads, publicCandidate, normalizeSecret } from '../core/importer.js';
 import crypto from 'node:crypto';
 import { installPipeGuards, log } from './safe-log.js';
+import { userDataOverride } from './user-data.js';
 // A closed stdout (detached launch) must never crash the app; other uncaught errors still show Electron's usual dialog.
 installPipeGuards(process, (e) => { try { dialog.showErrorBox('InfinityKeys error', String(e?.stack || e)); } catch { /* app not ready */ } });
 import fs from 'node:fs';
@@ -60,20 +62,23 @@ const leakScans = new Map();   // scanId -> leak findings (with secrets); never 
 let leakScanRunning = false;
 
 const here = path.dirname(fileURLToPath(import.meta.url));
+const rendererFile = path.join(here, '..', 'renderer', 'index.html');
+const rendererUrl = pathToFileURL(rendererFile).href;
 let win = null;
 const windowsHello = packagedWindowsHello({ platform: process.platform, packaged: app.isPackaged, resources: process.resourcesPath });
 let vault;
 let gateway;
 let gatewayError = null;
+let gatewayPortBusy = false;
 let monitorRunning = false;
 let chainPruned = 0;   // stale chain entries dropped at startup (shown once in the UI)
 const timers = {};
 const updateState = { status: 'idle', message: '' };
 
-// Dev smoke mode runs beside the installed app with its own profile, so it doesn't hit the single-instance lock.
-if (process.env.INFINITYKEYS_SMOKE_DIR) app.setPath('userData', path.join(process.env.INFINITYKEYS_SMOKE_DIR, 'userdata'));
-// A second install ("InfinityKeys (Testing)") keeps its own Electron state and single-instance lock, so both apps can run at once.
-if (process.env.INFINITYKEYS_USER_DATA) app.setPath('userData', process.env.INFINITYKEYS_USER_DATA);
+// Dev smoke mode and a second install ("InfinityKeys (Testing)") keep their own Electron state and single-instance
+// lock, so they run beside the installed app. The folder is created first: setPath throws on a missing one.
+const userDataDir = userDataOverride(process.env);
+if (userDataDir) app.setPath('userData', userDataDir);
 if (!app.requestSingleInstanceLock()) app.quit();
 
 function clipboardClearMs() {
@@ -214,7 +219,11 @@ function createWindow() {
     visualEffectState: 'active',
     webPreferences: { preload: path.join(here, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true }
   });
-  win.loadFile(path.join(here, '..', 'renderer', 'index.html'));
+  // The desktop renderer needs no Chromium permissions; native operations use explicit main-process IPC.
+  const rendererSession = win.webContents.session;
+  rendererSession.setPermissionCheckHandler(() => false);
+  rendererSession.setPermissionRequestHandler((_contents, _permission, reply) => reply(false));
+  win.loadFile(rendererFile);
   win.webContents.on('did-finish-load', () => { try { applyAppearanceNative(); } catch {} });
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//.test(url)) shell.openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', e => e.preventDefault());
@@ -308,8 +317,9 @@ async function startGateway() {
     if (e.type === 'cap_reached' || e.type === 'cap_warning' || e.type === 'budget_reached') send('state:changed', { what: 'usage' });
   });
   gateway.setApprover(approveSecretRequest);
+  gatewayPortBusy = false;
   try { await gateway.start(vault.getSettings().gatewayPort, { extraHosts: networkHostsToBind() }); gatewayError = null; }
-  catch (e) { gatewayError = e.code === 'EADDRINUSE' ? `Port ${vault.getSettings().gatewayPort} is already in use` : e.message; }
+  catch (e) { gatewayPortBusy = e.code === 'EADDRINUSE'; gatewayError = gatewayPortBusy ? `Port ${vault.getSettings().gatewayPort} is already in use` : e.message; }
   send('state:changed', { what: 'gateway' });
   updateTray();
 }
@@ -386,6 +396,7 @@ async function getUpdater() {
 let signedCache = null;
 function isDeveloperIdSigned() {
   if (signedCache !== null) return signedCache;
+  if (process.platform !== 'darwin') return (signedCache = false);
   try {
     const bundle = path.resolve(process.execPath, '..', '..', '..');
     const r = spawnSync('/usr/bin/codesign', ['-dv', '--verbose=2', bundle], { encoding: 'utf8', timeout: 5000 });
@@ -394,16 +405,31 @@ function isDeveloperIdSigned() {
   return signedCache;
 }
 
+// Release notices: at most one automatic check a day (on by default, Settings → General turns it off).
+// Reads GitHub's public latest-release metadata only; nothing about the person or their vault is sent.
+let lastNoticeCheck = 0;
+async function checkReleaseNotice(manual) {
+  if (updateState.status === 'checking') return updateState;
+  if (!manual && (vault.getSettings().updateNotices === false || Date.now() - lastNoticeCheck < 23 * 3600_000)) return updateState;
+  lastNoticeCheck = Date.now();
+  const before = { ...updateState };
+  Object.assign(updateState, { status: 'checking', message: 'Checking for updates…', version: undefined });
+  try {
+    Object.assign(updateState, await checkRelease(app.getVersion(), { platform: process.platform, arch: process.arch, appImage: !!process.env.APPIMAGE }));
+  } catch {
+    // An automatic check that fails (offline, rate-limited) keeps what the person last saw.
+    if (manual) Object.assign(updateState, { status: 'error', message: 'Unable to check for updates. Try again later.' });
+    else Object.assign(updateState, before);
+  }
+  if (updateState.status === 'available') send('state:changed', { what: 'update' });   // redraws, so the banner shows
+  return updateState;
+}
+
 async function checkForAppUpdates(manual = false) {
   if (!app.isPackaged) { Object.assign(updateState, { status: 'dev', message: 'Auto-update runs in packaged builds only (you are running from source).' }); return updateState; }
-  if (process.platform === 'win32') {
-    if (!manual || updateState.status === 'checking') return updateState;
-    Object.assign(updateState, { status: 'checking', message: 'Checking for updates…' });
-    try { Object.assign(updateState, await checkWindowsRelease(app.getVersion())); }
-    catch { Object.assign(updateState, { status: 'error', message: 'Unable to check for updates. Try again later.' }); }
-    return updateState;
-  }
-  if (!isDeveloperIdSigned()) { Object.assign(updateState, { status: 'unsigned', message: 'This build is not Developer ID signed, so it never updates itself. Install new versions by hand.' }); return updateState; }
+  // Windows, Linux and unsigned Mac builds can't update themselves: tell the person when a new release is out.
+  if (process.platform === 'win32') return checkReleaseNotice(manual);
+  if (!isDeveloperIdSigned()) return checkReleaseNotice(manual);   // unsigned builds never auto-update: notice only
   if (!vault.getSettings().autoUpdate && !manual) return updateState;
   if (updateState.status === 'checking' || updateState.status === 'downloading') return updateState;
   try {
@@ -416,8 +442,14 @@ async function checkForAppUpdates(manual = false) {
 
 // ---- IPC ----
 function handle(channel, fn) {
-  ipcMain.handle(channel, async (_e, ...args) => {
-    try { await authorize(channel, args); return { ok: true, data: await fn(...args) }; } catch (e) { return { ok: false, error: e.message }; }
+  ipcMain.handle(channel, async (event, ...args) => {
+    try {
+      if (!trustedDesktopSender(event, win?.webContents, rendererUrl)) {
+        throw new Error('Only the InfinityKeys desktop window can use this channel.');
+      }
+      await authorize(channel, args);
+      return { ok: true, data: await fn(...args) };
+    } catch (e) { return { ok: false, error: e.message }; }
   });
 }
 
@@ -490,12 +522,13 @@ function registerIpc() {
     if (sealed()) return { ...lockedState({ ...who(), unlockWith: 'passphrase', keyProtection: 'passphrase' }), sealed: true };
     // Locked: only what the lock screen needs. No key names, health, paths or settings.
     if (locked) return lockedState({ ...who(), unlockWith: unlockMethod(), keyProtection: keyProtection(), gateway: { running: !!gateway?.running, port: gateway?.port } });
-    const s = vault.getSettings();
+    const data = vault.read();
+    const s = data.settings;
     return {
-      ...who(), locked: false, unlockWith: unlockMethod(), keyProtection: keyProtection(), home: home(),
-      keys: vault.listKeys(), chain: vault.getChain(), chainPruned,
+      ...who(), locked: false, unlockWith: unlockMethod(s.security || {}), keyProtection: keyProtection(), home: home(),
+      keys: vault.listKeys(data), chain: vault.getChain(data), chainPruned,
       settings: rendererSettings({ ...s, secretAccess: secretAccessMode(s) }),
-      health: healthReport(vault), checking: checkingIds(),
+      health: healthReport(vault, data), checking: checkingIds(),
       gateway: { running: !!gateway?.running, port: gateway?.port ?? s.gatewayPort, error: gatewayError, stats: gateway?.stats, resilience: gateway?.resilience?.() || { circuits: [], lockouts: [] } },
       network: { enabled: !!s.network?.enabled, bound: gateway?.hosts || [] }
     };
@@ -634,9 +667,10 @@ function registerIpc() {
   handle('chain:dismissPruned', () => { chainPruned = 0; return true; });
   handle('settings:update', async patch => {
     const prev = vault.getSettings();
-    const allowed = ['gatewayPort', 'checkIntervalMin', 'monitorIntervalMin', 'providersFeedUrl', 'autoUpdate', 'secretAccess', 'reminderLeadDays', 'pricingOverrides'];
+    const allowed = ['gatewayPort', 'checkIntervalMin', 'monitorIntervalMin', 'providersFeedUrl', 'autoUpdate', 'updateNotices', 'secretAccess', 'reminderLeadDays', 'pricingOverrides'];
     const clean = Object.fromEntries(Object.entries(patch).filter(([k]) => allowed.includes(k)));
     if (clean.secretAccess !== undefined && !SECRET_ACCESS_MODES.includes(clean.secretAccess)) throw new Error('Unknown secret access mode');
+    if (clean.updateNotices !== undefined) clean.updateNotices = clean.updateNotices === true;
     if (clean.reminderLeadDays !== undefined) clean.reminderLeadDays = Math.max(0, Math.min(365, Number(clean.reminderLeadDays) || 0));
     if (clean.pricingOverrides !== undefined) {
       const po = clean.pricingOverrides;
@@ -822,6 +856,14 @@ function registerIpc() {
   handle('storage:list', () => loadStorage());
   handle('providers:update', () => refreshProviders());
   handle('gateway:log', limit => readGatewayLog(limit || 100));
+  handle('gateway:checkClient', async () => {
+    const owner = win, id = profileId(), revision = lockRevision, current = gateway;
+    assertSameUnlockedContext(owner, id, revision);
+    const result = await checkClientConnection({ gateway: current, data: vault.read(), portBusy: gatewayPortBusy });
+    assertSameUnlockedContext(owner, id, revision);
+    if (gateway !== current) return { status: 'restarted' };
+    return result;
+  });
   handle('gateway:restart', () => startGateway());
   handle('mcp:info', () => ({ snippets: mcpSnippets(), configPath: writeMcpConfig(), hermes: findHermes(), tools: MONITOR_TOOLS }));
   handle('monitor:run', () => doMonitor());
@@ -833,7 +875,7 @@ function registerIpc() {
   handle('monitor:running', () => monitorRunning);
   handle('update:check', () => checkForAppUpdates(true));
   handle('update:downloads', () => {
-    if (process.platform !== 'win32' || !downloadsPage || updateState.status !== 'available') throw new Error('No Windows update is available.');
+    if (!downloadsPage || updateState.status !== 'available') throw new Error('No update is available.');
     return shell.openExternal(downloadsPage);
   });
   handle('update:install', async () => (await getUpdater()).quitAndInstall());
@@ -948,9 +990,9 @@ function noteFacts() {
 }
 
 /** Profiles that share this Mac: Touch ID belongs to the Mac, so with several profiles a passcode wins. */
-function unlockMethod() {
+function unlockMethod(settingsSecurity) {
   try { if (!keyAvailable() && keyProtection() === 'passphrase') return 'passphrase'; } catch {}
-  const security = vault.getSettings().security || {};
+  const security = settingsSecurity ?? vault.getSettings().security ?? {};
   const hasPass = !!security.appPass?.hash;
   const profiles = listProfiles().profiles.length;
   const hello = windowsUnlockMethod({ enabled: security.windowsHello, profiles, platform: process.platform });
@@ -1357,21 +1399,33 @@ function registerUpgradeIpc() {
   // ---- backup / restore
   handle('backup:create', async (passphrase, locale) => {
     if (!passphrase || String(passphrase).length < MIN_PASSPHRASE) throw new Error(`Use a passphrase of at least ${MIN_PASSPHRASE} characters`);
+    const owner = win, id = profileId(), revision = lockRevision;
+    assertSameUnlockedContext(owner, id, revision);
     await requireUnlock('create a recovery backup');
+    assertSameUnlockedContext(owner, id, revision);
     const dir = defaultBackupDir();
     const r = await dialog.showSaveDialog(win, { title: translate(locale, 'Save InfinityKeys recovery backup'), defaultPath: path.join(dir, `InfinityKeys-${new Date().toISOString().slice(0, 10)}.ikbackup`),
       filters: [{ name: translate(locale, 'InfinityKeys backup'), extensions: ['ikbackup'] }] });
     if (r.canceled || !r.filePath) return null;
+    assertSameUnlockedContext(owner, id, revision);
     const w = writeBackup(vault, r.filePath, passphrase);
     appendAudit({ event: 'backup_created', agent: 'app', agentLabel: 'InfinityKeys app', ok: true, file: path.basename(w.file) });
     return w;
   });
-  handle('backup:restore', async ({ passphrase, mode }, locale) => {
-    const r = await dialog.showOpenDialog(win, { title: translate(locale, 'Restore InfinityKeys backup'), defaultPath: defaultBackupDir(), properties: ['openFile'], filters: [{ name: translate(locale, 'InfinityKeys backup'), extensions: ['ikbackup', 'json'] }] });
-    if (r.canceled || !r.filePaths[0]) return null;
-    const out = restoreBackup(vault, fs.readFileSync(r.filePaths[0], 'utf8'), passphrase, { mode: mode === 'replace' ? 'replace' : 'merge' });
+  handle('backup:restore', async ({ passphrase, mode = 'merge' } = {}, locale) => {
+    if (!['merge', 'replace', 'recover'].includes(mode)) throw new Error('Unknown restore mode.');
+    if (!passphrase || typeof passphrase !== 'string') throw new Error('Enter your backup passphrase.');
+    const owner = win, id = profileId(), revision = lockRevision;
+    assertSameUnlockedContext(owner, id, revision);
+    await requireUnlock('restore a recovery backup');
+    assertSameUnlockedContext(owner, id, revision);
+    const r = await dialog.showOpenDialog(owner, { title: translate(locale, 'Restore InfinityKeys backup'), defaultPath: defaultBackupDir(), properties: ['openFile'], filters: [{ name: translate(locale, 'InfinityKeys backup'), extensions: ['ikbackup', 'json'] }] });
+    if (r.canceled || r.filePaths.length !== 1) return null;
+    assertSameUnlockedContext(owner, id, revision);
+    const out = restoreBackup(vault, fs.readFileSync(r.filePaths[0], 'utf8'), passphrase, { mode });
     appendAudit({ event: 'backup_restored', agent: 'app', agentLabel: 'InfinityKeys app', ok: true, mode: out.mode });
-    await startGateway(); schedule();
+    noteFacts();
+    if (mode !== 'recover') { await startGateway(); schedule(); }
     return out;
   });
 
@@ -1441,7 +1495,11 @@ function registerUpgradeIpc() {
   });
 
   // ---- model picker
-  handle('models:list', async keyId => { const k = vault.getKey(keyId); if (!k) throw new Error('Key not found'); return listModels(k); });
+  handle('models:list', async (keyId, withPricing) => {
+    const k = vault.getKey(keyId);
+    if (!k) throw new Error('Key not found');
+    return listModels(k, { withPricing: withPricing === true, overrides: vault.getSettings().pricingOverrides || {} });
+  });
 
   // ---- git pre-commit hook
   handle('hooks:install', async locale => {

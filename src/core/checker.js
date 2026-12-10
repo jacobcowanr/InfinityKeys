@@ -25,6 +25,7 @@ const BAD_KEY_BODY = /api[ _-]?key[^.]{0,40}(not valid|invalid|incorrect|expired
 
 export function classify(status, check = {}, body = '') {
   if ((check.validStatuses || []).includes(status)) return 'valid';
+  if ((check.invalidStatuses || []).includes(status)) return 'invalid';   // e.g. Vast.ai answers a wrong key with 404
   if (status >= 200 && status < 300) return 'valid';
   if (status === 401 || status === 403) return 'invalid';
   if (status === 400 && BAD_KEY_BODY.test(body)) return 'invalid';

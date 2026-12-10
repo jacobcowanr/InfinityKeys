@@ -11,6 +11,7 @@ import { newCredential, normalizeCredential, publicCredential, CLOUD_FIELDS } fr
 import { newOAuthToken, normalizeOAuth, publicOAuth, OAUTH_FIELDS } from './oauth.js';
 import { LIFECYCLES, ENVIRONMENT_SUGGESTIONS, isRetired, regLabel } from './lifecycle.js';
 import { statusLine } from '../renderer/status-line.js';
+import { TIER_IDS } from './tiers.js';
 
 export const STATES = ['valid', 'invalid', 'rate_limited', 'no_credits', 'provider_down', 'error', 'unchecked'];
 
@@ -52,6 +53,7 @@ function defaults() {
       allowAgentSecretRead: false,
       providersFeedUrl: '',
       autoUpdate: false,         // off until builds are Developer ID signed and notarized
+      updateNotices: true,       // say when a newer release is out (public GitHub release metadata, at most daily)
       caps: { dailyUsd: 0, monthlyUsd: 0, warnAtPct: 80, action: 'fallback', perKey: {} },
       cache: { enabled: false, ttlSeconds: 3600, maxMb: 50 },
       guardrails: { secrets: 'log', pii: 'off', injection: 'log' },   // gateway request checks: off / log / redact / block (guardrails.js)
@@ -174,8 +176,7 @@ export class Vault {
     return pub;
   }
 
-  listKeys() {
-    const d = this.read();
+  listKeys(d = this.read()) {
     return d.keys.map(k => Vault.publicKey(k, d.chain));
   }
 
@@ -338,10 +339,10 @@ export class Vault {
   }
 
   // ---- fallback chain -----------------------------------------------------
-  getChain() {
-    const d = this.read();
+  getChain(d = this.read()) {
+    const byId = new Map(d.keys.map(k => [k.id, k]));
     return d.chain.map(c => {
-      const k = d.keys.find(x => x.id === c.keyId);
+      const k = byId.get(c.keyId);
       return k ? { ...c, name: k.name, provider: k.provider, state: k.status.state, notes: k.notes || '' } : null;
     }).filter(Boolean);
   }
@@ -445,7 +446,9 @@ export class Vault {
   static publicScoped(s) { const { hash, ...rest } = s; return rest; }
 
   /** Mint a scoped key. Returns { scoped, key }; the plaintext key is only returned here, once. */
-  createScopedKey({ label, providers = [], models = [], budgetUsd = 0, budgetPeriod = 'monthly', expiresAt = null, kind = 'agent', allowLocalWorkflows = false }) {
+  createScopedKey({ label, providers = [], models = [], budgetUsd = 0, budgetPeriod = 'monthly', expiresAt = null, kind = 'agent', allowLocalWorkflows = false, tier = null }) {
+    // A tier locks the key to a price tier (see tiers.js); none (null or '') keeps today's limits-only key.
+    if (tier !== null && tier !== undefined && tier !== '' && !TIER_IDS.includes(tier)) throw new Error('tier must be free, cheap or paid');
     if (!['agent', 'member'].includes(kind)) throw new Error('kind must be "agent" or "member"');
     if (!label || !String(label).trim()) throw new Error('label is required');
     if (!['daily', 'monthly', 'total'].includes(budgetPeriod)) throw new Error('budgetPeriod must be daily, monthly or total');
@@ -460,6 +463,7 @@ export class Vault {
       providers: [...new Set(providers.map(String).filter(Boolean))], models: [...new Set(models.map(String).filter(Boolean))],
       budgetUsd: Math.max(0, Number(budgetUsd) || 0), budgetPeriod, expiresAt: expiresAt ? new Date(expiresAt).toISOString() : null,
       ...(allowLocalWorkflows === true ? { allowLocalWorkflows: true } : {}),
+      ...(tier ? { tier } : {}),
       revokedAt: null, createdAt: new Date().toISOString(), lastUsedAt: null
     };
     return this.mutate(d => {

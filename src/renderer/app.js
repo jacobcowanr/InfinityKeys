@@ -1,11 +1,29 @@
 import { LANGUAGES, readLocale, translate, writeLocale } from './i18n.js';
 import { statusLine, providerBit, visibleTags, shortProviderName } from './status-line.js';
+import { groupModels, GROUP_LABELS } from './model-groups.js';
 // InfinityKeys renderer. All data comes from the main process over window.ik.
 const $ = (s, el = document) => el.querySelector(s);
 const main = $('#main');
 const modal = $('#modal');
 const modalForm = $('#modalForm');
 // Platform words for user-facing copy. state.platform comes from the main process; until it loads, assume macOS.
+const connectClients = {
+  hermes: ['Hermes Agent', 'Run hermes model in Terminal and choose Custom endpoint. Enter the URL, Universal Key, and model below.'],
+  opencode: ['OpenCode', 'In your OpenCode configuration, use an OpenAI-compatible custom provider and enter these values. See Connect an agent below for an example.'],
+  other: ['Other OpenAI-compatible client', 'Choose an OpenAI-compatible custom provider with the Chat Completions protocol and enter these values.']
+};
+const connectionResults = {
+  stopped: 'The gateway is stopped. Restart it, then try again.',
+  port_in_use: 'The configured port is already in use. Change the gateway port in Settings → General, then retry with its updated URL.',
+  key_rejected: 'The local gateway rejected this profile’s key. Confirm the active profile and restart the gateway, then copy its current key.',
+  unreachable: 'InfinityKeys did not get a response from the local gateway. Check the port shown above and restart the gateway.',
+  model_missing: 'The gateway responded but did not list auto. Restart the gateway and check the model again.',
+  no_targets: 'The gateway accepted the key, but there are no chat-capable keys in the fallback chain. Add one below.',
+  none_verified: 'The gateway accepted the key, but no fallback target is marked healthy. Check your provider keys before sending a prompt.',
+  restarted: 'The gateway changed during the check. Try again with the current URL.',
+  ready: 'The local gateway accepted this profile’s key and lists auto. At least one fallback key is marked healthy. Now send “Reply with OK” from your client to verify a real reply.'
+};
+let connectClient = 'hermes';
 const onMac = () => !state?.platform || state.platform === 'darwin';
 const thisMachine = () => (onMac() ? 'this Mac' : state.platform === 'win32' ? 'this PC' : 'this computer');
 const ThisMachine = () => thisMachine().replace(/^t/, 'T');
@@ -341,7 +359,7 @@ const views = {
       ${state.keys.length ? `<div class="row" data-style="margin:0 0 10px"><input type="search" id="vaultQ" value="${esc(vaultQuery)}" placeholder="Search name, provider, purpose, tags, notes, K-001… (${paletteKey()} to jump)" data-style="max-width:390px" data-i18n-label="Search vault" aria-label="Search vault">${vaultStateFilter !== 'all' ? `<button type="button" class="btn sm" data-vault-filter="all">Showing: ${esc(STATE_LABEL[vaultStateFilter] || vaultStateFilter)} ✕</button>` : ''}</div>` : ''}
       <div class="tablewrap">${statePool.length ? `<table><thead><tr><th data-i18n="Key">Key</th><th data-i18n="Secret">Secret</th><th data-i18n="Status">Status</th><th data-i18n="Checked">Checked</th><th></th></tr></thead><tbody>${rows}</tbody></table><div id="vaultEmptyFilter" class="empty"${shown.length ? ' hidden' : ''}><p data-i18n="No keys match your filter.">No keys match your filter.</p></div>`
         : state.keys.length ? `<div class="empty"><p>No ${esc((STATE_LABEL[vaultStateFilter] || vaultStateFilter).toLowerCase())} keys.</p><button type="button" class="btn sm" data-vault-filter="all" data-i18n="Show all keys">Show all keys</button></div>`
-        : `<div class="empty"><span class="eyebrow" data-i18n="Local vault">Local vault</span><h2 data-i18n="Your vault is empty">Your vault is empty</h2><p>Keys you add are encrypted on ${thisMachine()}. Drop a <span class="mono">.env</span>, JSON, PDF, spreadsheet or screenshot anywhere on this window and InfinityKeys finds the keys in it, or get a free key from a provider first.</p><button class="btn primary" data-act="import" data-i18n="Import files">Import files</button> <button class="btn" data-act="paste" data-i18n="Paste keys">Paste keys</button> <button class="btn" data-act="add" data-i18n="Add a key">Add a key</button> <button class="btn" data-goto="providers" data-i18n="Browse free providers">Browse free providers</button><p class="small muted" data-style="margin-top:14px"><b>Before you add keys:</b> the app lock and the Allow / Deny prompts stop agents that use the gateway or the MCP tools. An agent that can run shell commands as you can still open the vault, unless you turn on a vault passphrase in Settings → Security. Make a Recovery Backup first: nothing can recover a forgotten passphrase.</p></div>`}</div>
+        : `<div class="empty"><span class="eyebrow" data-i18n="Local vault">Local vault</span><h2 data-i18n="Your vault is empty">Your vault is empty</h2><p>Keys you add are encrypted on ${thisMachine()}. Drop a <span class="mono">.env</span>, JSON, PDF, spreadsheet or screenshot anywhere on this window and InfinityKeys finds the keys in it, or get a free key from a provider first.</p><button class="btn primary" data-act="import" data-i18n="Import files">Import files</button> <button class="btn" data-act="paste" data-i18n="Paste keys">Paste keys</button> <button class="btn" data-act="add" data-i18n="Add a key">Add a key</button> <button class="btn" data-goto="providers" data-i18n="Browse free providers">Browse free providers</button> <button class="btn" data-act="backupOpen" data-i18n="Restore a recovery backup">Restore a recovery backup</button><p class="small muted" data-style="margin-top:14px"><b>Before you add keys:</b> the app lock and the Allow / Deny prompts stop agents that use the gateway or the MCP tools. An agent that can run shell commands as you can still open the vault, unless you turn on a vault passphrase in Settings → Security. Make a Recovery Backup first: nothing can recover a forgotten passphrase.</p></div>`}</div>
       <div class="panel" id="cloudPanel"><div class="muted small">Loading cloud credentials…</div></div>`;
   },
 
@@ -360,6 +378,21 @@ const views = {
     return `
       <div class="head"><div><h1 data-i18n="Universal Key">Universal Key</h1><p class="sub" data-i18n="One local key for every agent. Requests go to the first working key in the chain; if a key fails (invalid, out of credits, rate-limited, provider down) the next one takes over in the same request, so the agent session keeps going.">One local key for every agent. Requests go to the first working key in the chain; if a key fails (invalid, out of credits, rate-limited, provider down) the next one takes over in the same request, so the agent session keeps going.</p></div>
         <button class="btn" data-act="gwRestart" data-i18n="Restart gateway">Restart gateway</button></div>
+      <section class="panel" id="guidedConnect" aria-labelledby="guidedConnectTitle">
+        <h2 id="guidedConnectTitle" data-i18n="Connect your first client">Connect your first client</h2>
+        <p class="small muted" data-i18n="For a client on this computer. Choose your client, then use the three values below.">For a client on this computer. Choose your client, then use the three values below.</p>
+        <div class="row"><label for="connectClient" data-i18n="Client">Client</label><select id="connectClient" data-style="width:auto">
+          ${Object.entries(connectClients).map(([id, [name]]) => `<option value="${id}" ${id === connectClient ? 'selected' : ''}>${esc(tr(name))}</option>`).join('')}
+        </select></div>
+        <p class="small muted" id="connectClientHelp">${esc(tr(connectClients[connectClient][1]))}</p>
+        <div class="kv">
+          <span class="small muted" data-i18n="Base URL">Base URL</span><div class="row"><code id="connectUrl">${esc(base)}/v1</code><button class="btn sm" data-copy="${esc(base)}/v1" data-i18n="Copy URL">Copy URL</button></div>
+          <span class="small muted" data-i18n="API key">API key</span><div><button class="btn sm" data-act="ukCopy" data-i18n="Copy Universal Key">Copy Universal Key</button></div>
+          <span class="small muted" data-i18n="Model">Model</span><div class="row"><code>auto</code><button class="btn sm" data-copy="auto" data-i18n="Copy model">Copy model</button></div>
+        </div>
+        <div class="row"><button class="btn primary" data-act="checkClient" data-i18n="Test local connection">Test local connection</button><span class="small muted" data-i18n="No prompt is sent to a provider.">No prompt is sent to a provider.</span></div>
+        <p class="small" id="connectResult" role="status"></p>
+      </section>
       <div class="panel">
         <div class="kv">
           <div class="muted small" data-i18n="Universal key">Universal key</div>
@@ -547,8 +580,17 @@ const views = {
       <div class="panel"><h2 data-i18n="New unique key">New unique key</h2>
         <div class="formgrid">
           <div><label for="skLabel" data-i18n="Label">Label</label><input type="text" id="skLabel" placeholder="e.g. Hermes, Cursor" maxlength="80"></div>
+          <div><label for="skTier" data-i18n="Tier">Tier</label><select id="skTier" aria-describedby="skTierHint">
+            <option value="free" data-i18n="Free: $0 models only">Free: $0 models only</option>
+            <option value="cheap" data-i18n="Cheap: free and cheap models">Cheap: free and cheap models</option>
+            <option value="paid" data-i18n="Paid: any model, best first">Paid: any model, best first</option>
+            <option value="" selected data-i18n="Custom: provider and model limits only">Custom: provider and model limits only</option></select>
+            <p id="skTierHint" class="small muted" data-i18n="A tier key sends model “auto” through ik:free, ik:cheap or ik:best and refuses models outside its tier.">A tier key sends model “auto” through ik:free, ik:cheap or ik:best and refuses models outside its tier.</p></div>
           <div><label for="skProviders" data-i18n="Providers (comma separated, blank = all)">Providers (comma separated, blank = all)</label><input type="text" id="skProviders" placeholder="${esc(provOpts.slice(0, 3).join(', ') || 'groq, google')}"></div>
           <div><label for="skModels" data-i18n="Models (blank = all, * = prefix)">Models (blank = all, * = prefix)</label><input type="text" id="skModels" placeholder="e.g. llama-3.3*, ik:free"></div>
+        </div>
+        <h3 class="sub-h" data-i18n="Limits (optional)">Limits (optional)</h3>
+        <div class="formgrid">
           <div><label for="skBudget" data-i18n="Estimated budget (USD, 0 = none)">Estimated budget (USD, 0 = none)</label><input type="number" id="skBudget" min="0" step="0.5" value="0"></div>
           <div><label for="skPeriod" data-i18n="Budget period">Budget period</label><select id="skPeriod"><option value="monthly" data-i18n="Monthly">Monthly</option><option value="daily" data-i18n="Daily">Daily</option><option value="total" data-i18n="Total">Total</option></select></div>
           <div><label for="skExpires" data-i18n="Expires (optional)">Expires (optional)</label><input type="date" id="skExpires"></div>
@@ -668,6 +710,7 @@ const views = {
         <div class="muted small" data-i18n="Provider list feed">Provider list feed</div><div><input type="url" id="setFeed" data-i18n-placeholder="https://…/providers.json (optional)" placeholder="https://…/providers.json (optional)" value="${esc(s.providersFeedUrl)}"><div class="small muted" data-i18n="Refreshed daily. Leave blank to use the bundled list.">Refreshed daily. Leave blank to use the bundled list.</div></div>
         ${state.platform === 'win32' ? '<div class="muted small">App updates</div><div><div class="small muted">Check for a new Windows release. Downloads are installed manually.</div>' : `<div class="muted small" data-i18n="App auto-update">App auto-update</div><div><label class="check" data-style="margin:0"><input type="checkbox" id="setAuto" ${s.autoUpdate ? 'checked' : ''}> <span data-i18n="Download and install updates automatically (signed builds only)">Download and install updates automatically (signed builds only)</span></label>
           ${state.signedBuild ? '' : '<div class="small muted" data-i18n="This build is not Developer ID signed, so it never updates itself, whatever this box says. Off by default.">This build is not Developer ID signed, so it never updates itself, whatever this box says. Off by default.</div>'}`}
+          <label class="check" data-style="margin:8px 0 0"><input type="checkbox" id="setNotices" ${s.updateNotices === false ? '' : 'checked'}> <span data-i18n="Tell me when a new version is out (checks GitHub once a day)">Tell me when a new version is out (checks GitHub once a day)</span></label>
           <div class="small muted" id="updMsg">${esc(state.update.message || '')}</div></div>
       </div>
       <div class="row" data-style="margin-top:16px"><button class="btn primary" data-act="saveSettings" data-i18n="Save">Save</button><button class="btn" data-act="updCheck" data-i18n="Check for updates">Check for updates</button>
@@ -717,13 +760,12 @@ const views = {
         <h3 class="sub-h" data-i18n="Import an export">Import an export</h3>
         <div class="row"><input type="password" id="imPass" data-i18n-placeholder="Export password (blank for a plain file)" placeholder="Export password (blank for a plain file)" autocomplete="off" data-style="max-width:280px">${pwShow('imPass')}
           <button class="btn" data-act="importExport" data-i18n="Import export file…">Import export file…</button><span class="small muted" data-i18n="Keys you already have are skipped.">Keys you already have are skipped.</span></div></section>
-      <section class="panel settings-sec">${secH('backup', 'Recovery Backup')}
-        <p class="small muted">${esc(tr(state.platform === 'darwin' || !state.platform
-          ? 'The vault\'s key lives in the macOS Keychain, so a new Mac or a Keychain reset makes the vault unreadable. A backup is the whole vault encrypted with a passphrase you choose (scrypt + AES-256-GCM). It is saved to iCloud Drive → InfinityKeys Backups by default. Without the passphrase nobody, including you, can open it.'
-          : 'A backup is the whole vault encrypted with a passphrase you choose (scrypt + AES-256-GCM). It is saved to your Documents folder by default. Without the passphrase nobody, including you, can open it.'))}</p>
-        <div class="row"><input type="password" id="bkPass" data-i18n-placeholder="Backup passphrase (10+ characters)" placeholder="Backup passphrase (10+ characters)" autocomplete="new-password" data-style="max-width:300px">${pwShow('bkPass')}
+      <section class="panel settings-sec" id="recoveryBackup">${secH('backup', 'Recovery Backup')}
+        <p class="small muted" data-i18n="Keep the encrypted backup file somewhere you can reach without this device. Save its backup passphrase separately. You need both to recover your keys; a Web Vault login reset cannot decrypt a backup.">Keep the encrypted backup file somewhere you can reach without this device. Save its backup passphrase separately. You need both to recover your keys; a Web Vault login reset cannot decrypt a backup.</p>
+        <p class="small muted" data-i18n="Restore on a new device brings API keys, stored credentials, and fallback order into an empty profile. It keeps this device’s security settings and Universal Key. Set up device unlock again and review routing and spend limits before reconnecting your agents.">Restore on a new device brings API keys, stored credentials, and fallback order into an empty profile. It keeps this device’s security settings and Universal Key. Set up device unlock again and review routing and spend limits before reconnecting your agents.</p>
+        <div class="row"><input type="password" id="bkPass" aria-label="${esc(tr('Backup passphrase'))}" data-i18n-placeholder="Backup passphrase (10+ characters)" placeholder="Backup passphrase (10+ characters)" autocomplete="new-password" data-style="max-width:300px">${pwShow('bkPass')}
           <button class="btn primary" data-act="backupCreate" data-i18n="Create backup…">Create backup…</button>
-          <select id="bkMode" data-style="width:auto"><option value="merge" data-i18n="Restore: merge into this vault">Restore: merge into this vault</option><option value="replace" data-i18n="Restore: replace this vault">Restore: replace this vault</option></select>
+          <select id="bkMode" aria-label="${esc(tr('Restore mode'))}" data-style="width:auto"><option value="recover" data-i18n="Restore on a new device">Restore on a new device</option><option value="merge" data-i18n="Restore: merge into this vault">Restore: merge into this vault</option><option value="replace" data-i18n="Restore: replace this vault">Restore: replace this vault</option></select>
           <button class="btn" data-act="backupRestore" data-i18n="Restore…">Restore…</button></div></section>
       <section class="panel settings-sec">${secH('git', 'Git Pre-commit Hook')}
         <p class="small muted">Blocks a commit when the staged files contain an API key, using the same detector as Leak Scan. Bypass once with <span class="mono">git commit --no-verify</span>. Existing hooks you wrote are never overwritten.</p>
@@ -745,6 +787,16 @@ function tokenStrayPanel(strays, compact = false) {
       <button class="btn sm" data-act="moveTokens" data-ids="${esc(k.id)}">Move to Tokens</button></div>`).join('')}</div>`;
 }
 
+// "Version X is out" above every view, until the person downloads it or picks Not now for that version.
+const UPDATE_DISMISSED = 'ik-update-dismissed';
+function updateBanner() {
+  const u = state.update || {};
+  if (u.status !== 'available' || !u.version) return '';
+  try { if (languageStorage()?.getItem(UPDATE_DISMISSED) === u.version) return ''; } catch {}
+  return `<div class="update-banner" role="status"><span class="grow"><b>${esc(tr('A new version of InfinityKeys is out:'))} ${esc(u.version)}</b> <span class="muted">${esc(tr('You have'))} ${esc(state.version || '')}.</span></span>
+    <button class="btn sm primary" data-act="updDownloads" data-i18n="Download">Download</button><button class="btn sm" data-act="updDismiss" data-i18n="Not now">Not now</button></div>`;
+}
+
 function render() {
   if (!state) return;
   clearRevealedSecrets();
@@ -762,6 +814,7 @@ function render() {
   if (!views[view]) view = 'vault';
   document.documentElement.setAttribute('data-view', view);
   main.innerHTML = views[view]();
+  main.insertAdjacentHTML('afterbegin', updateBanner());
   if (focusId && $('#' + focusId)) { const el = $('#' + focusId); el.focus(); if (pos != null && el.setSelectionRange) el.setSelectionRange(pos, pos); }
   if (view === 'universal') { loadLog(); loadAgents(); }
   if (view === 'vault') loadCloud();
@@ -998,11 +1051,14 @@ async function loadSpend() {
     </div>`;
 }
 
+const TIER_LABELS = { free: 'Free', cheap: 'Cheap', paid: 'Paid' };
+const tierBadge = tier => (TIER_LABELS[tier] ? ` <span class="badge tier-badge">${esc(tr(TIER_LABELS[tier]))}</span>` : '');
+
 async function loadScoped() {
   const list = await call('scoped:list');
   const el = $('#scopedList'); if (!el || view !== 'agentkeys') return;
   el.innerHTML = `<h2 data-i18n="Unique keys">Unique keys</h2>${list.length ? `<div class="tablewrap"><table class="mini"><thead><tr><th data-i18n="Label">Label</th><th data-i18n="Key">Key</th><th data-i18n="Allowed">Allowed</th><th data-i18n="Est. budget">Est. budget</th><th data-i18n="Expires">Expires</th><th data-i18n="Last used">Last used</th><th data-i18n="Status">Status</th><th></th></tr></thead><tbody>
-    ${list.map(k => `<tr><td><b>${esc(k.label)}</b></td><td class="mono">${esc(k.hint)}</td>
+    ${list.map(k => `<tr><td><b>${esc(k.label)}</b>${tierBadge(k.tier)}</td><td class="mono">${esc(k.hint)}</td>
       <td class="small">${k.providers.length ? k.providers.map(p => `<span class="tag">${esc(p)}</span>`).join(' ') : '<span data-i18n="all providers">all providers</span>'}${k.models.length ? `<div>${k.models.map(m => `<span class="tag mono">${esc(m)}</span>`).join(' ')}</div>` : ''}</td>
       <td class="small">${k.budgetUsd ? `${money(k.spentUsd)} / ${money(k.budgetUsd)} ${esc(k.budgetPeriod)}<div class="meter ${k.spentUsd >= k.budgetUsd ? 'over' : ''}"><span data-style="width:${Math.min(100, (k.spentUsd / k.budgetUsd) * 100).toFixed(1)}%"></span></div>` : `${money(k.spentUsd)} · <span data-i18n="no budget">no budget</span>`}</td>
       <td class="small">${esc(dateOnly(k.expiresAt))}</td><td class="small muted">${esc(ago(k.lastUsedAt))}</td>
@@ -1040,7 +1096,12 @@ async function loadRoutes() {
   const [routes, groups] = await Promise.all([call('routes:get'), call('chain:options').catch(() => [])]);
   routeCache = routes;
   const el = $('#routesPanel'); if (!el || view !== 'universal') return;
-  const provOpts = groups.map(g => `<option value="${esc(g.provider)}">${esc(g.providerName)} (${g.keys.length} key${g.keys.length === 1 ? '' : 's'})</option>`).join('');
+  const provOpts = groups.map(g => {
+    // Discover with one saved key for this provider, preferring a healthy key already in the chain.
+    const key = [...g.keys].sort((a, b) => Number(b.state === 'valid') - Number(a.state === 'valid')
+      || (a.chainPosition ?? Infinity) - (b.chainPosition ?? Infinity))[0];
+    return `<option value="${esc(g.provider)}" data-catalog-key="${esc(key?.id || '')}">${esc(g.providerName)} (${g.keys.length} key${g.keys.length === 1 ? '' : 's'})</option>`;
+  }).join('');
   const desc = { 'ik:free': 'Free-tier keys only', 'ik:cheap': 'Lowest estimated price first', 'ik:fast': 'Free tiers first, then the fastest providers', 'ik:best': 'Most capable models first, free tiers win ties' };
   el.innerHTML = `<h2>Smart routing</h2>
     <p class="small muted">Send one of these as the <span class="mono">model</span> and the gateway picks a healthy key and model for you, then falls back down the list like the chain does. Leave an alias on automatic, or pick providers you have saved keys for, in the order you want.</p>
@@ -1049,11 +1110,80 @@ async function loadRoutes() {
       <div class="row" data-style="margin-top:6px">${r.entries.length ? r.entries.map((e, i) => `<span class="tag">${i + 1}. ${esc(provName(e.provider))}${e.model ? ` · <span class="mono">${esc(e.model)}</span>` : ''}
           ${i ? `<button class="btn sm" data-act="routeUp" data-alias="${esc(r.alias)}" data-i="${i}" aria-label="Move up">↑</button>` : ''}<button class="btn sm" data-act="routeDel" data-alias="${esc(r.alias)}" data-i="${i}" aria-label="Remove">✕</button></span>`).join('')
           + ` <button class="btn sm" data-act="routeAuto" data-alias="${esc(r.alias)}">Back to automatic</button>` : '<span class="small muted">Automatic</span>'}</div>
-      ${groups.length ? `<div class="row" data-style="margin-top:6px"><select data-route-prov="${esc(r.alias)}" data-style="width:auto">${provOpts}</select>
-        <input type="text" data-route-model="${esc(r.alias)}" placeholder="model (blank = chain/provider default)" class="mono small grow">
-        <button class="btn sm" data-act="routeAdd" data-alias="${esc(r.alias)}">Add</button></div>` : '<div class="small muted">Save a key first to pick providers here.</div>'}
+      ${groups.length ? `<div class="route-editor">
+        <div class="row">
+          <select data-route-prov="${esc(r.alias)}" aria-label="${esc(tr('Provider'))}">${provOpts}</select>
+          <button type="button" class="btn sm" data-act="routeRefreshModels">${esc(tr('Refresh models'))}</button>
+          <label class="check small route-free-filter"><input type="checkbox" data-route-free disabled ${r.alias === 'ik:free' ? 'checked' : ''}> ${esc(tr('Free only'))}</label>
+          <select data-route-picker aria-label="${esc(tr('Available models'))}" hidden></select>
+        </div>
+        <div data-route-status class="small muted" role="status"></div>
+        <div class="row">
+          <input type="text" data-route-model="${esc(r.alias)}" aria-label="${esc(tr('Model'))}"
+            placeholder="${esc(tr('model (blank = chain/provider default)'))}" class="mono small grow" autocomplete="off" spellcheck="false">
+          <button type="button" class="btn sm" data-act="routeAdd" data-alias="${esc(r.alias)}">${esc(tr('Add'))}</button>
+        </div>
+      </div>` : '<div class="small muted">Save a key first to pick providers here.</div>'}
       <div class="route-targets">${r.targets.length ? r.targets.slice(0, 8).map((t, i) => `<span class="tag">${i + 1}. ${esc(t.keyName)} · <span class="mono">${esc(t.model)}</span></span>`).join('') : '<span class="small muted">No matching keys yet.</span>'}</div>
     </div></div>`).join('')}`;
+}
+
+// Ignore results from an old provider selection, even if the user switches away and back.
+const routeModelLoads = new WeakMap();
+const routeModelLists = new WeakMap();
+function showRouteModels(editor) {
+  const models = routeModelLists.get(editor) || [];
+  const filter = editor.querySelector('[data-route-free]');
+  const picker = editor.querySelector('[data-route-picker]');
+  const selected = editor.querySelector('[data-route-model]').value;
+  const shown = filter.checked ? models.filter(model => model.priceClass === 'free') : models;
+  const hint = shown.length ? 'Choose a model…' : 'No free models reported';
+  const dollars = new Intl.NumberFormat(locale, {
+    style: 'currency', currency: 'USD', currencyDisplay: 'narrowSymbol', maximumFractionDigits: 6
+  });
+  const format = n => n > 0 && n < 0.000001 ? `<${dollars.format(0.000001)}` : dollars.format(n);
+  // Grouped by price label (Free, Cheap, Discounted, Full price, Price unknown), newest first within each group.
+  picker.replaceChildren(new Option(tr(hint), ''), ...groupModels(shown).map(group => {
+    const og = document.createElement('optgroup');
+    og.label = tr(group.label);
+    og.append(...group.models.map(({ id, price, priceClass }) => new Option(
+      price && priceClass !== 'free' ? `${id} · ${format(price.input)} / ${format(price.output)}` : id, id)));
+    return og;
+  }));
+  picker.value = shown.some(model => model.id === selected) ? selected : '';
+  picker.hidden = !models.length;
+  picker.disabled = !shown.length;
+  filter.disabled = !models.length;
+}
+async function refreshRouteModels(btn) {
+  const editor = btn.closest('.route-editor');
+  const provider = editor.querySelector('[data-route-prov]');
+  const keyId = provider.selectedOptions[0]?.dataset.catalogKey;
+  if (!keyId) return;
+  const picker = editor.querySelector('[data-route-picker]');
+  const status = editor.querySelector('[data-route-status]');
+  const request = {};
+  routeModelLoads.set(editor, request);
+  const current = () => editor.isConnected && !state?.locked && routeModelLoads.get(editor) === request;
+  btn.disabled = true;
+  status.textContent = tr('Loading models…');
+  try {
+    const models = await call('models:list', keyId, true);
+    if (!current()) return;
+    routeModelLists.set(editor, models);
+    showRouteModels(editor);
+    status.textContent = models.length
+      ? models.some(model => model.price)
+        ? tr("Provider rates: input / output per 1M tokens. Labels do not enforce a spending limit; tier keys use InfinityKeys' own price list.")
+        : tr('Newest first. Without provider rates, labels use approximate list prices and do not enforce a spending limit.')
+      : tr('No models reported. You can still enter a model ID.');
+  } catch {
+    if (current()) status.textContent = picker.hidden
+      ? tr('Could not load models. Retry or enter a model ID.')
+      : tr('Could not refresh models. Showing the previous list.');
+  } finally {
+    if (current()) btn.disabled = false;
+  }
 }
 
 // ---- Provider health: circuit breaker and per-model lockout (src/core/breaker.js)
@@ -1207,7 +1337,7 @@ const needsBase = (prov, key) => !!key?.baseUrl || !prov || prov.id === 'custom'
 const baseHint = (prov) => prov?.selfHosted
   ? `Where your ${prov.name} runs. Blank uses ${prov.baseUrlHint || prov.openaiBaseUrl}, the address on this computer.`
   : prov?.accountBaseUrl ? 'Filled in from your account ID. The universal-key fallback chain sends this key\'s requests here.'
-  : prov?.baseUrlRequired ? `Needed to use this key in the universal-key fallback chain: ${prov.baseUrlHint}, with your own account ID in place of <ACCOUNT_ID>.`
+  : prov?.baseUrlRequired ? `Needed to use this key in the universal-key fallback chain: ${prov.baseUrlHint}, with your own ${prov.baseUrlHint?.includes('<ENDPOINT_ID>') ? 'endpoint ID in place of <ENDPOINT_ID>' : 'account ID in place of <ACCOUNT_ID>'}.`
   : 'Optional. With it the key can be health-checked and used in the universal-key fallback chain.';
 // Providers whose address carries the account (Cloudflare Workers AI): an Account ID field builds the base URL.
 const ACCOUNT_ID = /[0-9a-f]{32}/i;
@@ -1668,16 +1798,23 @@ document.addEventListener('click', async (e) => {
     }
     case 'saveSecurity': await safely(() => call('settings:upgrade', { autoLockMin: Number($('#setLock').value), ...($('#setTouch') ? { touchId: $('#setTouch').checked } : {}), ...($('#setHello') && !$('#setHello').disabled ? { windowsHello: $('#setHello').checked } : {}), clipboardWatch: $('#setClip').checked, clipboardClearSec: Number($('#setClipClear')?.value), ...($('#setHook')?.value ? { webhookUrl: $('#setHook').value } : {}) }), 'Security settings saved'); return refresh();
     case 'hookRemove': await safely(() => call('settings:upgrade', { webhookUrl: '' }), 'Alert webhook removed'); return refresh();
+    case 'backupOpen':
+      view = 'settings'; render();
+      $('#recoveryBackup')?.scrollIntoView({ block: 'start' });
+      $('#bkPass')?.focus();
+      return;
     case 'backupCreate': {
       const p = $('#bkPass').value;
-      const r = await safely(() => call('backup:create', p, locale)); if (!r) return;
-      $('#bkPass').value = ''; return toast(`Backup saved: ${r.keys} key(s), ${r.credentials} credential(s)${r.oauthTokens ? `, ${r.oauthTokens} OAuth token(s)` : ''}`);
+      const r = await safely(() => call('backup:create', p, locale)).catch(() => null); if (!r) return;
+      if ($('#bkPass')) $('#bkPass').value = ''; return toast(`Backup saved: ${r.keys} key(s), ${r.credentials} credential(s)${r.oauthTokens ? `, ${r.oauthTokens} OAuth token(s)` : ''}`);
     }
     case 'backupRestore': {
       const p = $('#bkPass').value; const mode = $('#bkMode').value;
       if (mode === 'replace' && !confirm(tr('Replace everything in this vault with the backup?'))) return;
-      const r = await safely(() => call('backup:restore', { passphrase: p, mode }, locale)); if (!r) return;
-      $('#bkPass').value = ''; toast(`Restored ${r.keys} key(s), ${r.credentials} credential(s)${r.oauthTokens ? `, ${r.oauthTokens} OAuth token(s)` : ''}`); return refresh();
+      const r = await safely(() => call('backup:restore', { passphrase: p, mode }, locale)).catch(() => null); if (!r) return;
+      if ($('#bkPass')) $('#bkPass').value = '';
+      if (mode === 'recover') view = 'vault';
+      toast(`Restored ${r.keys} key(s), ${r.credentials} credential(s)${r.oauthTokens ? `, ${r.oauthTokens} OAuth token(s)` : ''}`); return refresh();
     }
     case 'exportEnc': {
       const p = $('#exPass').value; const p2 = $('#exPass2').value;
@@ -1807,6 +1944,18 @@ document.addEventListener('click', async (e) => {
     case 'chainPrunedOk': await call('chain:dismissPruned'); return refresh();
     case 'chainRemove': await safely(() => call('chain:remove', id), tr('Removed from the chain')); return refresh();
     case 'up': case 'down': await safely(() => call('chain:move', { keyId: id, to: b.dataset.act === 'up' ? i - 1 : i + 1 })); return refresh();
+    case 'checkClient': {
+      const out = $('#connectResult');
+      if (!out || b.disabled) return;
+      b.disabled = true; out.textContent = tr('Checking the local gateway…');
+      try {
+        const result = await call('gateway:checkClient');
+        if (out.isConnected) out.textContent = tr(connectionResults[result.status] || connectionResults.unreachable);
+      } catch {
+        if (out.isConnected) out.textContent = tr('The check could not finish. Make sure this profile is unlocked and try again.');
+      } finally { b.disabled = false; }
+      return;
+    }
     case 'ukCopy': return safely(() => call('universal:copy'), tr('Universal key copied'));
     case 'ukShow': $('#ukey').textContent = await safely(() => call('universal:reveal')); setTimeout(() => { const el = $('#ukey'); if (el) el.textContent = state.settings.universalKey; }, 15000); return;
     case 'ukRotate': if (!await confirmModal({ title: tr('Rotate universal key?'), body: tr('Agents using the old universal key will stop working until you update them.'), confirmLabel: tr('Rotate key'), danger: true })) return;
@@ -1828,7 +1977,7 @@ document.addEventListener('click', async (e) => {
       const port = Number($('#setPort').value);
       if (!(port >= 1024 && port <= 65535)) return toast('Port must be 1024–65535');
       await safely(() => call('settings:update', { gatewayPort: port, checkIntervalMin: Number($('#setCheck').value),
-        providersFeedUrl: $('#setFeed').value.trim(), ...($('#setAuto') ? { autoUpdate: $('#setAuto').checked } : {}), reminderLeadDays: Number($('#setLead').value) }), 'Settings saved');
+        providersFeedUrl: $('#setFeed').value.trim(), ...($('#setAuto') ? { autoUpdate: $('#setAuto').checked } : {}), updateNotices: $('#setNotices').checked, reminderLeadDays: Number($('#setLead').value) }), 'Settings saved');
       return refresh();
     }
     case 'markRotated': await safely(() => call('keys:update', id, { markRotated: true }), 'Marked as rotated'); return refresh();
@@ -1849,7 +1998,7 @@ document.addEventListener('click', async (e) => {
       const list = (v) => v.split(',').map(x => x.trim()).filter(Boolean);
       const exp = $('#skExpires').value;
       const r = await safely(() => call('scoped:create', { label, providers: list($('#skProviders').value), models: list($('#skModels').value),
-        allowLocalWorkflows: $('#skLocalWorkflows').checked,
+        allowLocalWorkflows: $('#skLocalWorkflows').checked, tier: $('#skTier').value || null,
         budgetUsd: Number($('#skBudget').value) || 0, budgetPeriod: $('#skPeriod').value, expiresAt: exp ? new Date(exp + 'T23:59:59').toISOString() : null }));
       mintedKey = { label: r.scoped.label, key: r.key }; return render();
     }
@@ -1878,6 +2027,7 @@ document.addEventListener('click', async (e) => {
     case 'revokeScoped': if (!await confirmModal({ title: tr('Revoke unique key?'), body: tr('Any agent using it stops working right away.'), confirmLabel: tr('Revoke'), danger: true })) return;
       await safely(() => call('scoped:revoke', id), tr('Key revoked')); return loadScoped();
     case 'gotoNetwork': view = 'settings'; render(); $('#networkPanel')?.scrollIntoView({ block: 'start' }); return;
+    case 'routeRefreshModels': return refreshRouteModels(b);
     case 'routeAdd': case 'routeDel': case 'routeUp': case 'routeAuto': {
       const a = b.dataset.alias; const cur = (routeCache.find(r => r.alias === a)?.entries || []).map(e => ({ ...e }));
       if (b.dataset.act === 'routeAdd') cur.push({ provider: document.querySelector(`[data-route-prov="${CSS.escape(a)}"]`).value, model: document.querySelector(`[data-route-model="${CSS.escape(a)}"]`).value.trim() });
@@ -1915,6 +2065,11 @@ document.addEventListener('click', async (e) => {
       return;
     }
     case 'updDownloads': return call('update:downloads');
+    case 'updDismiss': {
+      try { if (state.update?.version) languageStorage()?.setItem(UPDATE_DISMISSED, state.update.version); } catch {}
+      document.querySelector('.update-banner')?.remove();
+      return;
+    }
     case 'updInstall': return call('update:install');
     case 'openHome': return call('open:home');
   }
@@ -1941,6 +2096,24 @@ document.addEventListener('change', async (e) => {
     else if (c.kind !== 'cloud' && c.kind !== 'oauth') { c.provider = t.value; c.name = c.nameHint && !/^\d+$/.test(c.nameHint) ? c.nameHint : provShort(t.value); }
     return renderImport();
   }
+  if (t.matches('[data-route-prov], [data-route-picker], [data-route-free]')) {
+    const editor = t.closest('.route-editor');
+    const input = editor.querySelector('[data-route-model]');
+    if (t.matches('[data-route-free]')) return showRouteModels(editor);
+    if (t.matches('[data-route-picker]')) {
+      if (t.value) input.value = t.value;
+      return;
+    }
+    routeModelLoads.delete(editor);
+    routeModelLists.delete(editor);
+    showRouteModels(editor);
+    editor.querySelector('[data-route-status]').textContent = '';
+    const refresh = editor.querySelector('[data-act="routeRefreshModels"]');
+    refresh.disabled = false;
+    input.value = '';
+    // Picking a provider fetches its current model list straight away.
+    return refreshRouteModels(refresh);
+  }
   if (t.dataset.model !== undefined) {
     await safely(() => call('chain:model', { keyId: t.dataset.model, model: t.value }), 'Model saved'); return refresh();
   }
@@ -1950,6 +2123,11 @@ document.addEventListener('change', async (e) => {
   if (t.id === 'leakFilter') { leak.filter = t.value; return render(); }
   if (t.dataset.leakSel !== undefined) { const n = Number(t.dataset.leakSel); if (t.checked) leak.selected.add(n); else leak.selected.delete(n); return render(); }
   if (['auEvent', 'auStatus'].includes(t.id)) { auditFilter[t.id === 'auEvent' ? 'event' : 'status'] = t.value; return loadAudit(); }
+  if (t.id === 'connectClient' && Object.hasOwn(connectClients, t.value)) {
+    connectClient = t.value;
+    $('#connectClientHelp').textContent = tr(connectClients[connectClient][1]);
+    return;
+  }
   if (t.id === 'agentBase') { agentBase = t.value; return loadAgents(); }
   if (t.id === 'appEffects') return setAppearance({ effects: t.checked });
   if (t.id === 'oProv') { const h = $('#oHelp'); if (h) h.innerHTML = oauthHelpHtml(t.value); return; }
@@ -1962,6 +2140,10 @@ document.addEventListener('change', async (e) => {
   if (t.id === 'provFree') { provFilter.freeOnly = t.checked; render(); }
 });
 document.addEventListener('input', (e) => {
+  if (e.target.matches('[data-route-model]')) {
+    e.target.closest('.route-editor').querySelector('[data-route-picker]').value = '';
+    return;
+  }
   const auMap = { auQ: 'q', auAgent: 'agent', auProvider: 'provider' };
   if (auMap[e.target.id]) { auditFilter[auMap[e.target.id]] = e.target.value; clearTimeout(loadAudit.t); loadAudit.t = setTimeout(loadAudit, 250); return; }
   if (e.target.id === 'provQ') { provFilter.q = e.target.value; render(); }
@@ -2113,7 +2295,7 @@ window.ik.on('monitor:output', (chunk) => {
 
 // ================================================================ network, remote UI, cloud, security, lock (renderer)
 let agentBase = null;      // selected base URL for agent snippets
-let modelCache = {};       // keyId -> [model ids]
+const modelLoads = new Map(); // keyId -> in-flight model list request (never cached: lists are fetched fresh)
 
 // ---- Paste keys
 // Unencrypted export: a clear warning plus typing EXPORT; the main process also asks for Touch ID when the Mac has it.
@@ -2363,11 +2545,13 @@ async function loadNetwork() {
 async function pickModels(i, keyId, btn) {
   btn.disabled = true; btn.textContent = '…';
   try {
-    const ids = modelCache[keyId] || (modelCache[keyId] = await call('models:list', keyId));
+    if (!modelLoads.has(keyId)) modelLoads.set(keyId, call('models:list', keyId, true).finally(() => modelLoads.delete(keyId)));
+    const models = await modelLoads.get(keyId);
     const dl = document.getElementById(`models-${i}`);
-    if (dl) dl.innerHTML = ids.map(m => `<option value="${esc(m)}"></option>`).join('');
+    if (dl) dl.innerHTML = groupModels(models).flatMap(g => g.models.map(m =>
+      `<option value="${esc(m.id)}" label="${esc(`${m.id} · ${tr(GROUP_LABELS[g.priceClass])}`)}"></option>`)).join('');
     const inp = document.querySelector(`[data-model="${CSS.escape(keyId)}"]`); if (inp) { inp.focus(); inp.select(); }
-    toast(`${ids.length} model(s) available; pick one from the list`);
+    toast(tr('{n} model(s), newest first').replace('{n}', models.length));
   } catch (e) { toast(e.message); } finally { btn.disabled = false; btn.textContent = tr('Models'); }
 }
 

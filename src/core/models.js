@@ -1,8 +1,53 @@
 // Model picker: ask a key's provider which models it serves (GET <base>/models).
 import { getProvider, isTypeSafeCredential } from './providers.js';
 import { secretSafeUrl, fetchSameOrigin } from './net.js';
+import { LOW_COST_PER_MILLION, PRICE_CLASSES, priceClassFor } from './price-class.js';
+import { tierClass } from './tiers.js';
+import { strictListPriceFor } from './pricing.js';
 
-export async function listModels(key, { fetchImpl = fetch, timeoutMs = 15000 } = {}) {
+// Only explicit zero prices count. A name suffix, missing fields, a free account
+// tier or InfinityKeys' cost estimates do not establish this model's price.
+const zero = v => v === 0 || (typeof v === 'string' && /^0(?:\.0+)?$/.test(v) && v.trim() === v);
+const catalogSaysFree = p => p && typeof p === 'object' && !Array.isArray(p)
+  && Object.hasOwn(p, 'prompt') && Object.hasOwn(p, 'completion') && Object.values(p).every(zero);
+
+// These catalog endpoints use USD per token for prompt and completion. Do
+// not infer units or currency from a custom endpoint or relay.
+const TOKEN_PRICE_ORIGINS = new Set([
+  'https://openrouter.ai', 'https://eu.openrouter.ai', 'https://us.openrouter.ai',
+  'https://inference-api.nousresearch.com'
+]);
+const rate = v => {
+  if (typeof v !== 'number' && !(typeof v === 'string' && /^\d+(?:\.\d+)?$/.test(v) && v.trim() === v)) return null;
+  const n = Number(v) * 1_000_000;
+  return Number.isFinite(n) && n >= 0 ? n : null;
+};
+function modelPrice(pricing) {
+  const input = rate(pricing?.prompt), output = rate(pricing?.completion);
+  if (input === null || output === null) return null;
+  return { input, output, lowCost: (input > 0 || output > 0)
+    && input <= LOW_COST_PER_MILLION.input && output <= LOW_COST_PER_MILLION.output
+    && (!Object.hasOwn(pricing, 'request') || zero(pricing.request)) };
+}
+
+// When the provider reports one: Unix seconds ("created", OpenAI-style) or an ISO date ("created_at", Anthropic). Ms or null.
+function createdAt(model) {
+  if (Number.isFinite(model?.created) && model.created > 0) return model.created * 1000;
+  const t = typeof model?.created_at === 'string' ? Date.parse(model.created_at) : NaN;
+  return Number.isFinite(t) ? t : null;
+}
+
+const strictList = id => { const l = strictListPriceFor(id); return l ? { input: l.in, output: l.out } : null; };
+
+// Same rules as tier keys, so the picker never calls a model free or cheap that a tier key would refuse.
+// An owner's own rate can still show as discounted (a display label: no tier allows it either way).
+function tierLabel(provider, id, overrides) {
+  const priceClass = tierClass(provider, id, overrides);
+  const discounted = priceClass === 'full' && priceClassFor(provider, id, overrides).priceClass === 'discounted';
+  return { priceClass: discounted ? 'discounted' : priceClass, listPrice: strictList(id) };
+}
+
+export async function listModels(key, { fetchImpl = fetch, timeoutMs = 15000, withPricing = false, overrides = {} } = {}) {
   if (isTypeSafeCredential(key)) throw new Error('TypeSafe uses a decision API, not a chat model list.');
   const p = getProvider(key.provider) || {};
   const base = (key.baseUrl || p.openaiBaseUrl || '').replace(/\/$/, '');
@@ -10,13 +55,41 @@ export async function listModels(key, { fetchImpl = fetch, timeoutMs = 15000 } =
   const url = `${base}/models`;
   if (!secretSafeUrl(url).ok) throw new Error('Refusing to send the key over plain http');
   const headers = { Accept: 'application/json', Authorization: `Bearer ${key.secret}` };
-  const r = await fetchSameOrigin(fetchImpl, url, { headers, signal: AbortSignal.timeout(timeoutMs) });
+  const r = await fetchSameOrigin(fetchImpl, url, { headers, cache: 'no-store', signal: AbortSignal.timeout(timeoutMs) });
   if (!r.ok) throw new Error(`The provider answered HTTP ${r.status}`);
-  const j = await r.json().catch(() => ({}));
-  const list = Array.isArray(j) ? j : Array.isArray(j.data) ? j.data : Array.isArray(j.models) ? j.models : [];
-  const ids = list.map(m => (typeof m === 'string' ? m : m.id || m.name || '')).map(s => String(s).replace(/^models\//, '')).filter(Boolean);
-  // Free variants first (OpenRouter-style ":free" suffixes and free routers), so a freshly inserted
-  // key doesn't open on a wall of paid models; then alphabetical.
-  const isFree = s => s.endsWith(':free') || s.endsWith('/free');
-  return [...new Set(ids)].sort((a, b) => (Number(isFree(b)) - Number(isFree(a))) || a.localeCompare(b)).slice(0, 2000);
+  const j = await r.json().catch(() => { throw new Error('The provider did not return a model list.'); });
+  const list = Array.isArray(j) ? j : Array.isArray(j?.data) ? j.data : Array.isArray(j?.models) ? j.models : [];
+  const available = new Map();
+  const knownUnits = withPricing && TOKEN_PRICE_ORIGINS.has(new URL(url).origin)
+    && /^\/(?:api\/)?v1\/models$/.test(new URL(url).pathname);
+  for (const model of list) {
+    const raw = typeof model === 'string' ? model : model?.id || model?.name;
+    if (typeof raw !== 'string') continue;
+    const id = raw.replace(/^models\//, '').trim();
+    if (!id) continue;
+    // Duplicates with conflicting (or missing) pricing must not look free.
+    const previous = available.get(id);
+    const free = (!previous || previous.free) && !!catalogSaysFree(model?.pricing);
+    const found = knownUnits ? modelPrice(model?.pricing) : null;
+    const price = !previous || (found && previous.price?.input === found.input && previous.price?.output === found.output
+      && previous.price.lowCost === found.lowCost) ? found : null;
+    const created = createdAt(model) ?? previous?.created ?? null;
+    const perRequest = !!model?.pricing && Object.hasOwn(model.pricing, 'request') && !zero(model.pricing.request);
+    available.set(id, { id, free, price, perRequest, created });
+  }
+  if (!withPricing) {
+    const rank = m => (m.id.endsWith(':free') || m.id.endsWith('/free') ? 0 : 1);
+    return [...available.keys()].map(id => ({ id })).sort((a, b) => rank(a) - rank(b) || a.id.localeCompare(b.id)).slice(0, 2000).map(m => m.id);
+  }
+  // Grouped by price label (free, cheap, discounted, full, unknown), newest first within each, undated last.
+  const choices = [...available.values()].map(({ id, free, price, perRequest, created }) => {
+    // A catalog that reports prices is the authority: no usable price there means unknown, not a name-based guess.
+    const label = free ? { priceClass: 'free', listPrice: null }
+      : price ? priceClassFor(key.provider, id, overrides, { input: price.input, output: price.output, perRequest })
+      : knownUnits ? { priceClass: 'unknown', listPrice: null }
+      : tierLabel(key.provider, id, overrides);
+    return { id, free, price, priceClass: label.priceClass, listPrice: label.listPrice ?? null, created };
+  });
+  const rank = m => PRICE_CLASSES.indexOf(m.priceClass);
+  return choices.sort((a, b) => rank(a) - rank(b) || (b.created ?? -1) - (a.created ?? -1) || a.id.localeCompare(b.id)).slice(0, 2000);
 }

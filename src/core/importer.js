@@ -14,7 +14,10 @@ const NAME_HINTS = [
   ['huggingface', /HUGGING|(^|_)HF(_|$)/], ['github', /GITHUB|(^|_)GH_/], ['nvidia', /NVIDIA|NIM_/], ['tavily', /TAVILY/],
   ['brave', /BRAVE/], ['exa', /(^|_)EXA(_|$)/], ['firecrawl', /FIRECRAWL/], ['linkup', /LINKUP/], ['stripe', /STRIPE/],
   ['replicate', /REPLICATE/], ['xai', /(^|_)XAI|GROK/], ['deepseek', /DEEPSEEK/], ['together', /TOGETHER/],
-  ['fireworks', /FIREWORKS/], ['cloudflare', /CLOUDFLARE|(^|_)CF_/], ['zhipu', /ZHIPU|(^|_)ZAI|GLM/], ['ollama', /OLLAMA/], ['llm7', /LLM7/]
+  ['fireworks', /FIREWORKS/], ['cloudflare', /CLOUDFLARE|(^|_)CF_/], ['zhipu', /ZHIPU|(^|_)ZAI|GLM/], ['ollama', /OLLAMA/], ['llm7', /LLM7/],
+  ['runpod', /RUN[ _-]?POD/], ['vast', /(^|_)VAST(_|[ .]?AI|$)/], ['akashml', /AKASH_?ML/], ['akash', /AKASH/], ['salad', /(^|_)SALAD(_|CLOUD|$)/],
+  ['thundercompute', /THUNDER[ _-]?COMPUTE|(^|_)TNR_/], ['hyperstack', /HYPERSTACK/], ['jarvislabs', /JARVIS[ _-]?LABS/], ['deepinfra', /DEEPINFRA/],
+  ['coreweave', /COREWEAVE|(^|_)WANDB_/], ['primeintellect', /PRIME[ _-]?INTELLECT/], ['crusoe', /CRUSOE/]
 ];
 
 // Exact shapes we are confident about; anything else only gets generic checks.

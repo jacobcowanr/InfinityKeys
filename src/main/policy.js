@@ -3,6 +3,12 @@
 // Pure functions, no Electron imports, so they can be unit-tested.
 import { guardrailsLoosened } from '../core/guardrails.js';
 
+/** Accept privileged calls only from the current renderer's actual top-level frame and page. */
+export function trustedDesktopSender(event, contents, url) {
+  const frame = event.senderFrame;
+  return !!contents && !!frame && event.sender === contents && frame === contents.mainFrame && frame.url === url;
+}
+
 /** The only calls allowed while locked. Everything else (every write, copy, reveal, export…) is refused. */
 export const LOCKED_ALLOWED = new Set([
   'state:get', 'lock:state', 'lock:now', 'lock:unlock', 'auth:passcode',

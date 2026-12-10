@@ -1,7 +1,7 @@
 {
   "name": "infinitykeys",
   "productName": "InfinityKeys",
-  "version": "0.3.8",
+  "version": "0.3.9",
   "description": "Local, encrypted API key vault for macOS, Windows, and Linux: health checks, one universal key with automatic provider failover through a local gateway, an MCP server for agents, encrypted export and backup, and an AI Agent Monitor.",
   "type": "module",
   "main": "src/main/main.js",
@@ -17,6 +17,7 @@
     "providers:sync": "node scripts/sync-freellmapi.js",
     "dist": "electron-builder --mac",
     "dist:win": "electron-builder --win --x64 --arm64",
+    "dist:store": "electron-builder --win appx --x64",
     "dist:linux": "electron-builder --linux --x64 --arm64",
     "dist:all": "electron-builder -mwl",
     "dist:local": "electron-builder --mac -c.directories.output=Backups/dist",
@@ -73,7 +74,10 @@
       "data/providers.json",
       "data/storage.json",
       "package.json",
-      "node_modules/**"
+      "node_modules/**",
+      "!**/*.map",
+      "!node_modules/pdfjs-dist/build/*.min.mjs",
+      "!node_modules/pdfjs-dist/legacy/build/*.min.mjs"
     ],
     "mac": {
       "category": "public.app-category.developer-tools",
@@ -89,6 +93,25 @@
         "zip"
       ],
       "icon": "build/icon.ico"
+    },
+    "toolsets": {
+      "winCodeSign": "1.1.0"
+    },
+    "appx": {
+      "identityName": "JacobCowan.InfinityKeys",
+      "applicationId": "InfinityKeys",
+      "publisher": "CN=000B55E8-3E67-4E00-A26B-05D63CCBFE12",
+      "publisherDisplayName": "Jacob Cowan",
+      "displayName": "InfinityKeys",
+      "languages": [
+        "en-US"
+      ],
+      "capabilities": [
+        "internetClient",
+        "privateNetworkClientServer"
+      ],
+      "minVersion": "10.0.17763.0",
+      "maxVersionTested": "10.0.22621.0"
     },
     "nsis": {
       "oneClick": false,

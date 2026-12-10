@@ -18,7 +18,7 @@ On every platform the **vault passphrase** (below) wraps the data key, so the st
 
 **What this document covers:** the desktop app, its local gateway, the CLI and the MCP server in this repository. **Not covered:** the web vault and website at infinitykeys.app (a separate code base and backend), and any agent or provider you connect.
 
-**Before you add keys, know the main limit:** the app lock, Touch ID and the MCP approval dialogs stop agents that only use the gateway or the MCP tools. They do **not** stop an agent that can run shell commands as you. Only the vault passphrase protects the key at rest from such an agent (see **Keychain** and **Vault passphrase**).
+**Before you add keys, know the main limit:** the app lock with Touch ID, Windows Hello, or an app passcode, and MCP approval dialogs, limit agents that use only the gateway or the MCP tools. They do **not** stop an agent that can run shell commands as you. Only the vault passphrase protects the key at rest from such an agent (see **Keychain** and **Vault passphrase**).
 
 ## Assets
 
@@ -35,7 +35,7 @@ Everything running as your macOS user can, in the end, read the vault (see **Key
 | Surface | Trust | Controls |
 |---|---|---|
 | Main process | Trusted | Holds secrets, talks to providers, reads the clipboard |
-| Renderer | Untrusted | Gets masked keys only; CSP `connect-src 'none'`; no raw clipboard read; every IPC call is refused while locked except a few reads |
+| Renderer | Untrusted | Gets masked keys only; CSP `connect-src 'none'`; no raw clipboard read; Chromium permissions denied; IPC only from the desktop window’s main frame; every IPC call is refused while locked except a few reads |
 | MCP stdio | Semi-trusted | `get_secret` is off / ask / on. Vault writes (`add_key`, real imports, chain and route changes, `create_scoped_key`, `import_leaked_key`) need the same Allow/Deny dialog unless the mode is "on". The universal key is never returned. Arbitrary file reads (`import_keys_from_file`) are off unless `INFINITYKEYS_MCP_FILE_IMPORT=1`. Approval dialogs are rate-limited |
 | Gateway `:8790` | Semi-trusted | Universal key (this Mac only), network key, or unique key; Host and Origin checks (no web page but the gateway's own); `/health` counters need the universal key; approvals only as signed requests |
 | Network key | Powerful | Spends every key in the chain with no budget. Prefer a unique key with a budget for other machines. Tailscale addresses by default; plain LAN only after an explicit opt-in |
@@ -61,10 +61,17 @@ Everything running as your macOS user can, in the end, read the vault (see **Key
 - Locking hides the vault in the app and refuses every IPC call except `state:get` (which then carries nothing from the vault), unlock and a few cosmetic reads. Agent approval requests are denied and the remote dashboard refuses login and reads. Any configured lock also applies at launch.
 - The lock does **not** stop the gateway (agents keep working) and does not affect the MCP server or CLI, which are separate processes that open the vault themselves.
 - On a Mac without Touch ID, set an **app passcode** (Settings → Security). It is then needed to unlock and to approve security changes. Without Touch ID and without a passcode, the lock checks nothing; the Settings page says so.
+- On Windows 11, set an app passcode before enabling **Windows Hello**. In 0.3.6, Hello can unlock the app and confirm sensitive actions such as revealing/copying protected keys and changing security settings. The operating system verifies your PIN or biometric; InfinityKeys does not receive it. The app passcode remains a fallback. Hello protects access in the app, not the stored vault data key; enable the vault passphrase to protect that key at rest.
 
 ## Packaged app
 
 The packaged app refuses to start with `--remote-debugging-port`, `--remote-debugging-pipe` or `--inspect*`, and the Electron fuses for `NODE_OPTIONS` and Node inspect arguments are off. **Limits:** `RunAsNode` stays on (agents start the MCP server that way), the sources are not in a signed archive, and the build has no Developer ID signature, so a program running as you can still modify the app. The vault passphrase protects a vault at rest; it does not defend against such a program once you unlock.
+
+## Defensive release validation
+
+Use a clean OS account or disposable VM with a new local vault, synthetic keys and sample documents. Do not mount a real home directory or expose a personal Keychain, provider credentials, clipboard, network shares or production systems. Keep runtime checks on loopback with mocked providers. If a model reviews code or a sanitized report, don't give it tool or host access.
+
+Before distributing a new build, verify that the installed app starts, locked operations remain unavailable, user-approved actions still work, and a recovery backup restores on a new profile without carrying across the old gateway credentials or device authentication. Builds reject known vault, backup, environment and key filenames and scan text in the staged Resources directory for recognized credential formats. The release workflow also mounts each final macOS DMG read-only and scans the app’s Resources before uploading it. Reports include file, rule and line number, not matched values. The content scan does not examine binaries, nested archives or files over 8 MiB; results are not proof that an installer contains no secrets. Review skipped content as appropriate. Record the build hash, OS, checks run and untested surfaces. Treat this as developer verification, not an independent penetration test.
 
 ## Profiles
 

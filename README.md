@@ -6,77 +6,81 @@
 
 # InfinityKeys
 
-**One vault. One key. Every AI provider.**
+**One vault. One local key. Keep working when a provider fails.**
 
-Give your coding agent one local key. If an AI provider rejects a request or runs out of credits, InfinityKeys can retry it with the next provider in your chain. Your provider keys stay in an encrypted vault on your computer, not in your agent’s config.
+InfinityKeys is an **open-source AI gateway and encrypted API key vault** for macOS, Windows, and Linux. Point your coding agent at one `ik-…` key. If your first provider rejects a request, hits a rate limit, or runs out of credits, InfinityKeys can retry with the next compatible route in the same request. Real provider keys stay out of your agent’s config.
 
-[Watch failover in OpenCode](https://infinitykeys.app/how-it-works#walkthrough) · [Try the browser demo with sample keys](https://infinitykeys.app/vault?demo=1) · [Set up OpenCode](https://infinitykeys.app/how-it-works#try) · [Set up Hermes](#universal-key--gateway) · [Download the desktop app](https://github.com/jacobcowanr/InfinityKeys/releases/latest)
+[**Download InfinityKeys**](https://infinitykeys.app/download) · [**Watch real failover**](https://infinitykeys.app/how-it-works#walkthrough) · [**Send your first request**](#quick-start)
 
 [![Release](https://img.shields.io/github/v/release/jacobcowanr/InfinityKeys?style=flat-square&color=111827)](https://github.com/jacobcowanr/InfinityKeys/releases/latest)
 [![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux-2563eb?style=flat-square)](https://infinitykeys.app/download)
-[![Security](https://img.shields.io/badge/security-ARTEX%20tested-0ea5e9?style=flat-square)](https://github.com/BaaRai/ARTEX)
 [![License](https://img.shields.io/badge/license-MIT-16a34a?style=flat-square)](LICENSE)
-[![Website](https://img.shields.io/badge/web-infinitykeys.app-7c3aed?style=flat-square)](https://infinitykeys.app)
 
-[Website](https://infinitykeys.app) · [Download](https://infinitykeys.app/download) · [How it works](https://infinitykeys.app/how-it-works) · [Features](https://infinitykeys.app/features) · [Security](https://infinitykeys.app/security) · [Web Vault](https://infinitykeys.app/vault) · [Releases](https://github.com/jacobcowanr/InfinityKeys/releases/latest)
-
-<br />
-
-<img src="docs/assets/banner-3d.jpg" alt="InfinityKeys — One vault. One key. Every AI provider." width="100%" />
+[AI gateway](https://infinitykeys.app/ai-api-gateway) · [API key vault](https://infinitykeys.app/api-key-vault) · [Local AI](https://infinitykeys.app/local-ai) · [What’s new](https://infinitykeys.app/whats-new) · [Security](https://infinitykeys.app/security) · [Try the browser vault demo](https://infinitykeys.app/vault?demo=1)
 
 </div>
 
----
-
-InfinityKeys is a local desktop vault for API keys—inspired by developer secret managers like Infisical, but built for one person and their AI coding agents.
-
 ## At a glance
 
-- **Encrypted local vault** (`AES-256-GCM`) with live health checks (`valid`, `invalid`, `rate_limited`, `no_credits`, `error`).
-- **One universal key (`ik-…`)** that automatically fails over across providers **inside the same request** when a key hits a rate limit, runs out of credits, or fails.
-- **Local gateway & MCP server** for Claude Code, Codex CLI, Cursor, Hermes, OpenCode, and any `/v1` or Anthropic client—without pasting raw provider keys into agent configs.
-- **Unique per-agent keys** with provider/model scopes, dollar budgets, expiry, revoke, an append-only audit trail, and an approval prompt before an agent can read a raw secret.
-- **Web vault at [infinitykeys.app/vault](https://infinitykeys.app/vault)** for when you are away from your computer—sealed in the browser (`PBKDF2` + `AES-256-GCM`) so your passphrase never leaves your device. ([Try the demo](https://infinitykeys.app/vault?demo=1) with fake keys.)
-- **Local-first by design:** nothing leaves your computer except requests to the AI providers you chose. See the [Security model](#security-model) and [SECURITY.md](SECURITY.md).
+| If you want to… | InfinityKeys can… |
+|---|---|
+| **Stop swapping API keys mid-session** | Route OpenCode, Hermes Agent, Claude Code, Codex CLI, Gemini CLI or compatible SDKs through one local endpoint. Try the next compatible provider or an installed Ollama model when a route fails, if your chain includes one. |
+| **Give an agent its own limits** | Issue a revocable, scoped key with provider/model limits, an expiry, and a budget. Choose when agents can request raw secrets through MCP and inspect the audit trail. |
+| **Find out what’s breaking or costing money** | Check key health, see which provider answered, inspect latency and estimated spend, cap usage, and use named model combos or context-fit routing. |
+| **Use your own hardware** | Find installed Ollama models, caption images with a local vision model, and explicitly run local text pipelines or fusion. Preview public free-model listings without enabling a route. |
+| **Keep keys in order** | Import keys, find providers A–Z, store vault-only credentials, track rotation, scan for leaks, split work into profiles, and make encrypted backups. |
+| **Reach your keys away from your desk** | Use your running desktop gateway’s **Tailscale phone dashboard**, or use the **separate**, browser-encrypted [Web Vault](https://infinitykeys.app/vault). It does not automatically sync with the desktop vault. |
 
 ### Watch the overview (1:53)
 
-https://github.com/user-attachments/assets/1ed8156a-4256-47b0-8fc3-f0db053adf33
+[Watch the InfinityKeys overview on the website](https://infinitykeys.app/#walkthrough).
 
-<p align="center"><sub>The vault, failover caught on a real OpenCode recording, agents and MCP, Tailscale, the web vault, and the new Windows and Linux downloads. Want every theme and the full web vault tour? <a href="docs/assets/infinitykeys-demo.mp4">Download the 1:54 tour</a>.</sub></p>
-
----
+The [72-second OpenCode recording](https://infinitykeys.app/how-it-works#walkthrough) shows the important part: a revoked Groq key fails, the next provider answers, and OpenCode gets an answer without restarting the request or seeing a provider secret. This is one verified example, not a guarantee that every request has a working fallback.
 
 ## Download
 
-Grab the latest release (**[v0.3.4](https://github.com/jacobcowanr/InfinityKeys/releases/tag/v0.3.4)**) from GitHub Releases or [infinitykeys.app/download](https://infinitykeys.app/download):
+This README also describes development features on `main`. For what you can download today, see the published release notes.
 
-| Platform | Architecture | Packages |
+Get the **[latest published desktop release](https://github.com/jacobcowanr/InfinityKeys/releases/latest)**. The [download page](https://infinitykeys.app/download) has all package formats, SHA-256 checksums, and first-launch notes.
+
+| Platform | Downloads | Platform-specific features |
 |---|---|---|
-| **macOS** | Apple Silicon (`arm64`) | `.dmg`, `.zip` |
-| **Windows** | `x64`, `arm64` | Setup `.exe` installer, portable `.zip` |
-| **Linux** | `x64`, `arm64` | `.AppImage`, `.deb` |
+| **macOS** | Apple Silicon: `.dmg`, `.zip` | Touch ID when available, macOS Keychain, system-voice WAV, Apple Vision image text/labels and video-frame text, and offline English transcription with a separately installed Whisper model |
+| **Windows** | x64 and Arm64: Setup `.exe` or portable `.zip` | Windows Hello on Windows 11 for unlock and sensitive approvals; gateway stays active when the window closes to the tray; manual update check; system-voice WAV |
+| **Linux** | x64 and Arm64: `.AppImage`, `.deb` | App-passcode lock; the Mac-specific media tools and system-voice speech are not available |
+| **Arch Linux / Omarchy** | [Native pacman packages](https://github.com/jacobcowanr/InfinityKeys/releases/tag/omarchy-v0.3.8) for x86_64 and ARM64 | Omarchy theme following and an optional Hyprland screen-sharing rule |
 
 > [!NOTE]
-> Builds are currently unsigned, so your OS will show a first-launch warning. Each release includes SHA-256 checksums and platform-specific first-launch instructions in the [v0.3.4 release notes](https://github.com/jacobcowanr/InfinityKeys/releases/tag/v0.3.4).
+> Current installers are not publisher-signed. Download only from the official [release](https://github.com/jacobcowanr/InfinityKeys/releases/latest), verify the checksum, and follow the platform instructions. Windows can check for updates, but unsigned releases do not install automatically.
+
+[See what’s new in the published release](https://infinitykeys.app/whats-new).
+
+## Quick start
+
+1. Install InfinityKeys and start the desktop gateway. Leave it bound to `127.0.0.1:8790` for local testing.
+2. In **Vault → Add key**, add a chat-capable provider key and enable it in the fallback chain. Add a second route to try failover. A hosted provider may bill requests; use a local Ollama model if you want to avoid hosted inference.
+3. Open **Universal Key → Connect your first client**. Choose Hermes, OpenCode, or another OpenAI-compatible client. Copy the displayed local URL, Universal Key, and model `auto` into the client. **Test local connection** verifies the app’s key against the local gateway without sending a prompt. Never paste a real key into an issue, screenshot, or shared shell history.
+4. Send a short prompt from the client to verify that it can reach a provider. Open gateway activity to see the responding provider and number of attempts. The [Quick Start](https://infinitykeys.app/quick-start) has copy-ready **PowerShell** and **macOS/Linux** examples.
+
+[Set up OpenCode](https://infinitykeys.app/how-it-works#try) · [See client endpoints and a real Hermes demo](#universal-key--gateway) · [Start with local Ollama](#local-models-ollama)
 
 ---
 
 ## How it works
 
-Agents talk to one local gateway (`127.0.0.1:8790`) using a single `ik-…` key. The gateway injects the real provider key from your encrypted vault (unlocked via the **macOS Keychain** or a **0600 local key file** on Windows/Linux).
+Agents talk to one local gateway (`127.0.0.1:8790`) using a single `ik-…` key. The gateway injects the real provider key from your encrypted vault (its data key is stored in the **macOS Keychain** or a **local key file** on Windows/Linux unless wrapped with a vault passphrase).
 
 <p align="center">
   <img src="docs/diagrams/architecture.svg" alt="Architecture: agents connect to a local gateway, which reads the encrypted vault and forwards requests to AI providers" width="100%" />
 </p>
 
-When a key runs out of credits or gets rate-limited, the gateway retries the next healthy key in your fallback chain **within the same request**, so your agent session never drops.
+When a key runs out of credits or gets rate-limited, the gateway retries the next healthy key in your fallback chain **within the same request**. A compatible, healthy fallback must be configured; a response already streamed to the client cannot always be retried safely.
 
 <p align="center">
   <img src="docs/diagrams/failover.svg" alt="Failover: a request fails over from key 1 to key 2 to key 3 and returns 200 OK" width="100%" />
 </p>
 
-Agents never need raw keys, and `get_secret` requests pass through multiple approval and policy layers ([SECURITY.md](SECURITY.md)).
+Agents using the gateway do not need raw provider keys, and MCP `get_secret` requests follow the configured approval policy ([SECURITY.md](SECURITY.md)).
 
 <p align="center">
   <img src="docs/diagrams/security-layers.svg" alt="Security layers from agent keys down to the keystore" width="78%" />
@@ -91,20 +95,20 @@ Real screenshots from a throwaway demo vault using fake keys (`scripts/make-scre
 | | |
 |---|---|
 | <img src="docs/screenshots/vault.png" alt="Vault"><br>**Vault** — health at a glance, keys to swap, import, paste, lock | <img src="docs/screenshots/universal-key.png" alt="Universal key"><br>**Universal Key** — gateway endpoints and fallback chain |
-| <img src="docs/screenshots/connect-agent.png" alt="Agents and MCP"><br>**Agents & MCP** — approval mode and ready-made snippets | <img src="docs/screenshots/free-providers.png" alt="Free providers"><br>**Free Providers** — 85+ free-tier signup links and one-click insert |
+| <img src="docs/screenshots/connect-agent.png" alt="Agents and MCP"><br>**Agents & MCP** — approval mode and ready-made snippets | <img src="docs/screenshots/free-providers.png" alt="Free providers"><br>**Free Providers** — free-tier signup links and one-click insert |
 | <img src="docs/screenshots/agent-review.png" alt="Agent Monitor"><br>**Agent Monitor** — secret-free snapshot reviewed by your chosen agent | <img src="docs/screenshots/appearance.png" alt="Appearance"><br>**Appearance** — 13 themes including Colorblind, Pro Terminal, and Graphite |
 
 <details>
-<summary><b>Web Vault screenshots</b> — zero-knowledge browser vault at infinitykeys.app/vault</summary>
+<summary><b>Web Vault screenshots</b> — browser-encrypted vault at infinitykeys.app/vault</summary>
 
 <br />
 
-The web vault at **[infinitykeys.app/vault](https://infinitykeys.app/vault)** ([demo](https://infinitykeys.app/vault?demo=1)) encrypts your data in-browser with `PBKDF2-SHA-256` (600,000 iterations) + `AES-256-GCM`. Your passphrase is never sent to the server.
+The separate web vault at **[infinitykeys.app/vault](https://infinitykeys.app/vault)** ([demo](https://infinitykeys.app/vault?demo=1)) encrypts your data in-browser with `PBKDF2-SHA-256` (600,000 iterations) + `AES-256-GCM`. Your passphrase is never sent to the server.
 
 | | |
 |---|---|
 | <img src="docs/screenshots/web/web-sign-in.png" alt="Web vault sign-in"><br>**Sign in** — email/password or 6-digit email code | <img src="docs/screenshots/web/web-keys.png" alt="Web vault keys"><br>**Keys** — status, reveal, copy, edit, import `.ikexport.json` |
-| <img src="docs/screenshots/web/web-keys-audit.png" alt="Web vault keys audit"><br>**Keys Audit** — check keys directly from your browser | <img src="docs/screenshots/web/web-free-providers.png" alt="Web vault free providers"><br>**Free Providers** — 81 free tiers, search & insert |
+| <img src="docs/screenshots/web/web-keys-audit.png" alt="Web vault keys audit"><br>**Keys Audit** — check keys directly from your browser | <img src="docs/screenshots/web/web-free-providers.png" alt="Web vault free providers"><br>**Free Providers** — free-tier listings, search & insert |
 | <img src="docs/screenshots/web/web-universal-key.png" alt="Web vault universal key"><br>**Universal Key** — key, base URLs, and fallback chain | <img src="docs/screenshots/web/web-embed-agent.png" alt="Web vault embed an agent"><br>**Embed an Agent** — snippets and `get_secret` setting |
 | <img src="docs/screenshots/web/web-usage.png" alt="Web vault usage"><br>**Usage** — tokens, estimated cost, and caps | <img src="docs/screenshots/web/web-agent-review.png" alt="Web vault agent monitor"><br>**Agent Monitor** — secret-free snapshot and reports |
 
@@ -131,28 +135,31 @@ The web vault at **[infinitykeys.app/vault](https://infinitykeys.app/vault)** ([
 
 ## Run from source
 
+To reproduce a published release rather than build the default branch, check out its tag. The example below builds v0.3.8. The release source requires Node.js 24 or newer.
+
 ```bash
 git clone https://github.com/jacobcowanr/InfinityKeys.git
 cd InfinityKeys
+git checkout v0.3.8
 npm ci
 npm start
 ```
 
 - **Tests:** `npm test` (uses fake keys, a temp home directory, and the file keystore—never touches your live vault).
-- **Package locally:** `npm run dist` (outputs to `dist/`). On macOS, if moving an unsigned build to `/Applications`, right-click → **Open** once or run `xattr -dr com.apple.quarantine /Applications/InfinityKeys.app`.
+- **Package locally:** `npm run dist` on macOS, `npm run dist:win` on Windows, or `npm run dist:linux` on Linux (outputs to `dist/`). On macOS, if moving an unsigned build to `/Applications`, right-click → **Open** once or run `xattr -dr com.apple.quarantine /Applications/InfinityKeys.app`.
 - **Testing side-by-side:** `scripts/make-testing-app.sh` builds an isolated `"InfinityKeys (Testing)"` copy using `INFINITYKEYS_HOME`, `INFINITYKEYS_KEYCHAIN_SERVICE`, `INFINITYKEYS_GATEWAY_PORT`, and `INFINITYKEYS_USER_DATA`.
 
 ### Now on Windows and Linux (0:45)
 
 https://github.com/user-attachments/assets/51a73109-e0da-4495-97c2-5a6f71c16b9e
 
-<p align="center"><sub>A 0:45 look at the Windows build on Windows 11 Arm64: installer, vault, gateway answering from PowerShell, and Tailscale settings. Linux ships as <code>.AppImage</code> and <code>.deb</code> for x64 and Arm64. <a href="https://github.com/jacobcowanr/InfinityKeys/releases/tag/v0.3.4">Download v0.3.4</a></sub></p>
+<p align="center"><sub>A 0:45 look at an earlier Windows 11 Arm64 build: installer, vault, gateway answering from PowerShell, and Tailscale settings. Linux ships as <code>.AppImage</code> and <code>.deb</code> for x64 and Arm64. <a href="https://infinitykeys.app/download">Get the current installers</a></sub></p>
 
 ---
 
 ## Universal key & gateway
 
-Point any OpenAI-compatible (`/v1`), Anthropic or Gemini client at `http://127.0.0.1:8790`:
+Point an OpenAI-compatible (`/v1`), Anthropic or Gemini client at `http://127.0.0.1:8790`:
 
 | Client | Configuration |
 |---|---|
@@ -164,11 +171,11 @@ Point any OpenAI-compatible (`/v1`), Anthropic or Gemini client at `http://127.0
 | **Remote machine / VM** | Enable network access in **Settings → Tailscale Settings**, use `http://<lan-or-tailscale-ip>:8790/v1` with the **network access key** |
 | **Scoped agent** | Mint a **unique key** with provider/model limits and a dollar budget under **Unique Keys** |
 
-**Claude Code on any key.** The `/anthropic` route tries your Anthropic keys first, then every other key in the fallback chain, translating between the Anthropic Messages and OpenAI Chat Completions formats (text, images, tool calls and streaming). So Claude Code keeps working on Groq, DeepSeek, OpenRouter, OmniRoute or a local model when an Anthropic key is dead or missing. Translated replies carry an `x-infinitykeys-translated: openai` header. Extended-thinking blocks are not translated, and `count_tokens` is estimated.
+**Claude Code across compatible routes.** The `/anthropic` route tries your Anthropic keys first, then every other key in the fallback chain, translating between the Anthropic Messages and OpenAI Chat Completions formats (text, images, tool calls and streaming). That allows a compatible Groq, DeepSeek, OpenRouter, OmniRoute, or local model to answer when an Anthropic key fails or is missing. Translated replies carry an `x-infinitykeys-translated: openai` header. Extended-thinking blocks are not translated, and `count_tokens` is estimated.
 
-**Gemini clients on any key.** The `/gemini` route speaks the Gemini API (`generateContent`, `streamGenerateContent` with or without `alt=sse`, `countTokens`, and `GET /gemini/v1beta/models`), with the key in the `x-goog-api-key` header the way Google's SDKs send it. Google keys get the request as it was sent. Every other key in the fallback chain gets it translated to Chat Completions: text, images, function calling, JSON output (`responseSchema` / `responseJsonSchema`) and streaming. Google-only tools (Google Search, code execution) and thinking settings are left out for other providers, and `countTokens` is estimated for them. The model in the path goes to Google keys as written; `auto`, a smart-routing alias or a combo name works there too. Gemini CLI only uses the address when its saved sign-in is the Gemini API key: run `infinitykeys configure gemini` once (or pick **Use Gemini API key** in `/auth`). Otherwise version 0.72 stops with "Invalid auth method selected", or keeps talking to Google directly if it signs in with Google. It also prefers `GOOGLE_API_KEY` to `GEMINI_API_KEY`, so unset that, or use `infinitykeys run gemini`, which does both for the launch.
+**Gemini clients across compatible routes.** The `/gemini` route speaks the Gemini API (`generateContent`, `streamGenerateContent` with or without `alt=sse`, `countTokens`, and `GET /gemini/v1beta/models`), with the key in the `x-goog-api-key` header the way Google's SDKs send it. Google keys get the request as it was sent. Every other key in the fallback chain gets it translated to Chat Completions: text, images, function calling, JSON output (`responseSchema` / `responseJsonSchema`) and streaming. Google-only tools (Google Search, code execution) and thinking settings are left out for other providers, and `countTokens` is estimated for them. The model in the path goes to Google keys as written; `auto`, a smart-routing alias or a combo name works there too. Gemini CLI only uses the address when its saved sign-in is the Gemini API key: run `infinitykeys configure gemini` once (or pick **Use Gemini API key** in `/auth`). Otherwise version 0.72 stops with "Invalid auth method selected", or keeps talking to Google directly if it signs in with Google. It also prefers `GOOGLE_API_KEY` to `GEMINI_API_KEY`, so unset that, or use `infinitykeys run gemini`, which does both for the launch.
 
-Every gateway response includes `x-infinitykeys-key`, `x-infinitykeys-provider`, and `x-infinitykeys-attempts` headers. You can also run the gateway headless with `node src/cli/infinitykeys.js gateway`.
+Routed responses can include `x-infinitykeys-key`, `x-infinitykeys-provider`, and `x-infinitykeys-attempts` headers. You can also run the gateway headless with `node src/cli/infinitykeys.js gateway`.
 
 ### Proof: one key, a real agent, a dead key (1:12)
 
@@ -176,9 +183,21 @@ https://github.com/user-attachments/assets/8c8f3964-a2ce-4b0d-bd94-8e690dba1e51
 
 <p align="center"><sub>OpenCode receives only an <code>ik-…</code> key while a revoked Groq key sits first in the fallback chain. The 401 never reaches OpenCode: the gateway serves the request from the next live provider, marks the dead key invalid, and skips it on subsequent requests. <a href="https://infinitykeys.app/how-it-works#walkthrough">Step-by-step breakdown on infinitykeys.app</a></sub></p>
 
+### InfinityKeys on a Linux server (1:00)
+
+[![Watch the Linux server demo: InfinityKeys running on Linux](docs/assets/linux-server-demo.jpg)](https://infinitykeys.app/media/infinitykeys-linux-server.mp4)
+
+<p align="center"><sub>InfinityKeys on Linux. The first provider is deliberately offline, so the gateway sends the same request to OpenRouter. Then, in a separate session on that server, DeepSeek Harness builds a neon brick breaker and fixes a bug after one follow-up. The wait is sped up. Narrated. <a href="https://github.com/jacobcowanr/InfinityKeys/raw/main/docs/assets/infinitykeys-linux-server.mp4">Download the MP4</a></sub></p>
+
+### DeepSeek Harness in the terminal (1:07)
+
+[![Watch the DeepSeek Harness demo: a neon brick breaker game built by the agent](docs/assets/deepseek-harness-demo.jpg)](https://infinitykeys.app/media/infinitykeys-deepseek-harness.mp4)
+
+<p align="center"><sub>One command, <code>infinitykeys run dsh</code>, starts DeepSeek Harness through the gateway. Cerebras is out of credits, so OpenRouter answers the same request, and the agent builds a neon brick breaker. The first draft had a bug and took one follow-up; 37 failed requests were rescued along the way. The wait is sped up, and the log panel and counter are drawn from the gateway log. Narrated. <a href="https://github.com/jacobcowanr/InfinityKeys/raw/main/docs/assets/infinitykeys-deepseek-harness.mp4">Download the MP4</a></sub></p>
+
 ### Hermes Agent on the universal key (1:51)
 
-https://github.com/user-attachments/assets/ff400a47-d9c5-452e-ac9a-182ffef4a9bd
+[Watch the Hermes Agent demo](https://infinitykeys.app/media/infinitykeys-hermes-universal-key.mp4).
 
 <p align="center"><sub>Real footage of the InfinityKeys app beside Hermes Agent, recorded in a Docker container with a fake demo vault. The universal key is copied in the app and pasted into Hermes, then the app's live activity shows each request Hermes makes: the Groq key is rejected (401) and the same request fails over to a local model on Ollama. Every <code>ik-</code> key is blanked.</sub></p>
 
@@ -198,7 +217,22 @@ hermes config set model.api_key "<universal key>"   # copy it under Universal Ke
 | `ik:fast` | Free tiers first, then low-latency providers (Groq, Cerebras, SambaNova, Gemini…) |
 | `ik:best` | Strong-model heuristic first (Opus, GPT-5, o3, Gemini 2.5 Pro, Sonnet…); free tiers win ties |
 
-Override any alias in **Universal Key → Smart routing** or via MCP `set_model_routes`.
+Override any alias in **Universal Key → Smart routing** or via MCP `set_model_routes`. Picking a provider loads the models it reports for a saved key; **Refresh models** loads them again. Choose a model, enter an ID manually, or leave it blank for the chain/provider default, then click **Add**. Models are grouped by price label (see Tier keys below). **Free only** shows only the Free group. The OpenRouter and Nous Portal catalogs also show input/output USD rates per million tokens. **Cheap** means no listed per-request fee and base rates of at most $0.50 input and $2 output per million tokens; it is not a sale or a quality score. Optional tools, caching, or media can cost extra. In this picker, the labels and filter do not change routing or enforce a spending limit; tier keys do.
+
+### Tier keys
+
+When you create a unique key (**Unique Keys → New unique key**), pick a tier. A tier key sends model `auto` through its smart-routing alias and refuses any model outside its tier, so a Free key never reaches a paid model.
+
+| Tier | `auto` uses | May reach |
+|---|---|---|
+| Free | `ik:free` | Models InfinityKeys counts as $0: OpenRouter `:free` models, and on a free-tier provider its default model or the model you pinned in the fallback chain |
+| Cheap | `ik:cheap` | Free models, plus models at most $0.50 input and $2.00 output per 1M tokens |
+| Paid | `ik:best` | Any model |
+| Custom (default) | the fallback chain | Whatever the provider and model limits allow (how unique keys worked before tiers) |
+
+Limits (an estimated budget per day, month or in total, and an expiry date) work on any key, whatever its tier. A model with no known price counts as neither free nor cheap. Tier keys use InfinityKeys' own price list: a listed price covers that model and its dated versions (`gpt-4o-mini-2024-07-18`), not longer IDs (`gpt-4o-mini-search-preview` is unknown). A price override can only make a listed model stricter; a $0 override never makes a model free, and local models count as unknown, so use Custom or Paid for them. MCP agents can set the tier with `create_scoped_key`'s `tier` option.
+
+Model pickers fetch a provider's current model list each time you pick that provider, newest models first. They group the models as **Free**, **Cheap**, **Discounted** (at least 10% below list price), **Full price** or **Price unknown**. Labels use the provider's own catalog prices when it reports them (OpenRouter, Nous). Otherwise they use the same rules as tier keys, so a model the picker calls Free or Cheap is one a Free or Cheap key can reach.
 
 ### Combos
 
@@ -227,7 +261,9 @@ Use `infinitykeys pipeline preview plan.json` with only a `stages` array of two 
 
 **Local fusion** uses the same input format and boundaries, but takes exactly three stages. The first two stages each draft from the original input without seeing each other’s answer. The third stage receives the input and both drafts and returns the synthesis. The calls run in order to limit resource use; a failed, truncated, or blocked draft stops synthesis. Use `infinitykeys fusion preview plan.json` or `infinitykeys fusion run request.json` (HTTP: `POST /infinitykeys/fusion/preview` and `POST /infinitykeys/fusion/run`). It does not broadcast to remote providers.
 
-### Local text-to-speech (macOS)
+<a id="local-text-to-speech-macos"></a>
+
+### Local text-to-speech (macOS and Windows)
 
 Run `infinitykeys speech input.txt new-output.wav` with the gateway running. It creates a WAV file using the installed system voice on Windows or Samantha on macOS, and never sends text to a model provider. It refuses to overwrite an existing file or save audio inside a Git work tree. The equivalent API is `POST /infinitykeys/media/speech`, with JSON `{"input":"plain text"}` and the universal key on the local machine. Requests are limited to 1,600 UTF-8 bytes, one render at a time, with no speech markup. The gateway blocks recognized secrets, doesn't log the text or store the audio, and removes its temporary files. This endpoint is not available to network keys, scoped keys, browser pages, or Linux. It does not support voice cloning, transcription, or hosted voices.
 
@@ -265,6 +301,10 @@ On macOS, the CLI converts short local MP4/MOV files using an existing [Homebrew
 - [Private network verification](docs/private-network-verification.md) explains how to check the gateway from a second device without sending prompts.
 - `infinitykeys network-doctor` reports counts of Tailscale/non-Tailscale binds and whether configured private interfaces are present. It doesn't expose the gateway, start a public tunnel, change network settings, send traffic, or claim a remote device can connect.
 - Desktop **Settings → Language** switches core labels and navigation between English and Spanish. Untranslated screens and system dialogs remain in English.
+
+### Provider catalog and vault-only credentials
+
+The desktop provider picker sorts A–Z. **Nous Portal (Hermes)** and **OpenWhispr** personal/workspace credentials can be stored in the vault without enabling chat routing. Free hosted-model preview reads public catalogs without sending a prompt or API key; a published $0 price is not a guarantee about private-account billing or BYOK. Use **Settings → Language** to switch core desktop screens between English and Spanish; some strings or operating-system dialogs remain in English.
 
 ### Direct TypeSafe (Jev) keys
 
@@ -326,8 +366,9 @@ Hermes is set up through its own `hermes config set` commands rather than by edi
 ## Features & architecture details
 
 - **Smart Import & Key Repair:** Drag-and-drop `.env`, JSON, YAML, CSV/TSV, shell scripts, PDFs, Word/PowerPoint/ODF, Excel, zip archives, or screenshots (on-device OCR on macOS). Automatically strips quotes, `Bearer `, `export `, line wraps, and zero-width characters.
-- **One-Click Key Swap:** Broken or out-of-credit keys link directly to the provider's key page and watch your clipboard (only while the Replace box is open) to save and re-verify the new key.
-- **85+ Free Providers & 17 Cloud Storage Services:** Browse, search, and one-click insert free-tier providers (`data/providers.json`) and cloud storage credentials (R2, B2, S3, GCS, Supabase, etc. in `data/storage.json`).
+- **Key swap and repair:** Broken or out-of-credit keys link directly to the provider's key page and watch your clipboard (only while the Replace box is open) to save and re-verify the new key.
+- **Provider catalog & cloud credentials:** Browse free-tier signup references (`data/providers.json`) and store cloud credentials (R2, B2, S3, GCS, Supabase, etc. in `data/storage.json`). Availability, quotas, and charges are determined by each provider.
+- **Team and agent access:** Manage named team-member and per-agent keys from one desktop vault. Scope and revoke access without handing out raw provider credentials.
 - **Agent Monitor:** Hands a secret-free snapshot (health, chain, gateway log, usage, reminders) to the universal key, a saved API key, or a local CLI subscription (`claude -p`, `codex exec`, `hermes`, `grok`).
 - **Network & Phone Dashboard:** Optional Tailscale/LAN binding (`Settings → Tailscale Settings`) serves a mobile dashboard at `http://<tailscale-ip>:8790/ui` with QR pairing.
 - **13 WCAG-AA Themes:** Includes System default, Light, Dark, Dark & Red, Modern Galaxy, Pro Terminal, Colorblind (Okabe-Ito + shape/pattern cues), Cotton Candy, Lagoon, Matcha, Blue Hour, Daybreak, and Graphite.
@@ -344,6 +385,7 @@ Hermes is set up through its own `hermes config set` commands rather than by edi
 - **Leak Scanner & Pre-Commit Hook:** Scans `~/Projects`, added folders, optional Obsidian vaults, and git history (last 300 commits) for known key formats or SHA-256 matches against your vault. Install a git pre-commit hook from **Settings → Git pre-commit hook** (`infinitykeys precommit`).
 - **Key Register:** Assigns stable `K-001` numbers, purpose, environment, issue date, lifecycle (`active` / `superseded` / `revoked`), and `replacedBy`. Exports a **metadata-only** Markdown register (mode `600`).
 - **Encrypted Backups & Exports:** Recovery backups (`scrypt` + `AES-256-GCM`) and portable `.ikexport.json` exports (`scrypt N=2^17` + `AES-256-GCM` with header AAD).
+  For a device change, open **Settings → Recovery Backup** and choose **Restore on a new device** in an empty profile. This needs the saved `.ikbackup` file and its backup passphrase, not your old device or Web Vault login. Your keys, stored credentials and fallback order come over. Device unlock, gateway access keys and other settings do not. Set up unlock again and review routing and spend limits before reconnecting your clients with the new Universal Key.
 - **Profiles:** Multiple isolated vaults under `~/.infinitykeys/profiles/<id>/`, each with its own keystore entry, theme, gateway state, and lock.
 - **Audit Trail:** Append-only `~/.infinitykeys/audit.jsonl` (mode `600`, rotates at 5 MB) with secret redaction.
 
@@ -353,7 +395,7 @@ Hermes is set up through its own `hermes config set` commands rather than by edi
 
 ## MCP server
 
-Works even when the desktop window is closed:
+The MCP server is a separate process and can run when the desktop window is closed. Operations that require an app approval still need the app running:
 
 ```bash
 claude mcp add infinitykeys --scope user -- node /path/to/InfinityKeys/src/mcp/server.js
@@ -364,7 +406,7 @@ claude mcp add infinitykeys-work --scope user -- node /path/to/InfinityKeys/src/
 `get_secret` and vault writes default to **ask** mode (a 60-second Allow / Deny prompt in the desktop app).
 
 <details>
-<summary><b>All 28+1 MCP tools</b></summary>
+<summary><b>Common MCP tools</b> — use <code>tools/list</code> for the full catalog</summary>
 
 <br />
 
@@ -402,8 +444,8 @@ node src/cli/infinitykeys.js configure opencode                 # Write a coding
 
 ## Security model
 
-- **ARTEX tested & passed:** Vault encryption, gateway key isolation, and secret-access controls were penetration-tested with **[ARTEX](https://github.com/BaaRai/ARTEX)** (autonomous security testing) and passed, alongside the **358/358** automated unit and security test suite (`npm test`).
-- **Protected:** `vault.enc` is encrypted with `AES-256-GCM`; the data key lives in the macOS Keychain or a `0600` key file on Windows/Linux. The renderer, phone dashboard, network callers, and MCP-only agents cannot read raw secrets without your approval. Vault writes by agents require your click in **ask** mode, and security settings cannot be lowered without Touch ID or your app passcode.
+- **Automated testing:** The project reported using [ARTEX](https://github.com/BaaRai/ARTEX) to test vault encryption, gateway isolation, and secret-access controls, in addition to its automated test suite. See the [test record and reporting limits](https://infinitykeys.app/security#artex); it is not an independent audit or a guarantee.
+- **Protected:** `vault.enc` is encrypted with `AES-256-GCM`; the data key is in the macOS Keychain or a local key file on Windows/Linux. Agent access to raw secrets is governed by the configured behavior and is not needed for normal routing. Vault writes by agents require a click in **ask** mode. Touch ID, Windows Hello, or your app passcode can protect sensitive app actions as supported by your platform. Windows Hello is an app lock, not encryption of the vault key.
 - **Honest boundary:** Without the optional **Vault passphrase** (`Settings → Security → Vault passphrase`), any process running under your OS user (including an AI agent with shell access) can read your keystore entry and decrypt `vault.enc`. Enabling the vault passphrase encrypts the stored data key with `scrypt` + `AES-256-GCM` at rest. Plain-LAN network mode uses unencrypted HTTP—prefer Tailscale.
 
 Full threat model: **[SECURITY.md](SECURITY.md)** · Release history: **[CHANGELOG.md](CHANGELOG.md)**

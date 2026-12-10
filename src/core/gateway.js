@@ -15,6 +15,7 @@ import { secretSafeUrl, allowedGatewayHost, allowedHostFor, isLoopbackAddress, i
 import { usageFromJson, SseUsage, promptChars, estimateTokens, recordUsage, capStatus, spent } from './usage.js';
 import { estimateCost, isFree, priceFor, listPriceCost } from './pricing.js';
 import { isAlias, resolveAlias, anthropicModelFor, ALIASES } from './routing.js';
+import { TIERS, tierAllows, tierClass } from './tiers.js';
 import { findCombo, comboCandidates, createComboState, contextRequirement } from './combos.js';
 import { createResilience, modelUnavailable } from './breaker.js';
 import { anthropicToOpenAIRequest, openAIToAnthropicResponse, openAIErrorToAnthropic, OpenAIToAnthropicStream, anthropicMessageToSse, estimateInputTokens } from './translate.js';
@@ -161,12 +162,48 @@ export function safeLogEvent(e) {
   return out;
 }
 
+// Activity and health screens only display recent events. Read backwards in bounded
+// blocks, keeping bytes together until after line boundaries are known (UTF-8 safe).
+const LOG_TAIL_BLOCK = 32 * 1024;
+const LOG_MAX_BYTES = 2_000_000;
+const LOG_MAX_ENTRIES = 2000;
 export function readGatewayLog(limit = 100) {
+  const count = Math.min(LOG_MAX_ENTRIES, Math.floor(Number(limit)));
+  if (!Number.isFinite(count) || count < 1) return [];
+  let fd;
   try {
-    const lines = fs.readFileSync(gatewayLogFile(), 'utf8').trim().split('\n');
-    // Entries written before routes were normalized are cleaned on the way out too.
-    return lines.slice(-limit).map(l => safeLogEvent(JSON.parse(l))).reverse();
+    fd = fs.openSync(gatewayLogFile(), 'r');
+    let cursor = fs.fstatSync(fd).size;
+    let bytes = 0, newlines = 0;
+    const blocks = [];
+    while (cursor > 0 && bytes < LOG_MAX_BYTES && newlines <= count) {
+      const size = Math.min(cursor, LOG_TAIL_BLOCK, LOG_MAX_BYTES - bytes);
+      cursor -= size;
+      const block = Buffer.allocUnsafe(size);
+      const got = fs.readSync(fd, block, 0, size, cursor);
+      if (got !== size) return []; // File truncated while reading.
+      blocks.push(block);
+      bytes += got;
+      for (const byte of block) if (byte === 10) newlines++;
+    }
+    let tail = Buffer.concat(blocks.reverse(), bytes);
+    if (cursor > 0) { // Never parse a leading partial record.
+      const first = tail.indexOf(10);
+      if (first < 0) return [];
+      tail = tail.subarray(first + 1);
+    }
+    const events = [];
+    const lines = tail.toString('utf8').split('\n');
+    for (let i = lines.length - 1; i >= 0 && events.length < count; i--) {
+      if (!lines[i].trim()) continue;
+      try {
+        const e = JSON.parse(lines[i]);
+        if (e && typeof e === 'object' && !Array.isArray(e)) events.push(safeLogEvent(e));
+      } catch { /* Ignore a malformed record without discarding newer valid events. */ }
+    }
+    return events;
   } catch { return []; }
+  finally { if (fd !== undefined) fs.closeSync(fd); }
 }
 
 /** Does a scoped key's model list allow this model? Entries may end in * as a prefix wildcard. */
@@ -287,8 +324,8 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
     try {
       fs.appendFileSync(gatewayLogFile(), JSON.stringify(e) + '\n', { mode: 0o600 });
       const st = fs.statSync(gatewayLogFile());
-      if (st.size > 2_000_000) {             // keep the log small
-        const keep = fs.readFileSync(gatewayLogFile(), 'utf8').split('\n').slice(-2000).join('\n');
+      if (st.size > LOG_MAX_BYTES) {             // keep the log small
+        const keep = fs.readFileSync(gatewayLogFile(), 'utf8').split('\n').slice(-LOG_MAX_ENTRIES).join('\n');
         fs.writeFileSync(gatewayLogFile(), keep, { mode: 0o600 });
       }
     } catch {}
@@ -543,7 +580,9 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
     const requested = gem ? gem.model : parsed?.model || '';
     const wantStream = gem ? gem.stream : !!parsed?.stream;
     const gemSse = !!(gem?.stream && gem.sse);   // streamed as events; a stream without alt=sse is one JSON array
-    const alias = isAlias(requested) ? requested.toLowerCase() : null;
+    // A tier key's "auto" (or no model) goes through its tier's smart-routing alias.
+    const tierAlias = sk?.tier && (!requested || requested === 'auto') ? TIERS[sk.tier]?.alias || null : null;
+    const alias = tierAlias || (isAlias(requested) ? requested.toLowerCase() : null);
     if (alias && !ALIASES.includes(alias)) return json(res, 400, { error: { type: 'infinitykeys_alias', message: `Unknown alias ${requested}. Use ${ALIASES.join(', ')}.` } });
     // A combo name sent as the model: its targets, in the order its strategy picks.
     const combo = !alias && requested && requested !== 'auto' ? findCombo(settings.combos, requested) : null;
@@ -610,6 +649,13 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
     }
     if (sk?.providers?.length) list = list.filter(c => sk.providers.includes(c.key.provider));
     if (sk?.models?.length) list = list.filter(c => modelAllowed(sk.models, effModel(c)));
+    // Tier keys reach only models whose price label the tier allows (a $0 override never counts as free).
+    if (sk?.tier && list.length) {
+      const name = { free: 'Free', cheap: 'Cheap', paid: 'Paid' }[sk.tier];
+      const allowed = name ? list.filter(c => tierAllows(sk.tier, tierClass(c.key.provider, effModel(c), settings.pricingOverrides, { trustedModel: c.model }))) : [];
+      if (!allowed.length) return deny(403, 'infinitykeys_tier', `${name || 'Tier'} key "${sk.label}" has no ${(name || 'allowed').toLowerCase()} model for this request.`);
+      list = allowed;
+    }
     list = list.filter(c => caps.keys[c.key.id]?.state !== 'over');
     // A budget can only be enforced when the price is known.
     if (sk?.budgetUsd > 0 && list.length) {
@@ -1292,9 +1338,13 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
     // Network mode: callers on another machine must use an exact bound interface address as Host,
     // may never be a browser page, and must present the network access key or a scoped key.
     const remote = !isLoopbackAddress(req.socket.remoteAddress);
-    const magicDns = String(vault.getSettings().network?.magicDns || '').toLowerCase().replace(/\.$/, '');
-    if (ui && (p === '/ui' || p.startsWith('/ui/'))) {
+    let snapshot;
+    const readVault = () => snapshot ??= vault.read();
+    const usesDashboard = ui && (p === '/ui' || p.startsWith('/ui/'));
+    const magicDns = remote || usesDashboard ? String(readVault().settings.network?.magicDns || '').toLowerCase().replace(/\.$/, '') : '';
+    if (usesDashboard) {
       if (await ui.handle(req, res, { remote, hosts: networkHosts(), magicDns })) return;
+      snapshot = undefined; // Do not keep a pre-await authorization snapshot.
     }
     if (remote) {
       if (!allowedHostFor(req.headers.host, [...networkHosts(), ...(magicDns ? [magicDns] : [])])) return rejectEarly(req, res, p, 421, 'infinitykeys_host', 'Use the gateway\'s LAN or Tailscale IP address shown in InfinityKeys.');
@@ -1312,7 +1362,8 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
     // On this Mac anyone may ask whether InfinityKeys is here; the profile and counters need the universal key.
     // From the network it needs a key and says nothing more than "ok".
     if (p === '/health' && !remote) {
-      const full = safeEqual(presentedToken(req), vault.read().settings.universalKey);
+      const token = presentedToken(req);
+      const full = token && safeEqual(token, readVault().settings.universalKey);
       return json(res, 200, { ok: true, name: 'InfinityKeys', ...(full ? { profile: safeProfileId(), ...stats } : {}) });
     }
     // Per-source bad-auth cool-off (defense in depth). It throttles BAD logins only: a request that authenticates
@@ -1326,7 +1377,7 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
     const cooling = !!(af && af.cooldownUntil && nowT < af.cooldownUntil);
     const rateLimited = () => json(res, 429, { error: { type: 'infinitykeys_rate_limit', message: 'Too many failed authentication attempts. Try again in a minute.' } });
     if (cooling && !presentedToken(req)) { stats.blocked++; return rateLimited(); }   // nothing to check: refuse cheaply
-    const data = vault.read();
+    const data = readVault();
     const principal = authenticate(req, data, remote);
     if (principal.honey) {
       // A planted canary was just presented. Alert the owner, audit it, and answer with the SAME

@@ -80,6 +80,12 @@ test('scoped key lifecycle over MCP', async () => {
   assert.equal((await J('list_scoped_keys'))[0].state, 'revoked');
 });
 
+test('create_scoped_key accepts a price tier', async () => {
+  const c = await J('create_scoped_key', { label: 'tiered-agent', tier: 'cheap', budgetUsd: 2 });
+  assert.equal(c.details.tier, 'cheap');
+  assert.equal((await J('list_scoped_keys')).find(s => s.label === 'tiered-agent').tier, 'cheap');
+});
+
 test('scan_for_leaks masks findings; import_leaked_key stores a new one without touching the file', async () => {
   const before = fs.readFileSync(path.join(scanDir, 'notes.env'), 'utf8');
   const s = await J('scan_for_leaks', { paths: [scanDir] });

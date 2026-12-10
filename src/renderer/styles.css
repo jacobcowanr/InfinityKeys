@@ -126,6 +126,9 @@ label { display: block; font-size: 12px; color: var(--muted); margin: 14px 0 6px
 @media (max-width: 1180px) { .cards-vault.n7 { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 @media (max-width: 560px) { .cards-vault.n7, .cards-vault.n8 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .panel { padding: 24px; margin-bottom: 20px; }
+/* "A new version is out" strip above every view (app.js updateBanner). */
+.update-banner { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; padding: 10px 14px;
+  border: 1px solid var(--line-strong); border-radius: var(--radius); background: rgba(var(--a1), .08); font-size: 13.5px; }
 .tablewrap { overflow: hidden; }
 .stat { position: relative; overflow: hidden; }
 .stat .n { font-family: var(--display); font-size: 34px; font-weight: 700; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
@@ -247,6 +250,9 @@ details summary { cursor: pointer; color: var(--muted); margin-top: 16px; font-s
 .onekey { font-family: var(--mono); font-size: 13px; padding: 12px; border-radius: calc(10px * var(--rf, 1)); background: rgba(var(--s0), .7); border: 1px solid var(--line-strong); word-break: break-all; user-select: all; }
 .route-row { display: grid; grid-template-columns: 90px 1fr; gap: 10px; align-items: start; padding: 10px 0; border-top: 1px solid var(--line); }
 .route-row:first-of-type { border-top: 0; }
+.route-editor { display: grid; gap: 6px; min-width: 0; margin-top: 8px; }
+.route-editor .route-free-filter { margin: 0; white-space: nowrap; }
+.route-editor [data-route-model] { min-width: 12ch; }
 .route-targets { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 6px; }
 .route-targets .tag.off { opacity: .55; text-decoration: line-through; }
 .combo-row { grid-template-columns: minmax(90px, auto) 1fr; }
@@ -820,3 +826,6 @@ input[type=number].fbwait { width: 5.5em; display: inline-block; padding: 2px 6p
 .tp-oma .tp-oma-text { position: absolute; left: 30%; top: 16%; font: 700 1.5rem/1 var(--display); color: #a9b1d6; }
 .tp-oma .tp-oma-chips { position: absolute; left: 30%; right: 8%; bottom: 16%; display: flex; gap: 6%; }
 .tp-oma .tp-oma-chips b { flex: 1; aspect-ratio: 1; max-width: 22px; border-radius: 50%; background: #7aa2f7; }
+
+/* Tier badge on unique keys (Free / Cheap / Paid) */
+.badge.tier-badge { margin-left: 6px; }
