@@ -338,6 +338,27 @@ export class Vault {
     });
   }
 
+  // ---- server link (start / stop a rented GPU server) ----------------------
+  /** Link or unlink (null). Validate with cleanServerLink first; updateKey never writes this. */
+  setServer(id, link) {
+    return this.mutate(d => {
+      const k = d.keys.find(x => x.id === id);
+      if (!k) throw new Error('Key not found');
+      if (link) k.server = { ...link }; else delete k.server;
+      return Vault.publicKey(k, d.chain);
+    });
+  }
+
+  /** Change part of an existing link. false when the key is not linked (any more). */
+  patchServer(id, patch) {
+    return this.mutate(d => {
+      const k = d.keys.find(x => x.id === id);
+      if (!k?.server) return false;
+      k.server = { ...k.server, ...patch };
+      return true;
+    });
+  }
+
   // ---- fallback chain -----------------------------------------------------
   getChain(d = this.read()) {
     const byId = new Map(d.keys.map(k => [k.id, k]));

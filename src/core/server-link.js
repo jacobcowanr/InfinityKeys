@@ -1,0 +1,57 @@
+// A server link: how InfinityKeys starts and stops the rented GPU server behind a saved key.
+// Stored as key.server in the vault. It holds no secret: the account key is referenced by its id.
+
+export const IDLE_DEFAULT = 20;   // minutes; 0 turns auto-stop off
+export const SERVER_HOSTS = {
+  thunder: { name: 'Thunder Compute', accountProvider: 'thundercompute' },
+  runpod: { name: 'RunPod', accountProvider: 'runpod' }
+};
+
+export const thunderAddress = (uuid, port) => `https://${uuid}-${port}.thundercompute.net/v1`;
+
+/** { uuid, port } when the address is a Thunder forwarded port, else null. */
+export function uuidFromAddress(url) {
+  let u;
+  try { u = new URL(url); } catch { return null; }
+  const m = /^([a-z0-9]+)-(\d{1,5})\.thundercompute\.net$/.exec(u.hostname);
+  return u.protocol === 'https:' && m ? { uuid: m[1], port: Number(m[2]) } : null;
+}
+
+const whole = (v, min, max) => { const n = Number(v); return Number.isInteger(n) && n >= min && n <= max ? n : null; };
+
+/** Check and tidy a link for this key. Throws a message the user can act on. */
+export function cleanServerLink(input, { key, keys }) {
+  const host = SERVER_HOSTS[input?.host];
+  if (!host) throw new Error('Choose Thunder Compute or RunPod.');
+  if (!key || !['custom', 'runpod'].includes(key.provider)) throw new Error('Only a Custom or RunPod key can be linked to a server.');
+  if (input.accountKeyId === key.id) throw new Error('A key cannot be its own account key. Save the server\'s model key and your account key separately.');
+  const account = (keys || []).find(k => k.id === input.accountKeyId);
+  if (!account || account.provider !== host.accountProvider) throw new Error(`Choose a saved ${host.name} account key.`);
+
+  const port = whole(input.port ?? 8000, 1, 65535);
+  if (!port || port === 22) throw new Error('Enter a port between 1 and 65535 (not 22).');
+  const idleMinutes = whole(input.idleMinutes ?? IDLE_DEFAULT, 0, 1440);
+  if (idleMinutes === null) throw new Error('Idle minutes must be a whole number from 0 (off) to 1440.');
+
+  const link = { host: input.host, accountKeyId: account.id, state: 'unknown', idleMinutes, message: '', port };
+  if (input.host === 'runpod') {
+    const podId = String(input.podId || '').trim();
+    if (!/^[A-Za-z0-9-]{1,64}$/.test(podId)) throw new Error('Enter the pod ID (letters, numbers and dashes).');
+    return { ...link, podId };
+  }
+
+  const snapshotName = String(input.snapshotName || '').trim();
+  if (!/^[A-Za-z0-9][A-Za-z0-9._ -]{0,80}$/.test(snapshotName)) throw new Error('Enter a snapshot name (letters, numbers, spaces, dots, dashes or underscores).');
+  const gpuType = String(input.gpuType || '').trim();
+  const numGpus = whole(input.numGpus, 1, 16);
+  const cpuCores = whole(input.cpuCores, 1, 256);
+  const diskGb = whole(input.diskGb, 1, 10_000);
+  if (!/^[A-Za-z0-9._-]{1,32}$/.test(gpuType) || !numGpus || !cpuCores || !diskGb) {
+    throw new Error('Enter the GPU type, GPU count, CPU cores and disk size in GB.');
+  }
+  const uuid = /^[A-Za-z0-9-]{1,64}$/.test(String(input.uuid || '')) ? String(input.uuid) : null;
+  return { ...link, snapshotName, snapshotAt: null, uuid, gpuType, numGpus, cpuCores, diskGb };
+}
+
+/** A link brought in from a backup: auto-stop off and state unknown until this computer has looked. */
+export const disarmServer = (key) => (key?.server ? { ...key, server: { ...key.server, idleMinutes: 0, state: 'unknown', message: '' } } : key);
