@@ -133,12 +133,12 @@ The separate web vault at **[infinitykeys.app/vault](https://infinitykeys.app/va
 
 ## Run from source
 
-To reproduce a published release rather than build the default branch, check out its tag. The example below builds v0.3.9. The release source requires Node.js 24 or newer.
+To reproduce a published release rather than build the default branch, check out its tag. The example below builds v0.3.10. The release source requires Node.js 24 or newer.
 
 ```bash
 git clone https://github.com/jacobcowanr/InfinityKeys.git
 cd InfinityKeys
-git checkout v0.3.9
+git checkout v0.3.10
 npm ci
 npm start
 ```
@@ -168,6 +168,8 @@ Point an OpenAI-compatible (`/v1`), Anthropic or Gemini client at `http://127.0.
 | **Hermes Agent** | `hermes chat --provider custom --base-url http://127.0.0.1:8790/v1 --api-key <universal key> -m auto` |
 | **Remote machine / VM** | Enable network access in **Settings → Tailscale Settings**, use `http://<lan-or-tailscale-ip>:8790/v1` with the **network access key** |
 | **Scoped agent** | Mint a **unique key** with provider/model limits and a dollar budget under **Unique Keys** |
+
+**Three universal keys.** A switch at the top of **Universal Key** moves between keys 1, 2 and 3. Each key has its own name, key and fallback chain, and can be copied and rotated on its own. Keys 2 and 3 answer only from their own chain, and only from this computer.
 
 **Claude Code across compatible routes.** The `/anthropic` route tries your Anthropic keys first, then every other key in the fallback chain, translating between the Anthropic Messages and OpenAI Chat Completions formats (text, images, tool calls and streaming). That allows a compatible Groq, DeepSeek, OpenRouter, OmniRoute, or local model to answer when an Anthropic key fails or is missing. Translated replies carry an `x-infinitykeys-translated: openai` header. Extended-thinking blocks are not translated, and `count_tokens` is estimated.
 

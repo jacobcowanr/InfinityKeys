@@ -2,8 +2,9 @@
 
 User-facing changes, newest first.
 
-### Unreleased
+### 0.3.10 (2026-12-10)
 
+- **Three universal keys.** A switch at the top of **Universal Key** moves between keys 1, 2 and 3. Each has its own name, key and fallback chain, and can be copied and rotated on its own. Keys 2 and 3 use only their own chain, and work from this computer only, not over network access.
 - **Start and stop your GPU server from InfinityKeys.** Link a Custom or RunPod key to its Thunder Compute or RunPod server with **Link server**, then use **Start** and **Stop** on that key.
 - **Idle servers stop by themselves** after 20 minutes without a request (change or turn off per server). Only requests through InfinityKeys count as use, and the app must be open on that profile with your computer awake.
 - **Thunder Compute is stopped by deleting the server**, so InfinityKeys does it only when a ready snapshot of the linked name exists. **Save snapshot** keeps your latest changes first.
@@ -11,6 +12,14 @@ User-facing changes, newest first.
 
 - **Windows looks like the Mac app.** The separate title bar and menu bar are gone: the sidebar runs to the top of the window, and minimize, maximize and close sit on the page. On Windows 11 22H2 and newer, Pro Terminal is see-through as it is on a Mac.
 - **Microsoft Store installs update from the Store.** They no longer check GitHub or offer its installer; **Settings → General** opens the Microsoft Store instead.
+- **A RunPod start blocked by a full machine makes the same pod on another one.** The key then points at the new pod, and the old pod stays stopped. A pod with saved storage, a pod in a cluster, or a pod with no GPU is not copied. A new pod that costs more is stopped at once and used on the next **Start**.
+- **A bright Running badge on a server that is on**, so one that is billing stands out. When a host refuses a start, its reason is shown in full.
+- **RunPod server controls for a pod's own model key.** A RunPod entry whose address is the pod's own can be linked to its pod and started and stopped; before, only the RunPod account key could.
+- **Stopping a server clears its green Valid mark.** A stopped server is not checked, so its key shows as unchecked until the server is started and checked again.
+- **Pick the exact key and model behind `ik:uncensored`.** In **Universal Key → Smart routing**, the `ik:uncensored` alias stays off until you choose a saved OpenAI-compatible key and enter its exact model ID. It never uses the ordinary fallback chain, and it answers model requests only.
+- **Additional gateway keys on the Universal Key page.** Make a separate, revocable key for each client on the same gateway address. Each key has its own limits.
+- **Moderation labels in model pickers.** Models show **Top provider: moderated**, **Top provider: not moderated** or **Moderation unknown**, separately from price. The labels describe catalog data and do not change routing or guardrails.
+- **Choose model** in Smart routing opens or loads the list for the provider you picked.
 
 ### 0.3.9 (2026-12-09)
 
