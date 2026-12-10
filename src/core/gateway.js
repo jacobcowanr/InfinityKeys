@@ -206,6 +206,10 @@ export function readGatewayLog(limit = 100) {
   finally { if (fd !== undefined) fs.closeSync(fd); }
 }
 
+// A linked server (key.server) that is not up is never called.
+const SERVER_DOWN = new Set(['stopped', 'starting', 'stopping']);
+const serverDown = (k) => SERVER_DOWN.has(k.server?.state);
+
 /** Does a scoped key's model list allow this model? Entries may end in * as a prefix wildcard. */
 export function modelAllowed(models = [], model = '') {
   if (!models.length) return true;
@@ -299,7 +303,7 @@ function safeErrorCode(text, secrets = []) {
   return c;
 }
 
-export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, renderSpeech = ['darwin', 'win32'].includes(process.platform) ? renderLocalSpeech : null, transcribe = process.platform === 'darwin' ? transcribeLocalWav : null, recognizeImage = process.platform === 'darwin' ? recognizeLocalImageText : null, recognizeVideo = process.platform === 'darwin' ? recognizeLocalVideoText : null, labelImage = process.platform === 'darwin' ? recognizeLocalImageLabels : null, now = () => Date.now(), approver = null, approvalTimeoutMs = 60_000, ui = null, firstByteMs = FIRST_BYTE_MS, approvalLimiter = null }) {
+export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, renderSpeech = ['darwin', 'win32'].includes(process.platform) ? renderLocalSpeech : null, transcribe = process.platform === 'darwin' ? transcribeLocalWav : null, recognizeImage = process.platform === 'darwin' ? recognizeLocalImageText : null, recognizeVideo = process.platform === 'darwin' ? recognizeLocalVideoText : null, labelImage = process.platform === 'darwin' ? recognizeLocalImageLabels : null, now = () => Date.now(), approver = null, approvalTimeoutMs = 60_000, ui = null, firstByteMs = FIRST_BYTE_MS, approvalLimiter = null, use = null }) {
   const limiter = approvalLimiter || createApprovalLimiter({ now });
   const cooldown = new Map();               // keyId -> until (ms)
   // Per-source bad-auth cool-off (defense in depth, F-2). Keyed by remote address.
@@ -673,6 +677,15 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
         `No eligible model in this combo fits the estimated ${required} tokens. Shorten the request, lower its output limit, or choose a combo with a larger context window.`);
     }
     list = order(list, settings, effModel);
+    const down = list.filter(c => serverDown(c.key));
+    if (down.length) {
+      list = list.filter(c => !serverDown(c.key));
+      if (!list.length) {
+        const k = down[0].key;
+        // A shared key is never told the names of saved keys.
+        return deny(503, 'infinitykeys_server_stopped', `${shared ? 'Your server is stopped' : `${k.name} is ${k.server.state}`}. Press Start in InfinityKeys.`);
+      }
+    }
 
     if (!list.length) {
       stats.failed++;
@@ -788,6 +801,8 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
       fbTimer.unref?.();
       const tAttempt = now();
       const note = (ok) => { if (combo) comboState.record(combo, cand, ok, now() - tAttempt); };
+      // Counted until this attempt is over, a whole stream included, so an idle stop never cuts a reply off.
+      const release = cand.key.server ? use?.begin(cand.key.id) : null;
       try {
         let tFirst = 0;
         const upRes = await fetchImpl(up.url, { method: req.method, headers: up.headers, body: body && body.length ? body : undefined,
@@ -908,6 +923,9 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
         penalize(cand, 0); note(false);
         const timedOut = e.name === 'TimeoutError' || firstByte.signal.aborted;
         attempts.push({ key: cand.key.name, provider: cand.key.provider, error: timedOut ? 'timeout' : /redirect/i.test(String(e.cause?.message || e.message)) ? 'redirect refused' : (e.cause?.code || e.message) });
+      } finally {
+        // A stream is still being piped when this block ends: count it until the response closes.
+        if (release) { if (res.headersSent && !res.writableEnded && !res.destroyed) res.once('close', release); else release(); }
       }
     }
     stats.failed++;
