@@ -39,7 +39,7 @@ test('vault category tabs filter and count keys by kind, and a tag can refile a 
     const section = (id) => page.locator(`[data-vault-group="${id}"]`);
     const names = (id) => section(id).locator('tr[data-vault-row]:not([hidden])').evaluateAll(els => els.map(el => el.querySelector('.key-name').textContent));
     const until = async (want, id) => { for (let n = 0; n < 100; n++) { if (JSON.stringify(await names(id)) === JSON.stringify(want)) return; await page.waitForTimeout(100); } assert.deepEqual(await names(id), want); };
-    const tab = (id) => page.locator(`[data-vault-cat="${id}"]`).first();
+    const tab = (id) => page.locator(`[data-vault-cat="${id}"], .subtabs [data-goto="${id}"]`).first();
     const countOf = (id) => tab(id).locator('.pill').textContent();
 
     // Default "All keys" keeps the familiar Uncensored / Other sections.
@@ -52,13 +52,21 @@ test('vault category tabs filter and count keys by kind, and a tag can refile a 
     const tabBox = await tab('ssh').boundingBox();
     const searchBox = await page.locator('#vaultQ').boundingBox();
     assert.ok(tabBox && searchBox && tabBox.y < searchBox.y, 'category tabs sit above the search box');
+    // One header line only: no separate Keys tab, Leak Scan last, every tab carries an icon.
+    assert.equal(await page.evaluate(() => [...document.querySelectorAll('.subtabs button')].filter(b => b.textContent.trim() === 'Keys').length), 0);
+    const tabLabels = await page.locator('.subtabs button').evaluateAll(els => els.map(el => el.textContent.trim().replace(/\s+/g, ' ')));
+    assert.equal(tabLabels.at(-1), 'Leak Scan');
+    assert.ok(await page.locator('.subtabs svg.tab-ic').count() >= 8, 'each tab has an icon');
 
     await tab('scrapers').click();
     await until(['TavilySearch'], 'scrapers');
     await section('scrapers').getByRole('heading', { name: 'Web scrapers' }).waitFor();
 
+    // Tokens leaves the Keys list for the Tokens page (which also surfaces stray token keys);
+    // its pill still counts those strays. A category tab afterwards brings you back filtered.
     await tab('tokens').click();
-    await until(['GITHUB_TOKEN'], 'tokens');
+    await page.locator('#oauthPanel').waitFor();
+    assert.equal(await tab('tokens').getAttribute('aria-selected'), 'true');
 
     await tab('secrets').click();
     await until(['deploy_SECRET'], 'secrets');

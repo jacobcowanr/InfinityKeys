@@ -223,11 +223,36 @@ const noteLine = (s) => {
 // InfinityKeys logo mark (replaces the old glowing orb on the lock screens and the drop zone).
 // Stroke gradient references the sidebar's #ikg definition; the stop colors follow the theme via .ik-s1/.ik-s2/.ik-s3.
 const ikMark = (cls) => `<svg viewBox="70 40 260 160" class="${cls}" aria-hidden="true"><g fill="none" stroke="url(#ikg)" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"><path d="M164.6 145.4A50 50 0 1 1 164.6 74.6L262 172M244 154l-12 12M262 172l-12 12"/><path d="M235.4 145.4A50 50 0 1 0 235.4 74.6L138 172M156 154l12 12M138 172l12 12"/></g></svg>`;
-// Vault sub-tabs: Keys | Tokens | Leak Scan (Tokens and Leak Scan live inside the Vault page, not the side nav).
-const vaultTabs = (cur) => `<div class="subtabs" role="tablist" data-i18n-label="Vault sections" aria-label="Vault sections">
-  <button type="button" role="tab" data-goto="vault" aria-selected="${cur === 'vault'}"><span aria-hidden="true">◈</span> <span data-i18n="Keys">Keys</span></button>
-  <button type="button" role="tab" data-goto="tokens" aria-selected="${cur === 'tokens'}"><span aria-hidden="true">❖</span> <span data-i18n="Tokens">Tokens</span></button>
-  <button type="button" role="tab" data-goto="leaks" aria-selected="${cur === 'leaks'}"><span aria-hidden="true">⌕</span> <span data-i18n="Leak Scan">Leak Scan</span></button></div>`;
+// The vault keys matching the health-state filter cards (shared by the Keys list and the tab counts).
+function vaultPool() {
+  return state.keys.filter(k => {
+    if (vaultStateFilter === 'all' || vaultStateFilter === 'total') return true;
+    if (vaultStateFilter === 'retired') return isRetired(k);
+    return !isRetired(k) && (k.status?.state || 'unchecked') === vaultStateFilter;
+  });
+}
+function providerCatOfKey(k) { return (providers.providers || []).find(p => p.id === k.provider)?.category || ''; }
+// Vault header tabs, one line: the key categories (All keys … SSH), then Tokens (its page, which
+// also surfaces token-classified keys still filed as keys) and Leak Scan at the end. Counts are
+// over the same state-filtered pool the Keys list shows.
+const TAB_IC = {
+  all: '<path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="M3 13l9 5 9-5"/>',
+  regular: '<circle cx="8" cy="15" r="4"/><path d="m11 12 9-9"/><path d="M17 6l3 3"/>',
+  uncensored: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.9-1.2"/>',
+  scrapers: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18"/><path d="M12 3a14 14 0 0 0 0 18"/>',
+  tokens: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/>',
+  secrets: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+  ssh: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3"/><path d="M12 15h5"/>',
+  leaks: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/>',
+};
+const tabIcon = (id) => `<svg class="tab-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${TAB_IC[id] || ''}</svg>`;
+const vaultTabs = (cur) => {
+  const counts = vaultCategoryCounts(vaultPool(), providerCatOfKey);
+  const catBtn = (t) => t.id === 'tokens'
+    ? `<button type="button" role="tab" data-goto="tokens" aria-selected="${cur === 'tokens'}">${tabIcon(t.id)}<span data-i18n="${esc(t.label)}">${esc(t.label)}</span> <span class="pill">${counts[t.id] ?? 0}</span></button>`
+    : `<button type="button" role="tab" data-vault-cat="${t.id}" aria-selected="${cur === 'vault' && vaultCategoryFilter === t.id}">${tabIcon(t.id)}<span data-i18n="${esc(t.label)}">${esc(t.label)}</span> <span class="pill">${counts[t.id] ?? 0}</span></button>`;
+  return `<div class="subtabs tabs-lg" data-style="display:flex;margin:0 0 18px" role="tablist" data-i18n-label="Vault sections" aria-label="Vault sections">${VAULT_TABS.map(catBtn).join('')}<button type="button" role="tab" data-goto="leaks" aria-selected="${cur === 'leaks'}">${tabIcon('leaks')}<span data-i18n="Leak Scan">Leak Scan</span></button></div>`;
+};
 // Bold, consistent section headings in Settings.
 const SEC_IC = {
   profiles: '<circle cx="9" cy="8" r="3.2"/><path d="M3 19c.8-3.2 3.2-5 6-5s5.2 1.8 6 5"/><circle cx="17" cy="9" r="2.4"/><path d="M16 14.2c2.4.2 4.2 1.8 5 4.8"/>',
@@ -360,21 +385,13 @@ function vaultHealth(c) {
 const views = {
   vault() {
     const c = state.health.counts;
-    const matchesFilter = (k) => {
-      if (vaultStateFilter === 'all' || vaultStateFilter === 'total') return true;
-      if (vaultStateFilter === 'retired') return isRetired(k);
-      return !isRetired(k) && (k.status?.state || 'unchecked') === vaultStateFilter;
-    };
     const q = vaultQuery.trim().toLowerCase();
     const keySearchText = (k) => [k.name, k.provider, provName(k.provider), k.notes, k.purpose, k.environment, k.lifecycle, regLabel(k.regNo), ...(k.tags || [])].join('\n').toLowerCase();
-    const statePool = state.keys.filter(matchesFilter);
-    // Category tabs (All / Regular / Uncensored / Web scrapers / Tokens / Secrets / SSH):
-    // a pure classification of each key, counted over the state-filtered pool.
-    const providerCats = new Map((providers.providers || []).map(p => [p.id, p.category || '']));
-    const providerCatOf = (k) => providerCats.get(k.provider) || '';
-    const catOf = (k) => vaultCategory(k, providerCatOf(k));
+    const statePool = vaultPool();
+    // Category tabs (All / Regular / Uncensored / Web scrapers / Secrets / SSH; Tokens is a page):
+    // a pure classification of each key, counted over the state-filtered pool in vaultTabs.
+    const catOf = (k) => vaultCategory(k, providerCatOfKey(k));
     const catPool = vaultCategoryFilter === 'all' ? statePool : statePool.filter(k => catOf(k) === vaultCategoryFilter);
-    const catCounts = vaultCategoryCounts(statePool, providerCatOf);
     const catLabel = VAULT_TABS.find(t => t.id === vaultCategoryFilter)?.label || 'All keys';
     const shown = q ? catPool.filter(k => keySearchText(k).includes(q)) : catPool;
     const rowOf = (k) => {
@@ -412,7 +429,6 @@ const views = {
       <div class="head vault-head"><div><h1 data-i18n="Vault">Vault</h1><p class="sub">${state.platform === 'darwin' || !state.platform ? 'Every key is encrypted on this Mac (AES-256-GCM, key held in the macOS Keychain)' : 'Every key is encrypted on this device (AES-256-GCM, key held in a local 0600 key file)'} and health-checked against its provider.</p></div>
         <div class="row head-actions"><button class="btn tone tone-ok" data-act="checkAll" ${checking.size ? 'disabled' : ''}><svg class="btn-ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span${checking.size ? '' : ' data-i18n="Check all"'}>${checking.size ? `Checking ${checking.size}…` : 'Check all'}</span></button><button class="btn tone tone-warn" data-act="import"><svg class="btn-ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/><path d="M12 18v-6"/><path d="m9 15 3 3 3-3"/></svg><span data-i18n="Import files">Import files</span></button><button class="btn tone tone-info" data-act="paste"><svg class="btn-ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg><span data-i18n="Paste keys">Paste keys</span></button><button class="btn primary" data-act="add"><svg class="btn-ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span data-i18n="Add key">Add key</span></button><button class="btn tone tone-bad" data-act="lockNow" data-i18n-title="Lock now" title="Lock now"><svg class="btn-ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><span data-i18n="Lock">Lock</span></button></div></div>
       ${vaultTabs('vault')}
-      ${state.keys.length ? `<div class="subtabs" data-style="display:flex;margin:0 0 18px" role="tablist" data-i18n-label="Key categories" aria-label="Key categories">${VAULT_TABS.map(t => `<button type="button" role="tab" data-vault-cat="${t.id}" aria-selected="${vaultCategoryFilter === t.id}"><span data-i18n="${esc(t.label)}">${esc(t.label)}</span> <span class="pill">${catCounts[t.id] ?? 0}</span></button>`).join('')}</div>` : ''}
       ${vaultHealth(c)}
       <div class="cards cards-vault${c.retired ? ' n8' : ' n7'}">
         ${[['total', 'Keys'], ['valid', 'Valid'], ['invalid', 'Invalid'], ['rate_limited', 'Rate-limited'], ['no_credits', 'No credits'], ['provider_down', 'Provider down'], ['unchecked', 'Unchecked'],
@@ -1063,7 +1079,7 @@ document.addEventListener('click', e => {
   const vf = e.target.closest?.('[data-vault-filter]');
   if (vf) { vaultStateFilter = vf.dataset.vaultFilter; render(); return; }
   const vc = e.target.closest?.('[data-vault-cat]');
-  if (vc) { vaultCategoryFilter = vc.dataset.vaultCat; render(); return; }
+  if (vc) { vaultCategoryFilter = vc.dataset.vaultCat; view = 'vault'; render(); return; }
   const item = e.target.closest?.('[data-pal]');
   if (item) {
     const [v, anchor] = item.dataset.pal.split('#'); view = v; closePalette(); render();
