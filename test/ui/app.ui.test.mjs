@@ -354,7 +354,8 @@ test('desktop language switches navigation, survives view changes and preserves 
     await page.getByRole('heading', { name: 'Acceso a secretos sin ocultar', exact: true }).waitFor();
     assert.equal(await page.locator('#secretMode option[value="off"]').textContent(), 'Denegar siempre');
     await page.getByRole('heading', { name: 'Conectar un agente', exact: true }).waitFor();
-    assert.match(await page.locator('#mcpPanel [data-copy]').last().getAttribute('data-copy'), /mcpServers/);
+    const mcpCopies = await page.locator('#mcpPanel [data-copy]').evaluateAll(els => els.map(el => el.getAttribute('data-copy')));
+    assert.ok(mcpCopies.some(c => /mcpServers/.test(c)), 'the generic mcpServers snippet is offered');
     await page.getByRole('button', { name: 'Diagnóstico', exact: true }).click();
     await page.getByRole('heading', { name: 'Eventos recientes de la pasarela', exact: true }).waitFor();
     await page.getByRole('button', { name: 'Uso', exact: true }).click();

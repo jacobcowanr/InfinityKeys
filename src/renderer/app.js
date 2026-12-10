@@ -1445,8 +1445,23 @@ async function loadMcp() {
     <div class="codebox">${esc(info.snippets.hermesYaml)}<button class="btn sm" data-copy="${esc(info.snippets.hermesYaml)}" data-i18n="Copy">Copy</button></div>
     <label data-i18n="Claude Code (one command)">Claude Code (one command)</label>
     <div class="codebox">${esc(info.snippets.claudeCode)}<button class="btn sm" data-copy="${esc(info.snippets.claudeCode)}" data-i18n="Copy">Copy</button></div>
+    <label>Codex CLI (~/.codex/config.toml; merge in)</label>
+    <div class="codebox">${esc(info.snippets.codexToml)}<button class="btn sm" data-copy="${esc(info.snippets.codexToml)}" data-i18n="Copy">Copy</button></div>
+    <label>OpenCode (opencode.json; merge under mcp)</label>
+    <div class="codebox">${esc(info.snippets.opencode)}<button class="btn sm" data-copy="${esc(info.snippets.opencode)}" data-i18n="Copy">Copy</button></div>
+    <label>Gemini CLI (~/.gemini/settings.json; merge under mcpServers)</label>
+    <div class="codebox">${esc(info.snippets.gemini)}<button class="btn sm" data-copy="${esc(info.snippets.gemini)}" data-i18n="Copy">Copy</button></div>
+    <label>Grok Build (~/.grok/config.toml; merge in)</label>
+    <div class="codebox">${esc(info.snippets.grokToml)}<button class="btn sm" data-copy="${esc(info.snippets.grokToml)}" data-i18n="Copy">Copy</button></div>
+    <label>DeepSeek Harness / DSH (add as an MCP-client plugin entry)</label>
+    <div class="codebox">${esc(info.snippets.dshYaml)}<button class="btn sm" data-copy="${esc(info.snippets.dshYaml)}" data-i18n="Copy">Copy</button></div>
     <label>Claude Desktop, Cursor, Windsurf, Hermes (mcpServers JSON)</label>
     <div class="codebox">${esc(info.snippets.json)}<button class="btn sm" data-copy="${esc(info.snippets.json)}" data-i18n="Copy">Copy</button></div>
+    <label>Antigravity (~/.gemini/config/mcp_config.json)</label>
+    <div class="codebox">${esc(info.snippets.antigravity)}<button class="btn sm" data-copy="${esc(info.snippets.antigravity)}" data-i18n="Copy">Copy</button></div>
+    <label>ZCode / Z.ai (~/.zcode/cli/config.json; merge under mcp.servers)</label>
+    <div class="codebox">${esc(info.snippets.zcode)}<button class="btn sm" data-copy="${esc(info.snippets.zcode)}" data-i18n="Copy">Copy</button></div>
+    <p class="small muted">Other clients: Ollama, Obsidian, Grok, Grok Bot, OpenWhispr and OpenMouseBot have no InfinityKeys-specific snippet above. If yours accepts custom stdio MCP servers, paste the mcpServers JSON (Obsidian: through an MCP client plugin; bots that run through Hermes, including Grok Bot profiles: use the Hermes snippet). Apps without MCP client support (Ollama, Grok chat, OpenWhispr) reach InfinityKeys through the gateway instead — see Universal Key → Connect your first client.</p>
     <p class="small muted"><span data-i18n="A ready-made config also lives at">A ready-made config also lives at</span> <span class="mono">${esc(info.configPath)}</span>.</p>
     <label data-i18n="Tools exposed">Tools exposed</label>
     <div class="row small">${['list_keys', 'get_universal_endpoint', 'get_secret', 'add_key', 'check_key', 'check_all_keys', 'get_fallback_chain', 'set_fallback_chain', 'list_free_providers', 'import_keys_from_text', 'health_report', 'gateway_activity', 'gateway_doctor',
