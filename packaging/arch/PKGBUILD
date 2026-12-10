@@ -1,5 +1,8 @@
 # Maintainer: Jacob Cowan <294742648+jacobcowanr@users.noreply.github.com>
 
+# Some builder images set their own packager name; these packages are built by this project.
+PACKAGER='Jacob Cowan <294742648+jacobcowanr@users.noreply.github.com>'
+
 pkgname=infinitykeys
 pkgver=0.3.9
 pkgrel=1
