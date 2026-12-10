@@ -8,8 +8,9 @@ export function serverControls(key, esc, tr) {
   if (!server) return `<div class="row server-line">${button('serverLink', 'Link server')}</div>`;
   const { state, host, idleMinutes, message } = server;
   const idle = idleMinutes > 0 ? `${tr('stops after')} ${Number(idleMinutes)} ${tr('idle min')}` : tr('auto-stop off');
-  return `<div class="small muted server-line">${esc(tr('Server'))}: ${esc(tr(STATE_LABEL[state] || 'Unknown'))} · ${esc(idle)}</div>
-    ${message ? `<div class="small muted status-msg">${esc(message)}</div>` : ''}
+  const label = state === 'running' ? `<span class="badge server-on">${esc(tr('Running'))}</span>` : `${esc(tr('Server'))}: ${esc(tr(STATE_LABEL[state] || 'Unknown'))}`;
+  return `<div class="small muted server-line">${label} · ${esc(idle)}</div>
+    ${message ? `<div class="small muted server-msg">${esc(message)}</div>` : ''}
     <div class="row server-line">
       ${['stopped', 'unknown', 'failed'].includes(state) ? button('serverStart', 'Start') : ''}
       ${['running', 'starting', 'failed'].includes(state) ? button('serverStop', 'Stop') : ''}

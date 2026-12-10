@@ -36,6 +36,18 @@ test('the row says the state, the idle limit and any message, safely', () => {
   assert.match(row(linked('running', { idleMinutes: 0 })), /auto-stop off/);
 });
 
+test('the reason a server did not start is shown in full, not cut off', () => {
+  const html = row(linked('stopped', { message: 'RunPod answered 400: a long reason' }));
+  assert.match(html, /class="small muted server-msg">RunPod answered 400: a long reason</);
+  const css = fs.readFileSync(new URL('../src/renderer/styles.css', import.meta.url), 'utf8');
+  assert.doesNotMatch(css.match(/\.server-msg \{[^}]*\}/)[0], /nowrap|ellipsis/);
+});
+
+test('a server that is on has a bright green Running label, and no other state does', () => {
+  assert.match(row(linked('running')), /<span class="badge server-on">Running<\/span>/);
+  for (const s of ['unknown', 'stopped', 'starting', 'stopping', 'failed']) assert.doesNotMatch(row(linked(s)), /server-on/, s);
+});
+
 test('no server action is allowed while the app is locked', () => {
   for (const c of ['link', 'unlink', 'detect', 'busy', 'start', 'stop', 'snapshot']) assert.equal(LOCKED_ALLOWED.has(`servers:${c}`), false, c);
 });

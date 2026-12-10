@@ -828,5 +828,8 @@ input[type=number].fbwait { width: 5.5em; display: inline-block; padding: 2px 6p
 .badge.tier-badge { margin-left: 6px; }
 
 .server-line { margin-top: 4px; gap: 6px; flex-wrap: wrap; }
+.server-msg { max-width: 280px; overflow-wrap: anywhere; }
+/* Bright on every theme, so a server that is billing stands out. */
+.badge.server-on { background: #00e676; border-color: #00e676; color: #00210f; font-weight: 800; box-shadow: 0 0 12px rgba(0, 230, 118, .55); }
 
 .uk-pick { margin: 0 0 14px; }
