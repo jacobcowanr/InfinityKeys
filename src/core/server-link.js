@@ -18,8 +18,23 @@ export const stoppedStatus = () => ({
   message: 'Server stopped, so it was not checked.'
 });
 
-/** A key whose endpoint is a rented GPU server InfinityKeys controls: linked to one, at a Thunder address, or a RunPod pod's own key. */
-export const serverControlled = (key) => !!key?.server || !!uuidFromAddress(key?.baseUrl) || isPodKey(key);
+/** Providers whose own keys are account/console API keys (the catalog's "server" category).
+ *  Their account keys carry no base URL, so one WITH a base URL is a model key for an
+ *  instance of yours behind that address — checked there, never at the account console. */
+export const SERVER_ACCOUNT_PROVIDERS = new Set(['vast', 'runpod', 'thundercompute', 'akash', 'salad', 'hyperstack', 'jarvislabs']);
+
+const ipAddressHost = (url) => {
+  try { return /^\d{1,3}(\.\d{1,3}){3}$/.test(new URL(url).hostname); } catch { return false; }
+};
+
+/** A RunPod account key (rpa_…): it belongs to RunPod's account API, never to a pod — even if a
+ *  pod address was saved on its row by mistake. (isPodKey already excludes it; this is the same guard.) */
+export const isRunPodAccountKey = (key) => key?.provider === 'runpod' && String(key?.secret ?? '').startsWith('rpa_');
+
+/** A key whose endpoint is a rented GPU server InfinityKeys controls: linked to one, at a
+ *  Thunder or instance address, at a bare-IP instance address, or a RunPod pod's own key. */
+export const serverControlled = (key) => !!key?.server || !!uuidFromAddress(key?.baseUrl) || isPodKey(key)
+  || (!!key?.baseUrl && ((SERVER_ACCOUNT_PROVIDERS.has(key?.provider) && !isRunPodAccountKey(key)) || ipAddressHost(key.baseUrl)));
 
 /** An uncensored model on your own server is only as reachable as that server, so it is never flagged as not working. */
 export const serverUncensoredStatus = () => ({

@@ -1,6 +1,6 @@
 // Key health checks. Each provider defines a cheap authenticated request; the
 // HTTP status tells us whether the key is good. Secrets never appear in output.
-import { serverDown, stoppedStatus, serverControlled, serverUncensoredStatus } from './server-link.js';
+import { serverDown, stoppedStatus, serverControlled, serverUncensoredStatus, SERVER_ACCOUNT_PROVIDERS, isRunPodAccountKey } from './server-link.js';
 import { isUncensored } from '../renderer/uncensored.js';
 import { getProvider, isTypeSafeCredential, isOpenWhisprCredential, isDirectNonChatCredential, vaultOnlyNotice, noCheckNotice } from './providers.js';
 import { secretSafeUrl, fetchSameOrigin, REDIRECT_REFUSED } from './net.js';
@@ -61,10 +61,13 @@ export async function checkKey(key, { fetchImpl = fetch, timeoutMs = 15000 } = {
   // A self-hosted provider (OmniRoute) runs wherever you put it, so your own base URL beats its default check address.
   const baseCheck = key.baseUrl ? { method: 'GET', url: `${key.baseUrl.replace(/\/$/, '')}/models`, auth: 'bearer' } : null;
   // A RunPod pod's model key belongs to that pod: RunPod's account API would only reject it.
+  // The same holds for any server-account provider's instance key (a base URL on a Vast/Thunder/…
+  // key is the instance's own address): check there, never at the account console. The account
+  // key itself has no base URL, so it still goes to the console check below.
   // Direct TypeSafe keys only go to the bundled authenticated metadata endpoint; ignore old overrides.
   const check = key.provider === 'typesafe' ? provider?.check
     : key.check?.url ? key.check
-    : (provider?.selfHosted || isPodKey(key)) && baseCheck ? baseCheck
+    : (provider?.selfHosted || isPodKey(key) || (SERVER_ACCOUNT_PROVIDERS.has(key.provider) && !isRunPodAccountKey(key))) && baseCheck ? baseCheck
     : provider?.check ? provider.check
     : baseCheck;
   if (!check) return { state: 'unchecked', checkedAt, httpStatus: null, latencyMs: null, noCheck: true, message: 'No health check defined for this provider. Add a custom check URL to enable it.' };
@@ -74,7 +77,9 @@ export async function checkKey(key, { fetchImpl = fetch, timeoutMs = 15000 } = {
   catch { return { state: 'error', checkedAt, httpStatus: null, latencyMs: null, message: 'The health-check URL is not a valid URL.' }; }
   const { url, init } = req;
   const safe = secretSafeUrl(url);
-  if (!safe.ok) return { state: 'error', checkedAt, httpStatus: null, latencyMs: null, message: `Not checked: ${safe.reason}.` };
+  // Refusing to send the key (e.g. a plain-http instance address) means not checked, not rejected:
+  // it must not file a good key under "Keys to swap".
+  if (!safe.ok) return { state: 'unchecked', checkedAt, httpStatus: null, latencyMs: null, message: `Not checked: ${safe.reason}.` };
   const t0 = Date.now();
   try {
     const res = await fetchSameOrigin(fetchImpl, url, { ...init, signal: AbortSignal.timeout(timeoutMs) });

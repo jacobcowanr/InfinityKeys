@@ -88,3 +88,47 @@ test('an uncensored cloud key is still probed, and a censored server key is stil
   assert.equal((await checker.checkOne(v, linked.id, { fetchImpl })).state, 'valid');
   assert.equal(fetchImpl.calls, 2);
 });
+
+test('a Vast account key (no base URL) is still checked as an account key', async () => {
+  const v = new Vault().init();
+  const k = v.addKey({ name: 'Vast.ai', provider: 'vast', secret: fx(8), check: CHECK });
+  const fetchImpl = counting(200);
+  const r = await checker.checkOne(v, k.id, { fetchImpl });
+  assert.equal(fetchImpl.calls, 1);
+  assert.equal(r.state, 'valid');
+});
+
+test('uncensored Vast instance keys are skipped, however they are filed', async () => {
+  const v = new Vault().init();
+  const asVast = v.addKey({ name: 'Qwen Heretic instance', provider: 'vast', secret: fx(9), baseUrl: 'http://203.0.113.10:8000/v1', check: CHECK });
+  const asCustom = v.addKey({ name: 'Gemma Heretic instance', provider: 'custom', secret: fx(10), baseUrl: 'http://203.0.113.11:8000/v1', check: CHECK });
+  const fetchImpl = counting(404);   // the account-console answer that used to flag these
+  for (const k of [asVast, asCustom]) {
+    const r = await checker.checkOne(v, k.id, { fetchImpl });
+    assert.equal(r.state, 'unchecked', k.name);
+  }
+  assert.equal(fetchImpl.calls, 0);
+});
+
+test('a censored Vast instance key is checked at its own base URL, not the account console', async () => {
+  const v = new Vault().init();
+  const k = v.addKey({ name: 'Alpha vast instance', provider: 'vast', secret: fx(11), baseUrl: 'https://instance.example.test/v1' });
+  const urls = [];
+  const fetchImpl = async (url) => { urls.push(String(url)); return new Response('{}', { status: 200 }); };
+  const r = await checker.checkOne(v, k.id, { fetchImpl });
+  assert.equal(r.state, 'valid');
+  assert.ok(urls[0].startsWith('https://instance.example.test/v1/models'), urls[0]);
+});
+
+test('a plain-http instance address is not checked and not flagged, whatever the provider', async () => {
+  const v = new Vault().init();
+  const asVast = v.addKey({ name: 'Alpha vast http', provider: 'vast', secret: fx(12), baseUrl: 'http://203.0.113.12:8000/v1' });
+  const asCustom = v.addKey({ name: 'Alpha custom http', provider: 'custom', secret: fx(13), baseUrl: 'http://203.0.113.13:8000/v1' });
+  const fetchImpl = counting(200);
+  for (const k of [asVast, asCustom]) {
+    const r = await checker.checkOne(v, k.id, { fetchImpl });
+    assert.equal(r.state, 'unchecked', k.name);
+    assert.match(r.message, /refusing to send a key over http/);
+  }
+  assert.equal(fetchImpl.calls, 0);
+});
