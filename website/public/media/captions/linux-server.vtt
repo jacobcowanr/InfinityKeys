@@ -1,0 +1,73 @@
+WEBVTT
+
+00:00:00.400 --> 00:00:02.950
+Want to run your AI agents on a Linux server?
+
+00:00:03.030 --> 00:00:05.100
+InfinityKeys runs there too.
+
+00:00:05.900 --> 00:00:08.050
+This is InfinityKeys on Linux.
+
+00:00:08.130 --> 00:00:10.350
+Your real keys stay locked in the vault,
+
+00:00:10.410 --> 00:00:12.300
+and your agents get just one key.
+
+00:00:13.070 --> 00:00:15.350
+Behind that key is a fallback chain.
+
+00:00:15.410 --> 00:00:18.300
+For this test, the first provider is offline.
+
+00:00:18.400 --> 00:00:20.200
+OpenRouter is the backup.
+
+00:00:20.900 --> 00:00:22.800
+And the log shows what happened.
+
+00:00:22.860 --> 00:00:24.500
+The first provider failed,
+
+00:00:24.550 --> 00:00:27.000
+so OpenRouter answered the same request.
+
+00:00:27.900 --> 00:00:29.380
+Now, a real job.
+
+00:00:29.430 --> 00:00:31.800
+On the same server, we asked DeepSeek Harness
+
+00:00:31.850 --> 00:00:33.750
+for a neon brick breaker game.
+
+00:00:33.800 --> 00:00:35.300
+It took five minutes.
+
+00:00:35.900 --> 00:00:38.430
+The first version was just a black screen.
+
+00:00:38.510 --> 00:00:40.150
+So we told it what went wrong,
+
+00:00:40.200 --> 00:00:42.400
+and about a minute later, it was fixed.
+
+00:00:44.330 --> 00:00:46.480
+Glowing bricks, particles, power-ups.
+
+00:00:46.530 --> 00:00:48.000
+And it plays itself.
+
+00:00:52.570 --> 00:00:53.650
+InfinityKeys.
+
+00:00:53.700 --> 00:00:55.400
+One vault. One key.
+
+00:00:55.450 --> 00:00:57.000
+Every AI provider.
+
+00:00:57.050 --> 00:00:59.100
+Get it at infinitykeys.app.

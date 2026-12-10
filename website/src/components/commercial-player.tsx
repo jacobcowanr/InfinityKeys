@@ -27,6 +27,18 @@ const VIDEOS = [
       "Narrated demo of InfinityKeys and DeepSeek Harness in a terminal: Cerebras is out of credits, OpenRouter answers the same request, and the agent builds a neon brick breaker game",
   },
   {
+    id: "linux-server",
+    label: "Linux server",
+    src: "/media/infinitykeys-linux-server.mp4",
+    poster: "/media/linux-server-poster.jpg",
+    length: "1:00",
+    summary:
+      "InfinityKeys running on a Linux server. The first provider is offline, so OpenRouter answers the same request. Then DeepSeek Harness builds a neon brick breaker on that server and fixes a bug. The wait is sped up.",
+    sound: "Narrated, with captions.",
+    ariaLabel:
+      "Narrated demo of InfinityKeys on a Linux server: an offline provider fails over to OpenRouter, then DeepSeek Harness builds and fixes a neon brick breaker game on the same server",
+  },
+  {
     id: "win-linux",
     label: "Windows & Linux",
     src: "/media/infinitykeys-windows-linux.mp4",
