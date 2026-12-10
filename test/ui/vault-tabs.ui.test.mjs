@@ -130,6 +130,12 @@ test('vault category tabs filter and count keys by kind, and a tag can refile a 
     await page.locator('.head-actions [data-act="add"]').click();
     assert.deepEqual(await page.locator('#fCategory option').evaluateAll(o => o.map(x => x.value)),
       ['', 'providers', 'regular', 'uncensored', 'scrapers', 'secrets', 'ssh']);
+    // Providers already in the vault top the provider list (A→Z among themselves): the seeds use
+    // custom and tavily, so they lead the API-providers group before every unused provider.
+    const apiOpts = await page.locator('#fProvider').first().evaluate(sel =>
+      [...sel.querySelectorAll('optgroup[label="API providers"] option')].map(o => o.value));
+    assert.deepEqual(apiOpts.slice(0, 2), ['custom', 'tavily']);
+    assert.ok(apiOpts.indexOf('custom') < apiOpts.indexOf('typesafe'), 'a used provider precedes an unused one');
     await page.fill('#fSecret', 'fixture-key-only-8');
     await page.fill('#fName', 'HandFiled');
     await page.selectOption('#fCategory', 'secrets');

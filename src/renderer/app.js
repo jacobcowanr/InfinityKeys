@@ -1518,7 +1518,11 @@ const accountOf = (prov, url) => {
 const vaultOnlyProvider = id => id === 'openwhispr';
 function keyModal({ key = null, provider = '' } = {}) {
   const optOf = (p) => `<option value="${esc(p.id)}" ${p.id === (key?.provider || provider) ? 'selected' : ''}>${esc(p.name)}</option>`;
-  const az = providersAZ();
+  // Providers that already have keys in the vault come first (A→Z), so the ones you use are one
+  // click away; the unused rest follows (A→Z). A newly added key's provider tops the list next time.
+  const used = new Set(state.keys.map(k => k.provider));
+  const az = providersAZ().sort((a, b) => (used.has(b.id) - used.has(a.id))
+    || a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }));
   const opts = `<optgroup label="${esc(tr('Model providers'))}">${az.filter(p => p.category === 'llm').map(optOf).join('')}</optgroup><optgroup label="${esc(tr('API providers'))}">${az.filter(p => p.category !== 'llm').map(optOf).join('')}</optgroup>`;
   const prov = providers.providers.find(p => p.id === (key?.provider || provider));
   modalForm.innerHTML = `
