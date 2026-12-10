@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-05",
+  "version": "2026-12-10",
   "note": "Free tiers change often. Verify terms on each provider site before relying on them.",
   "providers": [
     {
@@ -414,6 +414,200 @@
       "check": {
         "method": "GET",
         "url": "https://api.fireworks.ai/inference/v1/models",
+        "auth": "bearer"
+      }
+    },
+    {
+      "id": "runpod",
+      "name": "RunPod",
+      "category": "server",
+      "free": false,
+      "freeTier": "Paid GPU servers: RTX 4090 $0.89/hr, A100 80GB from $2.09/hr",
+      "signupUrl": "https://console.runpod.io/user/credentials",
+      "docsUrl": "https://docs.runpod.io/get-started/credentials",
+      "keyPrefixes": [
+        "rpa_"
+      ],
+      "check": {
+        "method": "GET",
+        "url": "https://api.runpod.io/v2/pods",
+        "auth": "bearer"
+      },
+      "baseUrlHint": "https://api.runpod.ai/v2/<ENDPOINT_ID>/openai/v1",
+      "baseUrlRequired": true
+    },
+    {
+      "id": "vast",
+      "name": "Vast.ai",
+      "category": "server",
+      "free": false,
+      "freeTier": "Paid GPU marketplace: RTX 4090 about $0.47/hr, A100 80GB about $0.81/hr",
+      "signupUrl": "https://cloud.vast.ai/manage-keys/",
+      "docsUrl": "https://docs.vast.ai/api-reference/authentication",
+      "keyPrefixes": [],
+      "check": {
+        "method": "GET",
+        "url": "https://console.vast.ai/api/v0/users/current/",
+        "auth": "bearer",
+        "invalidStatuses": [
+          404
+        ]
+      }
+    },
+    {
+      "id": "akash",
+      "name": "Akash (Console)",
+      "category": "server",
+      "free": false,
+      "freeTier": "Paid GPU marketplace: RTX 4090 about $0.34/hr, A100 80GB about $1.67/hr",
+      "signupUrl": "https://console.akash.network/",
+      "docsUrl": "https://akash.network/docs/api-documentation/console-api/getting-started/",
+      "keyPrefixes": [],
+      "check": {
+        "method": "GET",
+        "url": "https://console-api.akash.network/v1/deployments",
+        "auth": "header:x-api-key"
+      }
+    },
+    {
+      "id": "salad",
+      "name": "SaladCloud",
+      "category": "server",
+      "free": false,
+      "freeTier": "Paid GPU containers: RTX 4090 $0.16 to $0.44/hr by priority. No automatic key check",
+      "signupUrl": "https://portal.salad.com",
+      "docsUrl": "https://docs.salad.com/reference/api-usage",
+      "keyPrefixes": []
+    },
+    {
+      "id": "thundercompute",
+      "name": "Thunder Compute",
+      "category": "server",
+      "free": false,
+      "freeTier": "Paid GPU servers: A100 80GB $1.09/hr, RTX A6000 $0.35/hr",
+      "signupUrl": "https://console.thundercompute.com/",
+      "docsUrl": "https://www.thundercompute.com/docs",
+      "keyPrefixes": [],
+      "check": {
+        "method": "GET",
+        "url": "https://api.thundercompute.com:8443/v1/instances/list",
+        "auth": "bearer"
+      }
+    },
+    {
+      "id": "hyperstack",
+      "name": "Hyperstack",
+      "category": "server",
+      "free": false,
+      "freeTier": "Paid GPU servers: A100 80GB $1.40/hr, RTX A6000 $0.50/hr",
+      "signupUrl": "https://console.hyperstack.cloud/api-keys",
+      "docsUrl": "https://docs.hyperstack.cloud/docs/api-reference/getting-started-api/authentication",
+      "keyPrefixes": [],
+      "check": {
+        "method": "GET",
+        "url": "https://infrahub-api.nexgencloud.com/v1/auth/me",
+        "auth": "header:api_key"
+      }
+    },
+    {
+      "id": "jarvislabs",
+      "name": "JarvisLabs",
+      "category": "server",
+      "free": false,
+      "freeTier": "Paid GPU servers: A100 80GB $1.49/hr, or $0.89/hr spot",
+      "signupUrl": "https://jarvislabs.ai/",
+      "docsUrl": "https://docs.jarvislabs.ai/api/",
+      "keyPrefixes": [],
+      "check": {
+        "method": "GET",
+        "url": "https://backendprod.jarvislabs.net/users/fetch",
+        "auth": "bearer"
+      }
+    },
+    {
+      "id": "deepinfra",
+      "name": "DeepInfra",
+      "category": "llm",
+      "free": false,
+      "freeTier": "Paid, low cost: GPT-OSS 120B $0.04 in / $0.17 out per 1M tokens",
+      "signupUrl": "https://deepinfra.com/dash/keys",
+      "docsUrl": "https://docs.deepinfra.com",
+      "openaiBaseUrl": "https://api.deepinfra.com/v1/openai",
+      "defaultModel": "openai/gpt-oss-120b",
+      "keyPrefixes": [],
+      "check": {
+        "method": "GET",
+        "url": "https://api.deepinfra.com/v1/me",
+        "auth": "bearer"
+      }
+    },
+    {
+      "id": "coreweave",
+      "name": "CoreWeave (W&B Inference)",
+      "category": "llm",
+      "free": false,
+      "freeTier": "Paid, low cost: GPT-OSS 120B $0.03 in / $0.17 out per 1M tokens",
+      "signupUrl": "https://forge.coreweave.com/settings",
+      "docsUrl": "https://docs.coreweave.com/products/inference/serverless/api-reference",
+      "openaiBaseUrl": "https://api.inference.wandb.ai/v1",
+      "defaultModel": "openai/gpt-oss-120b",
+      "keyPrefixes": [],
+      "check": {
+        "method": "GET",
+        "url": "https://api.inference.wandb.ai/v1/models",
+        "auth": "bearer"
+      }
+    },
+    {
+      "id": "akashml",
+      "name": "AkashML",
+      "category": "llm",
+      "free": false,
+      "freeTier": "Paid, low cost: GPT-OSS 120B $0.03 in / $0.19 out per 1M tokens",
+      "signupUrl": "https://playground.akashml.com/",
+      "docsUrl": "https://akashml.com/docs",
+      "openaiBaseUrl": "https://api.akashml.com/v1",
+      "defaultModel": "openai/gpt-oss-120b",
+      "keyPrefixes": [
+        "akml-"
+      ],
+      "check": {
+        "method": "GET",
+        "url": "https://api.akashml.com/v1/models",
+        "auth": "bearer"
+      }
+    },
+    {
+      "id": "primeintellect",
+      "name": "Prime Intellect",
+      "category": "llm",
+      "free": false,
+      "freeTier": "Paid, low cost: GPT-OSS 120B $0.11 in / $0.23 out per 1M tokens",
+      "signupUrl": "https://app.primeintellect.ai/dashboard/tokens",
+      "docsUrl": "https://docs.primeintellect.ai/inference/overview",
+      "openaiBaseUrl": "https://api.pinference.ai/api/v1",
+      "defaultModel": "openai/gpt-oss-120b",
+      "keyPrefixes": [],
+      "check": {
+        "method": "GET",
+        "url": "https://api.pinference.ai/api/v1/models",
+        "auth": "bearer"
+      }
+    },
+    {
+      "id": "crusoe",
+      "name": "Crusoe",
+      "category": "llm",
+      "free": false,
+      "freeTier": "Paid, low cost: GPT-OSS 120B $0.05 in / $0.25 out per 1M tokens",
+      "signupUrl": "https://console.crusoecloud.com/foundry/models",
+      "docsUrl": "https://docs.crusoe.ai/quickstart/getting-started-with-serverless-inference",
+      "openaiBaseUrl": "https://api.inference.crusoecloud.com/v1",
+      "defaultModel": "",
+      "keyPrefixes": [],
+      "check": {
+        "method": "GET",
+        "url": "https://api.inference.crusoecloud.com/v1/models",
         "auth": "bearer"
       }
     },

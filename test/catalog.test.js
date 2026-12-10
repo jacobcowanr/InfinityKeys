@@ -77,3 +77,35 @@ test('OpenCode is listed by name, routes to its documented inference endpoint, a
   assert.equal(oc.check.url, 'https://opencode.ai/inference/openai/v1/models', 'answers 401 for a wrong key');
   assert.ok(oc.defaultModel);
 });
+
+test('RunPod and the cheaper server and chat providers are listed as paid, and a pasted RunPod key is recognized', async () => {
+  const by = (id) => shipped.find(p => p.id === id);
+  const servers = ['runpod', 'vast', 'akash', 'salad', 'thundercompute', 'hyperstack', 'jarvislabs'];
+  const chat = ['deepinfra', 'coreweave', 'akashml', 'primeintellect', 'crusoe'];
+  for (const id of [...servers, ...chat]) assert.equal(by(id)?.free, false, `${id} is listed and paid`);
+  for (const id of servers) {
+    assert.equal(by(id).category, 'server', id);
+    assert.ok(!by(id).openaiBaseUrl, `${id} rents servers, so it has no shared chat address`);
+  }
+  for (const id of chat) assert.ok(by(id).openaiBaseUrl && by(id).check, id);
+  assert.equal(by('runpod').check.url, 'https://api.runpod.io/v2/pods');
+  const { detectProvider } = await import('../src/core/providers.js');
+  assert.equal(detectProvider('rpa_' + 'A1'.repeat(20)), 'runpod');
+});
+
+test('a Vast.ai key check reads 404 as a rejected key; elsewhere 404 is still an unexpected answer', async () => {
+  const { classify } = await import('../src/core/checker.js');
+  const vast = shipped.find(p => p.id === 'vast').check;
+  assert.equal(classify(404, vast), 'invalid');
+  assert.equal(classify(200, vast), 'valid');
+  assert.equal(classify(404, shipped.find(p => p.id === 'runpod').check), 'error');
+});
+
+test('a saved variable name picks the new provider, and look-alike words do not', async () => {
+  const { extractFromText } = await import('../src/core/importer.js');
+  const of = (name) => extractFromText(`${name}=${'q7Rk2mXv9Lp4Tz8Wc3Nd6Hs1'}`)[0]?.provider;
+  for (const [name, id] of [['RUNPOD_API_KEY', 'runpod'], ['VAST_API_KEY', 'vast'], ['AKASH_API_KEY', 'akash'], ['AKASHML_API_KEY', 'akashml'],
+    ['SALAD_API_KEY', 'salad'], ['HYPERSTACK_API_KEY', 'hyperstack'], ['JARVISLABS_API_KEY', 'jarvislabs'], ['DEEPINFRA_API_KEY', 'deepinfra'],
+    ['COREWEAVE_API_KEY', 'coreweave'], ['PRIME_INTELLECT_API_KEY', 'primeintellect'], ['CRUSOE_API_KEY', 'crusoe']]) assert.equal(of(name), id, name);
+  for (const name of ['JARVIS_API_KEY', 'PRIME_API_KEY', 'VASTNESS_API_KEY']) assert.equal(of(name), 'custom', name);
+});

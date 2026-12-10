@@ -1337,7 +1337,7 @@ const needsBase = (prov, key) => !!key?.baseUrl || !prov || prov.id === 'custom'
 const baseHint = (prov) => prov?.selfHosted
   ? `Where your ${prov.name} runs. Blank uses ${prov.baseUrlHint || prov.openaiBaseUrl}, the address on this computer.`
   : prov?.accountBaseUrl ? 'Filled in from your account ID. The universal-key fallback chain sends this key\'s requests here.'
-  : prov?.baseUrlRequired ? `Needed to use this key in the universal-key fallback chain: ${prov.baseUrlHint}, with your own account ID in place of <ACCOUNT_ID>.`
+  : prov?.baseUrlRequired ? `Needed to use this key in the universal-key fallback chain: ${prov.baseUrlHint}, with your own ${prov.baseUrlHint?.includes('<ENDPOINT_ID>') ? 'endpoint ID in place of <ENDPOINT_ID>' : 'account ID in place of <ACCOUNT_ID>'}.`
   : 'Optional. With it the key can be health-checked and used in the universal-key fallback chain.';
 // Providers whose address carries the account (Cloudflare Workers AI): an Account ID field builds the base URL.
 const ACCOUNT_ID = /[0-9a-f]{32}/i;
