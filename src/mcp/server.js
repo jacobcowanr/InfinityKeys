@@ -21,7 +21,7 @@ import {
 import { usageSummary, capStatus } from '../core/usage.js';
 import { cacheStats, cacheClear } from '../core/cache.js';
 import { GUARD_MODES, guardrailSettings, guardrailsLoosened } from '../core/guardrails.js';
-import { previewRoutes, cleanRouteEntries, ALIASES } from '../core/routing.js';
+import { previewRoutes, cleanRouteEntries, ALIASES, EXPLICIT_ALIAS } from '../core/routing.js';
 import { previewCombos, upsertCombo, removeCombo, STRATEGIES, STRATEGY_IDS } from '../core/combos.js';
 import { dueKeys } from '../core/reminders.js';
 import { scanForLeaks, publicFinding, defaultRoots } from '../core/leakscan.js';
@@ -471,11 +471,11 @@ server.registerTool('get_model_routes', {
 }, async () => { const d = vault.read(); return ok(previewRoutes(d, d.settings.pricingOverrides)); });
 
 server.registerTool('set_model_routes', {
-  description: 'Override one alias with an ordered list of { provider, model }, or pass an empty list to go back to automatic routing. Each provider must already have a saved key in the vault.',
-  inputSchema: { alias: z.enum(ALIASES), entries: z.array(z.object({ provider: z.string(), model: z.string().optional() })) }
+  description: 'Override one alias with an ordered list of { provider, model }. ik:uncensored also requires the specific saved keyId and an exact model. An empty list disables that alias; other aliases return to automatic routing.',
+  inputSchema: { alias: z.enum(ALIASES), entries: z.array(z.object({ provider: z.string(), model: z.string().optional(), keyId: z.string().optional() })) }
 }, async ({ alias, entries }) => {
-  let clean; try { clean = cleanRouteEntries(entries, vault.read().keys); } catch (e) { return fail(e.message); }
-  const ap = await approveWrite('set_chain', { keyName: alias, summary: `Change the "${alias}" route to ${clean.map(e => `${e.provider}${e.model ? `/${e.model}` : ''}`).join(' → ') || 'automatic'}`.slice(0, 300) });
+  let clean; try { clean = cleanRouteEntries(entries, vault.read().keys, alias); } catch (e) { return fail(e.message); }
+  const ap = await approveWrite('set_chain', { keyName: alias, summary: `Change the "${alias}" route to ${clean.map(e => `${e.provider}${e.model ? `/${e.model}` : ''}`).join(' → ') || (alias === EXPLICIT_ALIAS ? 'disabled' : 'automatic')}`.slice(0, 300) });
   if (!ap.approved) return notApproved(ap);
   const routes = { ...(vault.getSettings().routes || {}) };
   if (clean.length) routes[alias] = clean; else delete routes[alias];

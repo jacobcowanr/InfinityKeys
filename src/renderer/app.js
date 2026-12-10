@@ -2,7 +2,7 @@ import { LANGUAGES, readLocale, translate, writeLocale } from './i18n.js';
 import { statusLine, providerBit, visibleTags, shortProviderName } from './status-line.js';
 import { serverControls } from './server-row.js';
 import { updateControls } from './update-row.js';
-import { groupModels, GROUP_LABELS } from './model-groups.js';
+import { groupModels, GROUP_LABELS, moderationLabel } from './model-groups.js';
 // InfinityKeys renderer. All data comes from the main process over window.ik.
 const $ = (s, el = document) => el.querySelector(s);
 const main = $('#main');
@@ -240,6 +240,7 @@ const secH = (ico, title, extra = '') => `<h2 class="sec-h"><span class="sec-ic"
 let leak = { roots: null, includeGit: false, running: false, result: null, selected: new Set(), filter: 'new' };
 let honeyMinted = null;   // plaintext of a just-created honey token, shown once
 let auditFilter = { q: '', agent: '', provider: '', status: '', event: '' };
+let additionalGatewayKeysOpen = false;
 let mintedKey = null;   // plaintext of a just-minted scoped key, shown once
 const money = (n) => (n == null ? '—' : n === 0 ? '$0.00' : n < 0.01 ? `$${n.toFixed(4)}` : `$${n.toFixed(2)}`);
 const fmtInt = (n) => Number(n || 0).toLocaleString(locale);
@@ -303,7 +304,9 @@ async function safely(fn, okMsg) {
 }
 
 async function refresh() {
-  state = await call('state:get');
+  const next = await call('state:get');
+  if (next.locked || next.sealed || next.profile?.id !== state?.profile?.id) mintedKey = null;
+  state = next;
   checking = new Set(state.checking || []);
   renderProfileSwitch();
   renderPaletteHint();
@@ -503,6 +506,10 @@ const views = {
         <div class="row"><button class="btn primary" data-act="saveGuardrails" data-i18n="Save guardrails">Save guardrails</button></div>
       </div>
       <div class="panel" id="resiliencePanel"><h2 data-i18n="Provider health">Provider health</h2><div class="muted small" data-i18n="Loading…">Loading…</div></div>
+      <details class="panel" id="additionalGatewayKeys" ${additionalGatewayKeysOpen || mintedKey && !mintedKey.member ? 'open' : ''}>
+        <summary><strong>Additional gateway keys</strong></summary>
+        ${views.agentkeys(true)}
+      </details>
       <div class="panel" id="routesPanel"><h2 data-i18n="Smart routing">Smart routing</h2><div class="muted small" data-i18n="Loading…">Loading…</div></div>
       <div class="panel" id="combosPanel"><h2 data-i18n="Combos">Combos</h2><div class="muted small" data-i18n="Loading…">Loading…</div></div>
       <div class="panel" id="agentsPanel"><div class="muted small" data-i18n="Loading agent setup…">Loading agent setup…</div></div>
@@ -632,10 +639,10 @@ const views = {
       <div class="panel" id="teamList"><div class="muted" data-i18n="Loading…">Loading…</div></div>`;
   },
 
-  agentkeys() {
+  agentkeys(embedded = false) {
     const provOpts = [...new Set(state.keys.map(k => k.provider))];
     return `
-      <div class="head"><div><h1 data-i18n="Unique Keys">Unique Keys</h1><p class="sub">One <span class="mono">ik-</span> key per agent, instead of the universal key. Limit it to certain providers or models, give it a budget and an expiry, and revoke it without touching anything else. Only a hash is stored, so the key is shown once.</p></div></div>      ${mintedKey ? `<div class="panel swap-panel"><h2 data-i18n="Copy this key now">Copy this key now</h2><p class="small muted">"${esc(mintedKey.label)}" — <span data-i18n="InfinityKeys can't show it again.">InfinityKeys can't show it again.</span></p>
+      ${embedded ? `<p class="small muted">Create a separate key per client on the same gateway URL. Each key has its own limits and can be revoked without rotating your main Universal Key.</p>` : `<div class="head"><div><h1 data-i18n="Unique Keys">Unique Keys</h1><p class="sub">One <span class="mono">ik-</span> key per agent, instead of the universal key. Limit it to certain providers or models, give it a budget and an expiry, and revoke it without touching anything else. Only a hash is stored, so the key is shown once.</p></div></div>`}      ${mintedKey && !mintedKey.member ? `<div class="panel swap-panel"><h2 data-i18n="Copy this key now">Copy this key now</h2><p class="small muted">"${esc(mintedKey.label)}" — <span data-i18n="InfinityKeys can't show it again.">InfinityKeys can't show it again.</span></p>
         <div class="onekey">${esc(mintedKey.key)}</div>
         <div class="row" data-style="margin-top:10px"><button class="btn primary" data-copy="${esc(mintedKey.key)}" data-i18n="Copy key">Copy key</button><button class="btn" data-act="mintDone" data-i18n="I've saved it">I've saved it</button></div></div>` : ''}
       <div class="panel"><h2 data-i18n="New unique key">New unique key</h2>
@@ -871,6 +878,8 @@ function render() {
   if (!views[view]) view = 'vault';
   document.documentElement.setAttribute('data-view', view);
   main.innerHTML = views[view]();
+  const extraKeys = $('#additionalGatewayKeys');
+  extraKeys?.addEventListener('toggle', () => { if (extraKeys.isConnected) additionalGatewayKeysOpen = extraKeys.open; });
   main.insertAdjacentHTML('afterbegin', updateBanner());
   if (focusId && $('#' + focusId)) { const el = $('#' + focusId); el.focus(); if (pos != null && el.setSelectionRange) el.setSelectionRange(pos, pos); }
   if (view === 'universal') { loadLog(); loadAgents(); }
@@ -886,7 +895,7 @@ function render() {
   if (view === 'monitor') loadReports();
   if (view === 'universal') { loadRoutes(); loadCombos(); loadResilience(); }
   if (view === 'spend') loadSpend();
-  if (view === 'agentkeys') loadScoped();
+  if (view === 'agentkeys' || view === 'universal') loadScoped();
   if (view === 'team') loadTeam();
   if (view === 'leaks') loadHoney();
   if (view === 'leaks' && !leak.roots) call('leaks:defaults').then(r => { leak.roots = r.roots; leak.includeICloud = r.includeICloud; if (view === 'leaks') render(); });
@@ -1113,7 +1122,7 @@ const tierBadge = tier => (TIER_LABELS[tier] ? ` <span class="badge tier-badge">
 
 async function loadScoped() {
   const list = await call('scoped:list');
-  const el = $('#scopedList'); if (!el || view !== 'agentkeys') return;
+  const el = $('#scopedList'); if (!el || !['agentkeys', 'universal'].includes(view)) return;
   el.innerHTML = `<h2 data-i18n="Unique keys">Unique keys</h2>${list.length ? `<div class="tablewrap"><table class="mini"><thead><tr><th data-i18n="Label">Label</th><th data-i18n="Key">Key</th><th data-i18n="Allowed">Allowed</th><th data-i18n="Est. budget">Est. budget</th><th data-i18n="Expires">Expires</th><th data-i18n="Last used">Last used</th><th data-i18n="Status">Status</th><th></th></tr></thead><tbody>
     ${list.map(k => `<tr><td><b>${esc(k.label)}</b>${tierBadge(k.tier)}</td><td class="mono">${esc(k.hint)}</td>
       <td class="small">${k.providers.length ? k.providers.map(p => `<span class="tag">${esc(p)}</span>`).join(' ') : '<span data-i18n="all providers">all providers</span>'}${k.models.length ? `<div>${k.models.map(m => `<span class="tag mono">${esc(m)}</span>`).join(' ')}</div>` : ''}</td>
@@ -1159,25 +1168,33 @@ async function loadRoutes() {
       || (a.chainPosition ?? Infinity) - (b.chainPosition ?? Infinity))[0];
     return `<option value="${esc(g.provider)}" data-catalog-key="${esc(key?.id || '')}">${esc(g.providerName)} (${g.keys.length} key${g.keys.length === 1 ? '' : 's'})</option>`;
   }).join('');
-  const desc = { 'ik:free': 'Free-tier keys only', 'ik:cheap': 'Lowest estimated price first', 'ik:fast': 'Free tiers first, then the fastest providers', 'ik:best': 'Most capable models first, free tiers win ties' };
+  const explicitAlias = 'ik:uncensored';
+  const exactKeys = groups.flatMap(g => g.keys.map(key =>
+    `<option value="${esc(key.id)}" data-provider="${esc(g.provider)}" data-catalog-key="${esc(key.id)}">${esc(g.providerName)} · ${esc(key.name)}</option>`)).join('');
+  const desc = { [explicitAlias]: 'Opt-in only. Choose a saved endpoint and the exact model it serves. This alias does not change guardrails or use the ordinary fallback chain.', 'ik:free': 'Free-tier keys only', 'ik:cheap': 'Lowest estimated price first', 'ik:fast': 'Free tiers first, then the fastest providers', 'ik:best': 'Most capable models first, free tiers win ties' };
   el.innerHTML = `<h2>Smart routing</h2>
+    <p class="small muted" data-i18n="Moderation labels describe catalog metadata, not model behavior or InfinityKeys guardrails.">Moderation labels describe catalog metadata, not model behavior or InfinityKeys guardrails.</p>
+    <p class="small muted" data-i18n="Choose a provider, click Choose model, then select a model and click Add to save it to that route.">Choose a provider, click Choose model, then select a model and click Add to save it to that route.</p>
     <p class="small muted">Send one of these as the <span class="mono">model</span> and the gateway picks a healthy key and model for you, then falls back down the list like the chain does. Leave an alias on automatic, or pick providers you have saved keys for, in the order you want.</p>
     ${routes.map(r => `<div class="route-row"><div><span class="pill mono">${esc(r.alias)}</span></div><div>
       <div class="small muted">${esc(desc[r.alias] || '')}</div>
-      <div class="row" data-style="margin-top:6px">${r.entries.length ? r.entries.map((e, i) => `<span class="tag">${i + 1}. ${esc(provName(e.provider))}${e.model ? ` · <span class="mono">${esc(e.model)}</span>` : ''}
+      <div class="row" data-style="margin-top:6px">${r.entries.length ? r.entries.map((e, i) => `<span class="tag">${i + 1}. ${esc(e.keyName || provName(e.provider))}${e.model ? ` · <span class="mono">${esc(e.model)}</span>` : ''}
           ${i ? `<button class="btn sm" data-act="routeUp" data-alias="${esc(r.alias)}" data-i="${i}" aria-label="Move up">↑</button>` : ''}<button class="btn sm" data-act="routeDel" data-alias="${esc(r.alias)}" data-i="${i}" aria-label="Remove">✕</button></span>`).join('')
-          + ` <button class="btn sm" data-act="routeAuto" data-alias="${esc(r.alias)}">Back to automatic</button>` : '<span class="small muted">Automatic</span>'}</div>
+          + ` <button class="btn sm" data-act="routeAuto" data-alias="${esc(r.alias)}">${r.alias === explicitAlias ? 'Disable route' : 'Back to automatic'}</button>` : `<span class="small muted">${r.alias === explicitAlias ? 'Off until configured' : 'Automatic'}</span>`}</div>
       ${groups.length ? `<div class="route-editor">
         <div class="row">
-          <select data-route-prov="${esc(r.alias)}" aria-label="${esc(tr('Provider'))}">${provOpts}</select>
+          <select data-route-prov="${esc(r.alias)}" aria-label="${esc(tr(r.alias === explicitAlias ? 'Saved key' : 'Provider'))}">${r.alias === explicitAlias ? exactKeys : provOpts}</select>
+          <button type="button" class="btn sm primary" data-act="routeChooseModel">${esc(tr('Choose model'))}</button>
           <button type="button" class="btn sm" data-act="routeRefreshModels">${esc(tr('Refresh models'))}</button>
           <label class="check small route-free-filter"><input type="checkbox" data-route-free disabled ${r.alias === 'ik:free' ? 'checked' : ''}> ${esc(tr('Free only'))}</label>
-          <select data-route-picker aria-label="${esc(tr('Available models'))}" hidden></select>
+          <select data-route-picker aria-label="${esc(tr('Available models'))}" disabled>
+            <option value="">${esc(tr('Catalog not loaded'))}</option>
+          </select>
         </div>
         <div data-route-status class="small muted" role="status"></div>
         <div class="row">
           <input type="text" data-route-model="${esc(r.alias)}" aria-label="${esc(tr('Model'))}"
-            placeholder="${esc(tr('model (blank = chain/provider default)'))}" class="mono small grow" autocomplete="off" spellcheck="false">
+            placeholder="${esc(tr(r.alias === explicitAlias ? 'Exact model ID (required)' : 'model (blank = chain/provider default)'))}" class="mono small grow" autocomplete="off" spellcheck="false">
           <button type="button" class="btn sm" data-act="routeAdd" data-alias="${esc(r.alias)}">${esc(tr('Add'))}</button>
         </div>
       </div>` : '<div class="small muted">Save a key first to pick providers here.</div>'}
@@ -1194,7 +1211,8 @@ function showRouteModels(editor) {
   const picker = editor.querySelector('[data-route-picker]');
   const selected = editor.querySelector('[data-route-model]').value;
   const shown = filter.checked ? models.filter(model => model.priceClass === 'free') : models;
-  const hint = shown.length ? 'Choose a model…' : 'No free models reported';
+  const hint = shown.length ? 'Choose a model…' : !routeModelLists.has(editor)
+    ? 'Catalog not loaded' : !models.length ? 'No models reported' : 'No free models reported';
   const dollars = new Intl.NumberFormat(locale, {
     style: 'currency', currency: 'USD', currencyDisplay: 'narrowSymbol', maximumFractionDigits: 6
   });
@@ -1203,30 +1221,40 @@ function showRouteModels(editor) {
   picker.replaceChildren(new Option(tr(hint), ''), ...groupModels(shown).map(group => {
     const og = document.createElement('optgroup');
     og.label = tr(group.label);
-    og.append(...group.models.map(({ id, price, priceClass }) => new Option(
-      price && priceClass !== 'free' ? `${id} · ${format(price.input)} / ${format(price.output)}` : id, id)));
+    og.append(...group.models.map(model => {
+      const { id, price, priceClass } = model;
+      const rates = price && priceClass !== 'free' ? ` · ${format(price.input)} / ${format(price.output)}` : '';
+      return new Option(`${id}${rates} · ${tr(moderationLabel(model))}`, id);
+    }));
     return og;
   }));
   picker.value = shown.some(model => model.id === selected) ? selected : '';
-  picker.hidden = !models.length;
   picker.disabled = !shown.length;
   filter.disabled = !models.length;
 }
-async function refreshRouteModels(btn) {
+async function chooseRouteModel(btn) {
   const editor = btn.closest('.route-editor');
+  const picker = editor.querySelector('[data-route-picker]');
+  if (!routeModelLists.has(editor) && !await refreshRouteModels(editor)) return;
+  if (!picker.disabled) {
+    picker.focus();
+    try { picker.showPicker?.(); } catch {} // Async catalog loads may end the click's user activation.
+  }
+}
+async function refreshRouteModels(editor) {
   const provider = editor.querySelector('[data-route-prov]');
   const keyId = provider.selectedOptions[0]?.dataset.catalogKey;
-  if (!keyId) return;
-  const picker = editor.querySelector('[data-route-picker]');
+  if (!keyId) return false;
+  const controls = editor.querySelectorAll('[data-act="routeChooseModel"], [data-act="routeRefreshModels"]');
   const status = editor.querySelector('[data-route-status]');
   const request = {};
   routeModelLoads.set(editor, request);
   const current = () => editor.isConnected && !state?.locked && routeModelLoads.get(editor) === request;
-  btn.disabled = true;
+  controls.forEach(button => { button.disabled = true; });
   status.textContent = tr('Loading models…');
   try {
     const models = await call('models:list', keyId, true);
-    if (!current()) return;
+    if (!current()) return false;
     routeModelLists.set(editor, models);
     showRouteModels(editor);
     status.textContent = models.length
@@ -1234,12 +1262,14 @@ async function refreshRouteModels(btn) {
         ? tr("Provider rates: input / output per 1M tokens. Labels do not enforce a spending limit; tier keys use InfinityKeys' own price list.")
         : tr('Newest first. Without provider rates, labels use approximate list prices and do not enforce a spending limit.')
       : tr('No models reported. You can still enter a model ID.');
+    return true;
   } catch {
-    if (current()) status.textContent = picker.hidden
+    if (current()) status.textContent = !routeModelLists.get(editor)?.length
       ? tr('Could not load models. Retry or enter a model ID.')
       : tr('Could not refresh models. Showing the previous list.');
+    return false;
   } finally {
-    if (current()) btn.disabled = false;
+    if (current()) controls.forEach(button => { button.disabled = false; });
   }
 }
 
@@ -2069,13 +2099,15 @@ document.addEventListener('click', async (e) => {
       await safely(() => call('settings:update', { pricingOverrides: po }), tr('Prices saved')); return refresh();
     }
     case 'mintKey': {
+      const profile = state.profile?.id;
       const label = $('#skLabel').value.trim(); if (!label) return toast(tr('Give the key a label'));
       const list = (v) => v.split(',').map(x => x.trim()).filter(Boolean);
       const exp = $('#skExpires').value;
       const r = await safely(() => call('scoped:create', { label, providers: list($('#skProviders').value), models: list($('#skModels').value),
         allowLocalWorkflows: $('#skLocalWorkflows').checked, tier: $('#skTier').value || null,
         budgetUsd: Number($('#skBudget').value) || 0, budgetPeriod: $('#skPeriod').value, expiresAt: exp ? new Date(exp + 'T23:59:59').toISOString() : null }));
-      mintedKey = { label: r.scoped.label, key: r.key }; return render();
+      if (!state.locked && !state.sealed && state.profile?.id === profile) { mintedKey = { label: r.scoped.label, key: r.key }; render(); }
+      return;
     }
     case 'mintDone': mintedKey = null; return render();
     case 'teamCreate': {
@@ -2102,10 +2134,17 @@ document.addEventListener('click', async (e) => {
     case 'revokeScoped': if (!await confirmModal({ title: tr('Revoke unique key?'), body: tr('Any agent using it stops working right away.'), confirmLabel: tr('Revoke'), danger: true })) return;
       await safely(() => call('scoped:revoke', id), tr('Key revoked')); return loadScoped();
     case 'gotoNetwork': view = 'settings'; render(); $('#networkPanel')?.scrollIntoView({ block: 'start' }); return;
-    case 'routeRefreshModels': return refreshRouteModels(b);
+    case 'routeChooseModel': return chooseRouteModel(b);
+    case 'routeRefreshModels': return refreshRouteModels(b.closest('.route-editor'));
     case 'routeAdd': case 'routeDel': case 'routeUp': case 'routeAuto': {
       const a = b.dataset.alias; const cur = (routeCache.find(r => r.alias === a)?.entries || []).map(e => ({ ...e }));
-      if (b.dataset.act === 'routeAdd') cur.push({ provider: document.querySelector(`[data-route-prov="${CSS.escape(a)}"]`).value, model: document.querySelector(`[data-route-model="${CSS.escape(a)}"]`).value.trim() });
+      if (b.dataset.act === 'routeAdd') {
+        const selected = b.closest('.route-editor').querySelector('[data-route-prov]').selectedOptions[0];
+        const model = b.closest('.route-editor').querySelector('[data-route-model]').value.trim();
+        if (!selected) return;
+        if (a === 'ik:uncensored' && !model) return toast('Enter the exact model ID.');
+        cur.push({ provider: selected.dataset.provider || selected.value, model, ...(a === 'ik:uncensored' ? { keyId: selected.dataset.catalogKey } : {}) });
+      }
       if (b.dataset.act === 'routeDel') cur.splice(i, 1);
       if (b.dataset.act === 'routeUp') [cur[i - 1], cur[i]] = [cur[i], cur[i - 1]];
       await safely(() => call('routes:set', { alias: a, entries: b.dataset.act === 'routeAuto' ? [] : cur }), `${a} saved`); return loadRoutes();
@@ -2183,11 +2222,9 @@ document.addEventListener('change', async (e) => {
     routeModelLists.delete(editor);
     showRouteModels(editor);
     editor.querySelector('[data-route-status]').textContent = '';
-    const refresh = editor.querySelector('[data-act="routeRefreshModels"]');
-    refresh.disabled = false;
     input.value = '';
     // Picking a provider fetches its current model list straight away.
-    return refreshRouteModels(refresh);
+    return refreshRouteModels(editor);
   }
   if (t.dataset.model !== undefined) {
     await safely(() => call('chain:model', { keyId: t.dataset.model, model: t.value }), 'Model saved'); return refresh();
@@ -2619,7 +2656,7 @@ async function pickModels(i, keyId, btn) {
     const models = await modelLoads.get(keyId);
     const dl = document.getElementById(`models-${i}`);
     if (dl) dl.innerHTML = groupModels(models).flatMap(g => g.models.map(m =>
-      `<option value="${esc(m.id)}" label="${esc(`${m.id} · ${tr(GROUP_LABELS[g.priceClass])}`)}"></option>`)).join('');
+      `<option value="${esc(m.id)}" label="${esc(`${m.id} · ${tr(GROUP_LABELS[g.priceClass])} · ${tr(moderationLabel(m))}`)}"></option>`)).join('');
     const inp = document.querySelector(`[data-model="${CSS.escape(keyId)}"]`); if (inp) { inp.focus(); inp.select(); }
     toast(tr('{n} model(s), newest first').replace('{n}', models.length));
   } catch (e) { toast(e.message); } finally { btn.disabled = false; btn.textContent = tr('Models'); }

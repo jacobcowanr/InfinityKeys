@@ -14,7 +14,7 @@ import { gatewayLogFile, profileId } from './paths.js';
 import { secretSafeUrl, allowedGatewayHost, allowedHostFor, isLoopbackAddress, isLocalHost } from './net.js';
 import { usageFromJson, SseUsage, promptChars, estimateTokens, recordUsage, capStatus, spent } from './usage.js';
 import { estimateCost, isFree, priceFor, listPriceCost } from './pricing.js';
-import { isAlias, resolveAlias, anthropicModelFor, ALIASES } from './routing.js';
+import { isAlias, resolveAlias, anthropicModelFor, ALIASES, EXPLICIT_ALIAS } from './routing.js';
 import { TIERS, tierAllows, tierClass } from './tiers.js';
 import { findCombo, comboCandidates, createComboState, contextRequirement } from './combos.js';
 import { createResilience, modelUnavailable } from './breaker.js';
@@ -585,6 +585,9 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
     const tierAlias = sk?.tier && (!requested || requested === 'auto') ? TIERS[sk.tier]?.alias || null : null;
     const alias = tierAlias || (isAlias(requested) ? requested.toLowerCase() : null);
     if (alias && !ALIASES.includes(alias)) return json(res, 400, { error: { type: 'infinitykeys_alias', message: `Unknown alias ${requested}. Use ${ALIASES.join(', ')}.` } });
+    if (alias === EXPLICIT_ALIAS && !isModelRequest(route, req.method, subPath)) {
+      return deny(403, 'infinitykeys_endpoint', 'ik:uncensored is only for model requests.');
+    }
     // A combo name sent as the model: its targets, in the order its strategy picks.
     const combo = !alias && requested && requested !== 'auto' ? findCombo(settings.combos, requested) : null;
 
@@ -611,6 +614,11 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
     let anthropicModel = null;
     let list;
     if (combo) list = comboState.order(combo, comboCandidates(combo, data, dsh ? 'deepseek' : route), { overrides: settings.pricingOverrides });
+    else if (alias === EXPLICIT_ALIAS) {
+      // Translate exclusively through the explicitly selected OpenAI-compatible targets.
+      // Do not prepend native providers or borrow the ordinary fallback chain.
+      list = resolveAlias(alias, data).map(c => route === 'openai' ? c : { ...c, translate: true });
+    }
     else if (route === 'openai' && alias) list = resolveAlias(alias, data, settings.pricingOverrides);
     else {
       list = candidates(data, route, dsh);
@@ -688,6 +696,8 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
       stats.failed++;
       if (freeOnly) return deny(429, 'infinitykeys_cap', 'Usage cap reached and no free-tier key is available. Add a free provider or raise the cap.');
       if (before) return deny(403, 'infinitykeys_scope', 'No key is allowed for this request (key limits or per-key usage caps).');
+      if (alias === EXPLICIT_ALIAS) return deny(503, 'infinitykeys_no_keys',
+        'No configured targets for ik:uncensored are available. Choose a saved key and model in Universal Key → Smart routing.');
       log({ type: 'no_candidates', route, path: subPath });
       return json(res, 503, { error: { type: 'infinitykeys_no_keys', message: route === 'gemini' && !combo && !alias
         ? 'InfinityKeys has no Google keys and no OpenAI-compatible keys in the fallback chain.'
@@ -698,7 +708,7 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
 
     // Response cache (opt-in)
     const cacheCfg = settings.cache || {};
-    const useCache = !contextFit && !!cacheCfg.enabled && cacheable({ method: req.method, headers: req.headers, body: gem?.stream && parsed ? { ...parsed, stream: true } : parsed });
+    const useCache = alias !== EXPLICIT_ALIAS && !contextFit && !!cacheCfg.enabled && cacheable({ method: req.method, headers: req.headers, body: gem?.stream && parsed ? { ...parsed, stream: true } : parsed });
     const ck = useCache ? cacheKey({ scope: principal.agent, route: dsh ? 'deepseek' : route, path: subPath, body: parsed }) : null;
     if (useCache) {
       const hit = cacheGet(ck, Number(cacheCfg.ttlSeconds) || 3600, now());
@@ -1462,7 +1472,12 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
         .filter(c => !sk?.providers?.length || sk.providers.includes(c.key.provider))
         .filter(c => !sk?.models?.length || modelAllowed(sk.models, c.model || getProvider(c.key.provider)?.defaultModel));
       const list = [{ id: 'auto', object: 'model', owned_by: 'infinitykeys' },
-        ...ALIASES.map(a => ({ id: a, object: 'model', owned_by: 'infinitykeys' })),
+        ...ALIASES.filter(a => a !== EXPLICIT_ALIAS || resolveAlias(a, data).some(c => {
+          if (!master && !data.chain.some(x => x.keyId === c.key.id) && !sk?.providers?.includes(c.key.provider)) return false;
+          if (sk?.providers?.length && !sk.providers.includes(c.key.provider)) return false;
+          if (sk?.models?.length && !modelAllowed(sk.models, c.model)) return false;
+          return !sk?.tier || tierAllows(sk.tier, tierClass(c.key.provider, c.model, data.settings.pricingOverrides, { trustedModel: c.model }));
+        })).map(a => ({ id: a, object: 'model', owned_by: 'infinitykeys' })),
         ...(data.settings.combos || []).filter(c => master || c.targets?.some(t => data.chain.some(x => x.keyId === t.keyId) || sk?.providers?.includes(byId.get(t.keyId)?.provider)))
           .map(c => ({ id: c.name, object: 'model', owned_by: 'infinitykeys', infinitykeys_combo: true })),
         ...chain.map(c => ({ id: c.model || 'auto', object: 'model', owned_by: c.key.provider, ...(master ? { infinitykeys_key: c.key.name } : {}) }))];

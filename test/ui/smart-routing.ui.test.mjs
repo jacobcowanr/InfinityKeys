@@ -37,8 +37,8 @@ test('Smart routing loads models when a provider is picked, grouped by price, ne
       return send([{ id: 'first-fixture' }], firstCount > 2 ? 401 : 200);
     }
     if (req.url === '/second/models') return send([
-      { id: 'vendor/zero', pricing: { prompt: '0', completion: '0', request: '0' } },
-      { id: 'vendor/budget', pricing: { prompt: '0.0000002', completion: '0.0000008' } },
+      { id: 'vendor/zero', top_provider: { is_moderated: false }, pricing: { prompt: '0', completion: '0', request: '0' } },
+      { id: 'vendor/budget', top_provider: { is_moderated: true }, pricing: { prompt: '0.0000002', completion: '0.0000008' } },
       { id: 'vendor/costly', pricing: { prompt: '0.000003', completion: '0.000015' } },
       { id: 'vendor/unknown:free' }
     ]);
@@ -75,7 +75,11 @@ test('Smart routing loads models when a provider is picked, grouped by price, ne
     const freeOnly = row.getByRole('checkbox', { name: 'Free only' });
     const manual = row.getByRole('textbox', { name: 'Model', exact: true });
     assert.deepEqual(requests, [], 'nothing is fetched until a provider is picked');
-    await provider.selectOption('custom');
+    const choose = row.getByRole('button', { name: 'Choose model', exact: true });
+    assert.equal(await picker.isVisible(), true);
+    assert.equal(await picker.isDisabled(), true);
+    assert.deepEqual(await picker.locator('option').allTextContents(), ['Catalog not loaded']);
+    await choose.click();
     await row.getByText('Loading models…').waitFor();
     assert.equal(await refresh.isDisabled(), true);
     await firstReceived;
@@ -87,11 +91,11 @@ test('Smart routing loads models when a provider is picked, grouped by price, ne
     assert.deepEqual(await picker.locator('optgroup').evaluateAll(gs => gs.map(g => g.label)),
       ['Free', 'Cheap', 'Full price', 'Price unknown']);
     assert.deepEqual(await picker.locator('option').allTextContents(), [
-      'Choose a model…', 'vendor/zero', 'vendor/budget · $0.20 / $0.80',
-      'vendor/costly · $3.00 / $15.00', 'vendor/unknown:free'
+      'Choose a model…', 'vendor/zero · Top provider: not moderated', 'vendor/budget · $0.20 / $0.80 · Top provider: moderated',
+      'vendor/costly · $3.00 / $15.00 · Moderation unknown', 'vendor/unknown:free · Moderation unknown'
     ]);
     await freeOnly.check();
-    assert.deepEqual(await picker.locator('option').allTextContents(), ['Choose a model…', 'vendor/zero']);
+    assert.deepEqual(await picker.locator('option').allTextContents(), ['Choose a model…', 'vendor/zero · Top provider: not moderated']);
     await picker.selectOption('vendor/zero');
     assert.equal(await manual.inputValue(), 'vendor/zero');
     await row.getByRole('button', { name: 'Add', exact: true }).click();
@@ -114,6 +118,33 @@ test('Smart routing loads models when a provider is picked, grouped by price, ne
       ['GET', '/first/models', 'Bearer fixture-key-first-only'],
       ['GET', '/first/models', 'Bearer fixture-key-first-only']
     ]);
+    const explicit = page.locator('#routesPanel .route-row').filter({ hasText: 'ik:uncensored' });
+    await explicit.getByText('Off until configured').waitFor();
+    assert.equal(await explicit.getByRole('heading', { name: 'Uncensored models', exact: true }).count(), 0);
+    const saved = explicit.getByRole('combobox', { name: 'Saved key', exact: true });
+    await saved.selectOption({ label: 'OpenRouter · Second fixture' });
+    const exact = explicit.getByRole('textbox', { name: 'Model', exact: true });
+    await exact.fill('fixture/explicit-model');
+    await explicit.getByRole('button', { name: 'Add', exact: true }).click();
+    await explicit.locator('.tag').getByText('fixture/explicit-model', { exact: true }).first().waitFor();
+    const entries = await page.evaluate(async () => (await window.ik.call('routes:get')).find(r => r.alias === 'ik:uncensored').entries);
+    assert.equal(entries[0].keyName, 'Second fixture');
+    assert.ok(entries[0].keyId);
+    await explicit.getByRole('button', { name: 'Disable route' }).click();
+    await explicit.getByText('Off until configured').waitFor();
+    await page.getByText('Additional gateway keys', { exact: true }).click();
+    await page.locator('#skLabel').fill('UI client A');
+    await page.getByRole('button', { name: 'Create key', exact: true }).click();
+    await page.getByText('Copy this key now').waitFor();
+    const tokenA = await page.locator('#additionalGatewayKeys .onekey').textContent();
+    await page.getByRole('button', { name: "I've saved it" }).click();
+    await page.locator('#skLabel').fill('UI client B');
+    await page.getByRole('button', { name: 'Create key', exact: true }).click();
+    await page.getByText('Copy this key now').waitFor();
+    const tokenB = await page.locator('#additionalGatewayKeys .onekey').textContent();
+    assert.ok(tokenA.startsWith('ik-') && tokenB.startsWith('ik-') && tokenA !== tokenB);
+    await page.locator('#scopedList').getByText('UI client A', { exact: true }).waitFor();
+    await page.locator('#scopedList').getByText('UI client B', { exact: true }).waitFor();
   } finally {
     try { await app?.close(); } finally {
       releaseFirst?.();
