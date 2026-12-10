@@ -1,4 +1,4 @@
-// Real window, throwaway vault: uncensored keys get their own section at the top of the Vault.
+// Real window, throwaway vault: uncensored keys have their own Vault tab.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -30,16 +30,20 @@ test('uncensored keys have their own section, and the checkbox moves a key into 
     const names = (id) => section(id).locator('tr[data-vault-row]:not([hidden])').evaluateAll(els => els.map(el => el.querySelector('.key-name').textContent));
     const until = async (want, id) => { for (let n = 0; n < 100; n++) { if (JSON.stringify(await names(id)) === JSON.stringify(want)) return; await page.waitForTimeout(100); } assert.deepEqual(await names(id), want); };
     const edit = (id, name) => section(id).locator('tr', { hasText: name }).locator('[data-act="edit"]').click();
+    const tab = (id) => page.locator(`[data-vault-cat="${id}"]`).click();
 
+    await tab('uncensored');
     await section('uncensored').getByRole('heading', { name: 'Uncensored keys' }).waitFor();
     await until(['Beta-Heretic'], 'uncensored');
-    await until(['Alpha', 'Gamma'], 'others');
+    await tab('regular');
+    await until(['Alpha', 'Gamma'], 'regular');
 
-    await edit('others', 'Gamma');
+    await edit('regular', 'Gamma');
     await page.locator('#fUncensored').check();
     await page.locator('#fSave').click();
+    await until(['Alpha'], 'regular');
+    await tab('uncensored');
     await until(['Beta-Heretic', 'Gamma'], 'uncensored');
-    await until(['Alpha'], 'others');
 
     // A key named as uncensored cannot be unticked; a ticked one can.
     await edit('uncensored', 'Beta');
@@ -47,20 +51,23 @@ test('uncensored keys have their own section, and the checkbox moves a key into 
     assert.equal(await page.locator('#fUncensored').isDisabled(), true);
     await page.keyboard.press('Escape');
 
-    // Search hides a section that has no match, and still says so when nothing matches.
+    // Search filters the active tab, and the query carries over when switching tabs.
     await page.locator('#vaultQ').fill('alpha');
     await section('uncensored').waitFor({ state: 'hidden' });
-    await section('others').waitFor({ state: 'visible' });
+    await tab('regular');
+    await section('regular').waitFor({ state: 'visible' });
     await page.locator('#vaultQ').fill('zzzz');
     await page.locator('#vaultEmptyFilter').waitFor({ state: 'visible' });
-    await section('others').waitFor({ state: 'hidden' });
+    await section('regular').waitFor({ state: 'hidden' });
     await page.locator('#vaultQ').fill('');
+    await tab('uncensored');
     await until(['Beta-Heretic', 'Gamma'], 'uncensored');
 
     await edit('uncensored', 'Gamma');
     await page.locator('#fUncensored').uncheck();
     await page.locator('#fSave').click();
-    await until(['Alpha', 'Gamma'], 'others');
+    await tab('regular');
+    await until(['Alpha', 'Gamma'], 'regular');
   } finally {
     await app?.close().catch(() => {});
     fs.rmSync(dir, { recursive: true, force: true });

@@ -10,10 +10,10 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 let V;
 before(async () => { tempHome(); V = await import('../src/core/vault.js'); });
 
-test('Delete button in the key table, the "Keys to swap" list and the rotation list', () => {
+test('Delete button in the key table, swap list, rotation list and tagged token list', () => {
   const app = fs.readFileSync(path.join(ROOT, 'src/renderer/app.js'), 'utf8');
   const count = (app.match(/data-act="delete" data-id="\$\{esc\((k|b|r)\.id\)\}"/g) || []);
-  assert.equal(count.length, 3, 'table row, swap row, rotation row');
+  assert.equal(count.length, 4, 'table row, swap row, rotation row, tagged token row');
   assert.match(app, /case 'delete': \{[\s\S]*?confirm\([\s\S]*?keys:remove/, 'asks before deleting');
 });
 

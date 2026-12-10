@@ -1,6 +1,6 @@
 // Which vault tab a stored key belongs to. Pure (like uncensored.js), so it is unit-tested.
 //
-// Tabs, in display order: All keys, then one tab per category. A key is filed by, in order:
+// Each category has a tab. A key is filed by, in order:
 //   1. a category set by hand in the Add/Edit form (it outranks every rule below);
 //   2. an explicit tag: ssh, scraper/scrapers/scraping, secret/secrets, token/tokens;
 //   3. "ssh" in the name or purpose;
@@ -13,7 +13,6 @@
 import { isUncensored } from './uncensored.js';
 
 export const VAULT_TABS = [
-  { id: 'all', label: 'All keys' },
   { id: 'regular', label: 'Regular keys' },
   { id: 'uncensored', label: 'Uncensored keys' },
   { id: 'scrapers', label: 'Web scrapers' },
@@ -22,15 +21,14 @@ export const VAULT_TABS = [
   { id: 'ssh', label: 'SSH' },
 ];
 
-/** The filing categories the Add/Edit form offers. All keys is not a filing, and Tokens is the
-    app's own classification of a credential (a key cannot be filed into the Tokens page by hand). */
-export const FILEABLE_CATEGORIES = VAULT_TABS.filter(t => !['all', 'tokens'].includes(t.id));
+/** Tokens are classified by the app and cannot be filed by hand in Add/Edit. */
+export const FILEABLE_CATEGORIES = VAULT_TABS.filter(t => t.id !== 'tokens');
 
 // A category set by hand on the key. The same ids are validated in src/core/vault.js before
 // anything is stored; anything else on disk falls through to the heuristics below.
 const EXPLICIT = new Set(FILEABLE_CATEGORIES.map(t => t.id));
 
-const CATEGORY_IDS = VAULT_TABS.map(t => t.id).filter(id => id !== 'all');
+const CATEGORY_IDS = VAULT_TABS.map(t => t.id);
 
 // Providers whose keys exist to search/scrape the web rather than to run models.
 const SCRAPER_PROVIDERS = new Set(['tavily', 'brave', 'exa', 'firecrawl', 'linkup']);

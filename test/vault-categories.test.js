@@ -58,7 +58,7 @@ test('precedence: explicit tags win, then ssh, uncensored, tokens, scrapers, sec
 });
 
 test('every key lands in exactly one tab, and the tab list is stable', () => {
-  assert.deepEqual(VAULT_TABS.map(t => t.id), ['all', 'regular', 'uncensored', 'scrapers', 'tokens', 'secrets', 'ssh']);
+  assert.deepEqual(VAULT_TABS.map(t => t.id), ['regular', 'uncensored', 'scrapers', 'tokens', 'secrets', 'ssh']);
   const keys = [
     { name: 'Alpha', provider: 'groq' },
     { name: 'Beta-Heretic', provider: 'custom' },
