@@ -1,13 +1,14 @@
 // Which vault tab a stored key belongs to. Pure (like uncensored.js), so it is unit-tested.
 //
 // Tabs, in display order: All keys, then one tab per category. A key is filed by, in order:
-//   1. an explicit tag: ssh, scraper/scrapers/scraping, secret/secrets, token/tokens;
-//   2. "ssh" in the name or purpose;
-//   3. uncensored (the existing name/tag rule in uncensored.js);
-//   4. a token the core already classified (publicKey sets `token` on those);
-//   5. a web-scraper key: a search/scraping provider, the catalog's "search" category, or a scraper name;
-//   6. a secret/password/credential in the name or purpose;
-//   7. otherwise a regular key.
+//   1. a category set by hand in the Add/Edit form (it outranks every rule below);
+//   2. an explicit tag: ssh, scraper/scrapers/scraping, secret/secrets, token/tokens;
+//   3. "ssh" in the name or purpose;
+//   4. uncensored (the existing name/tag rule in uncensored.js);
+//   5. a token the core already classified (publicKey sets `token` on those);
+//   6. a web-scraper key: a search/scraping provider, the catalog's "search" category, or a scraper name;
+//   7. a secret/password/credential in the name or purpose;
+//   8. otherwise a regular key.
 // Every key lands in exactly one tab, so the counts always add up to the total.
 import { isUncensored } from './uncensored.js';
 
@@ -20,6 +21,14 @@ export const VAULT_TABS = [
   { id: 'secrets', label: 'Secrets' },
   { id: 'ssh', label: 'SSH' },
 ];
+
+/** The filing categories the Add/Edit form offers. All keys is not a filing, and Tokens is the
+    app's own classification of a credential (a key cannot be filed into the Tokens page by hand). */
+export const FILEABLE_CATEGORIES = VAULT_TABS.filter(t => !['all', 'tokens'].includes(t.id));
+
+// A category set by hand on the key. The same ids are validated in src/core/vault.js before
+// anything is stored; anything else on disk falls through to the heuristics below.
+const EXPLICIT = new Set(FILEABLE_CATEGORIES.map(t => t.id));
 
 const CATEGORY_IDS = VAULT_TABS.map(t => t.id).filter(id => id !== 'all');
 
@@ -41,6 +50,7 @@ const hasTag = (tags, ...words) => words.some(w => tags.has(w));
  */
 export function vaultCategory(key, providerCategory = '') {
   if (!key) return 'regular';
+  if (EXPLICIT.has(key.category)) return key.category;   // filed by hand in the Add/Edit form
   const tags = tagSet(key);
   if (hasTag(tags, 'ssh')) return 'ssh';
   if (hasTag(tags, 'scraper', 'scrapers', 'scraping')) return 'scrapers';

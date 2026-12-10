@@ -52,22 +52,28 @@ test('vault category tabs filter and count keys by kind, and a tag can refile a 
     const tabBox = await tab('ssh').boundingBox();
     const searchBox = await page.locator('#vaultQ').boundingBox();
     assert.ok(tabBox && searchBox && tabBox.y < searchBox.y, 'category tabs sit above the search box');
-    // One header line only: no separate Keys tab, Providers and Leak Scan last, no per-tab icons.
+    // The Vault strip is only for key categories: Providers stays in the sidebar and Leak Scan is
+    // nested in Diagnostics, so neither consumes a key-category tab.
     assert.equal(await page.evaluate(() => [...document.querySelectorAll('.subtabs button')].filter(b => b.textContent.trim() === 'Keys').length), 0);
-    const tabLabels = await page.locator('.subtabs button').evaluateAll(els => els.map(el => el.textContent.trim().replace(/\s+/g, ' ')));
-    assert.equal(tabLabels.at(-1), 'Leak Scan');
-    assert.equal(tabLabels.at(-2), 'Providers');
-    assert.equal(await page.locator('.subtabs svg').count(), 0, 'tabs carry no icons');
-    // Only the category tabs carry counts, and (this vault has one key per category) none is a 0-pill.
-    assert.equal(await page.locator('.subtabs .pill').count(), (await page.locator('.subtabs button').count()) - 2, 'only category tabs carry counts');
+    const tabLabels = await page.locator('.subtabs button [data-i18n]').allTextContents();
+    assert.deepEqual(tabLabels, ['All keys', 'Regular keys', 'Uncensored keys', 'Web scrapers', 'Tokens', 'Secrets', 'SSH']);
+    // Every seeded key category carries a count; the All keys tab counts all seven entries.
+    assert.equal(await page.locator('.subtabs .pill').count(), 7, 'each populated category tab carries a count');
+    await page.locator('#nav [data-view="diagnostics"]').click();
+    await page.locator('.diagnostics-tabs [data-goto="leaks"]').waitFor();
+    await page.locator('.diagnostics-tabs [data-goto="leaks"]').click();
+    assert.equal(await page.locator('#nav [data-view="diagnostics"]').getAttribute('aria-current'), 'page');
+    await page.locator('.diagnostics-tabs [data-goto="diagnostics"]').click();
+    await page.locator('.diagnostics-tabs [data-goto="diagnostics"]').waitFor();
+    await page.locator('#nav [data-view="vault"]').click();
     for (const b of await page.locator('.subtabs button[data-empty="1"]').all()) assert.fail(`tab "${await b.textContent()}" is marked empty though every seeded category has a key`);
     // The strip wraps and never overflows the default 1280x840 window.
     assert.ok(await page.evaluate(() => {
       const s = document.querySelector('.subtabs');
       return s.scrollWidth <= s.clientWidth && [...s.querySelectorAll('button')].every(b => b.getBoundingClientRect().right <= window.innerWidth + 1);
     }), 'the tab strip never overflows the window');
-    // The Providers tab opens the providers page (whose own header has no strip), and the sidebar returns.
-    await page.locator('.subtabs [data-goto="providers"]').click();
+    // Providers stays in the sidebar, outside the key-category strip.
+    await page.locator('#nav [data-view="providers"]').click();
     await page.locator('#provQ').waitFor();
     await page.locator('#nav [data-view="vault"]').click();
 
@@ -104,6 +110,30 @@ test('vault category tabs filter and count keys by kind, and a tag can refile a 
     assert.equal(await countOf('regular'), '1');
     await tab('regular').click();
     await until(['Alpha'], 'regular');
+
+    // The Edit form files a key by hand: Category beats the name heuristics.
+    await section('regular').locator('tr', { hasText: 'Alpha' }).locator('[data-act="edit"]').click();
+    assert.deepEqual(await page.locator('#fCategory option').evaluateAll(o => o.map(x => x.value)),
+      ['', 'regular', 'uncensored', 'scrapers', 'secrets', 'ssh'], 'Automatic plus the fileable categories');
+    await page.selectOption('#fCategory', 'uncensored');
+    await page.locator('#fSave').click();
+    await tab('uncensored').click();
+    await until(['Alpha', 'Beta-Heretic'], 'uncensored');
+    // All keys honours the hand-set category too: Alpha sits in the Uncensored section there.
+    await tab('all').click();
+    await until(['Alpha', 'Beta-Heretic'], 'uncensored');
+
+    // The Add form offers the same picker, and a hand-picked category files the new key.
+    await page.locator('.head-actions [data-act="add"]').click();
+    assert.deepEqual(await page.locator('#fCategory option').evaluateAll(o => o.map(x => x.value)),
+      ['', 'regular', 'uncensored', 'scrapers', 'secrets', 'ssh']);
+    await page.fill('#fSecret', 'fixture-key-only-8');
+    await page.fill('#fName', 'HandFiled');
+    await page.selectOption('#fCategory', 'secrets');
+    await page.locator('#fSave').click();
+    await tab('secrets').click();
+    await until(['deploy_SECRET', 'HandFiled'], 'secrets');
+    await tab('all').click();
   } finally {
     await app?.close().catch(() => {});
     fs.rmSync(dir, { recursive: true, force: true });

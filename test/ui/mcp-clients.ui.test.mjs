@@ -40,6 +40,9 @@ test('Connect an agent offers MCP snippets for Codex, OpenCode, Gemini, Grok Bui
     // Clients without a native snippet are named honestly, with the gateway fallback.
     await page.locator('#mcpPanel', { hasText: 'OpenMouseBot' }).waitFor();
     await page.locator('#mcpPanel', { hasText: 'OpenWhispr' }).waitFor();
+    // Grok chat / Grok Bot connector forms need a public HTTPS MCP URL; the panel says so instead
+    // of implying the local stdio server could be pasted there.
+    await page.locator('#mcpPanel', { hasText: 'public HTTPS MCP URL' }).waitFor();
   } finally {
     try { await app?.close(); } catch {}
     fs.rmSync(dir, { recursive: true, force: true });

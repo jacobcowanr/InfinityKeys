@@ -360,7 +360,11 @@ table.mini th, table.mini td.num { white-space: nowrap; }
 .stat-unchecked { --t: var(--info-rgb); }
 
 /* ---------- Vault page pop: health banner, glowing stat cards, status-striped rows ---------- */
+.vault-head { align-items: flex-start; }
 .vault-head h1 { font-size: 34px; }
+.vault-head > div:first-child { min-width: 0; }
+.vault-head .head-actions { max-width: 100%; flex-wrap: wrap; align-content: flex-start; }
+@media (max-width: 1100px) { .vault-head .head-actions { justify-content: flex-start; } }
 .vh { --t: var(--ok-rgb); position: relative; display: flex; align-items: center; gap: 20px; padding: 20px 24px; margin-bottom: 18px; border-radius: var(--radius);
   border: 1px solid rgba(var(--t), .42); background: linear-gradient(100deg, rgba(var(--t), .18), rgba(var(--t), .05) 55%, transparent), var(--panel-solid);
   box-shadow: 0 14px 40px -22px rgba(var(--t), .95); overflow: hidden; }

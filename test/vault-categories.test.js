@@ -1,7 +1,7 @@
 // Which vault tab a key belongs to. Made-up keys only.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { VAULT_TABS, vaultCategory, vaultCategoryCounts } from '../src/renderer/vault-categories.js';
+import { VAULT_TABS, FILEABLE_CATEGORIES, vaultCategory, vaultCategoryCounts } from '../src/renderer/vault-categories.js';
 
 const cat = (k, providerCategory) => vaultCategory(k, providerCategory);
 
@@ -74,4 +74,30 @@ test('every key lands in exactly one tab, and the tab list is stable', () => {
   assert.deepEqual(
     ['regular', 'uncensored', 'scrapers', 'tokens', 'secrets', 'ssh'].map(id => counts[id]),
     [1, 1, 1, 1, 1, 1]);
+});
+
+test('a hand-set Category outranks every heuristic', () => {
+  assert.equal(cat({ name: 'ssh-deploy', category: 'regular' }), 'regular');
+  assert.equal(cat({ name: 'Plain key', category: 'uncensored' }), 'uncensored');
+  assert.equal(cat({ name: 'db_SECRET', category: 'scrapers' }), 'scrapers');
+  assert.equal(cat({ name: 'search', provider: 'exa', category: 'secrets' }), 'secrets');
+  assert.equal(cat({ name: 'whatever', category: 'tokens' }), 'regular', 'Tokens is the app\'s own classification, not a hand-set filing');
+  assert.equal(cat({ name: 'whatever', category: 'bogus' }), 'regular', 'an unknown stored value is ignored');
+  assert.deepEqual(FILEABLE_CATEGORIES.map(c => c.id), ['regular', 'uncensored', 'scrapers', 'secrets', 'ssh']);
+});
+
+test('the core vault stores, exposes and validates a hand-set category', async () => {
+  const { tempHome } = await import('./helpers.js');
+  tempHome();
+  const { Vault, FILEABLE_CATEGORIES: coreIds } = await import('../src/core/vault.js');
+  // The two lists are the same five ids: the renderer names them, the core validates them.
+  assert.deepEqual(coreIds, FILEABLE_CATEGORIES.map(c => c.id));
+  const v = new Vault().init();
+  const k = v.addKey({ name: 'Plain name', provider: 'custom', secret: 'fixture-key-only-1', category: 'ssh' });
+  assert.equal(k.category, 'ssh');
+  assert.equal(v.updateKey(k.id, { category: 'secrets' }).category, 'secrets');
+  assert.equal(v.updateKey(k.id, { category: '' }).category, '', 'empty is back to Automatic');
+  assert.equal(v.updateKey(k.id, { category: 'nope' }).category, '', 'an unknown value clears back to Automatic');
+  assert.equal(v.addKey({ name: 'Other', provider: 'custom', secret: 'fixture-key-only-2', category: 'nope' }).category, '');
+  assert.equal(v.getKey(k.id).category, '', 'the validated value is what is stored, not what was sent');
 });

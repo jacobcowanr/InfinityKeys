@@ -3,8 +3,8 @@ import { statusLine, providerBit, visibleTags, shortProviderName } from './statu
 import { serverControls } from './server-row.js';
 import { updateControls } from './update-row.js';
 import { isPodKey } from './pod-key.js';
-import { isUncensored, namedUncensored, splitUncensored, tagUncensored } from './uncensored.js';
-import { VAULT_TABS, vaultCategory, vaultCategoryCounts } from './vault-categories.js';
+import { isUncensored, namedUncensored, tagUncensored } from './uncensored.js';
+import { VAULT_TABS, FILEABLE_CATEGORIES, vaultCategory, vaultCategoryCounts } from './vault-categories.js';
 import { groupModels, GROUP_LABELS, moderationLabel } from './model-groups.js';
 // InfinityKeys renderer. All data comes from the main process over window.ik.
 const $ = (s, el = document) => el.querySelector(s);
@@ -232,8 +232,8 @@ function vaultPool() {
   });
 }
 function providerCatOfKey(k) { return (providers.providers || []).find(p => p.id === k.provider)?.category || ''; }
-// Vault header tabs, one line: the key categories (All keys … SSH), then Tokens (its page, which
-// also surfaces token-classified keys still filed as keys), Providers and Leak Scan at the end.
+// Vault header tabs: key categories only. Provider discovery stays in the sidebar and Leak Scan
+// lives inside Diagnostics, leaving this strip for filing the vault's keys.
 // Counts are over the same state-filtered pool the Keys list shows; a category with nothing in it
 // keeps its tab (dimmed) but carries no count.
 const vaultTabs = (cur) => {
@@ -242,8 +242,11 @@ const vaultTabs = (cur) => {
   const catBtn = (t) => t.id === 'tokens'
     ? btn(t.label, counts[t.id] ?? 0, ' data-goto="tokens"', cur === 'tokens')
     : btn(t.label, counts[t.id] ?? 0, ` data-vault-cat="${t.id}"`, cur === 'vault' && vaultCategoryFilter === t.id);
-  return `<div class="subtabs" role="tablist" data-i18n-label="Vault sections" aria-label="Vault sections">${VAULT_TABS.map(catBtn).join('')}<button type="button" role="tab" data-goto="providers" aria-selected="${cur === 'providers'}"><span data-i18n="Providers">Providers</span></button><button type="button" role="tab" data-goto="leaks" aria-selected="${cur === 'leaks'}"><span data-i18n="Leak Scan">Leak Scan</span></button></div>`;
+  return `<div class="subtabs" role="tablist" data-i18n-label="Vault sections" aria-label="Vault sections">${VAULT_TABS.map(catBtn).join('')}</div>`;
 };
+const diagnosticsTabs = (cur) => `<div class="subtabs diagnostics-tabs" role="tablist" data-i18n-label="Diagnostics sections" aria-label="Diagnostics sections">
+  <button type="button" role="tab" data-goto="diagnostics" aria-selected="${cur === 'diagnostics'}"><span data-i18n="Diagnostics">Diagnostics</span></button>
+  <button type="button" role="tab" data-goto="leaks" aria-selected="${cur === 'leaks'}"><span data-i18n="Leak Scan">Leak Scan</span></button></div>`;
 // Bold, consistent section headings in Settings.
 const SEC_IC = {
   profiles: '<circle cx="9" cy="8" r="3.2"/><path d="M3 19c.8-3.2 3.2-5 6-5s5.2 1.8 6 5"/><circle cx="17" cy="9" r="2.4"/><path d="M16 14.2c2.4.2 4.2 1.8 5 4.8"/>',
@@ -412,7 +415,9 @@ const views = {
         </div></td>
       </tr>`;
     };
-    const groups = splitUncensored(statePool);
+    // The Uncensored/Other sections under All keys follow the same classifier as the tabs, so a
+    // hand-set Category is honoured there too (uncensored.js has the name/tag half of the rule).
+    const groups = { uncensored: statePool.filter(k => catOf(k) === 'uncensored'), others: statePool.filter(k => catOf(k) !== 'uncensored') };
     const keyGroup = (id, keys, heading) => keys.length ? `<section data-vault-group="${id}"${keys.some(k => shown.includes(k)) ? '' : ' hidden'}>
         ${heading ? `<h2 class="vault-group-h">${esc(tr(heading))}</h2>` : groups.uncensored.length ? `<h2 class="vault-group-h">${esc(tr(id === 'uncensored' ? 'Uncensored keys' : 'Other keys'))}</h2>` : ''}
         <div class="tablewrap"><table><thead><tr><th data-i18n="Key">Key</th><th data-i18n="Secret">Secret</th><th data-i18n="Status">Status</th><th data-i18n="Checked">Checked</th><th></th></tr></thead><tbody>${keys.map(rowOf).join('')}</tbody></table></div></section>` : '';
@@ -715,8 +720,8 @@ const views = {
     const r = leak.result;
     const shown = r ? r.findings.filter(f => leak.filter === 'all' || (leak.filter === 'new' ? !f.vaultKey : !!f.vaultKey)) : [];
     return `
-      <div class="head"><div><h1 data-i18n="Vault">Vault</h1><p class="sub">${state.platform === 'darwin' || !state.platform ? 'Every key is encrypted on this Mac (AES-256-GCM, key held in the macOS Keychain)' : 'Every key is encrypted on this device (AES-256-GCM, key held in a local 0600 key file)'} and health-checked against its provider.</p></div></div>
-      ${vaultTabs('leaks')}
+      <div class="head"><div><h1 data-i18n="Leak Scan">Leak Scan</h1><p class="sub">Find exposed keys in local files and repositories. Scanning reads files only.</p></div></div>
+      ${diagnosticsTabs('leaks')}
       <div class="panel">
         <h2>Leak Scan</h2>
         <p class="small muted" data-style="margin-top:0">Looks for API keys sitting in plain files: known key formats, plus any value that matches a key in your vault (compared by hash). Values are always masked. It only reads files; it never edits, moves or deletes anything.</p>
@@ -792,6 +797,7 @@ const views = {
     return `
       <div class="head"><div><h1 data-i18n="Diagnostics">Diagnostics</h1><p class="sub" data-i18n="Local health only. Gateway log lines never include secrets.">Local health only. Gateway log lines never include secrets.</p></div>
         <button class="btn" data-act="diagRefresh" data-i18n="Refresh">Refresh</button></div>
+      ${diagnosticsTabs('diagnostics')}
       <div class="panel" id="diagBody"><div class="muted" data-i18n="Loading…">Loading…</div></div>`;
   },
 
@@ -904,7 +910,7 @@ function render() {
   clearRevealedSecrets();
   // The Settings gear lives in .nav-bottom (outside #nav), so it is matched by data-view as well.
   for (const b of document.querySelectorAll('#nav button, .nav-bottom button[data-view]')) {
-    const on = b.dataset.view === (view === 'leaks' || view === 'tokens' ? 'vault' : view);
+    const on = b.dataset.view === (view === 'tokens' ? 'vault' : view === 'leaks' ? 'diagnostics' : view);
     b.classList.toggle('active', on);
     if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   }
@@ -1047,7 +1053,7 @@ async function loadDiagnostics() {
 }
 
 const PALETTE = [
-  ['vault', 'Vault'], ['tokens', 'Vault › Tokens'], ['leaks', 'Vault › Leak Scan'], ['universal', 'Universal Key'], ['spend', 'Spend'], ['agentkeys', 'Unique Keys'], ['team', 'Team Members'],
+  ['vault', 'Vault'], ['tokens', 'Vault › Tokens'], ['leaks', 'Diagnostics › Leak Scan'], ['universal', 'Universal Key'], ['spend', 'Spend'], ['agentkeys', 'Unique Keys'], ['team', 'Team Members'],
   ['audit', 'Keys Audit'], ['providers', 'Free Providers'], ['agents', 'Agents & MCP'],
   ['monitor', 'Agent Monitor'], ['localmodels', 'Local Models'], ['diagnostics', 'Diagnostics'], ['settings', 'Settings'],
   ['settings#networkPanel', 'Settings › Tailscale Settings'], ['settings#exportPanel', 'Settings › Export & Import Keys'], ['settings#appearancePanel', 'Settings › Appearance']
@@ -1452,7 +1458,7 @@ async function loadMcp() {
     <div class="codebox">${esc(info.snippets.antigravity)}<button class="btn sm" data-copy="${esc(info.snippets.antigravity)}" data-i18n="Copy">Copy</button></div>
     <label>ZCode / Z.ai (~/.zcode/cli/config.json; merge under mcp.servers)</label>
     <div class="codebox">${esc(info.snippets.zcode)}<button class="btn sm" data-copy="${esc(info.snippets.zcode)}" data-i18n="Copy">Copy</button></div>
-    <p class="small muted">Other clients: Ollama, Obsidian, Grok, Grok Bot, OpenWhispr and OpenMouseBot have no InfinityKeys-specific snippet above. If yours accepts custom stdio MCP servers, paste the mcpServers JSON (Obsidian: through an MCP client plugin; bots that run through Hermes, including Grok Bot profiles: use the Hermes snippet). Apps without MCP client support (Ollama, Grok chat, OpenWhispr) reach InfinityKeys through the gateway instead — see Universal Key → Connect your first client.</p>
+    <p class="small muted">Other clients: Ollama, Obsidian, Grok, Grok Bot, OpenWhispr and OpenMouseBot have no InfinityKeys-specific snippet above. If yours accepts custom stdio MCP servers, paste the mcpServers JSON (Obsidian: through an MCP client plugin; bots that run through Hermes, including Grok Bot profiles: use the Hermes snippet). Apps without MCP client support (Ollama, Grok chat, OpenWhispr) reach InfinityKeys through the gateway instead — see Universal Key → Connect your first client. Grok chat's Connectors page and Grok Bot's Add a custom connector ask for a public HTTPS MCP URL, and Grok Bot's Command option runs on its own cloud computer, not this Mac: the InfinityKeys MCP server runs locally over stdio and serves nothing on the network, so there is no address or command to paste there. The supported Grok connection is Grok Build on this computer.</p>
     <p class="small muted"><span data-i18n="A ready-made config also lives at">A ready-made config also lives at</span> <span class="mono">${esc(info.configPath)}</span>.</p>
     <label data-i18n="Tools exposed">Tools exposed</label>
     <div class="row small">${['list_keys', 'get_universal_endpoint', 'get_secret', 'add_key', 'check_key', 'check_all_keys', 'get_fallback_chain', 'set_fallback_chain', 'list_free_providers', 'import_keys_from_text', 'health_report', 'gateway_activity', 'gateway_doctor',
@@ -1518,6 +1524,14 @@ function keyModal({ key = null, provider = '' } = {}) {
     <label for="fName" data-i18n="Name">Name</label><input type="text" id="fName" value="${esc(key?.name || '')}" placeholder="e.g. Groq personal">
     <label for="fTags" data-i18n="Tags (comma separated)">Tags (comma separated)</label><input type="text" id="fTags" value="${esc((key?.tags || []).join(', '))}">
     <div class="small muted" data-style="margin-top:4px" data-i18n="Tags scraper, ssh, secret or token file this key under that tab in the vault.">Tags scraper, ssh, secret or token file this key under that tab in the vault.</div>
+    <div id="fCatWrap" ${key?.token ? 'hidden' : ''}>
+      <label for="fCategory" data-i18n="Category">Category</label>
+      <select id="fCategory" aria-label="${esc(tr('Which tab this key is filed under'))}">
+        <option value="" ${!key?.category ? 'selected' : ''} data-i18n="Automatic">Automatic</option>
+        ${FILEABLE_CATEGORIES.map(c => `<option value="${c.id}" ${key?.category === c.id ? 'selected' : ''}>${esc(tr(c.label))}</option>`).join('')}
+      </select>
+      <div class="small muted" data-style="margin-top:4px" data-i18n="Automatic files the key by its name, provider and tags; a choice here always wins.">Automatic files the key by its name, provider and tags; a choice here always wins.</div>
+    </div>
     <label class="check" data-style="margin-top:10px"><input type="checkbox" id="fUncensored" ${isUncensored(key) ? 'checked' : ''} ${namedUncensored(key?.name) ? 'disabled' : ''}> <span data-i18n="Uncensored model (shows in the Uncensored section)">Uncensored model (shows in the Uncensored section)</span></label>
     ${key ? '' : `<label class="check" data-style="margin-top:14px"><input type="checkbox" id="fChain" ${prov?.openaiBaseUrl ? 'checked' : ''}> <span data-i18n="Add to universal-key fallback chain">Add to universal-key fallback chain</span></label>
       <input type="text" id="fModel" placeholder="Model for the chain (blank = ${esc(prov?.defaultModel || 'provider default')})" data-style="margin-top:6px">`}
@@ -1626,6 +1640,7 @@ function keyModal({ key = null, provider = '' } = {}) {
       chainEl.disabled = tok; chainEl.checked = tok ? false : chainWas; $('#fModel').disabled = tok;
     }
     wasTok = tok;
+    $('#fCatWrap').hidden = !!tok;   // a token is filed by the app, not by hand
     $('#fSave').textContent = tr(tok ? 'Add to Tokens' : vaultOnlyProvider(providerId) ? 'Add to vault' : 'Add & check');
   };
   // fromPaste: the key itself changed, so a recognised shape may pick the provider. A provider you choose yourself is kept.
@@ -1657,6 +1672,7 @@ function keyModal({ key = null, provider = '' } = {}) {
     const secret = corrected || secretEl.value.trim();
     const payload = {
       provider: $('#fProvider').value, name: $('#fName').value.trim(),
+      category: $('#fCategory')?.value || '',   // '' = Automatic: the heuristics file the key
       tags: $('#fTags').value.split(',').map(s => s.trim()).filter(Boolean),
       baseUrl: $('#fBase').value.trim(), notes: $('#fNotes').value, keyPageUrl: $('#fKeyPage').value.trim(),
       check: $('#fCheck').value.trim() ? (key?.check?.url === $('#fCheck').value.trim() ? key.check : { url: $('#fCheck').value.trim(), auth: 'bearer', method: 'GET' }) : null,
