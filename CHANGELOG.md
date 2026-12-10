@@ -2,6 +2,13 @@
 
 User-facing changes, newest first.
 
+### Unreleased
+
+- **Start and stop your GPU server from InfinityKeys.** Link a Custom or RunPod key to its Thunder Compute or RunPod server with **Link server**, then use **Start** and **Stop** on that key.
+- **Idle servers stop by themselves** after 20 minutes without a request (change or turn off per server). Only requests through InfinityKeys count as use, and the app must be open on that profile with your computer awake.
+- **Thunder Compute is stopped by deleting the server**, so InfinityKeys does it only when a ready snapshot of the linked name exists. **Save snapshot** keeps your latest changes first.
+- **Stopped servers are skipped.** The universal key moves on to the next key in your chain instead of waiting on a server that is off, and a stopped server is not reported as a broken key.
+
 ### 0.3.9 (2026-12-09)
 
 - **RunPod and cheaper server providers.** The catalog now lists RunPod, Vast.ai, Akash, SaladCloud, Thunder Compute, Hyperstack and JarvisLabs under a new **server** category, plus the low-cost chat providers DeepInfra, CoreWeave, AkashML, Prime Intellect and Crusoe. All are paid, so turn off **Free only** to see them. RunPod keys are recognized when pasted.

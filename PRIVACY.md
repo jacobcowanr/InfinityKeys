@@ -1,6 +1,6 @@
 # InfinityKeys Privacy Policy
 
-Last updated: 2026-12-07
+Last updated: 2026-12-10
 
 InfinityKeys is a local, encrypted API key vault that runs on your own
 computer. This policy describes what the app does with your data.
@@ -23,6 +23,10 @@ InfinityKeys only talks to third parties at your direction, plus one version che
   relevant API key and your request to the provider you configured for
   that key (for example OpenAI, Anthropic, Groq, or a local/self-hosted
   endpoint you set up). This is how the keys you stored are used.
+- **Servers you link.** For a key you link to a rented GPU server, the app
+  calls that host's API (`api.thundercompute.com` or `api.runpod.io`) with the
+  account key you chose, to show the server's state and to start, stop or
+  snapshot it. It checks while the app is open, and only for linked servers.
 - **New-version check.** Once a day the app asks GitHub's public releases
   page for the latest InfinityKeys version number, so it can tell you when a
   newer one is out. No keys, vault data or usage are sent; GitHub sees an

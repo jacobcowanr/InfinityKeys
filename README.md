@@ -361,6 +361,22 @@ Hermes is set up through its own `hermes config set` commands rather than by edi
 
 ---
 
+## Rented GPU servers (Thunder Compute and RunPod)
+
+If one of your keys points at a model you host on a rented GPU, InfinityKeys can switch that server on and off.
+
+1. Save the server's model key as a **Custom** or **RunPod** key with its base URL, and save your Thunder Compute or RunPod account key beside it.
+2. On the model key, choose **Link server**. Thunder needs a snapshot name, the port and the hardware (filled in from the running server when possible); RunPod needs the pod ID.
+3. Use **Start**, **Stop** and, for Thunder, **Save snapshot**.
+
+- **Make the model start with the server** (for example a systemd service). InfinityKeys starts the machine and waits for `/models` to answer; it does not run anything on it.
+- **Thunder Compute has no pause.** Stop deletes the instance, and only when a ready snapshot of the linked name exists. Changes made after that snapshot are lost. Snapshots bill monthly until you delete them on Thunder's website.
+- **A stopped RunPod pod still bills for its disk**, and may not get its GPU back at once.
+- **Idle stop** is 20 minutes by default (0 turns it off). Only requests through InfinityKeys count as use, and it needs the app open on that profile and your computer awake. Restoring a backup turns it off; set the minutes again under **Edit link**.
+- Starting and stopping are available only in the desktop app, not to agents, the CLI or the phone dashboard.
+
+---
+
 ## Features & architecture details
 
 - **Smart Import & Key Repair:** Drag-and-drop `.env`, JSON, YAML, CSV/TSV, shell scripts, PDFs, Word/PowerPoint/ODF, Excel, zip archives, or screenshots (on-device OCR on macOS). Automatically strips quotes, `Bearer `, `export `, line wraps, and zero-width characters.
