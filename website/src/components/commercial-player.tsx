@@ -15,6 +15,18 @@ const VIDEOS = [
       "InfinityKeys overview covering the encrypted vault, automatic failover with a real OpenCode recording, agents and MCP, Tailscale, security, the web vault, and the new Windows and Linux downloads",
   },
   {
+    id: "dsh",
+    label: "DeepSeek Harness",
+    src: "/media/infinitykeys-deepseek-harness.mp4",
+    poster: "/media/dsh-poster.jpg",
+    length: "1:07",
+    summary:
+      "One terminal command starts DeepSeek Harness through InfinityKeys. Cerebras is out of credits, OpenRouter answers the same request, and the agent builds a neon brick breaker. The wait is sped up.",
+    sound: "Narrated, with captions.",
+    ariaLabel:
+      "Narrated demo of InfinityKeys and DeepSeek Harness in a terminal: Cerebras is out of credits, OpenRouter answers the same request, and the agent builds a neon brick breaker game",
+  },
+  {
     id: "win-linux",
     label: "Windows & Linux",
     src: "/media/infinitykeys-windows-linux.mp4",
@@ -130,7 +142,7 @@ export function CommercialPlayer() {
         <b>
           {current.label}, {current.length}.
         </b>{" "}
-        {current.summary} Music only, no narration.
+        {current.summary} {"sound" in current ? current.sound : "Music only, no narration."}
       </p>
     </div>
   );
