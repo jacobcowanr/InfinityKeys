@@ -181,6 +181,12 @@ https://github.com/user-attachments/assets/8c8f3964-a2ce-4b0d-bd94-8e690dba1e51
 
 <p align="center"><sub>OpenCode receives only an <code>ik-…</code> key while a revoked Groq key sits first in the fallback chain. The 401 never reaches OpenCode: the gateway serves the request from the next live provider, marks the dead key invalid, and skips it on subsequent requests. <a href="https://infinitykeys.app/how-it-works#walkthrough">Step-by-step breakdown on infinitykeys.app</a></sub></p>
 
+### InfinityKeys on a Linux server (1:00)
+
+[![Watch the Linux server demo: InfinityKeys running on Linux](docs/assets/linux-server-demo.jpg)](https://infinitykeys.app/media/infinitykeys-linux-server.mp4)
+
+<p align="center"><sub>InfinityKeys on Linux. The first provider is deliberately offline, so the gateway sends the same request to OpenRouter. Then, in a separate session on that server, DeepSeek Harness builds a neon brick breaker and fixes a bug after one follow-up. The wait is sped up. Narrated. <a href="https://github.com/jacobcowanr/InfinityKeys/raw/main/docs/assets/infinitykeys-linux-server.mp4">Download the MP4</a></sub></p>
+
 ### DeepSeek Harness in the terminal (1:07)
 
 [![Watch the DeepSeek Harness demo: a neon brick breaker game built by the agent](docs/assets/deepseek-harness-demo.jpg)](https://infinitykeys.app/media/infinitykeys-deepseek-harness.mp4)
