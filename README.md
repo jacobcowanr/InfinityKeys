@@ -181,6 +181,12 @@ https://github.com/user-attachments/assets/8c8f3964-a2ce-4b0d-bd94-8e690dba1e51
 
 <p align="center"><sub>OpenCode receives only an <code>ik-…</code> key while a revoked Groq key sits first in the fallback chain. The 401 never reaches OpenCode: the gateway serves the request from the next live provider, marks the dead key invalid, and skips it on subsequent requests. <a href="https://infinitykeys.app/how-it-works#walkthrough">Step-by-step breakdown on infinitykeys.app</a></sub></p>
 
+### DeepSeek Harness in the terminal (1:07)
+
+[![Watch the DeepSeek Harness demo: a neon brick breaker game built by the agent](docs/assets/deepseek-harness-demo.jpg)](https://infinitykeys.app/media/infinitykeys-deepseek-harness.mp4)
+
+<p align="center"><sub>One command, <code>infinitykeys run dsh</code>, starts DeepSeek Harness through the gateway. Cerebras is out of credits, so OpenRouter answers the same request, and the agent builds a neon brick breaker. The first draft had a bug and took one follow-up; 37 failed requests were rescued along the way. The wait is sped up, and the log panel and counter are drawn from the gateway log. Narrated. <a href="https://github.com/jacobcowanr/InfinityKeys/raw/main/docs/assets/infinitykeys-deepseek-harness.mp4">Download the MP4</a></sub></p>
+
 ### Hermes Agent on the universal key (1:51)
 
 [Watch the Hermes Agent demo](https://infinitykeys.app/media/infinitykeys-hermes-universal-key.mp4).
