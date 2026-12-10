@@ -15,6 +15,7 @@ export const OAUTH_PROVIDERS = [
   { id: 'slack', name: 'Slack', get: { url: 'https://api.slack.com/apps', urlLabel: 'Slack apps', note: 'Open your app, then OAuth & Permissions for its tokens.' } },
   { id: 'notion', name: 'Notion', get: { url: 'https://www.notion.so/profile/integrations', urlLabel: 'Notion integrations', note: 'Open your integration for its client ID, secret and tokens.' } },
   { id: 'discord', name: 'Discord bot', get: { url: 'https://discord.com/developers/applications', urlLabel: 'Discord developer portal', note: 'Open your application, then Bot, then Reset Token to see the bot token once.' } },
+  { id: 'openclaw', name: 'OpenClaw', get: { note: 'OpenClaw has no console page that hands out tokens. Copy the gateway token from the app or config that uses it and paste it here.' } },
   { id: 'custom', name: 'Other / custom' }
 ];
 

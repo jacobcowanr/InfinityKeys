@@ -28,3 +28,15 @@ test('wiring: OAuth-named keys get "Where to get it" instead of the API key page
   assert.match(app, /case 'oauthFromKey'/);
   assert.match(main, /if \(looksOAuthName\(k\.name\)\) return null;/);
 });
+
+test('OpenClaw is in the tokens provider list, named tokens file under it, and the card stacks the button rows', () => {
+  const p = OAUTH_PROVIDERS.find(x => x.id === 'openclaw');
+  assert.ok(p, 'openclaw is listed');
+  assert.equal(p.name, 'OpenClaw');
+  assert.ok(p.get.note, 'it says where the token comes from');
+  assert.doesNotMatch(app, /serverControls\(k, esc, tr\)/, 'the card uses the split parts, buttons stacked over the key actions');
+  assert.match(app, /serverCardParts\(k, esc, tr\)/);
+  assert.match(app, /class="keycard-btns"/);
+  const css = fs.readFileSync(new URL('../src/renderer/styles.css', import.meta.url), 'utf8');
+  assert.match(css, /\.keycard-btns \{ display: flex; flex-direction: column/);
+});

@@ -40,6 +40,7 @@ export const oauthTokenField = (name = '', value = '') =>
 export function tokenProviderFor(name = '', fallback = 'custom') {
   const n = String(name).toUpperCase();
   if (/DISCORD/.test(n)) return 'discord';
+  if (/OPENCLAW/.test(n)) return 'openclaw';
   if (/ANTHROPIC|CLAUDE/.test(n)) return 'anthropic';
   if (/OPENAI|CODEX/.test(n)) return 'openai';
   if (/GOOGLE|GEMINI/.test(n)) return 'google';

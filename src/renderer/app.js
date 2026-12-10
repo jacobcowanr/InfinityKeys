@@ -1,6 +1,6 @@
 import { LANGUAGES, readLocale, translate, writeLocale } from './i18n.js';
 import { statusLine, providerBit, visibleTags, shortProviderName } from './status-line.js';
-import { serverControls } from './server-row.js';
+import { serverCardParts } from './server-row.js';
 import { updateControls } from './update-row.js';
 import { isPodKey } from './pod-key.js';
 import { isUncensored, namedUncensored, tagUncensored } from './uncensored.js';
@@ -394,6 +394,7 @@ function vaultKeyGroup(id, keys, heading, q = '') {
   const cardOf = (k) => {
     const txt = vaultKeySearchText(k);
     const hide = q && !txt.includes(q);
+    const srv = serverCardParts(k, esc, tr);
     return `
     <div class="keycard${isRetired(k) ? ' retired' : ` st-${esc(k.status?.state || 'unchecked')}`}" data-vault-row="${esc(txt)}"${hide ? ' hidden' : ''}>
       <div class="keycard-top" data-style="font-weight:600">${k.regNo ? `<span class="regno">${esc(regLabel(k.regNo))}</span> ` : ''}<span class="key-name">${esc(k.name)}</span>
@@ -401,7 +402,7 @@ function vaultKeyGroup(id, keys, heading, q = '') {
       <div class="keycard-body">
         ${k.purpose ? `<div class="small purpose-line" title="Purpose">↳ ${esc(noteSnippet(k.purpose, 70))}</div>` : ''}
         ${noteLine(k.notes)}
-        ${serverControls(k, esc, tr)}
+        ${srv.info}
         ${addedLine(k.createdAt)}
         ${k.token ? `<div class="keycard-status"><span class="badge s-token">Token</span><span class="small muted status-msg">Not an API key, so it is not health-checked.</span><a href="#" class="keylink small" data-act="moveTokens" data-ids="${esc(k.id)}">Move to Tokens</a></div>`
         : isRetired(k) ? `<div class="keycard-status">${lifeBadge(k.lifecycle)}<span class="small muted status-msg">Not used or checked${k.lifecycleAt ? ` since ${esc(dateOnly(k.lifecycleAt))}` : ''}</span></div>`
@@ -411,13 +412,16 @@ function vaultKeyGroup(id, keys, heading, q = '') {
       </div>
       <div class="keycard-foot">
         ${k.token ? `<span class="mono small muted" data-secret="${esc(k.id)}">${esc(k.masked)}</span>` : ''}
-        <div class="row actions">
-          ${isBad(k) && !k.token ? `<button class="btn sm swap" data-act="swap" data-id="${esc(k.id)}">Swap ↗</button>` : ''}
-          ${k.token ? '' : `<button class="btn sm" data-act="check" data-id="${esc(k.id)}" ${checking.has(k.id) ? 'disabled' : ''}>${checking.has(k.id) ? 'Checking…' : 'Check'}</button>`}
-          ${isBad(k) && !k.token ? '' : `<button class="btn sm" data-act="reveal" data-id="${esc(k.id)}">Show</button>
-          <button class="btn sm" data-act="copy" data-id="${esc(k.id)}">Copy</button>`}
-          <button class="btn sm" data-act="edit" data-id="${esc(k.id)}">Edit</button>
-          <button class="btn sm danger" data-act="delete" data-id="${esc(k.id)}">Delete</button>
+        <div class="keycard-btns">
+          ${srv.buttons}
+          <div class="row actions">
+            ${isBad(k) && !k.token ? `<button class="btn sm swap" data-act="swap" data-id="${esc(k.id)}">Swap ↗</button>` : ''}
+            ${k.token ? '' : `<button class="btn sm" data-act="check" data-id="${esc(k.id)}" ${checking.has(k.id) ? 'disabled' : ''}>${checking.has(k.id) ? 'Checking…' : 'Check'}</button>`}
+            ${isBad(k) && !k.token ? '' : `<button class="btn sm" data-act="reveal" data-id="${esc(k.id)}">Show</button>
+            <button class="btn sm" data-act="copy" data-id="${esc(k.id)}">Copy</button>`}
+            <button class="btn sm" data-act="edit" data-id="${esc(k.id)}">Edit</button>
+            <button class="btn sm danger" data-act="delete" data-id="${esc(k.id)}">Delete</button>
+          </div>
         </div>
       </div>
     </div>`;
