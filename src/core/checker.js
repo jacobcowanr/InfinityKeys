@@ -1,11 +1,13 @@
 // Key health checks. Each provider defines a cheap authenticated request; the
 // HTTP status tells us whether the key is good. Secrets never appear in output.
+import { serverDown, stoppedStatus } from './server-link.js';
 import { getProvider, isTypeSafeCredential, isOpenWhisprCredential, isDirectNonChatCredential, vaultOnlyNotice, noCheckNotice } from './providers.js';
 import { secretSafeUrl, fetchSameOrigin, REDIRECT_REFUSED } from './net.js';
 import { isRetired } from './lifecycle.js';
 import { statusLine } from '../renderer/status-line.js';
 import { discoverCheck, scanPlan, unscannableReason } from './discover.js';
 import { isTokenKey } from '../renderer/token-kind.js';
+import { isPodKey } from '../renderer/pod-key.js';
 
 export function buildRequest(check, secret) {
   const url = new URL(check.url);
@@ -57,10 +59,11 @@ export async function checkKey(key, { fetchImpl = fetch, timeoutMs = 15000 } = {
   }
   // A self-hosted provider (OmniRoute) runs wherever you put it, so your own base URL beats its default check address.
   const baseCheck = key.baseUrl ? { method: 'GET', url: `${key.baseUrl.replace(/\/$/, '')}/models`, auth: 'bearer' } : null;
+  // A RunPod pod's model key belongs to that pod: RunPod's account API would only reject it.
   // Direct TypeSafe keys only go to the bundled authenticated metadata endpoint; ignore old overrides.
   const check = key.provider === 'typesafe' ? provider?.check
     : key.check?.url ? key.check
-    : provider?.selfHosted && baseCheck ? baseCheck
+    : (provider?.selfHosted || isPodKey(key)) && baseCheck ? baseCheck
     : provider?.check ? provider.check
     : baseCheck;
   if (!check) return { state: 'unchecked', checkedAt, httpStatus: null, latencyMs: null, noCheck: true, message: 'No health check defined for this provider. Add a custom check URL to enable it.' };
@@ -117,6 +120,8 @@ async function discoverAndCheck(vault, k, { fetchImpl, timeoutMs, force = false 
 }
 
 export async function checkWithDiscovery(vault, k, opts = {}) {
+  // A stopped server cannot answer; probing it would file a good key under "Keys to swap".
+  if (serverDown(k)) return stoppedStatus();
   const { noCheck, ...status } = await discoverAndCheck(vault, k, opts);   // the flag is internal, never stored
   return status;
 }
@@ -143,7 +148,8 @@ export async function checkAllKeys(vault, { concurrency = 4, fetchImpl, onResult
     while (i < keys.length) {
       const k = keys[i++];
       mark(k.id, true);
-      const status = await checkWithDiscovery(vault, k, { fetchImpl }).finally(() => mark(k.id, false));
+      let status = await checkWithDiscovery(vault, k, { fetchImpl }).finally(() => mark(k.id, false));
+      if (serverDown(vault.getKey(k.id))) status = stoppedStatus();
       vault.setStatus(k.id, status);
       const r = { id: k.id, name: k.name, provider: k.provider, ...status };
       results.push(r);
@@ -158,7 +164,8 @@ export async function checkOne(vault, id, opts = {}) {
   const k = vault.read().keys.find(x => x.id === id);
   if (!k) throw new Error('Key not found');
   mark(id, true);
-  const status = await checkWithDiscovery(vault, k, { ...opts, force: true }).finally(() => mark(id, false));
+  let status = await checkWithDiscovery(vault, k, { ...opts, force: true }).finally(() => mark(id, false));
+  if (serverDown(vault.getKey(id))) status = stoppedStatus();
   vault.setStatus(id, status);
   return { id, name: k.name, provider: k.provider, ...status };
 }

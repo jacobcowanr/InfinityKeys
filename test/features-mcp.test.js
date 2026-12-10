@@ -110,7 +110,7 @@ test('rotation reminders over MCP', async () => {
 
 test('routes, cache and audit tools', async () => {
   const routes = await J('get_model_routes');
-  assert.deepEqual(routes.map(r => r.alias).sort(), ['ik:best', 'ik:cheap', 'ik:fast', 'ik:free']);
+  assert.deepEqual(routes.map(r => r.alias).sort(), ['ik:best', 'ik:cheap', 'ik:fast', 'ik:free', 'ik:uncensored']);
   assert.equal(routes.find(r => r.alias === 'ik:free').targets[0].provider, 'groq');
   const set = await J('set_model_routes', { alias: 'ik:fast', entries: [{ provider: 'groq', model: 'llama-3.1-8b-instant' }] });
   assert.equal(set.custom, true); assert.equal(set.targets[0].model, 'llama-3.1-8b-instant');

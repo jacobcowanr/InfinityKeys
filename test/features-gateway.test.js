@@ -180,3 +180,64 @@ test('honey tokens: a planted canary presented to the gateway alerts and gets th
   assert.equal(listed.triggerCount, 1, 'trigger recorded on the token');
   off();
 });
+
+test('ik:uncensored is off until explicitly set, pins the saved endpoint, and honors unique key scope', async () => {
+  const { cleanRouteEntries } = await import('../src/core/routing.js');
+  const route = 'ik:uncensored';
+  const path = '/v1/chat/completions';
+  const payload = { model: route, messages: [{ role: 'user', content: 'Reply OK' }] };
+  const model = 'fixture-private-model';
+  const beforePaid = paid.seen.length;
+  const beforeFree = free.seen.length;
+  assert.equal((await post(path, payload)).status, 503);
+  assert.equal(paid.seen.length, beforePaid);
+  assert.equal(free.seen.length, beforeFree);
+  const modelList = async key => (await (await fetch(base + '/v1/models', { headers: { Authorization: `Bearer ${key}` } })).json()).data.map(m => m.id);
+  assert.ok(!(await modelList(uk)).includes(route));
+
+  let succeeds = true;
+  const chosen = await mockServer((req, raw) => succeeds
+    ? { body: { model: JSON.parse(raw).model, choices: [{ message: { role: 'assistant', content: 'OK' }, finish_reason: 'stop' }] } }
+    : { status: 503, body: { error: { message: 'fixture unavailable' } } });
+  const { id: chosenId } = vault.addKey({ name: 'Private fixture', provider: 'openai', secret: 'sk-fixture-not-a-real-key', baseUrl: chosen.url });
+  const previousRoutes = vault.getSettings().routes;
+  const previousCache = vault.getSettings().cache;
+  try {
+    assert.throws(() => cleanRouteEntries([{ provider: 'openai', model }], vault.read().keys, route), /specific saved key/);
+    assert.throws(() => cleanRouteEntries([{ provider: 'openai', keyId: chosenId, model: 'auto' }], vault.read().keys, route), /exact upstream model/);
+    const entries = cleanRouteEntries([{ provider: 'openai', keyId: chosenId, model }], vault.read().keys, route);
+    vault.updateSettings({ routes: { ...previousRoutes, [route]: entries }, cache: { enabled: true, ttlSeconds: 600, maxMb: 10 } });
+    assert.ok((await modelList(uk)).includes(route));
+    const one = vault.createScopedKey({ label: 'fixture-client-a', providers: ['openai'], models: [model] });
+    const two = vault.createScopedKey({ label: 'fixture-client-b', providers: ['openai'], models: [model] });
+    const denied = vault.createScopedKey({ label: 'fixture-denied', providers: ['groq'] });
+    assert.notEqual(one.key, two.key);
+    assert.ok(!(await modelList(denied.key)).includes(route));
+    assert.equal((await post(path, payload, denied.key)).status, 403);
+    for (const key of [one.key, two.key, uk]) {
+      const response = await post(path, payload, key);
+      assert.equal(response.status, 200);
+      assert.equal((await response.json()).model, model);
+    }
+    const dsh = await post('/deepseek/v1/messages', { ...payload, max_tokens: 16 }, two.key);
+    assert.equal(dsh.status, 200);
+    assert.equal((await dsh.json()).content[0].text, 'OK');
+    assert.equal(chosen.seen.length, 4);
+    assert.equal(paid.seen.length, beforePaid, 'not even another key for the same provider');
+    assert.equal(free.seen.length, beforeFree);
+    vault.revokeScopedKey(one.scoped.id);
+    assert.equal((await post(path, payload, one.key)).status, 401);
+    assert.equal((await post(path, payload, two.key)).status, 200);
+    succeeds = false;
+    assert.equal((await post(path, payload)).ok, false, 'does not reuse a cached reply or fall back');
+    assert.equal(paid.seen.length, beforePaid);
+    assert.equal(free.seen.length, beforeFree);
+    const auto = await post(path, { ...payload, model: 'auto' });
+    assert.equal(auto.status, 200);
+    assert.equal(auto.headers.get('x-infinitykeys-key'), 'paid-openai');
+  } finally {
+    vault.updateSettings({ routes: previousRoutes, cache: previousCache });
+    vault.removeKey(chosenId);
+    await chosen.close();
+  }
+});

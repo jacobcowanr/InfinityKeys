@@ -430,7 +430,7 @@
       "url": "https://api.runpod.io/v2/pods",
       "auth": "bearer"
     },
-    "baseUrlHint": "https://api.runpod.ai/v2/<ENDPOINT_ID>/openai/v1",
+    "baseUrlHint": "https://<POD_ID>-8080.proxy.runpod.net/v1",
     "baseUrlRequired": true
   },
   {

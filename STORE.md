@@ -14,7 +14,8 @@ Center account) — nothing here publishes automatically.
   direct sideloading outside the Store.)
 - AppX packaging must run on **Windows**. On a Mac, `npm run dist:store` will
   not work. Use a Windows machine or the GitHub Actions `store` job.
-- Store builds do **not** use `electron-updater`; the Store handles updates.
+- Store builds do **not** use `electron-updater` or check GitHub; the Store handles updates
+  (`updateSource` in `src/main/update-check.js`, from Electron's `process.windowsStore`).
   The NSIS/zip builds from `npm run dist:win` keep self-managed updates.
 
 ## One-time setup (your account)

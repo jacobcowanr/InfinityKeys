@@ -3,7 +3,7 @@ import './testing-env.js';   // first: the (Testing) bundle self-configures befo
 import { app, BrowserWindow, ipcMain, shell, clipboard, Notification, nativeTheme, dialog, Tray, Menu, nativeImage, systemPreferences, powerMonitor } from 'electron';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { Vault, secretAccessMode, SECRET_ACCESS_MODES, newUniversalKey } from '../core/vault.js';
+import { Vault, universalSecrets, universalNames, secretAccessMode, SECRET_ACCESS_MODES, newUniversalKey } from '../core/vault.js';
 import { usageSummary, capStatus } from '../core/usage.js';
 import { cacheStats, cacheClear } from '../core/cache.js';
 import { guardrailSettings, GUARD_KINDS, GUARD_MODES } from '../core/guardrails.js';
@@ -25,7 +25,8 @@ import { createRemoteUI, hashPasscode, verifyPasscode } from '../core/remoteui.j
 import { trustedDesktopSender, LOCKED_ALLOWED, securityLowering, PASSCODE_REQUIRED, lockAtLaunch, revealNeedsAuth, rendererSettings, lockedState } from './policy.js';
 import { refusedLaunchSwitch } from './launch-guard.js';
 import { packagedWindowsHello, windowsUnlockMethod, verifyWindowsHello } from './windows-hello.js';
-import { checkRelease, downloadsPage } from './update-check.js';
+import { checkRelease, updatePage, updateSource } from './update-check.js';
+import { titleBarOverlay, translucency, windowChrome } from './window-chrome.js';
 import { sendAlert, validWebhookUrl } from '../core/alerts.js';
 import { CLOUD_PROVIDERS, CLOUD_FIELDS, cloudSnippets, maskedForSnippets, publicCredential, endpointFor } from '../core/cloud.js';
 import { agentSnippets, agentSnippet } from '../core/agents.js';
@@ -43,6 +44,10 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import os from 'node:os';
 import QRCode from 'qrcode';
 import { home, profileId, setActiveProfile } from '../core/paths.js';
+import { createServerControl } from '../core/server-control.js';
+import { createUse } from '../core/server-use.js';
+import { linkFor, uuidFromAddress } from '../core/server-link.js';
+import { createThunder } from '../core/hosts/thunder.js';
 import { ensureIndex, listProfiles, getProfile, createProfile, renameProfile, deleteProfile, switchProfile as recordActiveProfile, noteProfileFacts } from '../core/profiles.js';
 import { scanFiles, scanUploads, publicCandidate, normalizeSecret } from '../core/importer.js';
 import crypto from 'node:crypto';
@@ -189,12 +194,18 @@ function applyAppearanceNative() {
   const a = appearance();
   nativeTheme.themeSource = a.theme === 'system' ? 'system' : (LIGHT_THEMES.includes(a.theme) ? 'light' : 'dark');
   if (!win || win.isDestroyed()) return;
-  // Pro Terminal is translucent like Terminal's Pro profile: macOS vibrancy behind a see-through page. Solid #1e1e1e elsewhere or with effects off.
-  const vibrant = process.platform === 'darwin' && !SMOKE_DIR && a.effects !== false && effectiveTheme(a, nativeTheme.shouldUseDarkColors) === 'pro-terminal';
+  // Pro Terminal is translucent like Terminal's Pro profile: macOS vibrancy or Windows 11 acrylic behind a see-through page. Solid #1e1e1e elsewhere or with effects off.
+  const theme = effectiveTheme(a, nativeTheme.shouldUseDarkColors);
+  const glass = SMOKE_DIR ? null : translucency({ platform: process.platform, release: os.release(), theme, effects: a.effects });
+  const vibrant = glass === 'vibrancy';
+  if (process.platform === 'win32') {
+    try { win.setTitleBarOverlay(titleBarOverlay(theme)); } catch { /* the window is closing */ }
+    try { win.setBackgroundMaterial(glass === 'acrylic' ? 'acrylic' : 'none'); } catch { /* older Windows */ }
+  }
   try { win.setVibrancy(vibrant ? 'under-window' : null); } catch { /* older macOS */ }
-  win.setBackgroundColor(vibrant ? '#00000000' : windowBg());
+  win.setBackgroundColor(glass ? '#00000000' : windowBg());
   win.webContents.setZoomFactor(FONT_SIZES[a.fontSize] || 1);
-  win.webContents.executeJavaScript(`document.documentElement.dataset.vibrancy = ${JSON.stringify(vibrant ? 'on' : 'off')}`).catch(() => {});
+  win.webContents.executeJavaScript(`document.documentElement.dataset.vibrancy = ${JSON.stringify(glass ? 'on' : 'off')}`).catch(() => {});
 }
 
 function createWindow() {
@@ -203,7 +214,7 @@ function createWindow() {
     width: 1280, height: 840, minWidth: 400, minHeight: 560, title: 'InfinityKeys',
     icon: path.join(here, '..', '..', 'build', process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
     backgroundColor: windowBg(),
-    titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
+    ...windowChrome(process.platform, effectiveTheme(appearance(), nativeTheme.shouldUseDarkColors)),
     visualEffectState: 'active',
     webPreferences: { preload: path.join(here, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true }
   });
@@ -217,6 +228,12 @@ function createWindow() {
   win.webContents.on('will-navigate', e => e.preventDefault());
   win.on('closed', () => { win = null; });
 }
+
+// Windows: "System default" follows a light/dark switch, so the window buttons must too.
+if (process.platform === 'win32') nativeTheme.on('updated', () => {
+  if (!win || win.isDestroyed()) return;
+  try { win.setTitleBarOverlay(titleBarOverlay(effectiveTheme(appearance(), nativeTheme.shouldUseDarkColors))); } catch { /* the window is closing */ }
+});
 
 function openView(v) {
   if (!win) createWindow();
@@ -252,6 +269,50 @@ async function approveSecretRequest(info) {
   } finally { clearTimeout(timer); }
 }
 
+// One tracker and one controller for the life of the app; the controller always asks for the current profile's vault.
+const serverUse = createUse();
+let serverControl = null;
+const servers = () => (serverControl ||= createServerControl({
+  getVault: () => vault, use: serverUse, notify: (title, body) => notify(title, body),
+  onChange: () => send('state:changed', { what: 'keys' })
+}));
+
+/** Start, stop or snapshot in the background: the row shows progress, a failure is also notified. */
+function serverAction(id, action) {
+  const key = vault.getKey(id);
+  if (!key?.server) throw new Error('This key is not linked to a server.');
+  action().catch(e => {
+    if (!vault.getKey(id)?.server?.message) vault.patchServer(id, { message: e.message });
+    notify(`InfinityKeys: ${key.name}`, e.message);
+    send('state:changed', { what: 'keys' });
+  });
+  return { started: true };
+}
+
+// Changing a link while its server is starting, stopping or being saved would lose track of it.
+function whenIdle(id) {
+  if (servers().busy(id)) throw new Error('Wait for this server to finish starting, stopping or saving, then try again.');
+}
+
+function linkServer(id, input) {
+  const key = vault.getKey(id);
+  if (!key) throw new Error('Key not found');
+  whenIdle(id);
+  const saved = vault.setServer(id, linkFor(key, input, vault.read().keys));
+  servers().reconcile().catch(() => {});
+  return saved;
+}
+
+/** The hardware of the running Thunder server behind this key's address, or null. */
+async function detectServer(id, accountKeyId) {
+  const account = vault.getKey(accountKeyId);
+  if (account?.provider !== 'thundercompute') return null;   // never send any other key to Thunder
+  const address = uuidFromAddress(vault.getKey(id)?.baseUrl);
+  if (!address) return null;
+  const found = (await createThunder({ token: account.secret }).list()).find(i => i.uuid === address.uuid);
+  return found ? { gpuType: found.gpuType, numGpus: found.numGpus, cpuCores: found.cpuCores, diskGb: found.storage } : null;
+}
+
 function runReminders() {
   const s = vault.getSettings();
   const due = dueKeys(vault.read().keys, { leadDays: s.reminderLeadDays ?? 7 });
@@ -265,7 +326,7 @@ async function startGateway() {
   if (gateway?.running) await gateway.stop();
   remoteUi = remoteUi || createRemoteUI({ vault, gatewayInfo: () => ({ port: gateway?.port, hosts: gateway?.hosts, stats: gateway?.stats }),
     onChange: (what) => send('state:changed', { what }), isLocked: () => locked });
-  gateway = createGateway({ vault, ui: remoteUi });
+  gateway = createGateway({ vault, ui: remoteUi, use: serverUse });
   gateway.onEvent(e => {
     send('gateway:event', e);
     if (e.type === 'honey_triggered') {
@@ -340,6 +401,10 @@ function schedule() {
   timers.updates = setInterval(() => checkForAppUpdates().catch(() => {}), 6 * 3600_000);
   timers.reminders = setInterval(() => { try { runReminders(); } catch {} }, 6 * 3600_000);
   timers.lock = setInterval(() => { try { autoLockTick(); } catch {} }, 20_000);
+  // Linked GPU servers: stop idle ones every minute, and compare with the host's own list every five.
+  timers.serverIdle = setInterval(() => servers().idleTick(), 60_000);
+  timers.serverSync = setInterval(() => servers().reconcile().catch(() => {}), 5 * 60_000);
+  servers().reconcile().catch(() => {});
 }
 
 // ---- app auto-update (electron-updater; works for packaged, published builds) ----
@@ -391,10 +456,13 @@ async function checkReleaseNotice(manual) {
   return updateState;
 }
 
+const updatesFrom = () => updateSource({ packaged: app.isPackaged, platform: process.platform, windowsStore: process.windowsStore === true, signed: isDeveloperIdSigned });
+
 async function checkForAppUpdates(manual = false) {
-  if (!app.isPackaged) { Object.assign(updateState, { status: 'dev', message: 'Auto-update runs in packaged builds only (you are running from source).' }); return updateState; }
+  const source = updatesFrom();
+  if (source === 'store') return updateState;   // the Store updates this install, so GitHub is never asked
+  if (source === 'dev') { Object.assign(updateState, { status: 'dev', message: 'Auto-update runs in packaged builds only (you are running from source).' }); return updateState; }
   // Windows, Linux and unsigned Mac builds can't update themselves: tell the person when a new release is out.
-  if (process.platform === 'win32') return checkReleaseNotice(manual);
   if (!isDeveloperIdSigned()) return checkReleaseNotice(manual);   // unsigned builds never auto-update: notice only
   if (!vault.getSettings().autoUpdate && !manual) return updateState;
   if (updateState.status === 'checking' || updateState.status === 'downloading') return updateState;
@@ -459,7 +527,7 @@ async function pickAndCaptionLocalImage(model, locale) {
     if (selection.canceled || selection.filePaths.length !== 1) return null;
     ensureActive();
     const current = vault.read();
-    const secrets = [...current.keys.map(k => ({ value: k.secret })), { value: current.settings.universalKey }, { value: current.settings.network?.accessKey }];
+    const secrets = [...current.keys.map(k => ({ value: k.secret })), ...universalSecrets(current).map(value => ({ value })), { value: current.settings.network?.accessKey }];
     const result = await captionLocalImageFile(selection.filePaths[0], {
       model, guardrails: current.settings.guardrails, secrets, ensureActive
     });
@@ -479,7 +547,7 @@ function registerIpc() {
   handle('local-models:caption', pickAndCaptionLocalImage);
   handle('state:get', () => {
     const who = () => ({
-      version: app.getVersion(), update: updateState, platform: process.platform,
+      version: app.getVersion(), update: updateState, updateFrom: updatesFrom(), platform: process.platform,
       profile: { id: profileId(), name: getProfile(profileId())?.name || profileId() },
       profiles: listProfiles().profiles.map(p => ({ id: p.id, name: p.name, hasPasscode: !!p.hasPasscode, keyCount: p.keyCount })),
       touchIdAvailable: !!systemPreferences.canPromptTouchID?.(), windowsHelloIncluded: !!windowsHello, signedBuild: app.isPackaged ? isDeveloperIdSigned() : false
@@ -492,7 +560,7 @@ function registerIpc() {
     const s = data.settings;
     return {
       ...who(), locked: false, unlockWith: unlockMethod(s.security || {}), keyProtection: keyProtection(), home: home(),
-      keys: vault.listKeys(data), chain: vault.getChain(data), chainPruned,
+      keys: vault.listKeys(data), chain: vault.getChain(data), universals: vault.listUniversals(data), chainPruned,
       settings: rendererSettings({ ...s, secretAccess: secretAccessMode(s) }),
       health: healthReport(vault, data), checking: checkingIds(),
       gateway: { running: !!gateway?.running, port: gateway?.port ?? s.gatewayPort, error: gatewayError, stats: gateway?.stats, resilience: gateway?.resilience?.() || { circuits: [], lockouts: [] } },
@@ -602,6 +670,13 @@ function registerIpc() {
   });
   handle('keys:check', id => checkOne(vault, id));
   handle('keys:checkAll', () => runChecks('manual'));
+  handle('servers:link', (id, input) => linkServer(id, input || {}));
+  handle('servers:unlink', id => { whenIdle(id); return vault.setServer(id, null); });
+  handle('servers:detect', (id, accountKeyId) => detectServer(id, accountKeyId));
+  handle('servers:busy', id => serverUse.inFlight(id) > 0);
+  handle('servers:start', (id, anyway) => serverAction(id, () => servers().start(id, { anyway: anyway === true })));
+  handle('servers:stop', id => serverAction(id, () => servers().stop(id)));
+  handle('servers:snapshot', id => serverAction(id, () => servers().saveSnapshot(id)));
   // The chain is built only from saved keys: pick a provider's key(s), reorder, set a model, remove.
   handle('appearance:get', () => appearance());
   handle('appearance:set', patch => {
@@ -614,11 +689,12 @@ function registerIpc() {
     const { listHostedFreeCandidates } = await import('../core/hosted-workflow.js');
     return Promise.all(['nous', 'openrouter'].map(provider => listHostedFreeCandidates(provider)));
   });
-  handle('chain:options', () => vault.chainOptions());
-  handle('chain:add', ({ keyIds, model } = {}) => { const n = vault.addToChain(Array.isArray(keyIds) ? keyIds.map(String) : [], model); updateTray(); return n; });
-  handle('chain:remove', keyId => vault.removeFromChain(String(keyId)));
-  handle('chain:move', ({ keyId, to } = {}) => vault.moveInChain(String(keyId), Number(to)));
-  handle('chain:model', ({ keyId, model } = {}) => vault.setChainModel(String(keyId), model));
+  // `slot` is the universal key (1, 2 or 3) whose fallback chain is meant; 1 when left out.
+  handle('chain:options', slot => vault.chainOptions(slot ?? 1));
+  handle('chain:add', ({ keyIds, model, slot } = {}) => { const n = vault.addToChain(Array.isArray(keyIds) ? keyIds.map(String) : [], model, slot ?? 1); updateTray(); return n; });
+  handle('chain:remove', what => (what && typeof what === 'object' ? vault.removeFromChain(String(what.keyId), what.slot ?? 1) : vault.removeFromChain(String(what))));
+  handle('chain:move', ({ keyId, to, slot } = {}) => vault.moveInChain(String(keyId), Number(to), slot ?? 1));
+  handle('chain:model', ({ keyId, model, slot } = {}) => vault.setChainModel(String(keyId), model, slot ?? 1));
   handle('chain:dismissPruned', () => { chainPruned = 0; return true; });
   handle('settings:update', async patch => {
     const prev = vault.getSettings();
@@ -645,14 +721,15 @@ function registerIpc() {
     gateway?.resetResilience?.(w);
     return gateway?.resilience?.() || { circuits: [], lockouts: [] };
   });
-  handle('settings:rotateUniversal', () => vault.rotateUniversalKey());
+  handle('settings:rotateUniversal', slot => vault.rotateUniversalKey(slot ?? 1));
+  handle('universal:rename', ({ slot, name } = {}) => vault.renameUniversal(slot, name));
 
   // ---- spend & caps
   handle('usage:summary', period => {
     const d = vault.read();
     return { summary: usageSummary(period || 'today'), caps: capStatus(d.settings.caps), capsConfig: d.settings.caps,
       keyNames: Object.fromEntries(d.keys.map(k => [k.id, k.name])),
-      agentNames: { master: 'Universal key', ...Object.fromEntries(d.scopedKeys.map(x => [x.id, x.label])) } };
+      agentNames: { ...universalNames(d), ...Object.fromEntries(d.scopedKeys.map(x => [x.id, x.label])) } };
   });
   handle('caps:set', caps => {
     const num = (v) => Math.max(0, Number(v) || 0);
@@ -754,7 +831,7 @@ function registerIpc() {
   handle('routes:set', ({ alias, entries: picked } = {}) => {
     if (!ALIASES.includes(alias)) throw new Error('Unknown alias');
     const routes = { ...(vault.getSettings().routes || {}) };
-    const entries = cleanRouteEntries(picked, vault.read().keys);   // only providers that have saved keys
+    const entries = cleanRouteEntries(picked, vault.read().keys, alias);   // only providers that have saved keys
     if (entries.length) routes[alias] = entries; else delete routes[alias];
     vault.updateSettings({ routes });
     const d = vault.read();
@@ -792,7 +869,7 @@ function registerIpc() {
     return next;
   });
   handle('audit:search', filters => searchAudit(filters || {}));
-  handle('universal:copy', async () => { await requireUnlock('copy the universal key'); copyThenClear(vault.getSettings().universalKey); return true; });
+  handle('universal:copy', async slot => { await requireUnlock('copy the universal key'); copyThenClear(vault.universalSecret(slot ?? 1)); return true; });
   handle('diagnostics:get', () => {
     const s = vault.getSettings();
     const log = readGatewayLog(30).map(({ at, type, key, provider, status, path: p }) => ({ at, type, key, provider, status, path: p }));
@@ -806,15 +883,15 @@ function registerIpc() {
       log
     };
   });
-  handle('universal:reveal', async () => { await requireUnlock('show the universal key'); return vault.getSettings().universalKey; });
+  handle('universal:reveal', async slot => { await requireUnlock('show the universal key'); return vault.universalSecret(slot ?? 1); });
   handle('providers:list', () => loadProviders());
   handle('storage:list', () => loadStorage());
   handle('providers:update', () => refreshProviders());
   handle('gateway:log', limit => readGatewayLog(limit || 100));
-  handle('gateway:checkClient', async () => {
+  handle('gateway:checkClient', async slot => {
     const owner = win, id = profileId(), revision = lockRevision, current = gateway;
     assertSameUnlockedContext(owner, id, revision);
-    const result = await checkClientConnection({ gateway: current, data: vault.read(), portBusy: gatewayPortBusy });
+    const result = await checkClientConnection({ gateway: current, data: vault.read(), slot: slot ?? 1, portBusy: gatewayPortBusy });
     assertSameUnlockedContext(owner, id, revision);
     if (gateway !== current) return { status: 'restarted' };
     return result;
@@ -830,8 +907,9 @@ function registerIpc() {
   handle('monitor:running', () => monitorRunning);
   handle('update:check', () => checkForAppUpdates(true));
   handle('update:downloads', () => {
-    if (!downloadsPage || updateState.status !== 'available') throw new Error('No update is available.');
-    return shell.openExternal(downloadsPage);
+    const page = updatePage(updatesFrom(), updateState.status);
+    if (!page) throw new Error('No update is available.');
+    return shell.openExternal(page);
   });
   handle('update:install', async () => (await getUpdater()).quitAndInstall());
   handle('open:external', url => { if (!/^https:\/\//.test(url)) throw new Error('Only https links can be opened'); return shell.openExternal(url); });
@@ -854,7 +932,7 @@ app.whenReady().then(async () => {
   const envProfile = process.env.INFINITYKEYS_PROFILE;
   setActiveProfile(envProfile && idx.profiles.some(p => p.id === envProfile) ? envProfile : idx.active);
   vault = new Vault().init();
-  try { chainPruned = vault.pruneChain(); } catch { chainPruned = 0; }   // entries whose key was deleted are dropped and flagged once
+  try { vault.ensureUniversals(); chainPruned = vault.pruneChain(); } catch { chainPruned = 0; }   // entries whose key was deleted are dropped and flagged once
   noteFacts();
   // Start locked when there's more than one profile (the lock screen is the picker) or the data key is sealed.
   // Also whenever a lock is set up (passcode, Touch ID, auto-lock), so quit-and-reopen is not a way past it.
@@ -881,7 +959,7 @@ function startBackgroundWork() {
 
 /** After a passphrase unlock (the data key is now cached): prune the chain, start the gateway and background work. */
 async function startServices() {
-  try { chainPruned = vault.pruneChain(); } catch { chainPruned = 0; }
+  try { vault.ensureUniversals(); chainPruned = vault.pruneChain(); } catch { chainPruned = 0; }
   noteFacts();
   await startGateway();
   startBackgroundWork();
@@ -983,7 +1061,7 @@ async function changeProfile(id) {
   try { if (gateway?.running) await gateway.stop(); } catch {}
   try { recordActiveProfile(id); resetKeyCache(); vault = new Vault().init(); }
   catch (e) { recordActiveProfile(prev); resetKeyCache(); vault = new Vault().init(); remoteUi = null; await startGateway(); throw e; }
-  try { chainPruned = vault.pruneChain(); } catch { chainPruned = 0; }
+  try { vault.ensureUniversals(); chainPruned = vault.pruneChain(); } catch { chainPruned = 0; }
   remoteUi = null;   // dashboard sessions belong to the old profile
   // A passphrase-wrapped target opens sealed: no gateway/timers until its passphrase unlocks it.
   if (!sealed()) { await startGateway(); if (!SMOKE_DIR) schedule(); }
@@ -1065,6 +1143,8 @@ function lockOnSleep() {
     }
   };
   try { powerMonitor.on('suspend', lock); powerMonitor.on('lock-screen', lock); } catch {}
+  // Time asleep counts as idle, so look as soon as the computer wakes.
+  try { powerMonitor.on('resume', () => { if (!sealed()) servers().idleTick(); }); } catch {}
 }
 
 function trayImage() {
@@ -1121,7 +1201,7 @@ function setupClipboardWatch() {
     const provider = detectProvider(n.value);
     if (!provider) return;
     if (vault.read().keys.some(k => k.secret === n.value)) return;
-    if (n.value === vault.getSettings().universalKey) return;
+    if (universalSecrets(vault.read()).includes(n.value)) return;
     clipPending = { value: n.value, provider, at: Date.now() };
     const pname = loadProviders().providers.find(p => p.id === provider)?.name || provider;
     notify('InfinityKeys: save the key you copied?', `Looks like a ${pname} key (${n.value.slice(0, 6)}…${n.value.slice(-4)}). Click to save it to the vault.`, () => {

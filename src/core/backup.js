@@ -6,6 +6,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { disarmServer } from './server-link.js';
 
 export const BACKUP_FORMAT = 'infinitykeys-backup';
 const KDF = { N: 2 ** 17, r: 8, p: 1, maxmem: 256 * 1024 * 1024 };
@@ -70,8 +71,13 @@ export function restoreBackup(vault, blob, passphrase, { mode = 'merge' } = {}) 
         throw new Error('New-device restore needs an empty profile. Create a new profile or choose Merge.');
       }
       const ids = new Set(data.keys.map(key => key.id));
-      d.keys = data.keys;
+      d.keys = data.keys.map(disarmServer);
       d.chain = (data.chain || []).filter(entry => ids.has(entry.keyId));
+      // Universal keys 2 and 3: the name and fallback order come over; the keys themselves stay this device's own.
+      for (const u of d.universals || []) {
+        const from = (Array.isArray(data.universals) ? data.universals : []).find(x => x?.slot === u.slot);
+        if (from) Object.assign(u, { name: from.name || '', chain: (from.chain || []).filter(entry => ids.has(entry.keyId)) });
+      }
       d.credentials = data.credentials || [];
       d.oauthTokens = data.oauthTokens || [];
       d.registerSeq = d.keys.reduce((max, key) => Math.max(max, Number(key.regNo) || 0), d.registerSeq || 0);
@@ -81,15 +87,19 @@ export function restoreBackup(vault, blob, passphrase, { mode = 'merge' } = {}) 
   return vault.mutate(d => {
     if (mode === 'replace') {
       for (const k of Object.keys(d)) delete d[k];
-      Object.assign(d, data, { credentials: data.credentials || [], oauthTokens: data.oauthTokens || [], scopedKeys: data.scopedKeys || [] });
+      Object.assign(d, data, { keys: (data.keys || []).map(disarmServer), credentials: data.credentials || [], oauthTokens: data.oauthTokens || [], scopedKeys: data.scopedKeys || [] });
       return { mode, keys: d.keys.length, credentials: d.credentials.length, oauthTokens: d.oauthTokens.length, scopedKeys: d.scopedKeys.length };
     }
     const have = new Set(d.keys.map(k => k.secret));
     const addedKeys = (data.keys || []).filter(k => !have.has(k.secret) && !d.keys.some(x => x.id === k.id));
-    d.keys.push(...addedKeys);
+    d.keys.push(...addedKeys.map(disarmServer));
     const ids = new Set(d.keys.map(k => k.id));
     const inChain = new Set(d.chain.map(c => c.keyId));
     for (const c of data.chain || []) if (ids.has(c.keyId) && !inChain.has(c.keyId) && addedKeys.some(k => k.id === c.keyId)) d.chain.push(c);
+    for (const u of d.universals || []) {
+      const from = (Array.isArray(data.universals) ? data.universals : []).find(x => x?.slot === u.slot);
+      for (const c of from?.chain || []) if (addedKeys.some(k => k.id === c.keyId) && !u.chain.some(x => x.keyId === c.keyId)) u.chain.push(c);
+    }
     const credSecrets = new Set((d.credentials || []).map(c => c.fields?.secretAccessKey || c.fields?.apiToken));
     const addedCreds = (data.credentials || []).filter(c => !credSecrets.has(c.fields?.secretAccessKey || c.fields?.apiToken));
     d.credentials = [...(d.credentials || []), ...addedCreds];

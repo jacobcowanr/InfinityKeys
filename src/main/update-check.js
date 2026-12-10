@@ -5,6 +5,25 @@ import pkg from '../../package.json' with { type: 'json' };
 const [, repo] = /^git\+https:\/\/github\.com\/([a-zA-Z0-9_-]+\/InfinityKeys)\.git$/.exec(pkg.repository.url) ?? [];
 const latestEndpoint = `https://api.github.com/repos/${repo}/releases/latest`;
 export const downloadsPage = repo ? `https://github.com/${repo}/releases/latest` : null;
+/** The Store's own "downloads and updates" page, for installs that came from the Microsoft Store. */
+export const storeUpdatesPage = 'ms-windows-store://downloadsandupdates';
+
+/**
+ * Who updates this install: 'store' (the Microsoft Store), 'auto' (a signed Mac build updates itself),
+ * 'notice' (the person is told when a release is out) or 'dev' (running from source).
+ */
+export function updateSource({ packaged, platform, windowsStore, signed }) {
+  if (windowsStore) return 'store';
+  if (!packaged) return 'dev';
+  return platform === 'win32' || !signed() ? 'notice' : 'auto';
+}
+
+/** The page the update button opens, or null when there is nothing to open. */
+export function updatePage(source, status) {
+  if (source === 'store') return storeUpdatesPage;
+  return status === 'available' ? downloadsPage : null;
+}
+
 const versionOf = input => {
   const match = /^v?(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})$/.exec(String(input ?? ''));
   return match ? match.slice(1).map(Number) : null;

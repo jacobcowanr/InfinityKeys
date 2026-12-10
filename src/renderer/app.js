@@ -1,6 +1,10 @@
 import { LANGUAGES, readLocale, translate, writeLocale } from './i18n.js';
 import { statusLine, providerBit, visibleTags, shortProviderName } from './status-line.js';
-import { groupModels, GROUP_LABELS } from './model-groups.js';
+import { serverControls } from './server-row.js';
+import { updateControls } from './update-row.js';
+import { isPodKey } from './pod-key.js';
+import { isUncensored, namedUncensored, splitUncensored, tagUncensored } from './uncensored.js';
+import { groupModels, GROUP_LABELS, moderationLabel } from './model-groups.js';
 // InfinityKeys renderer. All data comes from the main process over window.ik.
 const $ = (s, el = document) => el.querySelector(s);
 const main = $('#main');
@@ -24,6 +28,8 @@ const connectionResults = {
   ready: 'The local gateway accepted this profile’s key and lists auto. At least one fallback key is marked healthy. Now send “Reply with OK” from your client to verify a real reply.'
 };
 let connectClient = 'hermes';
+let ukSlot = 1;   // which of the three universal keys the Universal Key page shows
+const ukNow = () => state?.universals?.find(u => u.slot === ukSlot) || state?.universals?.[0];
 const onMac = () => !state?.platform || state.platform === 'darwin';
 const thisMachine = () => (onMac() ? 'this Mac' : state.platform === 'win32' ? 'this PC' : 'this computer');
 const ThisMachine = () => thisMachine().replace(/^t/, 'T');
@@ -122,6 +128,64 @@ let spendPeriod = 'today';
 let vaultQuery = '';
 let vaultStateFilter = 'all';
 let palIdx = 0;
+/** Link a key to the Thunder or RunPod server behind it. */
+function serverLinkModal(key) {
+  const cur = key.server || {};
+  const accounts = state.keys.filter(k => ['thundercompute', 'runpod'].includes(k.provider) && k.id !== key.id && !isPodKey(k));
+  const host = cur.host || (key.provider === 'runpod' ? 'runpod' : 'thunder');
+  const field = (name, label, value, hint = '') => `<label for="sl_${name}">${esc(tr(label))}</label>
+    <input type="text" id="sl_${name}" name="${name}" value="${esc(value ?? '')}" placeholder="${esc(hint)}" autocomplete="off" spellcheck="false">`;
+  const d = document.createElement('dialog'); d.className = 'pass-dialog';
+  d.innerHTML = `<form><h2>${esc(tr('Link server'))}: ${esc(key.name)}</h2>
+    <label for="sl_host">${esc(tr('Host'))}</label>
+    <select id="sl_host" name="host"><option value="thunder">Thunder Compute</option><option value="runpod">RunPod</option></select>
+    <label for="sl_account">${esc(tr('Account key'))}</label>
+    <select id="sl_account" name="accountKeyId"></select>
+    <div data-host="thunder">${field('snapshotName', 'Snapshot name', cur.snapshotName)}${field('port', 'Port', cur.port, '8000')}
+      ${field('gpuType', 'GPU type', cur.gpuType, 'a6000')}${field('numGpus', 'GPU count', cur.numGpus, '1')}
+      ${field('cpuCores', 'CPU cores', cur.cpuCores, '6')}${field('diskGb', 'Disk (GB)', cur.diskGb, '100')}</div>
+    <div data-host="runpod">${field('podId', 'Pod ID', cur.podId)}</div>
+    ${field('idleMinutes', 'Stop after idle minutes', cur.idleMinutes ?? 20, '0 = off')}
+    <p class="small muted">${esc(tr('Only requests through InfinityKeys count as use. Auto-stop needs this app open on this profile and your computer awake.'))}</p>
+    <p class="small status-msg" data-error role="alert"></p>
+    <div class="row" data-style="margin-top:14px;justify-content:flex-end"><button class="btn" type="button" data-cancel>${esc(tr('Cancel'))}</button><button class="btn primary" type="submit">${esc(tr('Save'))}</button></div></form>`;
+  applyDataStyles(d);
+  document.body.appendChild(d);
+  const $d = (sel) => d.querySelector(sel);
+  const input = (name) => $d(`[name="${name}"]`);
+
+  // Fill the Thunder hardware from the running server, when the key's address names one.
+  const detect = async () => {
+    if (input('host').value !== 'thunder' || !input('accountKeyId').value) return;
+    const found = await call('servers:detect', key.id, input('accountKeyId').value).catch(() => null);
+    if (found) for (const [name, v] of Object.entries(found)) if (!input(name).value) input(name).value = v;
+  };
+  const showHost = () => {
+    const h = input('host').value;
+    for (const part of d.querySelectorAll('[data-host]')) part.hidden = part.dataset.host !== h;
+    const mine = accounts.filter(a => a.provider === (h === 'thunder' ? 'thundercompute' : 'runpod'));
+    input('accountKeyId').innerHTML = mine.length ? mine.map(a => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('')
+      : `<option value="">${esc(tr('Add your account key to the vault first'))}</option>`;
+    if (mine.some(a => a.id === cur.accountKeyId)) input('accountKeyId').value = cur.accountKeyId;
+    detect();
+  };
+  input('host').value = host;
+  input('host').addEventListener('change', showHost);
+  input('accountKeyId').addEventListener('change', detect);
+  $d('[data-cancel]').addEventListener('click', () => d.close());
+  d.addEventListener('close', () => d.remove());
+  $d('form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const values = Object.fromEntries(new FormData(e.target));
+    if (values.port === '') delete values.port;
+    if (values.idleMinutes === '') delete values.idleMinutes;
+    try { await call('servers:link', key.id, values); d.close(); await refresh(); }
+    catch (err) { $d('[data-error]').textContent = err.message; }
+  });
+  showHost();
+  d.showModal();
+}
+
 function confirmModal({ title, body = '', confirmLabel = 'Confirm', danger = false }) {
   return new Promise(resolve => {
     const d = document.createElement('dialog'); d.className = 'pass-dialog';
@@ -142,7 +206,7 @@ function clearRevealedSecrets() {
     }
   }
   const uk = $('#ukey');
-  if (uk && state?.settings?.universalKey) uk.textContent = state.settings.universalKey;
+  if (uk && ukNow()) uk.textContent = ukNow().masked;
 }
 const noteSnippet = (s, n = 56) => {
   const t = String(s || '').replace(/\s+/g, ' ').trim();
@@ -180,6 +244,7 @@ const secH = (ico, title, extra = '') => `<h2 class="sec-h"><span class="sec-ic"
 let leak = { roots: null, includeGit: false, running: false, result: null, selected: new Set(), filter: 'new' };
 let honeyMinted = null;   // plaintext of a just-created honey token, shown once
 let auditFilter = { q: '', agent: '', provider: '', status: '', event: '' };
+let additionalGatewayKeysOpen = false;
 let mintedKey = null;   // plaintext of a just-minted scoped key, shown once
 const money = (n) => (n == null ? '—' : n === 0 ? '$0.00' : n < 0.01 ? `$${n.toFixed(4)}` : `$${n.toFixed(2)}`);
 const fmtInt = (n) => Number(n || 0).toLocaleString(locale);
@@ -243,7 +308,9 @@ async function safely(fn, okMsg) {
 }
 
 async function refresh() {
-  state = await call('state:get');
+  const next = await call('state:get');
+  if (next.locked || next.sealed || next.profile?.id !== state?.profile?.id) mintedKey = null;
+  state = next;
   checking = new Set(state.checking || []);
   renderProfileSwitch();
   renderPaletteHint();
@@ -300,15 +367,16 @@ const views = {
     const keySearchText = (k) => [k.name, k.provider, provName(k.provider), k.notes, k.purpose, k.environment, k.lifecycle, regLabel(k.regNo), ...(k.tags || [])].join('\n').toLowerCase();
     const statePool = state.keys.filter(matchesFilter);
     const shown = q ? statePool.filter(k => keySearchText(k).includes(q)) : statePool;
-    const rows = statePool.map(k => {
+    const rowOf = (k) => {
       const txt = keySearchText(k);
       const hide = q && !txt.includes(q);
       return `
       <tr class="${isRetired(k) ? 'retired' : `st-${esc(k.status?.state || 'unchecked')}`}" data-vault-row="${esc(txt)}"${hide ? ' hidden' : ''}>
-        <td><div data-style="font-weight:600">${k.regNo ? `<span class="regno">${esc(regLabel(k.regNo))}</span> ` : ''}${esc(k.name)}</div>
+        <td><div data-style="font-weight:600">${k.regNo ? `<span class="regno">${esc(regLabel(k.regNo))}</span> ` : ''}<span class="key-name">${esc(k.name)}</span></div>
             ${keyMeta(k.name, k.provider, k)}
             ${k.purpose ? `<div class="small purpose-line" title="Purpose">↳ ${esc(noteSnippet(k.purpose, 70))}</div>` : ''}
             ${noteLine(k.notes)}
+            ${serverControls(k, esc, tr)}
             ${addedLine(k.createdAt)}</td>
         <td class="mono" data-secret="${esc(k.id)}">${esc(k.masked)}</td>
         <td>${k.token ? `<span class="badge s-token">Token</span><div class="small muted status-msg">Not an API key, so it is not health-checked.</div><a href="#" class="keylink small" data-act="moveTokens" data-ids="${esc(k.id)}">Move to Tokens</a>`
@@ -325,7 +393,11 @@ const views = {
           <button class="btn sm danger" data-act="delete" data-id="${esc(k.id)}">Delete</button>
         </div></td>
       </tr>`;
-    }).join('');
+    };
+    const groups = splitUncensored(statePool);
+    const keyGroup = (id, keys) => keys.length ? `<section data-vault-group="${id}"${keys.some(k => shown.includes(k)) ? '' : ' hidden'}>
+        ${groups.uncensored.length ? `<h2 class="vault-group-h">${esc(tr(id === 'uncensored' ? 'Uncensored keys' : 'Other keys'))}</h2>` : ''}
+        <div class="tablewrap"><table><thead><tr><th data-i18n="Key">Key</th><th data-i18n="Secret">Secret</th><th data-i18n="Status">Status</th><th data-i18n="Checked">Checked</th><th></th></tr></thead><tbody>${keys.map(rowOf).join('')}</tbody></table></div></section>` : '';
     return `
       <div class="head vault-head"><div><h1 data-i18n="Vault">Vault</h1><p class="sub">${state.platform === 'darwin' || !state.platform ? 'Every key is encrypted on this Mac (AES-256-GCM, key held in the macOS Keychain)' : 'Every key is encrypted on this device (AES-256-GCM, key held in a local 0600 key file)'} and health-checked against its provider.</p></div>
         <div class="row head-actions"><button class="btn tone tone-ok" data-act="checkAll" ${checking.size ? 'disabled' : ''}><svg class="btn-ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span${checking.size ? '' : ' data-i18n="Check all"'}>${checking.size ? `Checking ${checking.size}…` : 'Check all'}</span></button><button class="btn tone tone-warn" data-act="import"><svg class="btn-ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/><path d="M12 18v-6"/><path d="m9 15 3 3 3-3"/></svg><span data-i18n="Import files">Import files</span></button><button class="btn tone tone-info" data-act="paste"><svg class="btn-ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg><span data-i18n="Paste keys">Paste keys</span></button><button class="btn primary" data-act="add"><svg class="btn-ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span data-i18n="Add key">Add key</span></button><button class="btn tone tone-bad" data-act="lockNow" data-i18n-title="Lock now" title="Lock now"><svg class="btn-ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><span data-i18n="Lock">Lock</span></button></div></div>
@@ -357,7 +429,8 @@ const views = {
       ${state.health.issues.length ? `<div class="panel"><h2>Needs attention</h2><ul class="issues small">${state.health.issues.map(i => `<li>${esc(i)}</li>`).join('')}</ul></div>` : ''}
       ${tokenStrayPanel(state.keys.filter(k => k.token), true)}
       ${state.keys.length ? `<div class="row" data-style="margin:0 0 10px"><input type="search" id="vaultQ" value="${esc(vaultQuery)}" placeholder="Search name, provider, purpose, tags, notes, K-001… (${paletteKey()} to jump)" data-style="max-width:390px" data-i18n-label="Search vault" aria-label="Search vault">${vaultStateFilter !== 'all' ? `<button type="button" class="btn sm" data-vault-filter="all">Showing: ${esc(STATE_LABEL[vaultStateFilter] || vaultStateFilter)} ✕</button>` : ''}</div>` : ''}
-      <div class="tablewrap">${statePool.length ? `<table><thead><tr><th data-i18n="Key">Key</th><th data-i18n="Secret">Secret</th><th data-i18n="Status">Status</th><th data-i18n="Checked">Checked</th><th></th></tr></thead><tbody>${rows}</tbody></table><div id="vaultEmptyFilter" class="empty"${shown.length ? ' hidden' : ''}><p data-i18n="No keys match your filter.">No keys match your filter.</p></div>`
+      ${keyGroup('uncensored', groups.uncensored)}${keyGroup('others', groups.others)}
+      <div class="tablewrap"${statePool.length ? ` id="vaultEmptyFilter"${shown.length ? ' hidden' : ''}` : ''}>${statePool.length ? `<div class="empty"><p data-i18n="No keys match your filter.">No keys match your filter.</p></div>`
         : state.keys.length ? `<div class="empty"><p>No ${esc((STATE_LABEL[vaultStateFilter] || vaultStateFilter).toLowerCase())} keys.</p><button type="button" class="btn sm" data-vault-filter="all" data-i18n="Show all keys">Show all keys</button></div>`
         : `<div class="empty"><span class="eyebrow" data-i18n="Local vault">Local vault</span><h2 data-i18n="Your vault is empty">Your vault is empty</h2><p>Keys you add are encrypted on ${thisMachine()}. Drop a <span class="mono">.env</span>, JSON, PDF, spreadsheet or screenshot anywhere on this window and InfinityKeys finds the keys in it, or get a free key from a provider first.</p><button class="btn primary" data-act="import" data-i18n="Import files">Import files</button> <button class="btn" data-act="paste" data-i18n="Paste keys">Paste keys</button> <button class="btn" data-act="add" data-i18n="Add a key">Add a key</button> <button class="btn" data-goto="providers" data-i18n="Browse free providers">Browse free providers</button> <button class="btn" data-act="backupOpen" data-i18n="Restore a recovery backup">Restore a recovery backup</button><p class="small muted" data-style="margin-top:14px"><b>Before you add keys:</b> the app lock and the Allow / Deny prompts stop agents that use the gateway or the MCP tools. An agent that can run shell commands as you can still open the vault, unless you turn on a vault passphrase in Settings → Security. Make a Recovery Backup first: nothing can recover a forgotten passphrase.</p></div>`}</div>
       <div class="panel" id="cloudPanel"><div class="muted small">Loading cloud credentials…</div></div>`;
@@ -375,9 +448,12 @@ const views = {
   universal() {
     const s = state.settings; const port = state.gateway.port;
     const base = `http://127.0.0.1:${port}`;
+    const u = ukNow(); const chain = u.chain;
     return `
       <div class="head"><div><h1 data-i18n="Universal Key">Universal Key</h1><p class="sub" data-i18n="One local key for every agent. Requests go to the first working key in the chain; if a key fails (invalid, out of credits, rate-limited, provider down) the next one takes over in the same request, so the agent session keeps going.">One local key for every agent. Requests go to the first working key in the chain; if a key fails (invalid, out of credits, rate-limited, provider down) the next one takes over in the same request, so the agent session keeps going.</p></div>
         <button class="btn" data-act="gwRestart" data-i18n="Restart gateway">Restart gateway</button></div>
+      <div class="row uk-pick"><div class="seg" role="group" aria-label="${esc(tr('Universal keys'))}">${state.universals.map(x => `<button type="button" data-act="ukSlot" data-i="${x.slot}" aria-pressed="${x.slot === u.slot}">${esc(tr(x.name))}</button>`).join('')}</div>
+        <span class="small muted" data-i18n="Three keys, each with its own fallback chain. Unique keys, team members and network access use key 1's chain.">Three keys, each with its own fallback chain. Unique keys, team members and network access use key 1's chain.</span></div>
       <section class="panel" id="guidedConnect" aria-labelledby="guidedConnectTitle">
         <h2 id="guidedConnectTitle" data-i18n="Connect your first client">Connect your first client</h2>
         <p class="small muted" data-i18n="For a client on this computer. Choose your client, then use the three values below.">For a client on this computer. Choose your client, then use the three values below.</p>
@@ -395,8 +471,9 @@ const views = {
       </section>
       <div class="panel">
         <div class="kv">
+          <label class="muted small" for="ukName" data-i18n="Name">Name</label><div><input type="text" id="ukName" maxlength="40" value="${esc(u.name === `Universal key ${u.slot}` ? '' : u.name)}" placeholder="${esc(tr(`Universal key ${u.slot}`))}" autocomplete="off"></div>
           <div class="muted small" data-i18n="Universal key">Universal key</div>
-          <div class="row"><span class="mono" id="ukey">${esc(s.universalKey)}</span>
+          <div class="row"><span class="mono" id="ukey">${esc(u.masked)}</span>
             <button class="btn sm" data-act="ukCopy" data-i18n="Copy">Copy</button><button class="btn sm" data-act="ukShow" data-i18n="Show">Show</button><button class="btn sm danger" data-act="ukRotate" data-i18n="Rotate">Rotate</button></div>
           <div class="muted small" data-i18n="Gateway listening on">Gateway listening on</div><div class="row small mono">${esc((state.network?.bound?.length ? state.network.bound : ['127.0.0.1']).map(h => `${h}:${port}`).join(' · '))}</div>
           <div class="muted small" data-i18n="Load spreading">Load spreading</div><div><label class="check" data-style="margin:0"><input type="checkbox" id="spreadLoad" ${s.gateway?.spreadLoad ? 'checked' : ''}> Prefer the key with the most rate limit left (from x-ratelimit headers). Nearly exhausted keys always drop behind.</label></div>
@@ -411,13 +488,13 @@ const views = {
         </div>
       </div>
       <div class="panel">
-        <div class="row" data-style="margin-bottom:6px"><h2 class="grow" data-style="margin:0" data-i18n="Fallback chain">Fallback chain</h2>
+        <div class="row" data-style="margin-bottom:6px"><h2 data-style="margin:0" data-i18n="Fallback chain">Fallback chain</h2> <span class="pill">${esc(tr(u.name))}</span><span class="grow"></span>
           <button class="btn sm primary" data-act="chainPick" data-i18n="Add from saved keys">Add from saved keys</button></div>
         <div class="row" data-style="margin-top:8px"><button class="btn sm" data-act="hostedCatalog" data-i18n="Check free hosted models">Check free hosted models</button></div>
         <div id="hostedCatalogResults" aria-live="polite"></div>
         <p class="small muted" data-style="margin:0 0 12px" data-i18n="The universal key tries these in order. When a key is out of credits, tokens or quota, rate-limited, rejected or down, the same request moves straight to the next key, even on a different provider. Only keys you have already saved can be added. Drag rows or use ↑ ↓ to reorder.">The universal key tries these in order. When a key is out of credits, tokens or quota, rate-limited, rejected or down, the same request moves straight to the next key, even on a different provider. Only keys you have already saved can be added. Drag rows or use ↑ ↓ to reorder.</p>
         ${state.chainPruned ? `<div class="chain-notice row"><span class="grow small">${state.chainPruned} chain entr${state.chainPruned === 1 ? 'y' : 'ies'} pointed at a key that no longer exists and ${state.chainPruned === 1 ? 'was' : 'were'} removed.</span><button class="btn sm" data-act="chainPrunedOk">OK</button></div>` : ''}
-        ${state.chain.length ? state.chain.map((c, i) => `
+        ${chain.length ? chain.map((c, i) => `
           <div class="chain-item" draggable="true" data-chain-key="${esc(c.keyId)}" data-chain-i="${i}">
             <div class="chain-pos" title="Drag to reorder" data-i18n-title="Drag to reorder">${i + 1}</div>
             <div><div data-style="font-weight:600">${esc(c.name)}</div><div class="row small muted">${providerBit(c.name, provName(c.provider)) ? `${esc(providerBit(c.name, provName(c.provider)))} ` : ''}${badge(c.state, c.keyId)}</div>${noteLine(c.notes)}</div>
@@ -425,7 +502,7 @@ const views = {
               <button class="btn sm" data-act="models" data-i="${i}" data-id="${esc(c.keyId)}" title="Fetch this key's models" data-i18n-title="Fetch this key's models" data-i18n="Models">Models</button></div>
             <div class="row">${isBad(c) ? `<button class="btn sm swap" data-act="swap" data-id="${esc(c.keyId)}">Swap ↗</button>` : ''}
               <button class="btn sm" data-act="up" data-id="${esc(c.keyId)}" data-i="${i}" ${i === 0 ? 'disabled' : ''} aria-label="Move up" data-i18n-label="Move up">↑</button>
-              <button class="btn sm" data-act="down" data-id="${esc(c.keyId)}" data-i="${i}" ${i === state.chain.length - 1 ? 'disabled' : ''} aria-label="Move down" data-i18n-label="Move down">↓</button>
+              <button class="btn sm" data-act="down" data-id="${esc(c.keyId)}" data-i="${i}" ${i === chain.length - 1 ? 'disabled' : ''} aria-label="Move down" data-i18n-label="Move down">↓</button>
               <button class="btn sm danger" data-act="chainRemove" data-id="${esc(c.keyId)}" data-i18n="Remove">Remove</button></div>
           </div>`).join('') : `<div class="empty"><span data-i18n="The chain is empty.">The chain is empty.</span> <button class="btn sm primary" data-act="chainPick" data-i18n="Add from saved keys">Add from saved keys</button></div>`}
       </div>
@@ -442,6 +519,10 @@ const views = {
         <div class="row"><button class="btn primary" data-act="saveGuardrails" data-i18n="Save guardrails">Save guardrails</button></div>
       </div>
       <div class="panel" id="resiliencePanel"><h2 data-i18n="Provider health">Provider health</h2><div class="muted small" data-i18n="Loading…">Loading…</div></div>
+      <details class="panel" id="additionalGatewayKeys" ${additionalGatewayKeysOpen || mintedKey && !mintedKey.member ? 'open' : ''}>
+        <summary><strong>Additional gateway keys</strong></summary>
+        ${views.agentkeys(true)}
+      </details>
       <div class="panel" id="routesPanel"><h2 data-i18n="Smart routing">Smart routing</h2><div class="muted small" data-i18n="Loading…">Loading…</div></div>
       <div class="panel" id="combosPanel"><h2 data-i18n="Combos">Combos</h2><div class="muted small" data-i18n="Loading…">Loading…</div></div>
       <div class="panel" id="agentsPanel"><div class="muted small" data-i18n="Loading agent setup…">Loading agent setup…</div></div>
@@ -571,10 +652,10 @@ const views = {
       <div class="panel" id="teamList"><div class="muted" data-i18n="Loading…">Loading…</div></div>`;
   },
 
-  agentkeys() {
+  agentkeys(embedded = false) {
     const provOpts = [...new Set(state.keys.map(k => k.provider))];
     return `
-      <div class="head"><div><h1 data-i18n="Unique Keys">Unique Keys</h1><p class="sub">One <span class="mono">ik-</span> key per agent, instead of the universal key. Limit it to certain providers or models, give it a budget and an expiry, and revoke it without touching anything else. Only a hash is stored, so the key is shown once.</p></div></div>      ${mintedKey ? `<div class="panel swap-panel"><h2 data-i18n="Copy this key now">Copy this key now</h2><p class="small muted">"${esc(mintedKey.label)}" — <span data-i18n="InfinityKeys can't show it again.">InfinityKeys can't show it again.</span></p>
+      ${embedded ? `<p class="small muted">Create a separate key per client on the same gateway URL. Each key has its own limits and can be revoked without rotating your main Universal Key.</p>` : `<div class="head"><div><h1 data-i18n="Unique Keys">Unique Keys</h1><p class="sub">One <span class="mono">ik-</span> key per agent, instead of the universal key. Limit it to certain providers or models, give it a budget and an expiry, and revoke it without touching anything else. Only a hash is stored, so the key is shown once.</p></div></div>`}      ${mintedKey && !mintedKey.member ? `<div class="panel swap-panel"><h2 data-i18n="Copy this key now">Copy this key now</h2><p class="small muted">"${esc(mintedKey.label)}" — <span data-i18n="InfinityKeys can't show it again.">InfinityKeys can't show it again.</span></p>
         <div class="onekey">${esc(mintedKey.key)}</div>
         <div class="row" data-style="margin-top:10px"><button class="btn primary" data-copy="${esc(mintedKey.key)}" data-i18n="Copy key">Copy key</button><button class="btn" data-act="mintDone" data-i18n="I've saved it">I've saved it</button></div></div>` : ''}
       <div class="panel"><h2 data-i18n="New unique key">New unique key</h2>
@@ -691,6 +772,7 @@ const views = {
 
   settings() {
     const s = state.settings;
+    const updates = updateControls(state, esc, tr);
     return `
       <div class="head"><div><h1 data-i18n="Settings">Settings</h1><p class="sub">InfinityKeys ${esc(state.version)} · data in <span class="mono">${esc(state.home)}</span></p></div></div>
       <section class="panel settings-sec" id="languagePanel">
@@ -708,14 +790,9 @@ const views = {
           .map(([v, l]) => `<option value="${v}" ${Number(s.checkIntervalMin) === v ? 'selected' : ''} data-i18n="${l}">${l}</option>`).join('')}</select></div>
         <div class="muted small" data-i18n="Rotation reminders">Rotation reminders</div><div class="row"><input type="number" id="setLead" min="0" max="365" value="${esc(s.reminderLeadDays ?? 7)}" data-style="width:90px"><span class="small muted" data-i18n="days before a key expires or is due for rotation">days before a key expires or is due for rotation</span></div>
         <div class="muted small" data-i18n="Provider list feed">Provider list feed</div><div><input type="url" id="setFeed" data-i18n-placeholder="https://…/providers.json (optional)" placeholder="https://…/providers.json (optional)" value="${esc(s.providersFeedUrl)}"><div class="small muted" data-i18n="Refreshed daily. Leave blank to use the bundled list.">Refreshed daily. Leave blank to use the bundled list.</div></div>
-        ${state.platform === 'win32' ? '<div class="muted small">App updates</div><div><div class="small muted">Check for a new Windows release. Downloads are installed manually.</div>' : `<div class="muted small" data-i18n="App auto-update">App auto-update</div><div><label class="check" data-style="margin:0"><input type="checkbox" id="setAuto" ${s.autoUpdate ? 'checked' : ''}> <span data-i18n="Download and install updates automatically (signed builds only)">Download and install updates automatically (signed builds only)</span></label>
-          ${state.signedBuild ? '' : '<div class="small muted" data-i18n="This build is not Developer ID signed, so it never updates itself, whatever this box says. Off by default.">This build is not Developer ID signed, so it never updates itself, whatever this box says. Off by default.</div>'}`}
-          <label class="check" data-style="margin:8px 0 0"><input type="checkbox" id="setNotices" ${s.updateNotices === false ? '' : 'checked'}> <span data-i18n="Tell me when a new version is out (checks GitHub once a day)">Tell me when a new version is out (checks GitHub once a day)</span></label>
-          <div class="small muted" id="updMsg">${esc(state.update.message || '')}</div></div>
+        ${updates.row}
       </div>
-      <div class="row" data-style="margin-top:16px"><button class="btn primary" data-act="saveSettings" data-i18n="Save">Save</button><button class="btn" data-act="updCheck" data-i18n="Check for updates">Check for updates</button>
-        <button class="btn" data-act="updDownloads" id="updDownloads" ${state.update.status === 'available' ? '' : 'hidden'}>Open downloads</button>
-        ${state.update.status === 'ready' ? '<button class="btn primary" data-act="updInstall" data-i18n="Restart &amp; install">Restart &amp; install</button>' : ''}<button class="btn" data-act="openHome" data-i18n="Open data folder">Open data folder</button></div></section>
+      <div class="row" data-style="margin-top:16px"><button class="btn primary" data-act="saveSettings" data-i18n="Save">Save</button>${updates.buttons}<button class="btn" data-act="openHome" data-i18n="Open data folder">Open data folder</button></div></section>
       <section class="panel settings-sec" id="networkPanel">${secH('tailscale', 'Tailscale Settings')}<div class="muted small" data-i18n="Loading network settings…">Loading network settings…</div></section>
       <section class="panel settings-sec" id="profilesPanel">${profilesPanel()}</section>
       <section class="panel settings-sec">${secH('security', 'Security')}<div class="kv">
@@ -814,6 +891,8 @@ function render() {
   if (!views[view]) view = 'vault';
   document.documentElement.setAttribute('data-view', view);
   main.innerHTML = views[view]();
+  const extraKeys = $('#additionalGatewayKeys');
+  extraKeys?.addEventListener('toggle', () => { if (extraKeys.isConnected) additionalGatewayKeysOpen = extraKeys.open; });
   main.insertAdjacentHTML('afterbegin', updateBanner());
   if (focusId && $('#' + focusId)) { const el = $('#' + focusId); el.focus(); if (pos != null && el.setSelectionRange) el.setSelectionRange(pos, pos); }
   if (view === 'universal') { loadLog(); loadAgents(); }
@@ -829,7 +908,7 @@ function render() {
   if (view === 'monitor') loadReports();
   if (view === 'universal') { loadRoutes(); loadCombos(); loadResilience(); }
   if (view === 'spend') loadSpend();
-  if (view === 'agentkeys') loadScoped();
+  if (view === 'agentkeys' || view === 'universal') loadScoped();
   if (view === 'team') loadTeam();
   if (view === 'leaks') loadHoney();
   if (view === 'leaks' && !leak.roots) call('leaks:defaults').then(r => { leak.roots = r.roots; leak.includeICloud = r.includeICloud; if (view === 'leaks') render(); });
@@ -1056,7 +1135,7 @@ const tierBadge = tier => (TIER_LABELS[tier] ? ` <span class="badge tier-badge">
 
 async function loadScoped() {
   const list = await call('scoped:list');
-  const el = $('#scopedList'); if (!el || view !== 'agentkeys') return;
+  const el = $('#scopedList'); if (!el || !['agentkeys', 'universal'].includes(view)) return;
   el.innerHTML = `<h2 data-i18n="Unique keys">Unique keys</h2>${list.length ? `<div class="tablewrap"><table class="mini"><thead><tr><th data-i18n="Label">Label</th><th data-i18n="Key">Key</th><th data-i18n="Allowed">Allowed</th><th data-i18n="Est. budget">Est. budget</th><th data-i18n="Expires">Expires</th><th data-i18n="Last used">Last used</th><th data-i18n="Status">Status</th><th></th></tr></thead><tbody>
     ${list.map(k => `<tr><td><b>${esc(k.label)}</b>${tierBadge(k.tier)}</td><td class="mono">${esc(k.hint)}</td>
       <td class="small">${k.providers.length ? k.providers.map(p => `<span class="tag">${esc(p)}</span>`).join(' ') : '<span data-i18n="all providers">all providers</span>'}${k.models.length ? `<div>${k.models.map(m => `<span class="tag mono">${esc(m)}</span>`).join(' ')}</div>` : ''}</td>
@@ -1102,25 +1181,33 @@ async function loadRoutes() {
       || (a.chainPosition ?? Infinity) - (b.chainPosition ?? Infinity))[0];
     return `<option value="${esc(g.provider)}" data-catalog-key="${esc(key?.id || '')}">${esc(g.providerName)} (${g.keys.length} key${g.keys.length === 1 ? '' : 's'})</option>`;
   }).join('');
-  const desc = { 'ik:free': 'Free-tier keys only', 'ik:cheap': 'Lowest estimated price first', 'ik:fast': 'Free tiers first, then the fastest providers', 'ik:best': 'Most capable models first, free tiers win ties' };
+  const explicitAlias = 'ik:uncensored';
+  const exactKeys = groups.flatMap(g => g.keys.map(key =>
+    `<option value="${esc(key.id)}" data-provider="${esc(g.provider)}" data-catalog-key="${esc(key.id)}">${esc(g.providerName)} · ${esc(key.name)}</option>`)).join('');
+  const desc = { [explicitAlias]: 'Opt-in only. Choose a saved endpoint and the exact model it serves. This alias does not change guardrails or use the ordinary fallback chain.', 'ik:free': 'Free-tier keys only', 'ik:cheap': 'Lowest estimated price first', 'ik:fast': 'Free tiers first, then the fastest providers', 'ik:best': 'Most capable models first, free tiers win ties' };
   el.innerHTML = `<h2>Smart routing</h2>
+    <p class="small muted" data-i18n="Moderation labels describe catalog metadata, not model behavior or InfinityKeys guardrails.">Moderation labels describe catalog metadata, not model behavior or InfinityKeys guardrails.</p>
+    <p class="small muted" data-i18n="Choose a provider, click Choose model, then select a model and click Add to save it to that route.">Choose a provider, click Choose model, then select a model and click Add to save it to that route.</p>
     <p class="small muted">Send one of these as the <span class="mono">model</span> and the gateway picks a healthy key and model for you, then falls back down the list like the chain does. Leave an alias on automatic, or pick providers you have saved keys for, in the order you want.</p>
     ${routes.map(r => `<div class="route-row"><div><span class="pill mono">${esc(r.alias)}</span></div><div>
       <div class="small muted">${esc(desc[r.alias] || '')}</div>
-      <div class="row" data-style="margin-top:6px">${r.entries.length ? r.entries.map((e, i) => `<span class="tag">${i + 1}. ${esc(provName(e.provider))}${e.model ? ` · <span class="mono">${esc(e.model)}</span>` : ''}
+      <div class="row" data-style="margin-top:6px">${r.entries.length ? r.entries.map((e, i) => `<span class="tag">${i + 1}. ${esc(e.keyName || provName(e.provider))}${e.model ? ` · <span class="mono">${esc(e.model)}</span>` : ''}
           ${i ? `<button class="btn sm" data-act="routeUp" data-alias="${esc(r.alias)}" data-i="${i}" aria-label="Move up">↑</button>` : ''}<button class="btn sm" data-act="routeDel" data-alias="${esc(r.alias)}" data-i="${i}" aria-label="Remove">✕</button></span>`).join('')
-          + ` <button class="btn sm" data-act="routeAuto" data-alias="${esc(r.alias)}">Back to automatic</button>` : '<span class="small muted">Automatic</span>'}</div>
+          + ` <button class="btn sm" data-act="routeAuto" data-alias="${esc(r.alias)}">${r.alias === explicitAlias ? 'Disable route' : 'Back to automatic'}</button>` : `<span class="small muted">${r.alias === explicitAlias ? 'Off until configured' : 'Automatic'}</span>`}</div>
       ${groups.length ? `<div class="route-editor">
         <div class="row">
-          <select data-route-prov="${esc(r.alias)}" aria-label="${esc(tr('Provider'))}">${provOpts}</select>
+          <select data-route-prov="${esc(r.alias)}" aria-label="${esc(tr(r.alias === explicitAlias ? 'Saved key' : 'Provider'))}">${r.alias === explicitAlias ? exactKeys : provOpts}</select>
+          <button type="button" class="btn sm primary" data-act="routeChooseModel">${esc(tr('Choose model'))}</button>
           <button type="button" class="btn sm" data-act="routeRefreshModels">${esc(tr('Refresh models'))}</button>
           <label class="check small route-free-filter"><input type="checkbox" data-route-free disabled ${r.alias === 'ik:free' ? 'checked' : ''}> ${esc(tr('Free only'))}</label>
-          <select data-route-picker aria-label="${esc(tr('Available models'))}" hidden></select>
+          <select data-route-picker aria-label="${esc(tr('Available models'))}" disabled>
+            <option value="">${esc(tr('Catalog not loaded'))}</option>
+          </select>
         </div>
         <div data-route-status class="small muted" role="status"></div>
         <div class="row">
           <input type="text" data-route-model="${esc(r.alias)}" aria-label="${esc(tr('Model'))}"
-            placeholder="${esc(tr('model (blank = chain/provider default)'))}" class="mono small grow" autocomplete="off" spellcheck="false">
+            placeholder="${esc(tr(r.alias === explicitAlias ? 'Exact model ID (required)' : 'model (blank = chain/provider default)'))}" class="mono small grow" autocomplete="off" spellcheck="false">
           <button type="button" class="btn sm" data-act="routeAdd" data-alias="${esc(r.alias)}">${esc(tr('Add'))}</button>
         </div>
       </div>` : '<div class="small muted">Save a key first to pick providers here.</div>'}
@@ -1137,7 +1224,8 @@ function showRouteModels(editor) {
   const picker = editor.querySelector('[data-route-picker]');
   const selected = editor.querySelector('[data-route-model]').value;
   const shown = filter.checked ? models.filter(model => model.priceClass === 'free') : models;
-  const hint = shown.length ? 'Choose a model…' : 'No free models reported';
+  const hint = shown.length ? 'Choose a model…' : !routeModelLists.has(editor)
+    ? 'Catalog not loaded' : !models.length ? 'No models reported' : 'No free models reported';
   const dollars = new Intl.NumberFormat(locale, {
     style: 'currency', currency: 'USD', currencyDisplay: 'narrowSymbol', maximumFractionDigits: 6
   });
@@ -1146,30 +1234,40 @@ function showRouteModels(editor) {
   picker.replaceChildren(new Option(tr(hint), ''), ...groupModels(shown).map(group => {
     const og = document.createElement('optgroup');
     og.label = tr(group.label);
-    og.append(...group.models.map(({ id, price, priceClass }) => new Option(
-      price && priceClass !== 'free' ? `${id} · ${format(price.input)} / ${format(price.output)}` : id, id)));
+    og.append(...group.models.map(model => {
+      const { id, price, priceClass } = model;
+      const rates = price && priceClass !== 'free' ? ` · ${format(price.input)} / ${format(price.output)}` : '';
+      return new Option(`${id}${rates} · ${tr(moderationLabel(model))}`, id);
+    }));
     return og;
   }));
   picker.value = shown.some(model => model.id === selected) ? selected : '';
-  picker.hidden = !models.length;
   picker.disabled = !shown.length;
   filter.disabled = !models.length;
 }
-async function refreshRouteModels(btn) {
+async function chooseRouteModel(btn) {
   const editor = btn.closest('.route-editor');
+  const picker = editor.querySelector('[data-route-picker]');
+  if (!routeModelLists.has(editor) && !await refreshRouteModels(editor)) return;
+  if (!picker.disabled) {
+    picker.focus();
+    try { picker.showPicker?.(); } catch {} // Async catalog loads may end the click's user activation.
+  }
+}
+async function refreshRouteModels(editor) {
   const provider = editor.querySelector('[data-route-prov]');
   const keyId = provider.selectedOptions[0]?.dataset.catalogKey;
-  if (!keyId) return;
-  const picker = editor.querySelector('[data-route-picker]');
+  if (!keyId) return false;
+  const controls = editor.querySelectorAll('[data-act="routeChooseModel"], [data-act="routeRefreshModels"]');
   const status = editor.querySelector('[data-route-status]');
   const request = {};
   routeModelLoads.set(editor, request);
   const current = () => editor.isConnected && !state?.locked && routeModelLoads.get(editor) === request;
-  btn.disabled = true;
+  controls.forEach(button => { button.disabled = true; });
   status.textContent = tr('Loading models…');
   try {
     const models = await call('models:list', keyId, true);
-    if (!current()) return;
+    if (!current()) return false;
     routeModelLists.set(editor, models);
     showRouteModels(editor);
     status.textContent = models.length
@@ -1177,12 +1275,14 @@ async function refreshRouteModels(btn) {
         ? tr("Provider rates: input / output per 1M tokens. Labels do not enforce a spending limit; tier keys use InfinityKeys' own price list.")
         : tr('Newest first. Without provider rates, labels use approximate list prices and do not enforce a spending limit.')
       : tr('No models reported. You can still enter a model ID.');
+    return true;
   } catch {
-    if (current()) status.textContent = picker.hidden
+    if (current()) status.textContent = !routeModelLists.get(editor)?.length
       ? tr('Could not load models. Retry or enter a model ID.')
       : tr('Could not refresh models. Showing the previous list.');
+    return false;
   } finally {
-    if (current()) btn.disabled = false;
+    if (current()) controls.forEach(button => { button.disabled = false; });
   }
 }
 
@@ -1336,8 +1436,9 @@ async function loadReports() {
 const needsBase = (prov, key) => !!key?.baseUrl || !prov || prov.id === 'custom' || !!prov.selfHosted || !!prov.baseUrlRequired;
 const baseHint = (prov) => prov?.selfHosted
   ? `Where your ${prov.name} runs. Blank uses ${prov.baseUrlHint || prov.openaiBaseUrl}, the address on this computer.`
+  : prov?.id === 'runpod' ? tr('Account key (starts with rpa_): leave this blank. Key for a model on a pod: enter the pod\'s address.')
   : prov?.accountBaseUrl ? 'Filled in from your account ID. The universal-key fallback chain sends this key\'s requests here.'
-  : prov?.baseUrlRequired ? `Needed to use this key in the universal-key fallback chain: ${prov.baseUrlHint}, with your own ${prov.baseUrlHint?.includes('<ENDPOINT_ID>') ? 'endpoint ID in place of <ENDPOINT_ID>' : 'account ID in place of <ACCOUNT_ID>'}.`
+  : prov?.baseUrlRequired ? `Needed to use this key in the universal-key fallback chain: ${prov.baseUrlHint}, with your own account ID in place of <ACCOUNT_ID>.`
   : 'Optional. With it the key can be health-checked and used in the universal-key fallback chain.';
 // Providers whose address carries the account (Cloudflare Workers AI): an Account ID field builds the base URL.
 const ACCOUNT_ID = /[0-9a-f]{32}/i;
@@ -1372,6 +1473,7 @@ function keyModal({ key = null, provider = '' } = {}) {
     </div>
     <label for="fName" data-i18n="Name">Name</label><input type="text" id="fName" value="${esc(key?.name || '')}" placeholder="e.g. Groq personal">
     <label for="fTags" data-i18n="Tags (comma separated)">Tags (comma separated)</label><input type="text" id="fTags" value="${esc((key?.tags || []).join(', '))}">
+    <label class="check" data-style="margin-top:10px"><input type="checkbox" id="fUncensored" ${isUncensored(key) ? 'checked' : ''} ${namedUncensored(key?.name) ? 'disabled' : ''}> <span data-i18n="Uncensored model (shows in the Uncensored section)">Uncensored model (shows in the Uncensored section)</span></label>
     ${key ? '' : `<label class="check" data-style="margin-top:14px"><input type="checkbox" id="fChain" ${prov?.openaiBaseUrl ? 'checked' : ''}> <span data-i18n="Add to universal-key fallback chain">Add to universal-key fallback chain</span></label>
       <input type="text" id="fModel" placeholder="Model for the chain (blank = ${esc(prov?.defaultModel || 'provider default')})" data-style="margin-top:6px">`}
     <details ${key?.expiresAt || key?.rotateEveryDays ? 'open' : ''}><summary data-i18n="Rotation">Rotation</summary>
@@ -1405,6 +1507,14 @@ function keyModal({ key = null, provider = '' } = {}) {
       <button type="button" class="btn sm danger" data-act="verClear" data-id="${esc(key.id)}" data-i18n="Delete old versions">Delete old versions</button>
     </details>` : ''}
     <div class="foot"><button class="btn" value="cancel" formnovalidate data-i18n="Cancel">Cancel</button><button class="btn primary" value="save" id="fSave">${esc(tr(key ? 'Save' : 'Add & check'))}</button></div>`;
+  // The checkbox is a view of the name and the "uncensored" tag: a name that says so cannot be unticked.
+  const syncUncensored = () => {
+    const named = namedUncensored($('#fName').value);
+    $('#fUncensored').disabled = named;
+    $('#fUncensored').checked = named || isUncensored({ tags: $('#fTags').value.split(',') });
+  };
+  $('#fUncensored').addEventListener('change', e => { $('#fTags').value = tagUncensored($('#fTags').value, e.target.checked); });
+  for (const id of ['#fName', '#fTags']) $(id).addEventListener('input', syncUncensored);
   const secretEl = $('#fSecret');
   $('#fLoadSecret')?.addEventListener('click', async () => {
     const secret = await safely(() => call('keys:reveal', key.id));
@@ -1848,6 +1958,30 @@ document.addEventListener('click', async (e) => {
     }
     case 'insert': return keyModal({ provider: b.dataset.provider });
     case 'edit': return keyModal({ key: state.keys.find(k => k.id === id) });
+    case 'serverLink': return serverLinkModal(state.keys.find(k => k.id === id));
+    case 'serverStart': {
+      const k = state.keys.find(x => x.id === id);
+      const warned = /website/.test(k.server?.message || '');
+      if (warned && !await confirmModal({ title: 'Start another server?', body: esc(k.server.message), confirmLabel: 'Start', danger: true })) return;
+      await safely(() => call('servers:start', id, warned), 'Starting the server'); return refresh();
+    }
+    case 'serverStop': {
+      const k = state.keys.find(x => x.id === id);
+      const busy = await call('servers:busy', id).catch(() => false);
+      const date = k.server.snapshotAt ? new Date(k.server.snapshotAt).toLocaleString() : tr('an unknown date');
+      const body = k.server.host === 'runpod' ? esc(tr('The pod stops. Its disk still bills.'))
+        : esc(`${tr('This deletes the instance. Anything changed since the snapshot is lost. Snapshot from')} ${date}.`);
+      if (!await confirmModal({ title: 'Stop this server?', body: body + (busy ? `<br>${esc(tr('A reply is in progress.'))}` : ''), confirmLabel: 'Stop', danger: true })) return;
+      await safely(() => call('servers:stop', id), 'Stopping the server'); return refresh();
+    }
+    case 'serverSnapshot': {
+      if (!await confirmModal({ title: 'Save a snapshot?', body: esc(tr('Each snapshot bills monthly until you delete it on the Thunder website.')), confirmLabel: 'Save snapshot' })) return;
+      await safely(() => call('servers:snapshot', id), 'Saving a snapshot'); return refresh();
+    }
+    case 'serverUnlink': {
+      if (!await confirmModal({ title: 'Unlink this server?', body: esc(tr('Unlinking does not stop the server. If it is running, it keeps billing.')), confirmLabel: 'Unlink' })) return;
+      await safely(() => call('servers:unlink', id), 'Server unlinked'); return refresh();
+    }
     case 'check': {
       b.disabled = true; b.textContent = 'Checking…';
       try { toast(checkSummary([await call('keys:check', id)])); } catch (err) { toast(err.message); }
@@ -1936,24 +2070,25 @@ document.addEventListener('click', async (e) => {
     case 'chainPickGoAdd': if (modal.open) modal.close('cancel'); return keyModal();
     case 'chainPickGoPaste': if (modal.open) modal.close('cancel'); return pasteModal();
     case 'chainPrunedOk': await call('chain:dismissPruned'); return refresh();
-    case 'chainRemove': await safely(() => call('chain:remove', id), tr('Removed from the chain')); return refresh();
-    case 'up': case 'down': await safely(() => call('chain:move', { keyId: id, to: b.dataset.act === 'up' ? i - 1 : i + 1 })); return refresh();
+    case 'chainRemove': await safely(() => call('chain:remove', { keyId: id, slot: ukSlot }), tr('Removed from the chain')); return refresh();
+    case 'up': case 'down': await safely(() => call('chain:move', { keyId: id, to: b.dataset.act === 'up' ? i - 1 : i + 1, slot: ukSlot })); return refresh();
     case 'checkClient': {
       const out = $('#connectResult');
       if (!out || b.disabled) return;
       b.disabled = true; out.textContent = tr('Checking the local gateway…');
       try {
-        const result = await call('gateway:checkClient');
+        const result = await call('gateway:checkClient', ukSlot);
         if (out.isConnected) out.textContent = tr(connectionResults[result.status] || connectionResults.unreachable);
       } catch {
         if (out.isConnected) out.textContent = tr('The check could not finish. Make sure this profile is unlocked and try again.');
       } finally { b.disabled = false; }
       return;
     }
-    case 'ukCopy': return safely(() => call('universal:copy'), tr('Universal key copied'));
-    case 'ukShow': $('#ukey').textContent = await safely(() => call('universal:reveal')); setTimeout(() => { const el = $('#ukey'); if (el) el.textContent = state.settings.universalKey; }, 15000); return;
+    case 'ukSlot': ukSlot = i; return render();
+    case 'ukCopy': return safely(() => call('universal:copy', ukSlot), tr('Universal key copied'));
+    case 'ukShow': $('#ukey').textContent = await safely(() => call('universal:reveal', ukSlot)); setTimeout(() => { const el = $('#ukey'); if (el && ukNow()) el.textContent = ukNow().masked; }, 15000); return;
     case 'ukRotate': if (!await confirmModal({ title: tr('Rotate universal key?'), body: tr('Agents using the old universal key will stop working until you update them.'), confirmLabel: tr('Rotate key'), danger: true })) return;
-      await safely(() => call('settings:rotateUniversal'), tr('Universal key rotated')); return refresh();
+      await safely(() => call('settings:rotateUniversal', ukSlot), tr('Universal key rotated')); return refresh();
     case 'saveGuardrails': {
       const patch = Object.fromEntries(['secrets', 'pii', 'injection'].map(k => [k, $(`#guard-${k}`).value]));
       await safely(() => call('guardrails:set', patch), tr('Guardrails saved'));
@@ -1971,7 +2106,7 @@ document.addEventListener('click', async (e) => {
       const port = Number($('#setPort').value);
       if (!(port >= 1024 && port <= 65535)) return toast('Port must be 1024–65535');
       await safely(() => call('settings:update', { gatewayPort: port, checkIntervalMin: Number($('#setCheck').value),
-        providersFeedUrl: $('#setFeed').value.trim(), ...($('#setAuto') ? { autoUpdate: $('#setAuto').checked } : {}), updateNotices: $('#setNotices').checked, reminderLeadDays: Number($('#setLead').value) }), 'Settings saved');
+        providersFeedUrl: $('#setFeed').value.trim(), ...($('#setAuto') ? { autoUpdate: $('#setAuto').checked } : {}), ...($('#setNotices') ? { updateNotices: $('#setNotices').checked } : {}), reminderLeadDays: Number($('#setLead').value) }), 'Settings saved');
       return refresh();
     }
     case 'markRotated': await safely(() => call('keys:update', id, { markRotated: true }), 'Marked as rotated'); return refresh();
@@ -1988,13 +2123,15 @@ document.addEventListener('click', async (e) => {
       await safely(() => call('settings:update', { pricingOverrides: po }), tr('Prices saved')); return refresh();
     }
     case 'mintKey': {
+      const profile = state.profile?.id;
       const label = $('#skLabel').value.trim(); if (!label) return toast(tr('Give the key a label'));
       const list = (v) => v.split(',').map(x => x.trim()).filter(Boolean);
       const exp = $('#skExpires').value;
       const r = await safely(() => call('scoped:create', { label, providers: list($('#skProviders').value), models: list($('#skModels').value),
         allowLocalWorkflows: $('#skLocalWorkflows').checked, tier: $('#skTier').value || null,
         budgetUsd: Number($('#skBudget').value) || 0, budgetPeriod: $('#skPeriod').value, expiresAt: exp ? new Date(exp + 'T23:59:59').toISOString() : null }));
-      mintedKey = { label: r.scoped.label, key: r.key }; return render();
+      if (!state.locked && !state.sealed && state.profile?.id === profile) { mintedKey = { label: r.scoped.label, key: r.key }; render(); }
+      return;
     }
     case 'mintDone': mintedKey = null; return render();
     case 'teamCreate': {
@@ -2021,10 +2158,17 @@ document.addEventListener('click', async (e) => {
     case 'revokeScoped': if (!await confirmModal({ title: tr('Revoke unique key?'), body: tr('Any agent using it stops working right away.'), confirmLabel: tr('Revoke'), danger: true })) return;
       await safely(() => call('scoped:revoke', id), tr('Key revoked')); return loadScoped();
     case 'gotoNetwork': view = 'settings'; render(); $('#networkPanel')?.scrollIntoView({ block: 'start' }); return;
-    case 'routeRefreshModels': return refreshRouteModels(b);
+    case 'routeChooseModel': return chooseRouteModel(b);
+    case 'routeRefreshModels': return refreshRouteModels(b.closest('.route-editor'));
     case 'routeAdd': case 'routeDel': case 'routeUp': case 'routeAuto': {
       const a = b.dataset.alias; const cur = (routeCache.find(r => r.alias === a)?.entries || []).map(e => ({ ...e }));
-      if (b.dataset.act === 'routeAdd') cur.push({ provider: document.querySelector(`[data-route-prov="${CSS.escape(a)}"]`).value, model: document.querySelector(`[data-route-model="${CSS.escape(a)}"]`).value.trim() });
+      if (b.dataset.act === 'routeAdd') {
+        const selected = b.closest('.route-editor').querySelector('[data-route-prov]').selectedOptions[0];
+        const model = b.closest('.route-editor').querySelector('[data-route-model]').value.trim();
+        if (!selected) return;
+        if (a === 'ik:uncensored' && !model) return toast('Enter the exact model ID.');
+        cur.push({ provider: selected.dataset.provider || selected.value, model, ...(a === 'ik:uncensored' ? { keyId: selected.dataset.catalogKey } : {}) });
+      }
       if (b.dataset.act === 'routeDel') cur.splice(i, 1);
       if (b.dataset.act === 'routeUp') [cur[i - 1], cur[i]] = [cur[i], cur[i - 1]];
       await safely(() => call('routes:set', { alias: a, entries: b.dataset.act === 'routeAuto' ? [] : cur }), `${a} saved`); return loadRoutes();
@@ -2102,15 +2246,14 @@ document.addEventListener('change', async (e) => {
     routeModelLists.delete(editor);
     showRouteModels(editor);
     editor.querySelector('[data-route-status]').textContent = '';
-    const refresh = editor.querySelector('[data-act="routeRefreshModels"]');
-    refresh.disabled = false;
     input.value = '';
     // Picking a provider fetches its current model list straight away.
-    return refreshRouteModels(refresh);
+    return refreshRouteModels(editor);
   }
   if (t.dataset.model !== undefined) {
-    await safely(() => call('chain:model', { keyId: t.dataset.model, model: t.value }), 'Model saved'); return refresh();
+    await safely(() => call('chain:model', { keyId: t.dataset.model, model: t.value, slot: ukSlot }), 'Model saved'); return refresh();
   }
+  if (t.id === 'ukName') { await safely(() => call('universal:rename', { slot: ukSlot, name: t.value }), tr('Name saved')); return refresh(); }
   if (t.dataset.pickProv !== undefined) return updatePickCount();
   if (t.id === 'secretMode') { await safely(() => call('settings:update', { secretAccess: t.value }), tr({ ask: 'Agents must ask first', off: 'Raw secret access off', on: 'Agents can read raw secrets' }[t.value])); return refresh(); }
   if (t.id === 'spendPeriod') { spendPeriod = t.value; return loadSpend(); }
@@ -2150,6 +2293,7 @@ document.addEventListener('input', (e) => {
       tr.hidden = !show;
       if (show) visible++;
     }
+    for (const g of document.querySelectorAll('[data-vault-group]')) g.hidden = !g.querySelector('tr[data-vault-row]:not([hidden])');
     const empty = $('#vaultEmptyFilter'); if (empty) empty.hidden = visible > 0;
     return;
   }
@@ -2179,7 +2323,7 @@ document.addEventListener('drop', e => {
   e.preventDefault(); dragDepth = 0; document.body.classList.remove('dragging');
   if (chainDrag) {
     const row = e.target.closest?.('[data-chain-key]'); const key = chainDrag; chainDrag = null;
-    if (row && row.dataset.chainKey !== key) safely(() => call('chain:move', { keyId: key, to: Number(row.dataset.chainI) })).then(refresh);
+    if (row && row.dataset.chainKey !== key) safely(() => call('chain:move', { keyId: key, to: Number(row.dataset.chainI), slot: ukSlot })).then(refresh);
     return;
   }
   const files = [...(e.dataTransfer?.files || [])];
@@ -2538,7 +2682,7 @@ async function pickModels(i, keyId, btn) {
     const models = await modelLoads.get(keyId);
     const dl = document.getElementById(`models-${i}`);
     if (dl) dl.innerHTML = groupModels(models).flatMap(g => g.models.map(m =>
-      `<option value="${esc(m.id)}" label="${esc(`${m.id} · ${tr(GROUP_LABELS[g.priceClass])}`)}"></option>`)).join('');
+      `<option value="${esc(m.id)}" label="${esc(`${m.id} · ${tr(GROUP_LABELS[g.priceClass])} · ${tr(moderationLabel(m))}`)}"></option>`)).join('');
     const inp = document.querySelector(`[data-model="${CSS.escape(keyId)}"]`); if (inp) { inp.focus(); inp.select(); }
     toast(tr('{n} model(s), newest first').replace('{n}', models.length));
   } catch (e) { toast(e.message); } finally { btn.disabled = false; btn.textContent = tr('Models'); }
@@ -2574,7 +2718,8 @@ function updatePickCount() {
   const btn = modalForm.querySelector('button[value="add"]'); if (btn) { btn.disabled = !n; btn.textContent = n ? `Add ${n} to chain` : 'Add to chain'; }
 }
 async function chainPickModal() {
-  const groups = await safely(() => call('chain:options')); if (!groups) return;
+  const slot = ukSlot;   // the key this dialog was opened for
+  const groups = await safely(() => call('chain:options', slot)); if (!groups) return;
   if (modal.open) modal.close('cancel');
   modal.classList.add('wide');
   const free = groups.filter(g => g.keys.some(k => !k.inChain));
@@ -2598,7 +2743,7 @@ async function chainPickModal() {
     if (modal.returnValue !== 'add') return;
     const keyIds = [...modalForm.querySelectorAll('[data-pick-prov]:checked:not(:disabled)')].map(x => x.value);
     if (!keyIds.length) return;
-    await safely(() => call('chain:add', { keyIds }), `Added ${keyIds.length} key${keyIds.length === 1 ? '' : 's'} to the chain`);
+    await safely(() => call('chain:add', { keyIds, slot }), `Added ${keyIds.length} key${keyIds.length === 1 ? '' : 's'} to the chain`);
     refresh();
   };
 }

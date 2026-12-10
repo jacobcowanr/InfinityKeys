@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
-import { Vault, secretAccessMode, regLabel } from '../core/vault.js';
+import { Vault, universalNames, secretAccessMode, regLabel } from '../core/vault.js';
 import { buildRegister } from '../core/register.js';
 import { checkOne, checkAllKeys } from '../core/checker.js';
 import { loadProviders, detectProvider, BAD_STATES } from '../core/providers.js';
@@ -21,7 +21,7 @@ import {
 import { usageSummary, capStatus } from '../core/usage.js';
 import { cacheStats, cacheClear } from '../core/cache.js';
 import { GUARD_MODES, guardrailSettings, guardrailsLoosened } from '../core/guardrails.js';
-import { previewRoutes, cleanRouteEntries, ALIASES } from '../core/routing.js';
+import { previewRoutes, cleanRouteEntries, ALIASES, EXPLICIT_ALIAS } from '../core/routing.js';
 import { previewCombos, upsertCombo, removeCombo, STRATEGIES, STRATEGY_IDS } from '../core/combos.js';
 import { dueKeys } from '../core/reminders.js';
 import { scanForLeaks, publicFinding, defaultRoots } from '../core/leakscan.js';
@@ -231,14 +231,15 @@ server.registerTool('check_all_keys', {
 }, async () => ok((await checkAllKeys(vault)).map(({ name, provider, state, httpStatus, message, latencyMs }) => ({ name, provider, state, httpStatus, message, latencyMs }))));
 
 server.registerTool('get_fallback_chain', {
-  description: 'Show the ordered fallback chain behind the universal key.',
-  inputSchema: {}
-}, async () => ok(vault.getChain()));
+  description: 'Show the ordered fallback chain behind a universal key. There are three universal keys, each with its own chain; universal picks one (default 1).',
+  inputSchema: { universal: z.number().int().min(1).max(3).optional().describe('Universal key 1, 2 or 3 (default 1)') }
+}, async ({ universal = 1 }) => { try { return ok(vault.getChain(undefined, universal)); } catch (e) { return fail(e.message); } });
 
 server.registerTool('set_fallback_chain', {
   description: 'Replace the fallback chain order. Each entry must be the id (or exact name) of a key already saved in the vault whose provider has a chat /v1 endpoint (chain-ready); see list_keys. No new keys or base URLs can be entered here. The gateway still fails over automatically, in this order, when a key is out of credits, rate-limited, rejected or down.',
-  inputSchema: { entries: z.array(z.object({ key: z.string(), model: z.string().optional() })) }
-}, async ({ entries }) => {
+  inputSchema: { entries: z.array(z.object({ key: z.string(), model: z.string().optional() })),
+    universal: z.number().int().min(1).max(3).optional().describe('Which universal key\'s chain to replace: 1, 2 or 3 (default 1)') }
+}, async ({ entries, universal = 1 }) => {
   const d = vault.read();
   const resolved = []; const seen = new Set();
   for (const e of entries) {
@@ -250,10 +251,10 @@ server.registerTool('set_fallback_chain', {
     seen.add(k.id); resolved.push({ keyId: k.id, model: e.model || '' });
   }
   const names = resolved.map(x => d.keys.find(k => k.id === x.keyId)?.name).join(' → ');
-  const ap = await approveWrite('set_chain', { keyName: names.slice(0, 100), summary: `Replace the fallback chain with: ${names}`.slice(0, 300) });
+  const ap = await approveWrite('set_chain', { keyName: names.slice(0, 100), summary: `Replace the fallback chain of universal key ${universal} with: ${names}`.slice(0, 300) });
   if (!ap.approved) return notApproved(ap);
-  vault.setChain(resolved);
-  return ok(vault.getChain());
+  try { vault.setChain(resolved, universal); } catch (e) { return fail(e.message); }
+  return ok(vault.getChain(undefined, universal));
 });
 
 server.registerTool('list_free_providers', {
@@ -308,7 +309,7 @@ server.registerTool('usage_summary', {
   const d = vault.read();
   const u = usageSummary(period);
   const keyNames = new Map(d.keys.map(k => [k.id, k.name]));
-  const agents = new Map([['master', 'Universal key'], ...scopedLabel()]);
+  const agents = new Map([...Object.entries(universalNames(d)), ...scopedLabel()]);
   return ok({ period, total: round(u.total), byProvider: roundMap(u.byProvider), byModel: roundMap(u.byModel),
     byKey: roundMap(u.byKey, keyNames), byAgent: roundMap(u.byAgent, agents), caps: capStatus(d.settings.caps),
     saved: Object.fromEntries(Object.entries(u.saved).map(([k, v]) => [k, Number(v.toFixed(4))])), speed: u.speed,
@@ -471,11 +472,11 @@ server.registerTool('get_model_routes', {
 }, async () => { const d = vault.read(); return ok(previewRoutes(d, d.settings.pricingOverrides)); });
 
 server.registerTool('set_model_routes', {
-  description: 'Override one alias with an ordered list of { provider, model }, or pass an empty list to go back to automatic routing. Each provider must already have a saved key in the vault.',
-  inputSchema: { alias: z.enum(ALIASES), entries: z.array(z.object({ provider: z.string(), model: z.string().optional() })) }
+  description: 'Override one alias with an ordered list of { provider, model }. ik:uncensored also requires the specific saved keyId and an exact model. An empty list disables that alias; other aliases return to automatic routing.',
+  inputSchema: { alias: z.enum(ALIASES), entries: z.array(z.object({ provider: z.string(), model: z.string().optional(), keyId: z.string().optional() })) }
 }, async ({ alias, entries }) => {
-  let clean; try { clean = cleanRouteEntries(entries, vault.read().keys); } catch (e) { return fail(e.message); }
-  const ap = await approveWrite('set_chain', { keyName: alias, summary: `Change the "${alias}" route to ${clean.map(e => `${e.provider}${e.model ? `/${e.model}` : ''}`).join(' → ') || 'automatic'}`.slice(0, 300) });
+  let clean; try { clean = cleanRouteEntries(entries, vault.read().keys, alias); } catch (e) { return fail(e.message); }
+  const ap = await approveWrite('set_chain', { keyName: alias, summary: `Change the "${alias}" route to ${clean.map(e => `${e.provider}${e.model ? `/${e.model}` : ''}`).join(' → ') || (alias === EXPLICIT_ALIAS ? 'disabled' : 'automatic')}`.slice(0, 300) });
   if (!ap.approved) return notApproved(ap);
   const routes = { ...(vault.getSettings().routes || {}) };
   if (clean.length) routes[alias] = clean; else delete routes[alias];

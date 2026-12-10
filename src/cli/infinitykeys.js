@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Headless CLI: run the gateway without the app, check keys, run the monitor.
 //   infinitykeys gateway | check | health | usage | scan | reminders | monitor | mcp-config | precommit
-import { Vault, regLabel, isRetired } from '../core/vault.js';
+import { Vault, universalSecrets, regLabel, isRetired } from '../core/vault.js';
 import { buildRegister } from '../core/register.js';
 import { unlockFromEnv, unlockWithPassphrase, WRONG_PASSPHRASE } from '../core/crypto.js';
 import { createGateway } from '../core/gateway.js';
@@ -248,7 +248,7 @@ if (cmd === 'gateway') {
     if (!file || option !== '--model' || !model || extra) throw new Error('Usage: infinitykeys image-caption <photo.png|photo.jpg> --model <installed-vision-tag>');
     const { captionLocalImageFile } = await import('../core/local-caption-workflow.js');
     const current = vault.read();
-    const secrets = [...current.keys.map(k => ({ value: k.secret })), { value: current.settings.universalKey }, { value: current.settings.network?.accessKey }];
+    const secrets = [...current.keys.map(k => ({ value: k.secret })), ...universalSecrets(current).map(value => ({ value })), { value: current.settings.network?.accessKey }];
     const answer = await captionLocalImageFile(file, { model, guardrails: current.settings.guardrails, secrets });
     console.log(JSON.stringify(answer, null, 2));
   } catch (e) { console.error(`Image captioning failed: ${e.message}`); process.exitCode = 1; }

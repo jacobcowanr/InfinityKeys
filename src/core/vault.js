@@ -35,6 +35,37 @@ export function newUniversalKey() {
   return 'ik-' + crypto.randomBytes(24).toString('base64url');
 }
 
+// ---- the three universal keys -------------------------------------------------------------
+// Key 1 is settings.universalKey with data.chain. Keys 2 and 3 live in data.universals: [{ slot, name, key, chain }].
+export const UNIVERSAL_SLOTS = [1, 2, 3];
+
+/** The object whose .chain belongs to this universal key. */
+export function chainHolder(d, slot = 1) {
+  const n = Number(slot);
+  if (!UNIVERSAL_SLOTS.includes(n)) throw new Error('Pick universal key 1, 2 or 3.');
+  if (n === 1) return d;
+  const u = (d.universals || []).find(x => x.slot === n);
+  if (!u) throw new Error(`Universal key ${n} is not set up yet. Reopen InfinityKeys and try again.`);
+  return u;
+}
+const allChains = (d) => [d, ...(d.universals || [])];
+const dropFromChains = (d, keyId) => { for (const h of allChains(d)) h.chain = (h.chain || []).filter(c => c.keyId !== keyId); };
+
+/** Every universal key's secret, so it can be recognised and kept from leaving. */
+export const universalSecrets = (d) => [d.settings?.universalKey, ...(d.universals || []).map(u => u.key)].filter(Boolean);
+
+/** Usage-report names for the universal keys, by the agent id the gateway records. */
+export const universalNames = (d) => ({ master: d.settings?.universalName || 'Universal key', ...Object.fromEntries((d.universals || []).map(u => [`universal-${u.slot}`, u.name || `Universal key ${u.slot}`])) });
+
+/** Make keys 2 and 3 if they are missing. True when something was added. */
+function fillUniversals(d) {
+  if (!Array.isArray(d.universals)) d.universals = [];
+  const missing = UNIVERSAL_SLOTS.filter(n => n > 1 && !d.universals.some(u => u.slot === n));
+  for (const slot of missing) d.universals.push({ slot, name: '', key: newUniversalKey(), chain: [] });
+  d.universals.sort((a, b) => a.slot - b.slot);
+  return missing.length > 0;
+}
+
 function defaults() {
   return {
     version: 1,
@@ -57,7 +88,7 @@ function defaults() {
       caps: { dailyUsd: 0, monthlyUsd: 0, warnAtPct: 80, action: 'fallback', perKey: {} },
       cache: { enabled: false, ttlSeconds: 3600, maxMb: 50 },
       guardrails: { secrets: 'log', pii: 'off', injection: 'log' },   // gateway request checks: off / log / redact / block (guardrails.js)
-      routes: {},                // alias -> [{ provider, model }]; empty = automatic
+      routes: {},                // alias -> [{ provider, model, keyId? }]; empty = automatic except opt-in aliases
       combos: [],                // [{ name, strategy, targets: [{ keyId, model, weight }] }]; see combos.js
       pricingOverrides: {},      // model prefix -> { in, out } USD per 1M tokens
       reminderLeadDays: 7,
@@ -139,7 +170,7 @@ export class Vault {
     const out = { ...d, ...data, settings, scopedKeys: data.scopedKeys || [], honeyTokens: data.honeyTokens || [], credentials: data.credentials || [], oauthTokens: data.oauthTokens || [] };
     // A token is never part of the fallback chain, even one chained before it was recognised: nothing reading the vault sees it there, and the next write drops it.
     const tokenIds = new Set((out.keys || []).filter(isTokenKey).map(k => k.id));
-    if (tokenIds.size) out.chain = (out.chain || []).filter(c => !tokenIds.has(c.keyId));
+    if (tokenIds.size) for (const h of allChains(out)) h.chain = (h.chain || []).filter(c => !tokenIds.has(c.keyId));
     return out;
   }
 
@@ -156,6 +187,7 @@ export class Vault {
     return withLock(() => {
       const data = this.read();
       const result = fn(data);
+      fillUniversals(data);
       this.write(data);
       return result;
     });
@@ -239,7 +271,7 @@ export class Vault {
         if (switchingToVaultOnly) k.keyPageUrl = '';
         k.status = { state: 'unchecked', checkedAt: null, httpStatus: null, message: notice, latencyMs: null };
       }
-      if (isDirectNonChatCredential(k)) d.chain = d.chain.filter(c => c.keyId !== k.id);
+      if (isDirectNonChatCredential(k)) dropFromChains(d, k.id);
       if (patch.rotateEveryDays !== undefined) k.rotateEveryDays = Math.max(0, Number(patch.rotateEveryDays) || 0);
       if (patch.expiresAt !== undefined) k.expiresAt = patch.expiresAt || null;
       // register fields
@@ -256,7 +288,7 @@ export class Vault {
         k.lifecycle = patch.lifecycle;
         k.lifecycleAt = new Date().toISOString();
         // A retired key leaves the fallback chain so the gateway can never pick it.
-        if (isRetired(k)) d.chain = d.chain.filter(c => c.keyId !== k.id);
+        if (isRetired(k)) dropFromChains(d, k.id);
         else k.replacedBy = null;
       }
       if (patch.secret !== undefined) {
@@ -324,8 +356,13 @@ export class Vault {
   removeKey(id) {
     return this.mutate(d => {
       const before = d.keys.length;
+      // Deleting either key would leave a server billing with nothing watching it.
+      const key = d.keys.find(k => k.id === id);
+      if (key?.server) throw new Error(`${key.name} is linked to a server. Unlink it first (unlinking does not stop the server).`);
+      const user = d.keys.find(k => k.server?.accountKeyId === id);
+      if (key && user) throw new Error(`${key.name} is the account key for ${user.name}'s server. Unlink that server first.`);
       d.keys = d.keys.filter(k => k.id !== id);
-      d.chain = d.chain.filter(c => c.keyId !== id);
+      dropFromChains(d, id);
       return before !== d.keys.length;
     });
   }
@@ -338,10 +375,31 @@ export class Vault {
     });
   }
 
+  // ---- server link (start / stop a rented GPU server) ----------------------
+  /** Link or unlink (null). Validate with cleanServerLink first; updateKey never writes this. */
+  setServer(id, link) {
+    return this.mutate(d => {
+      const k = d.keys.find(x => x.id === id);
+      if (!k) throw new Error('Key not found');
+      if (link) k.server = { ...link }; else delete k.server;
+      return Vault.publicKey(k, d.chain);
+    });
+  }
+
+  /** Change part of an existing link. false when the key is not linked (any more). */
+  patchServer(id, patch) {
+    return this.mutate(d => {
+      const k = d.keys.find(x => x.id === id);
+      if (!k?.server) return false;
+      k.server = { ...k.server, ...patch };
+      return true;
+    });
+  }
+
   // ---- fallback chain -----------------------------------------------------
-  getChain(d = this.read()) {
+  getChain(d = this.read(), slot = 1) {
     const byId = new Map(d.keys.map(k => [k.id, k]));
-    return d.chain.map(c => {
+    return chainHolder(d, slot).chain.map(c => {
       const k = byId.get(c.keyId);
       return k ? { ...c, name: k.name, provider: k.provider, state: k.status.state, notes: k.notes || '' } : null;
     }).filter(Boolean);
@@ -352,10 +410,11 @@ export class Vault {
    * stale entries already in the chain (their key was deleted), which are dropped. Duplicates
    * keep their first position.
    */
-  setChain(chain) {
+  setChain(chain, slot = 1) {
     return this.mutate(d => {
+      const h = chainHolder(d, slot);
       const ids = new Set(d.keys.map(k => k.id));
-      const stale = new Set(d.chain.map(c => c.keyId).filter(id => !ids.has(id)));
+      const stale = new Set(h.chain.map(c => c.keyId).filter(id => !ids.has(id)));
       const seen = new Set(); const next = [];
       for (const c of chain || []) {
         const id = String(c?.keyId || '');
@@ -366,8 +425,8 @@ export class Vault {
         if (seen.has(id)) continue;
         seen.add(id); next.push({ keyId: id, model: String(c.model || '').trim() });
       }
-      d.chain = next;
-      return d.chain;
+      h.chain = next;
+      return h.chain;
     });
   }
 
@@ -378,9 +437,9 @@ export class Vault {
    * Chain picker data: only providers that have at least one saved chainable key, grouped by
    * provider, with each key's name, masked secret, health and chain position. No secrets.
    */
-  chainOptions() {
+  chainOptions(slot = 1) {
     const d = this.read();
-    const pos = new Map(d.chain.map((c, i) => [c.keyId, i + 1]));
+    const pos = new Map(chainHolder(d, slot).chain.map((c, i) => [c.keyId, i + 1]));
     const groups = new Map();
     for (const k of d.keys) {
       if (!Vault.chainable(k) || isRetired(k)) continue;
@@ -393,9 +452,10 @@ export class Vault {
   }
 
   /** Append saved chainable keys (ids) to the end of the chain, skipping ones already in it. */
-  addToChain(keyIds = [], model = '') {
+  addToChain(keyIds = [], model = '', slot = 1) {
     return this.mutate(d => {
-      const have = new Set(d.chain.map(c => c.keyId));
+      const h = chainHolder(d, slot);
+      const have = new Set(h.chain.map(c => c.keyId));
       for (const id of keyIds) {
         const k = d.keys.find(x => x.id === id);
         if (!k) throw new Error(`Unknown key id "${id}". Pick a saved key.`);
@@ -403,27 +463,30 @@ export class Vault {
         if (!Vault.chainable(k)) throw new Error(`"${k.name}" is not a chain-ready key (its provider has no chat /v1 endpoint), so it can't be in the chain.`);
         if (isRetired(k)) throw new Error(`"${k.name}" is ${k.lifecycle}, so it can't be in the chain. Set its status back to active first.`);
         if (have.has(id)) continue;
-        have.add(id); d.chain.push({ keyId: id, model: String(model || '').trim() });
+        have.add(id); h.chain.push({ keyId: id, model: String(model || '').trim() });
       }
-      return d.chain.length;
+      return h.chain.length;
     });
   }
 
-  removeFromChain(keyId) { return this.mutate(d => { const n = d.chain.length; d.chain = d.chain.filter(c => c.keyId !== keyId); return n !== d.chain.length; }); }
+  removeFromChain(keyId, slot = 1) {
+    return this.mutate(d => { const h = chainHolder(d, slot); const n = h.chain.length; h.chain = h.chain.filter(c => c.keyId !== keyId); return n !== h.chain.length; });
+  }
 
-  moveInChain(keyId, toIndex) {
+  moveInChain(keyId, toIndex, slot = 1) {
     return this.mutate(d => {
-      const i = d.chain.findIndex(c => c.keyId === keyId);
+      const { chain } = chainHolder(d, slot);
+      const i = chain.findIndex(c => c.keyId === keyId);
       if (i < 0) throw new Error('That key is not in the chain.');
-      const j = Math.max(0, Math.min(d.chain.length - 1, Number(toIndex) | 0));
-      const [e] = d.chain.splice(i, 1); d.chain.splice(j, 0, e);
+      const j = Math.max(0, Math.min(chain.length - 1, Number(toIndex) | 0));
+      const [e] = chain.splice(i, 1); chain.splice(j, 0, e);
       return true;
     });
   }
 
-  setChainModel(keyId, model) {
+  setChainModel(keyId, model, slot = 1) {
     return this.mutate(d => {
-      const e = d.chain.find(c => c.keyId === keyId);
+      const e = chainHolder(d, slot).chain.find(c => c.keyId === keyId);
       if (!e) throw new Error('That key is not in the chain.');
       e.model = String(model || '').trim().slice(0, 200);
       return true;
@@ -433,14 +496,34 @@ export class Vault {
   /** Chain entries whose key was deleted: counted, then removed. Returns how many were dropped. */
   pruneChain() {
     const d0 = this.read(); const ids = new Set(d0.keys.map(k => k.id));
-    if (d0.chain.every(c => ids.has(c.keyId))) return 0;
-    return this.mutate(d => { const n = d.chain.length; const live = new Set(d.keys.map(k => k.id)); d.chain = d.chain.filter(c => live.has(c.keyId)); return n - d.chain.length; });
+    if (allChains(d0).every(h => h.chain.every(c => ids.has(c.keyId)))) return 0;
+    return this.mutate(d => {
+      const live = new Set(d.keys.map(k => k.id)); let dropped = 0;
+      for (const h of allChains(d)) { const n = h.chain.length; h.chain = h.chain.filter(c => live.has(c.keyId)); dropped += n - h.chain.length; }
+      return dropped;
+    });
   }
 
   // ---- settings / reports -------------------------------------------------
   getSettings() { return this.read().settings; }
   updateSettings(patch) { return this.mutate(d => mergeSettings(d.settings, patch)); }
-  rotateUniversalKey() { return this.mutate(d => (d.settings.universalKey = newUniversalKey())); }
+  rotateUniversalKey(slot = 1) {
+    return this.mutate(d => { const h = chainHolder(d, slot); return h === d ? (d.settings.universalKey = newUniversalKey()) : (h.key = newUniversalKey()); });
+  }
+  /** Give an existing vault its keys 2 and 3 (once). */
+  ensureUniversals() {
+    if (UNIVERSAL_SLOTS.every(n => n === 1 || (this.read().universals || []).some(u => u.slot === n))) return;
+    this.mutate(() => {});   // every write fills them in
+  }
+  universalSecret(slot = 1, d = this.read()) { const h = chainHolder(d, slot); return h === d ? d.settings.universalKey : h.key; }
+  renameUniversal(slot, name) {
+    return this.mutate(d => { const h = chainHolder(d, slot); const v = cleanText(name, 40); if (h === d) d.settings.universalName = v; else h.name = v; return true; });
+  }
+  /** The universal keys for display: masked, with each one's chain. */
+  listUniversals(d = this.read()) {
+    return [{ slot: 1, name: d.settings.universalName, key: d.settings.universalKey }, ...(d.universals || [])]
+      .map(u => ({ slot: u.slot, name: u.name || `Universal key ${u.slot}`, masked: `${u.key.slice(0, 7)}…${u.key.slice(-4)}`, chain: this.getChain(d, u.slot) }));
+  }
 
   // ---- per-agent unique keys --------------------------------------------
   static publicScoped(s) { const { hash, ...rest } = s; return rest; }
@@ -603,7 +686,7 @@ export class Vault {
         const dup = d.oauthTokens.some(same);
         if (!dup) d.oauthTokens.push(t);
         d.keys = d.keys.filter(x => x.id !== id);
-        d.chain = d.chain.filter(c => c.keyId !== id);
+        dropFromChains(d, id);
         moved.push({ name: k.name, alreadyStored: dup });
       }
       return { moved, skipped };

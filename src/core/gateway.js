@@ -14,10 +14,11 @@ import { gatewayLogFile, profileId } from './paths.js';
 import { secretSafeUrl, allowedGatewayHost, allowedHostFor, isLoopbackAddress, isLocalHost } from './net.js';
 import { usageFromJson, SseUsage, promptChars, estimateTokens, recordUsage, capStatus, spent } from './usage.js';
 import { estimateCost, isFree, priceFor, listPriceCost } from './pricing.js';
-import { isAlias, resolveAlias, anthropicModelFor, ALIASES } from './routing.js';
+import { isAlias, resolveAlias, anthropicModelFor, ALIASES, EXPLICIT_ALIAS } from './routing.js';
 import { TIERS, tierAllows, tierClass } from './tiers.js';
 import { findCombo, comboCandidates, createComboState, contextRequirement } from './combos.js';
 import { createResilience, modelUnavailable } from './breaker.js';
+import { serverDown } from './server-link.js';
 import { anthropicToOpenAIRequest, openAIToAnthropicResponse, openAIErrorToAnthropic, OpenAIToAnthropicStream, anthropicMessageToSse, estimateInputTokens } from './translate.js';
 import { parseGeminiPath, geminiPathFor, withoutKeyParam, geminiToOpenAIRequest, openAIToGeminiResponse, openAIErrorToGemini, OpenAIToGeminiStream, geminiToSse, estimateGeminiTokens } from './gemini.js';
 import { responsesTranslatable, responsesToChatRequest, chatToResponsesResponse, ChatToResponsesStream, responsesToSse } from './responses.js';
@@ -31,6 +32,7 @@ import { LOCAL_IMAGE_TEXT_PATH, IMAGE_MAX_BYTES, imageTextFormat, validateImageT
 import { LOCAL_TRANSCRIBE_PATH, LOCAL_TRANSCRIBE_MAX_BODY, normalizeTranscriptionAudio, localTranscriptionFormat, transcribeLocalWav, TranscriptionUnavailable } from './local-transcription.js';
 import { LOCAL_PIPELINE_PATHS, LOCAL_PIPELINE_BODY_MAX, PipelineError, planLocalPipeline, summarizeLocalPipeline, runLocalPipeline } from './local-pipeline.js';
 import { appendAudit } from './audit.js';
+import { chainHolder, universalSecrets } from './vault.js';
 import { isRetired } from './lifecycle.js';
 import { isTokenKey } from '../renderer/token-kind.js';
 import { APPROVAL_HEADER, APPROVAL_MAX_AGE_MS, approvalMac, macMatches } from './approval-auth.js';
@@ -38,7 +40,7 @@ import { APPROVAL_HEADER, APPROVAL_MAX_AGE_MS, approvalMac, macMatches } from '.
 const HOP_HEADERS = new Set(['content-encoding', 'content-length', 'transfer-encoding', 'connection', 'keep-alive']);
 const ANTHROPIC_BASE = 'https://api.anthropic.com';
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com';
-const MASTER = { agent: 'master', agentLabel: 'Universal key', scoped: null };
+const MASTER = { agent: 'master', agentLabel: 'Universal key', scoped: null, master: true, slot: 1 };
 const NETWORK = { agent: 'network', agentLabel: 'Network access key', scoped: null };
 const REQUEST_ERRORS = new Set([400, 404, 405, 422]);   // this provider can't take this request: try the next key, no cooldown
 
@@ -299,7 +301,7 @@ function safeErrorCode(text, secrets = []) {
   return c;
 }
 
-export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, renderSpeech = ['darwin', 'win32'].includes(process.platform) ? renderLocalSpeech : null, transcribe = process.platform === 'darwin' ? transcribeLocalWav : null, recognizeImage = process.platform === 'darwin' ? recognizeLocalImageText : null, recognizeVideo = process.platform === 'darwin' ? recognizeLocalVideoText : null, labelImage = process.platform === 'darwin' ? recognizeLocalImageLabels : null, now = () => Date.now(), approver = null, approvalTimeoutMs = 60_000, ui = null, firstByteMs = FIRST_BYTE_MS, approvalLimiter = null }) {
+export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, renderSpeech = ['darwin', 'win32'].includes(process.platform) ? renderLocalSpeech : null, transcribe = process.platform === 'darwin' ? transcribeLocalWav : null, recognizeImage = process.platform === 'darwin' ? recognizeLocalImageText : null, recognizeVideo = process.platform === 'darwin' ? recognizeLocalVideoText : null, labelImage = process.platform === 'darwin' ? recognizeLocalImageLabels : null, now = () => Date.now(), approver = null, approvalTimeoutMs = 60_000, ui = null, firstByteMs = FIRST_BYTE_MS, approvalLimiter = null, use = null }) {
   const limiter = approvalLimiter || createApprovalLimiter({ now });
   const cooldown = new Map();               // keyId -> until (ms)
   // Per-source bad-auth cool-off (defense in depth, F-2). Keyed by remote address.
@@ -342,6 +344,8 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
     const token = presentedToken(req);
     if (!token) return { error: 'missing' };
     if (safeEqual(token, data.settings.universalKey)) return remote ? { error: 'local_only' } : MASTER;
+    const extra = (data.universals || []).find(u => u.key && safeEqual(token, u.key));
+    if (extra) return remote ? { error: 'local_only' } : { agent: `universal-${extra.slot}`, agentLabel: extra.name || `Universal key ${extra.slot}`, scoped: null, master: true, slot: extra.slot };
     const nw = data.settings.network || {};
     if (nw.enabled && nw.accessKey && safeEqual(token, nw.accessKey)) return NETWORK;
     const sk = vault.matchScopedToken(token, data);
@@ -394,14 +398,14 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
       // Anthropic endpoint), every other chain key translated. Anthropic's own API would refuse the dialect.
       const chainModel = new Map(data.chain.map(c => [c.keyId, c.model]));
       const inChain = data.chain.map(c => byId.get(c.keyId)).filter(k => k && getProvider(k.provider)?.anthropicBaseUrl);
-      const rest = data.keys.filter(k => sendable(k) && getProvider(k.provider)?.anthropicBaseUrl && !inChain.includes(k));
+      const rest = data.keys.filter(k => !data.chainOnly && sendable(k) && getProvider(k.provider)?.anthropicBaseUrl && !inChain.includes(k));
       const native = [...new Set([...inChain, ...rest])];
       return [...native.map(k => ({ key: k, model: chainModel.get(k.id) || '', dshNative: true })),
         ...translatedFrom(data.chain.map(c => ({ key: byId.get(c.keyId), model: c.model })), native, 'deepseek')];
     }
     if (route === 'anthropic') {
       const inChain = data.chain.map(c => byId.get(c.keyId)).filter(k => k && getProvider(k.provider)?.anthropic);
-      const rest = data.keys.filter(k => sendable(k) && getProvider(k.provider)?.anthropic && !inChain.includes(k));
+      const rest = data.keys.filter(k => !data.chainOnly && sendable(k) && getProvider(k.provider)?.anthropic && !inChain.includes(k));
       const native = [...inChain, ...rest];
       // Then every other key in the fallback chain, translated: an Anthropic client can be served by any OpenAI-compatible key.
       return [...native.map(k => ({ key: k, model: '' })), ...translatedFrom(data.chain.map(c => ({ key: byId.get(c.keyId), model: c.model })), native)];
@@ -410,7 +414,7 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
       // Google keys get the Gemini request as sent (chain first, then the rest); every other chain key gets it translated.
       const chainModel = new Map(data.chain.map(c => [c.keyId, c.model]));
       const inChain = data.chain.map(c => byId.get(c.keyId)).filter(k => k && getProvider(k.provider)?.gemini);
-      const rest = data.keys.filter(k => sendable(k) && getProvider(k.provider)?.gemini && !inChain.includes(k));
+      const rest = data.keys.filter(k => !data.chainOnly && sendable(k) && getProvider(k.provider)?.gemini && !inChain.includes(k));
       const native = [...new Set([...inChain, ...rest])];
       return [...native.map(k => ({ key: k, model: chainModel.get(k.id) || '' })), ...translatedFrom(data.chain.map(c => ({ key: byId.get(c.keyId), model: c.model })), native, route)];
     }
@@ -553,7 +557,7 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
     let parsed = null;
     if (raw && raw.length) { try { parsed = JSON.parse(raw.toString('utf8')); } catch {} }
     // Shared (unique or network) keys: listed endpoints only, a JSON object body only, so what is checked is what is sent.
-    const shared = principal !== MASTER;
+    const shared = !principal.master;
     if (shared) {
       if (req.method !== 'POST' || !SHARED_PATHS[route].test(subPath.split('?')[0])) {
         return deny(403, 'infinitykeys_endpoint', 'This key may only send chat, completion, response, embedding and message requests. Use the universal key on the Mac for anything else.');
@@ -566,7 +570,7 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
     let rewritten = false;
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
       const secrets = [...data.keys.filter(k => k.secret).map(k => ({ value: k.secret, label: k.provider })),
-        { value: settings.universalKey, label: 'InfinityKeys' }, { value: settings.network?.accessKey, label: 'InfinityKeys' }];
+        ...universalSecrets(data).map(value => ({ value, label: 'InfinityKeys' })), { value: settings.network?.accessKey, label: 'InfinityKeys' }];
       const g = applyGuardrails(parsed, settings.guardrails, { secrets });
       if (g.counts.secrets || g.counts.pii || g.counts.injection) {
         stats.guarded = (stats.guarded || 0) + 1;
@@ -584,6 +588,9 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
     const tierAlias = sk?.tier && (!requested || requested === 'auto') ? TIERS[sk.tier]?.alias || null : null;
     const alias = tierAlias || (isAlias(requested) ? requested.toLowerCase() : null);
     if (alias && !ALIASES.includes(alias)) return json(res, 400, { error: { type: 'infinitykeys_alias', message: `Unknown alias ${requested}. Use ${ALIASES.join(', ')}.` } });
+    if (alias === EXPLICIT_ALIAS && !isModelRequest(route, req.method, subPath)) {
+      return deny(403, 'infinitykeys_endpoint', 'ik:uncensored is only for model requests.');
+    }
     // A combo name sent as the model: its targets, in the order its strategy picks.
     const combo = !alias && requested && requested !== 'auto' ? findCombo(settings.combos, requested) : null;
 
@@ -610,6 +617,11 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
     let anthropicModel = null;
     let list;
     if (combo) list = comboState.order(combo, comboCandidates(combo, data, dsh ? 'deepseek' : route), { overrides: settings.pricingOverrides });
+    else if (alias === EXPLICIT_ALIAS) {
+      // Translate exclusively through the explicitly selected OpenAI-compatible targets.
+      // Do not prepend native providers or borrow the ordinary fallback chain.
+      list = resolveAlias(alias, data).map(c => route === 'openai' ? c : { ...c, translate: true });
+    }
     else if (route === 'openai' && alias) list = resolveAlias(alias, data, settings.pricingOverrides);
     else {
       list = candidates(data, route, dsh);
@@ -673,22 +685,33 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
         `No eligible model in this combo fits the estimated ${required} tokens. Shorten the request, lower its output limit, or choose a combo with a larger context window.`);
     }
     list = order(list, settings, effModel);
+    const down = list.filter(c => serverDown(c.key));
+    if (down.length) {
+      list = list.filter(c => !serverDown(c.key));
+      if (!list.length) {
+        const k = down[0].key;
+        // A shared key is never told the names of saved keys.
+        return deny(503, 'infinitykeys_server_stopped', `${shared ? 'Your server is stopped' : `${k.name} is ${k.server.state}`}. Press Start in InfinityKeys.`);
+      }
+    }
 
     if (!list.length) {
       stats.failed++;
       if (freeOnly) return deny(429, 'infinitykeys_cap', 'Usage cap reached and no free-tier key is available. Add a free provider or raise the cap.');
       if (before) return deny(403, 'infinitykeys_scope', 'No key is allowed for this request (key limits or per-key usage caps).');
+      if (alias === EXPLICIT_ALIAS) return deny(503, 'infinitykeys_no_keys',
+        'No configured targets for ik:uncensored are available. Choose a saved key and model in Universal Key → Smart routing.');
       log({ type: 'no_candidates', route, path: subPath });
       return json(res, 503, { error: { type: 'infinitykeys_no_keys', message: route === 'gemini' && !combo && !alias
         ? 'InfinityKeys has no Google keys and no OpenAI-compatible keys in the fallback chain.'
         : route === 'anthropic'
         ? (combo ? `No key in combo ${combo.name} can take this request. Check its keys in InfinityKeys → Universal Key → Combos.` : `InfinityKeys has no ${dsh ? 'DeepSeek' : 'Anthropic'} keys and no OpenAI-compatible keys in the fallback chain.`)
-        : combo ? `No key in combo ${combo.name} can take this request. Check its keys in InfinityKeys → Universal Key → Combos.` : alias ? `No keys match ${alias}. Add keys or edit the alias in InfinityKeys.` : 'InfinityKeys fallback chain is empty. Add keys to the chain in the app.' } });
+        : combo ? `No key in combo ${combo.name} can take this request. Check its keys in InfinityKeys → Universal Key → Combos.` : alias ? `No keys match ${alias}. Add keys or edit the alias in InfinityKeys.` : data.chainOnly ? `The fallback chain of universal key ${data.chainOnly} is empty. Add keys to it in InfinityKeys → Universal Key.` : 'InfinityKeys fallback chain is empty. Add keys to the chain in the app.' } });
     }
 
     // Response cache (opt-in)
     const cacheCfg = settings.cache || {};
-    const useCache = !contextFit && !!cacheCfg.enabled && cacheable({ method: req.method, headers: req.headers, body: gem?.stream && parsed ? { ...parsed, stream: true } : parsed });
+    const useCache = alias !== EXPLICIT_ALIAS && !contextFit && !!cacheCfg.enabled && cacheable({ method: req.method, headers: req.headers, body: gem?.stream && parsed ? { ...parsed, stream: true } : parsed });
     const ck = useCache ? cacheKey({ scope: principal.agent, route: dsh ? 'deepseek' : route, path: subPath, body: parsed }) : null;
     if (useCache) {
       const hit = cacheGet(ck, Number(cacheCfg.ttlSeconds) || 3600, now());
@@ -788,6 +811,15 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
       fbTimer.unref?.();
       const tAttempt = now();
       const note = (ok) => { if (combo) comboState.record(combo, cand, ok, now() - tAttempt); };
+      // Counted until this attempt is over, a whole stream included, so an idle stop never cuts a reply off.
+      const release = cand.key.server ? use?.begin(cand.key.id) : null;
+      // The state read when the request arrived may be old by now. Counted first, then looked at again with no
+      // pause between, so either a stop sees this request or this request sees the stop.
+      if (cand.key.server && serverDown(vault.getKey(cand.key.id))) {
+        release?.();
+        attempts.push({ key: cand.key.name, provider: cand.key.provider, error: 'server stopped' });
+        continue;
+      }
       try {
         let tFirst = 0;
         const upRes = await fetchImpl(up.url, { method: req.method, headers: up.headers, body: body && body.length ? body : undefined,
@@ -908,6 +940,9 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
         penalize(cand, 0); note(false);
         const timedOut = e.name === 'TimeoutError' || firstByte.signal.aborted;
         attempts.push({ key: cand.key.name, provider: cand.key.provider, error: timedOut ? 'timeout' : /redirect/i.test(String(e.cause?.message || e.message)) ? 'redirect refused' : (e.cause?.code || e.message) });
+      } finally {
+        // A stream is still being piped when this block ends: count it until the response closes.
+        if (release) { if (res.headersSent && !res.writableEnded && !res.destroyed) res.once('close', release); else release(); }
       }
     }
     stats.failed++;
@@ -1022,7 +1057,7 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
         plan = planLocalDsh(body, route.model);
       } catch { return fail(400, 'invalid_request_error', 'Local DSH accepts a bounded text conversation and function tools, not files or images.'); }
       if (route.countTokens) return json(res, 200, { input_tokens: estimateInputTokens(body) }, { 'x-infinitykeys-estimate': 'true' });
-      const secrets = [...data.keys.map(k => ({ value: k.secret })), { value: data.settings.universalKey }, { value: data.settings.network?.accessKey }];
+      const secrets = [...data.keys.map(k => ({ value: k.secret })), ...universalSecrets(data).map(value => ({ value })), { value: data.settings.network?.accessKey }];
       // Keep real vault credentials out of the local daemon, but respect the user's pattern-scanning mode.
       // Treating every key-like pattern as an exact secret breaks DSH on ordinary temp filenames or tool IDs.
       const known = secrets.map(s => s.value).filter(v => typeof v === 'string' && v.length >= 12);
@@ -1079,7 +1114,7 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
       const result = await recognizeImage(raw, { format, signal: controller.signal });
       if (res.destroyed) return;
       if (!validImageTextResult(result)) throw new Error('Invalid OCR result.');
-      const secrets = [...data.keys.map(k => ({ value: k.secret })), { value: data.settings.universalKey }, { value: data.settings.network?.accessKey }];
+      const secrets = [...data.keys.map(k => ({ value: k.secret })), ...universalSecrets(data).map(value => ({ value })), { value: data.settings.network?.accessKey }];
       const g = applyGuardrails({ messages: [{ role: 'user', content: result.text }] }, { ...data.settings.guardrails, secrets: 'block' }, { secrets });
       if (g.blocked) return fail(400, 'guardrail', 'A guardrail blocked the recognized text. Matched text is not shown.');
       return json(res, 200, { text: g.body.messages[0].content, width: result.width, height: result.height, provider: 'apple-vision-local' }, { 'Cache-Control': 'no-store' });
@@ -1121,7 +1156,7 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
       const result = await labelImage(raw, { format, signal: controller.signal });
       if (res.destroyed) return;
       if (!validImageLabelsResult(result)) throw new Error('Invalid image label result.');
-      const secrets = [...data.keys.map(k => ({ value: k.secret })), { value: data.settings.universalKey }, { value: data.settings.network?.accessKey }];
+      const secrets = [...data.keys.map(k => ({ value: k.secret })), ...universalSecrets(data).map(value => ({ value })), { value: data.settings.network?.accessKey }];
       const g = applyGuardrails({ messages: result.labels.map(l => ({ role: 'user', content: l.label })) },
         { ...data.settings.guardrails, secrets: 'block' }, { secrets });
       if (g.blocked) return fail(400, 'guardrail', 'A guardrail blocked an image label. Matched text is not shown.');
@@ -1164,7 +1199,7 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
       const result = await recognizeVideo(video, { signal: controller.signal });
       if (res.destroyed) return;
       if (!validVideoTextResult(result)) throw new Error('Invalid video OCR result.');
-      const secrets = [...data.keys.map(k => ({ value: k.secret })), { value: data.settings.universalKey }, { value: data.settings.network?.accessKey }];
+      const secrets = [...data.keys.map(k => ({ value: k.secret })), ...universalSecrets(data).map(value => ({ value })), { value: data.settings.network?.accessKey }];
       const g = applyGuardrails({ messages: result.frames.map(f => ({ role: 'user', content: f.text })) },
         { ...data.settings.guardrails, secrets: 'block' }, { secrets });
       if (g.blocked) return fail(400, 'guardrail', 'A guardrail blocked text in the video. Matched text is not shown.');
@@ -1209,7 +1244,7 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
       const transcript = await transcribe(wav, { signal: controller.signal });
       if (res.destroyed) return;
       if (typeof transcript !== 'string' || Buffer.byteLength(transcript, 'utf8') > 256 * 1024) throw new Error('Invalid backend response.');
-      const secrets = [...data.keys.map(k => ({ value: k.secret })), { value: data.settings.universalKey }, { value: data.settings.network?.accessKey }];
+      const secrets = [...data.keys.map(k => ({ value: k.secret })), ...universalSecrets(data).map(value => ({ value })), { value: data.settings.network?.accessKey }];
       const g = applyGuardrails({ messages: [{ role: 'user', content: transcript }] }, { ...data.settings.guardrails, secrets: 'block' }, { secrets });
       if (g.blocked) {
         log({ type: 'transcription_blocked', reason: g.blocked });
@@ -1242,7 +1277,7 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
     const cap = capStatus(data.settings.caps);
     if (cap.global.state === 'over' && cap.action === 'block') return fail(429, 'infinitykeys_speech_cap', 'The global cap is set to block requests.');
 
-    const secrets = [...data.keys.map(k => ({ value: k.secret })), { value: data.settings.universalKey }, { value: data.settings.network?.accessKey }];
+    const secrets = [...data.keys.map(k => ({ value: k.secret })), ...universalSecrets(data).map(value => ({ value })), { value: data.settings.network?.accessKey }];
     const guarded = applyGuardrails({ messages: [{ role: 'user', content: input }] }, { ...data.settings.guardrails, secrets: 'block' }, { secrets });
     if (guarded.blocked) {
       log({ type: 'speech_blocked', reason: guarded.blocked });
@@ -1272,7 +1307,7 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
   let pipelineBusy = false;
   async function handleLocalPipeline(req, res, p, data, principal, remote) {
     const fail = (status, type, message, stage) => json(res, status, { error: { type, message, ...(stage ? { stage } : {}) } });
-    const master = principal === MASTER;
+    const master = !!principal.master;
     const scoped = principal.scoped;
     const allows = (key, model) => key?.allowLocalWorkflows === true && key.kind === 'agent' &&
       key.providers?.length === 1 && key.providers.includes('ollama') && (model == null || key.models?.includes(model));
@@ -1305,7 +1340,7 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
     res.once('close', disconnected);
     try {
       const secrets = [...data.keys.map(k => ({ value: k.secret })),
-        { value: data.settings.universalKey }, { value: data.settings.network?.accessKey }];
+        ...universalSecrets(data).map(value => ({ value })), { value: data.settings.network?.accessKey }];
       const authorizeStage = (stage, n) => {
         if (master) return;
         const fresh = vault.matchScopedToken(presentedToken(req));
@@ -1363,7 +1398,7 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
     // From the network it needs a key and says nothing more than "ok".
     if (p === '/health' && !remote) {
       const token = presentedToken(req);
-      const full = token && safeEqual(token, readVault().settings.universalKey);
+      const full = token && universalSecrets(readVault()).some(k => safeEqual(token, k));
       return json(res, 200, { ok: true, name: 'InfinityKeys', ...(full ? { profile: safeProfileId(), ...stats } : {}) });
     }
     // Per-source bad-auth cool-off (defense in depth). It throttles BAD logins only: a request that authenticates
@@ -1377,8 +1412,10 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
     const cooling = !!(af && af.cooldownUntil && nowT < af.cooldownUntil);
     const rateLimited = () => json(res, 429, { error: { type: 'infinitykeys_rate_limit', message: 'Too many failed authentication attempts. Try again in a minute.' } });
     if (cooling && !presentedToken(req)) { stats.blocked++; return rateLimited(); }   // nothing to check: refuse cheaply
-    const data = readVault();
+    let data = readVault();
     const principal = authenticate(req, data, remote);
+    // Universal keys 2 and 3: everything below sees that key's own fallback chain, and never reaches past it on its own.
+    if (principal.slot > 1) data = { ...data, chain: chainHolder(data, principal.slot).chain || [], chainOnly: principal.slot };
     if (principal.honey) {
       // A planted canary was just presented. Alert the owner, audit it, and answer with the SAME
       // generic 401 a wrong key gets — the caller must not learn this was a tripwire.
@@ -1414,7 +1451,7 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
       return json(res, 401, { error: { type: 'infinitykeys_auth', message: msg } });
     }
     // A good request does not clear the count of bad ones: it expires with its window.
-    const master = principal === MASTER;
+    const master = !!principal.master;
     if (p.startsWith(LOCAL_DSH_PREFIX)) return handleLocalDsh(req, res, p, data, master, remote);
     if (p === LOCAL_VIDEO_TEXT_PATH) return handleLocalVideoText(req, res, data, master, remote);
     if (p === LOCAL_IMAGE_LABELS_PATH) return handleLocalImageLabels(req, res, data, master, remote);
@@ -1440,7 +1477,12 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
         .filter(c => !sk?.providers?.length || sk.providers.includes(c.key.provider))
         .filter(c => !sk?.models?.length || modelAllowed(sk.models, c.model || getProvider(c.key.provider)?.defaultModel));
       const list = [{ id: 'auto', object: 'model', owned_by: 'infinitykeys' },
-        ...ALIASES.map(a => ({ id: a, object: 'model', owned_by: 'infinitykeys' })),
+        ...ALIASES.filter(a => a !== EXPLICIT_ALIAS || resolveAlias(a, data).some(c => {
+          if (!master && !data.chain.some(x => x.keyId === c.key.id) && !sk?.providers?.includes(c.key.provider)) return false;
+          if (sk?.providers?.length && !sk.providers.includes(c.key.provider)) return false;
+          if (sk?.models?.length && !modelAllowed(sk.models, c.model)) return false;
+          return !sk?.tier || tierAllows(sk.tier, tierClass(c.key.provider, c.model, data.settings.pricingOverrides, { trustedModel: c.model }));
+        })).map(a => ({ id: a, object: 'model', owned_by: 'infinitykeys' })),
         ...(data.settings.combos || []).filter(c => master || c.targets?.some(t => data.chain.some(x => x.keyId === t.keyId) || sk?.providers?.includes(byId.get(t.keyId)?.provider)))
           .map(c => ({ id: c.name, object: 'model', owned_by: 'infinitykeys', infinitykeys_combo: true })),
         ...chain.map(c => ({ id: c.model || 'auto', object: 'model', owned_by: c.key.provider, ...(master ? { infinitykeys_key: c.key.name } : {}) }))];

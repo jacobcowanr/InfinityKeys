@@ -133,12 +133,12 @@ The separate web vault at **[infinitykeys.app/vault](https://infinitykeys.app/va
 
 ## Run from source
 
-To reproduce a published release rather than build the default branch, check out its tag. The example below builds v0.3.9. The release source requires Node.js 24 or newer.
+To reproduce a published release rather than build the default branch, check out its tag. The example below builds v0.3.10. The release source requires Node.js 24 or newer.
 
 ```bash
 git clone https://github.com/jacobcowanr/InfinityKeys.git
 cd InfinityKeys
-git checkout v0.3.9
+git checkout v0.3.10
 npm ci
 npm start
 ```
@@ -168,6 +168,8 @@ Point an OpenAI-compatible (`/v1`), Anthropic or Gemini client at `http://127.0.
 | **Hermes Agent** | `hermes chat --provider custom --base-url http://127.0.0.1:8790/v1 --api-key <universal key> -m auto` |
 | **Remote machine / VM** | Enable network access in **Settings → Tailscale Settings**, use `http://<lan-or-tailscale-ip>:8790/v1` with the **network access key** |
 | **Scoped agent** | Mint a **unique key** with provider/model limits and a dollar budget under **Unique Keys** |
+
+**Three universal keys.** A switch at the top of **Universal Key** moves between keys 1, 2 and 3. Each key has its own name, key and fallback chain, and can be copied and rotated on its own. Keys 2 and 3 answer only from their own chain, and only from this computer.
 
 **Claude Code across compatible routes.** The `/anthropic` route tries your Anthropic keys first, then every other key in the fallback chain, translating between the Anthropic Messages and OpenAI Chat Completions formats (text, images, tool calls and streaming). That allows a compatible Groq, DeepSeek, OpenRouter, OmniRoute, or local model to answer when an Anthropic key fails or is missing. Translated replies carry an `x-infinitykeys-translated: openai` header. Extended-thinking blocks are not translated, and `count_tokens` is estimated.
 
@@ -215,7 +217,14 @@ hermes config set model.api_key "<universal key>"   # copy it under Universal Ke
 | `ik:fast` | Free tiers first, then low-latency providers (Groq, Cerebras, SambaNova, Gemini…) |
 | `ik:best` | Strong-model heuristic first (Opus, GPT-5, o3, Gemini 2.5 Pro, Sonnet…); free tiers win ties |
 
-Override any alias in **Universal Key → Smart routing** or via MCP `set_model_routes`. Picking a provider loads the models it reports for a saved key; **Refresh models** loads them again. Choose a model, enter an ID manually, or leave it blank for the chain/provider default, then click **Add**. Models are grouped by price label (see Tier keys below). **Free only** shows only the Free group. The OpenRouter and Nous Portal catalogs also show input/output USD rates per million tokens. **Cheap** means no listed per-request fee and base rates of at most $0.50 input and $2 output per million tokens; it is not a sale or a quality score. Optional tools, caching, or media can cost extra. In this picker, the labels and filter do not change routing or enforce a spending limit; tier keys do.
+Override any alias in **Universal Key → Smart routing** or via MCP `set_model_routes`. Picking a provider loads the models it reports for a saved key; **Refresh models** loads them again. Click **Choose model** to open or load the list for the current provider. Select a model, enter an ID manually, or leave it blank for the chain/provider default, then click **Add**. Models are grouped by price label (see Tier keys below). **Free only** shows only the Free group. The OpenRouter and Nous Portal catalogs also show input/output USD rates per million tokens. **Cheap** means no listed per-request fee and base rates of at most $0.50 input and $2 output per million tokens; it is not a sale or a quality score. Optional tools, caching, or media can cost extra. In this picker, the labels and filter do not change routing or enforce a spending limit; tier keys do.
+
+
+The model picker shows a moderation label separately from price. The official [OpenRouter catalog](https://openrouter.ai/docs/api/api-reference/models/get-models) reports whether a model's top provider moderates; it does not guarantee the behavior of the model or of another endpoint. Anything without verified catalog metadata shows **Moderation unknown**. These labels do not affect routing or guardrails.
+
+**Development build:** In **Universal Key → Smart routing → ik:uncensored**, pick a specific saved OpenAI-compatible endpoint and its exact model ID. Select `ik:uncensored` in the client to use those targets. The alias starts off, never borrows the default fallback chain, and does not alter gateway guardrails, key limits, or the upstream model's behavior. Setting this route does not change which saved keys other aliases or the ordinary chain can use.
+
+**Universal Key → Additional gateway keys** exposes the same independently revocable client keys as **Unique Keys**. Use the same gateway URL with a separate `ik-…` key per client. To use a target outside the default chain with an additional key, include its provider in that key's provider allowlist, and use an exact upstream model ID if setting a model limit.
 
 ### Tier keys
 
@@ -358,6 +367,22 @@ node src/cli/infinitykeys.js configure claude --remove   # undo
 Hermes is set up through its own `hermes config set` commands rather than by editing `config.yaml`, so Hermes's rules apply: the key is saved to `~/.hermes/.env` and `config.yaml` keeps only a reference to it. The key is passed to that one short `hermes config set` command, so it is in the process list for about a second. `configure hermes --remove` takes out the provider, the key in `.env`, and the main-model setting if it pointed at InfinityKeys.
 
 **Codex and the Responses API.** Codex now only speaks the OpenAI Responses API (`/v1/responses`), which hardly any provider but OpenAI serves. The gateway sends those requests to OpenAI keys as they are and translates them to Chat Completions for every other key in the fallback chain: text, images, function and freeform tools, and streaming. Tools a chat provider can't run (web search, sub-agent tool groups) are left out, and a request that continues a stored response (`previous_response_id`) can only go to OpenAI.
+
+---
+
+## Rented GPU servers (Thunder Compute and RunPod)
+
+If one of your keys points at a model you host on a rented GPU, InfinityKeys can switch that server on and off.
+
+1. Save the server's model key as a **Custom** or **RunPod** key with its base URL, and save your Thunder Compute or RunPod account key beside it.
+2. On the model key, choose **Link server**. Thunder needs a snapshot name, the port and the hardware (filled in from the running server when possible); RunPod needs the pod ID.
+3. Use **Start**, **Stop** and, for Thunder, **Save snapshot**.
+
+- **Make the model start with the server** (for example a systemd service). InfinityKeys starts the machine and waits for `/models` to answer; it does not run anything on it.
+- **Thunder Compute has no pause.** Stop deletes the instance, and only when a ready snapshot of the linked name exists. Changes made after that snapshot are lost. Snapshots bill monthly until you delete them on Thunder's website.
+- **A stopped RunPod pod still bills for its disk**, and may not get its GPU back at once.
+- **Idle stop** is 20 minutes by default (0 turns it off). Only requests through InfinityKeys count as use, and it needs the app open on that profile and your computer awake. Restoring a backup turns it off; set the minutes again under **Edit link**.
+- Starting and stopping are available only in the desktop app, not to agents, the CLI or the phone dashboard.
 
 ---
 
