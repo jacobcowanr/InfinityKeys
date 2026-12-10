@@ -1,6 +1,6 @@
 import { LANGUAGES, readLocale, translate, writeLocale } from './i18n.js';
 import { statusLine, providerBit, visibleTags, shortProviderName } from './status-line.js';
-import { groupModels, GROUP_LABELS } from './model-groups.js';
+import { groupModels, GROUP_LABELS, moderationLabel } from './model-groups.js';
 // InfinityKeys renderer. All data comes from the main process over window.ik.
 const $ = (s, el = document) => el.querySelector(s);
 const main = $('#main');
@@ -1116,6 +1116,7 @@ async function loadRoutes() {
     `<option value="${esc(key.id)}" data-provider="${esc(g.provider)}" data-catalog-key="${esc(key.id)}">${esc(g.providerName)} · ${esc(key.name)}</option>`)).join('');
   const desc = { [explicitAlias]: 'Opt-in only. Choose a saved endpoint and the exact model it serves. This alias does not change guardrails or use the ordinary fallback chain.', 'ik:free': 'Free-tier keys only', 'ik:cheap': 'Lowest estimated price first', 'ik:fast': 'Free tiers first, then the fastest providers', 'ik:best': 'Most capable models first, free tiers win ties' };
   el.innerHTML = `<h2>Smart routing</h2>
+    <p class="small muted" data-i18n="Moderation labels describe catalog metadata, not model behavior or InfinityKeys guardrails.">Moderation labels describe catalog metadata, not model behavior or InfinityKeys guardrails.</p>
     <p class="small muted">Send one of these as the <span class="mono">model</span> and the gateway picks a healthy key and model for you, then falls back down the list like the chain does. Leave an alias on automatic, or pick providers you have saved keys for, in the order you want.</p>
     ${routes.map(r => `<div class="route-row"><div>${r.alias === explicitAlias ? '<h3 class="sub-h">Uncensored models</h3>' : ''}<span class="pill mono">${esc(r.alias)}</span></div><div>
       <div class="small muted">${esc(desc[r.alias] || '')}</div>
@@ -1158,8 +1159,11 @@ function showRouteModels(editor) {
   picker.replaceChildren(new Option(tr(hint), ''), ...groupModels(shown).map(group => {
     const og = document.createElement('optgroup');
     og.label = tr(group.label);
-    og.append(...group.models.map(({ id, price, priceClass }) => new Option(
-      price && priceClass !== 'free' ? `${id} · ${format(price.input)} / ${format(price.output)}` : id, id)));
+    og.append(...group.models.map(model => {
+      const { id, price, priceClass } = model;
+      const rates = price && priceClass !== 'free' ? ` · ${format(price.input)} / ${format(price.output)}` : '';
+      return new Option(`${id}${rates} · ${tr(moderationLabel(model))}`, id);
+    }));
     return og;
   }));
   picker.value = shown.some(model => model.id === selected) ? selected : '';
@@ -2558,7 +2562,7 @@ async function pickModels(i, keyId, btn) {
     const models = await modelLoads.get(keyId);
     const dl = document.getElementById(`models-${i}`);
     if (dl) dl.innerHTML = groupModels(models).flatMap(g => g.models.map(m =>
-      `<option value="${esc(m.id)}" label="${esc(`${m.id} · ${tr(GROUP_LABELS[g.priceClass])}`)}"></option>`)).join('');
+      `<option value="${esc(m.id)}" label="${esc(`${m.id} · ${tr(GROUP_LABELS[g.priceClass])} · ${tr(moderationLabel(m))}`)}"></option>`)).join('');
     const inp = document.querySelector(`[data-model="${CSS.escape(keyId)}"]`); if (inp) { inp.focus(); inp.select(); }
     toast(tr('{n} model(s), newest first').replace('{n}', models.length));
   } catch (e) { toast(e.message); } finally { btn.disabled = false; btn.textContent = tr('Models'); }

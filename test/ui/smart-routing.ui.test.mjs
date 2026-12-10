@@ -37,8 +37,8 @@ test('Smart routing loads models when a provider is picked, grouped by price, ne
       return send([{ id: 'first-fixture' }], firstCount > 2 ? 401 : 200);
     }
     if (req.url === '/second/models') return send([
-      { id: 'vendor/zero', pricing: { prompt: '0', completion: '0', request: '0' } },
-      { id: 'vendor/budget', pricing: { prompt: '0.0000002', completion: '0.0000008' } },
+      { id: 'vendor/zero', top_provider: { is_moderated: false }, pricing: { prompt: '0', completion: '0', request: '0' } },
+      { id: 'vendor/budget', top_provider: { is_moderated: true }, pricing: { prompt: '0.0000002', completion: '0.0000008' } },
       { id: 'vendor/costly', pricing: { prompt: '0.000003', completion: '0.000015' } },
       { id: 'vendor/unknown:free' }
     ]);
@@ -87,11 +87,11 @@ test('Smart routing loads models when a provider is picked, grouped by price, ne
     assert.deepEqual(await picker.locator('optgroup').evaluateAll(gs => gs.map(g => g.label)),
       ['Free', 'Cheap', 'Full price', 'Price unknown']);
     assert.deepEqual(await picker.locator('option').allTextContents(), [
-      'Choose a model…', 'vendor/zero', 'vendor/budget · $0.20 / $0.80',
-      'vendor/costly · $3.00 / $15.00', 'vendor/unknown:free'
+      'Choose a model…', 'vendor/zero · Top provider: not moderated', 'vendor/budget · $0.20 / $0.80 · Top provider: moderated',
+      'vendor/costly · $3.00 / $15.00 · Moderation unknown', 'vendor/unknown:free · Moderation unknown'
     ]);
     await freeOnly.check();
-    assert.deepEqual(await picker.locator('option').allTextContents(), ['Choose a model…', 'vendor/zero']);
+    assert.deepEqual(await picker.locator('option').allTextContents(), ['Choose a model…', 'vendor/zero · Top provider: not moderated']);
     await picker.selectOption('vendor/zero');
     assert.equal(await manual.inputValue(), 'vendor/zero');
     await row.getByRole('button', { name: 'Add', exact: true }).click();

@@ -21,7 +21,7 @@ test('model discovery uses the saved credential and marks only explicit zero cat
     ] });
   };
   const models = await listModels(key, { fetchImpl, withPricing: true });
-  assert.deepEqual(models.filter(m => m.free), [{ id: 'zero-price', free: true, price: null, priceClass: 'free', listPrice: null, created: null }]);
+  assert.deepEqual(models.filter(m => m.free), [{ id: 'zero-price', free: true, price: null, priceClass: 'free', listPrice: null, created: null, moderation: 'unknown' }]);
   assert.equal(models[0].id, 'zero-price');
   assert.equal(models.length, 7);
   assert.deepEqual((await listModels(key, { fetchImpl })).slice(0, 2), ['paid:free', 'unknown:free']);
@@ -99,4 +99,27 @@ test('picker does not label every model of a free-tier provider as free', async 
   const models = await listModels({ provider: 'google', secret: 'fixture-key', baseUrl: 'https://fixture.invalid/v1' }, { withPricing: true,
     fetchImpl: listing([{ id: 'gemini-2.5-flash' }, { id: 'gemini-2.5-pro' }]) });
   assert.deepEqual(models.map(m => [m.id, m.priceClass]), [['gemini-2.5-flash', 'free'], ['gemini-2.5-pro', 'full']]);
+});
+
+
+test('moderation comes from official OpenRouter top-provider metadata, never from names or unverified endpoints', async () => {
+  const key = { provider: 'openrouter', secret: 'fixture-key' };
+  const fetchImpl = listing([
+    { id: 'a', top_provider: { is_moderated: true } },
+    { id: 'b', top_provider: { is_moderated: false } },
+    { id: 'c-uncensored' },
+    { id: 'd', top_provider: { is_moderated: 'false' } },
+    { id: 'e', top_provider: { is_moderated: true } }, { id: 'e', top_provider: { is_moderated: false } },
+    { id: 'f', top_provider: { is_moderated: false } }, { id: 'f' },
+    'g'
+  ]);
+  const rows = await listModels(key, { withPricing: true, fetchImpl });
+  assert.deepEqual(Object.fromEntries(rows.map(m => [m.id, m.moderation])), {
+    a: 'top-moderated', b: 'top-not-moderated', 'c-uncensored': 'unknown',
+    d: 'unknown', e: 'unknown', f: 'unknown', g: 'unknown'
+  });
+  for (const baseUrl of ['https://example.invalid/api/v1', 'https://openrouter.ai/custom/v1']) {
+    const rows = await listModels({ ...key, baseUrl }, { withPricing: true, fetchImpl });
+    assert.ok(rows.every(m => m.moderation === 'unknown'));
+  }
 });

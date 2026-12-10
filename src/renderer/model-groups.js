@@ -10,3 +10,10 @@ export function groupModels(models = []) {
   for (const m of models) byClass.get(GROUP_ORDER.includes(m?.priceClass) ? m.priceClass : 'unknown').push(m);
   return GROUP_ORDER.filter(c => byClass.get(c).length).map(c => ({ priceClass: c, label: GROUP_LABELS[c], models: byClass.get(c) }));
 }
+
+/** Catalog metadata only; never infer moderation from a model ID. */
+export function moderationLabel(model) {
+  if (model?.moderation === 'top-moderated') return 'Top provider: moderated';
+  if (model?.moderation === 'top-not-moderated') return 'Top provider: not moderated';
+  return 'Moderation unknown';
+}
