@@ -2,6 +2,16 @@
 
 User-facing changes, newest first.
 
+### 0.3.9 (2026-12-09)
+
+- **RunPod and cheaper server providers.** The catalog now lists RunPod, Vast.ai, Akash, SaladCloud, Thunder Compute, Hyperstack and JarvisLabs under a new **server** category, plus the low-cost chat providers DeepInfra, CoreWeave, AkashML, Prime Intellect and Crusoe. All are paid, so turn off **Free only** to see them. RunPod keys are recognized when pasted.
+- **Free, Cheap and Paid agent keys.** A unique key can be limited to a price tier when you create it. **Custom** stays the default.
+- **Clearer model choice in Smart routing.** Choosing a provider loads its models, grouped by price with the newest first.
+- **Know when a new version is out.** Unsigned Mac builds, Windows and Linux check GitHub for a newer release at most once a day and show a notice. Nothing is downloaded, and **Settings → General** turns it off.
+- **Set up a new device from a backup.** A fresh install can restore its vault from an encrypted backup.
+- **Guided first connection.** The app checks that the local gateway is ready when you connect a client.
+- **Smaller downloads, tighter permissions.** Packages leave out unneeded files, the app window has no browser permissions, and each build is checked for bundled secrets.
+
 ### 0.3.8 (2026-12-06)
 
 - **Edit a saved key.** Each row in Keys now has an **Edit** button. Swap a key that failed (invalid, out of credits) for a new one, or load the saved key to fix a typo, without deleting and re-adding it.
