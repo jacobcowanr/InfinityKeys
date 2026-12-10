@@ -598,6 +598,8 @@ html[data-effects="off"] .wm-logo { filter: none; opacity: calc(var(--wm-a, .08)
 .keycards { display: flex; flex-direction: column; gap: 10px; }
 .keycard { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; }
 .keycard:hover { border-color: rgba(var(--a1), .35); }
+/* The server's Start / Stop / Edit link / Unlink row sits above the key actions, right-aligned. */
+.keycard .row.server-line { justify-content: flex-end; }
 .keycard-top { font-weight: 600; }
 .keycard-body { margin-top: 6px; display: flex; flex-direction: column; gap: 4px; }
 .keycard-status { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 2px; }
