@@ -12,6 +12,7 @@ export function createThunder({ token, fetchImpl }) {
   return {
     async list() {
       const data = await request('GET', '/instances/list');
+      if (Array.isArray(data) && !data.length) return [];   // no instances; a list with entries is still unexpected
       if (!data || typeof data !== 'object' || Array.isArray(data) || !Object.values(data).every(v => v && typeof v === 'object' && v.uuid)) throw odd();
       return Object.entries(data).map(([key, v]) => ({
         id: key, uuid: v.uuid, status: v.status, httpPorts: v.httpPorts || [], gpuType: v.gpuType,

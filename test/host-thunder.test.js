@@ -64,3 +64,10 @@ test('a list that is not a list is an error, so nothing is mistaken for "no serv
   await assert.rejects(host.list(), /unexpected answer/);
   await assert.rejects(host.snapshots(), /unexpected answer/);
 });
+
+test('an account with no instances is empty, whichever way it is written', async () => {
+  for (const body of [{}, []]) {
+    const { host } = fake({ '/instances/list': [200, body] });
+    assert.deepEqual(await host.list(), []);
+  }
+});
