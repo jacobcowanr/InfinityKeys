@@ -561,6 +561,17 @@ const views = {
     const sList = sPool.filter(s => sMatch(s, q));
     const shown = storageOnly ? sList.length : list.length;
     const have = new Set(state.keys.map(k => k.provider));
+    const provCard = (p) => `
+        <div class="card prov">
+          <div class="row"><span class="name grow">${esc(p.name)}</span>${have.has(p.id) ? '<span class="pill" data-i18n="in vault">in vault</span>' : ''}</div>
+          <div class="row small"><span class="tag">${esc(p.category)}</span>${p.openaiBaseUrl ? '<span class="tag" data-i18n="chain-ready">chain-ready</span>' : ''}${p.check ? '<span class="tag" data-i18n="health check">health check</span>' : ''}${p.keyless ? '<span class="tag" data-i18n="no key needed">no key needed</span>' : ''}${p.source === 'freellmapi' ? '<span class="tag warn" title="Listed from the community freellmapi list and not reviewed by InfinityKeys. Your prompts and key go to this company." data-i18n-title="Listed from the community freellmapi list and not reviewed by InfinityKeys. Your prompts and key go to this company." data-i18n="unverified third party">unverified third party</span>' : ''}</div>
+          <div class="small muted">${esc(p.freeTier || '')}</div>
+          <div class="actions">${p.signupUrl ? `<button class="btn sm" data-open="${esc(p.signupUrl)}" data-i18n="Get key ↗">Get key ↗</button>` : ''}
+            <button class="btn sm primary" data-act="insert" data-provider="${esc(p.id)}" data-i18n="Insert">Insert</button></div>
+        </div>
+`;
+    const modelList = list.filter(p => p.category === 'llm');
+    const apiList = list.filter(p => p.category !== 'llm');
     return `
       <div class="head"><div><h1 data-i18n="Free Providers">Free Providers</h1><p class="sub">${providers.providers.filter(p => p.free).length} providers with free API keys. Click <b>Get key</b> to open the signup page, then <b data-i18n="Insert">Insert</b> to store it. Free tiers change, so confirm terms on each site. Providers marked <b data-i18n="unverified third party">unverified third party</b> come from a community list and were not reviewed: some are small resellers or proxies, and your prompts and key pass through them. List version ${esc(providers.version)} (${esc(providers.origin)}).</p></div>
         <button class="btn" data-act="provUpdate" data-i18n="Update list">Update list</button></div>
@@ -571,14 +582,10 @@ const views = {
         <span class="muted small">${shown} <span data-i18n="shown">shown</span></span>
       </div>
       ${storageOnly || list.length ? '' : `<div class="empty"><span data-i18n="No providers match">No providers match</span>${provFilter.freeOnly ? ' with <b data-i18n="Free only">Free only</b> on. Untick it to include paid providers' : ''}.</div>`}
-      ${storageOnly ? '' : `<div class="grid">${list.map(p => `
-        <div class="card prov">
-          <div class="row"><span class="name grow">${esc(p.name)}</span>${have.has(p.id) ? '<span class="pill" data-i18n="in vault">in vault</span>' : ''}</div>
-          <div class="row small"><span class="tag">${esc(p.category)}</span>${p.openaiBaseUrl ? '<span class="tag" data-i18n="chain-ready">chain-ready</span>' : ''}${p.check ? '<span class="tag" data-i18n="health check">health check</span>' : ''}${p.keyless ? '<span class="tag" data-i18n="no key needed">no key needed</span>' : ''}${p.source === 'freellmapi' ? '<span class="tag warn" title="Listed from the community freellmapi list and not reviewed by InfinityKeys. Your prompts and key go to this company." data-i18n-title="Listed from the community freellmapi list and not reviewed by InfinityKeys. Your prompts and key go to this company." data-i18n="unverified third party">unverified third party</span>' : ''}</div>
-          <div class="small muted">${esc(p.freeTier || '')}</div>
-          <div class="actions">${p.signupUrl ? `<button class="btn sm" data-open="${esc(p.signupUrl)}" data-i18n="Get key ↗">Get key ↗</button>` : ''}
-            <button class="btn sm primary" data-act="insert" data-provider="${esc(p.id)}" data-i18n="Insert">Insert</button></div>
-        </div>`).join('')}</div>`}
+      ${storageOnly ? '' : provFilter.cat === 'all' ? `
+        ${modelList.length ? `<h2 class="vault-group-h" data-i18n="Model providers">Model providers</h2><div class="grid">${modelList.map(provCard).join('')}</div>` : ''}
+        ${apiList.length ? `<h2 class="vault-group-h" data-i18n="API providers">API providers</h2><div class="grid">${apiList.map(provCard).join('')}</div>` : ''}`
+      : `<div class="grid">${list.map(provCard).join('')}</div>`}
       ${storageOnly || provFilter.cat === 'all' ? storageSection(q, sList) : ''}`;
   },
 
@@ -1465,7 +1472,9 @@ const accountOf = (prov, url) => {
 
 const vaultOnlyProvider = id => id === 'openwhispr';
 function keyModal({ key = null, provider = '' } = {}) {
-  const opts = providersAZ().map(p => `<option value="${esc(p.id)}" ${p.id === (key?.provider || provider) ? 'selected' : ''}>${esc(p.name)}</option>`).join('');
+  const optOf = (p) => `<option value="${esc(p.id)}" ${p.id === (key?.provider || provider) ? 'selected' : ''}>${esc(p.name)}</option>`;
+  const az = providersAZ();
+  const opts = `<optgroup label="${esc(tr('Model providers'))}">${az.filter(p => p.category === 'llm').map(optOf).join('')}</optgroup><optgroup label="${esc(tr('API providers'))}">${az.filter(p => p.category !== 'llm').map(optOf).join('')}</optgroup>`;
   const prov = providers.providers.find(p => p.id === (key?.provider || provider));
   modalForm.innerHTML = `
     <h2>${esc(tr(key ? 'Edit key' : 'Add key'))}</h2>
@@ -1475,7 +1484,7 @@ function keyModal({ key = null, provider = '' } = {}) {
     ${key ? `<div class="row" data-style="margin-top:6px"><button type="button" class="btn sm" id="fLoadSecret" data-i18n="Show current key to fix a typo">Show current key to fix a typo</button></div>` : ''}
     <div id="fFix" class="small"></div>
     <label for="fProvider" data-i18n="Provider">Provider</label><select id="fProvider">${opts}</select>
-    <div class="small muted" data-style="margin-top:4px">Not listed? Pick <b>Custom API key</b> at the bottom of the list.</div>
+    <div class="small muted" data-style="margin-top:4px">Not listed? Pick <b>Custom API key</b> under API providers.</div>
     <div id="fAcctWrap" ${prov?.accountBaseUrl ? '' : 'hidden'}>
       <label for="fAcct" data-i18n="Account ID">Account ID</label><input type="text" id="fAcct" autocomplete="off" spellcheck="false" value="${esc(accountOf(prov, key?.baseUrl))}" placeholder="32 letters and digits" data-i18n-placeholder="32 letters and digits">
       <div class="small muted" id="fAcctHint" data-style="margin-top:4px">${esc(prov?.accountIdHint || '')}</div>

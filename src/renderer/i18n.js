@@ -335,6 +335,8 @@ const spanish = Object.freeze({
   "near cap": "cerca del límite",
   "All keys": "Todas las claves",
   "Regular keys": "Claves normales",
+  "Model providers": "Proveedores de modelos",
+  "API providers": "Proveedores de API",
   "Web scrapers": "Raspadores web",
   "Tags scraper, ssh, secret or token file this key under that tab in the vault.": "Las etiquetas scraper, ssh, secret o token ubican esta clave en esa pestaña de la bóveda.",
   "Search by name, provider or notes…": "Buscar por nombre, proveedor o notas…",
