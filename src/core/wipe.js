@@ -66,6 +66,7 @@ export function removeAllData(vault, { confirm, keepSafetyCopy = true, scopedKey
   vault.mutate(d => {
     d.keys = [];
     d.chain = [];
+    for (const u of d.universals || []) u.chain = [];
     d.credentials = [];
     d.oauthTokens = [];
     if (d.settings?.caps?.perKey) d.settings.caps.perKey = {};   // per-key spend caps point at removed key ids

@@ -3,7 +3,7 @@ import './testing-env.js';   // first: the (Testing) bundle self-configures befo
 import { app, BrowserWindow, ipcMain, shell, clipboard, Notification, nativeTheme, dialog, Tray, Menu, nativeImage, systemPreferences, powerMonitor } from 'electron';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { Vault, secretAccessMode, SECRET_ACCESS_MODES, newUniversalKey } from '../core/vault.js';
+import { Vault, universalSecrets, universalNames, secretAccessMode, SECRET_ACCESS_MODES, newUniversalKey } from '../core/vault.js';
 import { usageSummary, capStatus } from '../core/usage.js';
 import { cacheStats, cacheClear } from '../core/cache.js';
 import { guardrailSettings, GUARD_KINDS, GUARD_MODES } from '../core/guardrails.js';
@@ -527,7 +527,7 @@ async function pickAndCaptionLocalImage(model, locale) {
     if (selection.canceled || selection.filePaths.length !== 1) return null;
     ensureActive();
     const current = vault.read();
-    const secrets = [...current.keys.map(k => ({ value: k.secret })), { value: current.settings.universalKey }, { value: current.settings.network?.accessKey }];
+    const secrets = [...current.keys.map(k => ({ value: k.secret })), ...universalSecrets(current).map(value => ({ value })), { value: current.settings.network?.accessKey }];
     const result = await captionLocalImageFile(selection.filePaths[0], {
       model, guardrails: current.settings.guardrails, secrets, ensureActive
     });
@@ -560,7 +560,7 @@ function registerIpc() {
     const s = data.settings;
     return {
       ...who(), locked: false, unlockWith: unlockMethod(s.security || {}), keyProtection: keyProtection(), home: home(),
-      keys: vault.listKeys(data), chain: vault.getChain(data), chainPruned,
+      keys: vault.listKeys(data), chain: vault.getChain(data), universals: vault.listUniversals(data), chainPruned,
       settings: rendererSettings({ ...s, secretAccess: secretAccessMode(s) }),
       health: healthReport(vault, data), checking: checkingIds(),
       gateway: { running: !!gateway?.running, port: gateway?.port ?? s.gatewayPort, error: gatewayError, stats: gateway?.stats, resilience: gateway?.resilience?.() || { circuits: [], lockouts: [] } },
@@ -689,11 +689,12 @@ function registerIpc() {
     const { listHostedFreeCandidates } = await import('../core/hosted-workflow.js');
     return Promise.all(['nous', 'openrouter'].map(provider => listHostedFreeCandidates(provider)));
   });
-  handle('chain:options', () => vault.chainOptions());
-  handle('chain:add', ({ keyIds, model } = {}) => { const n = vault.addToChain(Array.isArray(keyIds) ? keyIds.map(String) : [], model); updateTray(); return n; });
-  handle('chain:remove', keyId => vault.removeFromChain(String(keyId)));
-  handle('chain:move', ({ keyId, to } = {}) => vault.moveInChain(String(keyId), Number(to)));
-  handle('chain:model', ({ keyId, model } = {}) => vault.setChainModel(String(keyId), model));
+  // `slot` is the universal key (1, 2 or 3) whose fallback chain is meant; 1 when left out.
+  handle('chain:options', slot => vault.chainOptions(slot ?? 1));
+  handle('chain:add', ({ keyIds, model, slot } = {}) => { const n = vault.addToChain(Array.isArray(keyIds) ? keyIds.map(String) : [], model, slot ?? 1); updateTray(); return n; });
+  handle('chain:remove', what => (what && typeof what === 'object' ? vault.removeFromChain(String(what.keyId), what.slot ?? 1) : vault.removeFromChain(String(what))));
+  handle('chain:move', ({ keyId, to, slot } = {}) => vault.moveInChain(String(keyId), Number(to), slot ?? 1));
+  handle('chain:model', ({ keyId, model, slot } = {}) => vault.setChainModel(String(keyId), model, slot ?? 1));
   handle('chain:dismissPruned', () => { chainPruned = 0; return true; });
   handle('settings:update', async patch => {
     const prev = vault.getSettings();
@@ -720,14 +721,15 @@ function registerIpc() {
     gateway?.resetResilience?.(w);
     return gateway?.resilience?.() || { circuits: [], lockouts: [] };
   });
-  handle('settings:rotateUniversal', () => vault.rotateUniversalKey());
+  handle('settings:rotateUniversal', slot => vault.rotateUniversalKey(slot ?? 1));
+  handle('universal:rename', ({ slot, name } = {}) => vault.renameUniversal(slot, name));
 
   // ---- spend & caps
   handle('usage:summary', period => {
     const d = vault.read();
     return { summary: usageSummary(period || 'today'), caps: capStatus(d.settings.caps), capsConfig: d.settings.caps,
       keyNames: Object.fromEntries(d.keys.map(k => [k.id, k.name])),
-      agentNames: { master: 'Universal key', ...Object.fromEntries(d.scopedKeys.map(x => [x.id, x.label])) } };
+      agentNames: { ...universalNames(d), ...Object.fromEntries(d.scopedKeys.map(x => [x.id, x.label])) } };
   });
   handle('caps:set', caps => {
     const num = (v) => Math.max(0, Number(v) || 0);
@@ -867,7 +869,7 @@ function registerIpc() {
     return next;
   });
   handle('audit:search', filters => searchAudit(filters || {}));
-  handle('universal:copy', async () => { await requireUnlock('copy the universal key'); copyThenClear(vault.getSettings().universalKey); return true; });
+  handle('universal:copy', async slot => { await requireUnlock('copy the universal key'); copyThenClear(vault.universalSecret(slot ?? 1)); return true; });
   handle('diagnostics:get', () => {
     const s = vault.getSettings();
     const log = readGatewayLog(30).map(({ at, type, key, provider, status, path: p }) => ({ at, type, key, provider, status, path: p }));
@@ -881,15 +883,15 @@ function registerIpc() {
       log
     };
   });
-  handle('universal:reveal', async () => { await requireUnlock('show the universal key'); return vault.getSettings().universalKey; });
+  handle('universal:reveal', async slot => { await requireUnlock('show the universal key'); return vault.universalSecret(slot ?? 1); });
   handle('providers:list', () => loadProviders());
   handle('storage:list', () => loadStorage());
   handle('providers:update', () => refreshProviders());
   handle('gateway:log', limit => readGatewayLog(limit || 100));
-  handle('gateway:checkClient', async () => {
+  handle('gateway:checkClient', async slot => {
     const owner = win, id = profileId(), revision = lockRevision, current = gateway;
     assertSameUnlockedContext(owner, id, revision);
-    const result = await checkClientConnection({ gateway: current, data: vault.read(), portBusy: gatewayPortBusy });
+    const result = await checkClientConnection({ gateway: current, data: vault.read(), slot: slot ?? 1, portBusy: gatewayPortBusy });
     assertSameUnlockedContext(owner, id, revision);
     if (gateway !== current) return { status: 'restarted' };
     return result;
@@ -930,7 +932,7 @@ app.whenReady().then(async () => {
   const envProfile = process.env.INFINITYKEYS_PROFILE;
   setActiveProfile(envProfile && idx.profiles.some(p => p.id === envProfile) ? envProfile : idx.active);
   vault = new Vault().init();
-  try { chainPruned = vault.pruneChain(); } catch { chainPruned = 0; }   // entries whose key was deleted are dropped and flagged once
+  try { vault.ensureUniversals(); chainPruned = vault.pruneChain(); } catch { chainPruned = 0; }   // entries whose key was deleted are dropped and flagged once
   noteFacts();
   // Start locked when there's more than one profile (the lock screen is the picker) or the data key is sealed.
   // Also whenever a lock is set up (passcode, Touch ID, auto-lock), so quit-and-reopen is not a way past it.
@@ -957,7 +959,7 @@ function startBackgroundWork() {
 
 /** After a passphrase unlock (the data key is now cached): prune the chain, start the gateway and background work. */
 async function startServices() {
-  try { chainPruned = vault.pruneChain(); } catch { chainPruned = 0; }
+  try { vault.ensureUniversals(); chainPruned = vault.pruneChain(); } catch { chainPruned = 0; }
   noteFacts();
   await startGateway();
   startBackgroundWork();
@@ -1059,7 +1061,7 @@ async function changeProfile(id) {
   try { if (gateway?.running) await gateway.stop(); } catch {}
   try { recordActiveProfile(id); resetKeyCache(); vault = new Vault().init(); }
   catch (e) { recordActiveProfile(prev); resetKeyCache(); vault = new Vault().init(); remoteUi = null; await startGateway(); throw e; }
-  try { chainPruned = vault.pruneChain(); } catch { chainPruned = 0; }
+  try { vault.ensureUniversals(); chainPruned = vault.pruneChain(); } catch { chainPruned = 0; }
   remoteUi = null;   // dashboard sessions belong to the old profile
   // A passphrase-wrapped target opens sealed: no gateway/timers until its passphrase unlocks it.
   if (!sealed()) { await startGateway(); if (!SMOKE_DIR) schedule(); }
@@ -1199,7 +1201,7 @@ function setupClipboardWatch() {
     const provider = detectProvider(n.value);
     if (!provider) return;
     if (vault.read().keys.some(k => k.secret === n.value)) return;
-    if (n.value === vault.getSettings().universalKey) return;
+    if (universalSecrets(vault.read()).includes(n.value)) return;
     clipPending = { value: n.value, provider, at: Date.now() };
     const pname = loadProviders().providers.find(p => p.id === provider)?.name || provider;
     notify('InfinityKeys: save the key you copied?', `Looks like a ${pname} key (${n.value.slice(0, 6)}…${n.value.slice(-4)}). Click to save it to the vault.`, () => {

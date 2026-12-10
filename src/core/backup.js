@@ -73,6 +73,11 @@ export function restoreBackup(vault, blob, passphrase, { mode = 'merge' } = {}) 
       const ids = new Set(data.keys.map(key => key.id));
       d.keys = data.keys.map(disarmServer);
       d.chain = (data.chain || []).filter(entry => ids.has(entry.keyId));
+      // Universal keys 2 and 3: the name and fallback order come over; the keys themselves stay this device's own.
+      for (const u of d.universals || []) {
+        const from = (Array.isArray(data.universals) ? data.universals : []).find(x => x?.slot === u.slot);
+        if (from) Object.assign(u, { name: from.name || '', chain: (from.chain || []).filter(entry => ids.has(entry.keyId)) });
+      }
       d.credentials = data.credentials || [];
       d.oauthTokens = data.oauthTokens || [];
       d.registerSeq = d.keys.reduce((max, key) => Math.max(max, Number(key.regNo) || 0), d.registerSeq || 0);
@@ -91,6 +96,10 @@ export function restoreBackup(vault, blob, passphrase, { mode = 'merge' } = {}) 
     const ids = new Set(d.keys.map(k => k.id));
     const inChain = new Set(d.chain.map(c => c.keyId));
     for (const c of data.chain || []) if (ids.has(c.keyId) && !inChain.has(c.keyId) && addedKeys.some(k => k.id === c.keyId)) d.chain.push(c);
+    for (const u of d.universals || []) {
+      const from = (Array.isArray(data.universals) ? data.universals : []).find(x => x?.slot === u.slot);
+      for (const c of from?.chain || []) if (addedKeys.some(k => k.id === c.keyId) && !u.chain.some(x => x.keyId === c.keyId)) u.chain.push(c);
+    }
     const credSecrets = new Set((d.credentials || []).map(c => c.fields?.secretAccessKey || c.fields?.apiToken));
     const addedCreds = (data.credentials || []).filter(c => !credSecrets.has(c.fields?.secretAccessKey || c.fields?.apiToken));
     d.credentials = [...(d.credentials || []), ...addedCreds];

@@ -26,6 +26,8 @@ const connectionResults = {
   ready: 'The local gateway accepted this profile’s key and lists auto. At least one fallback key is marked healthy. Now send “Reply with OK” from your client to verify a real reply.'
 };
 let connectClient = 'hermes';
+let ukSlot = 1;   // which of the three universal keys the Universal Key page shows
+const ukNow = () => state?.universals?.find(u => u.slot === ukSlot) || state?.universals?.[0];
 const onMac = () => !state?.platform || state.platform === 'darwin';
 const thisMachine = () => (onMac() ? 'this Mac' : state.platform === 'win32' ? 'this PC' : 'this computer');
 const ThisMachine = () => thisMachine().replace(/^t/, 'T');
@@ -202,7 +204,7 @@ function clearRevealedSecrets() {
     }
   }
   const uk = $('#ukey');
-  if (uk && state?.settings?.universalKey) uk.textContent = state.settings.universalKey;
+  if (uk && ukNow()) uk.textContent = ukNow().masked;
 }
 const noteSnippet = (s, n = 56) => {
   const t = String(s || '').replace(/\s+/g, ' ').trim();
@@ -439,9 +441,12 @@ const views = {
   universal() {
     const s = state.settings; const port = state.gateway.port;
     const base = `http://127.0.0.1:${port}`;
+    const u = ukNow(); const chain = u.chain;
     return `
       <div class="head"><div><h1 data-i18n="Universal Key">Universal Key</h1><p class="sub" data-i18n="One local key for every agent. Requests go to the first working key in the chain; if a key fails (invalid, out of credits, rate-limited, provider down) the next one takes over in the same request, so the agent session keeps going.">One local key for every agent. Requests go to the first working key in the chain; if a key fails (invalid, out of credits, rate-limited, provider down) the next one takes over in the same request, so the agent session keeps going.</p></div>
         <button class="btn" data-act="gwRestart" data-i18n="Restart gateway">Restart gateway</button></div>
+      <div class="row uk-pick"><div class="seg" role="group" aria-label="${esc(tr('Universal keys'))}">${state.universals.map(x => `<button type="button" data-act="ukSlot" data-i="${x.slot}" aria-pressed="${x.slot === u.slot}">${esc(tr(x.name))}</button>`).join('')}</div>
+        <span class="small muted" data-i18n="Three keys, each with its own fallback chain. Unique keys, team members and network access use key 1's chain.">Three keys, each with its own fallback chain. Unique keys, team members and network access use key 1's chain.</span></div>
       <section class="panel" id="guidedConnect" aria-labelledby="guidedConnectTitle">
         <h2 id="guidedConnectTitle" data-i18n="Connect your first client">Connect your first client</h2>
         <p class="small muted" data-i18n="For a client on this computer. Choose your client, then use the three values below.">For a client on this computer. Choose your client, then use the three values below.</p>
@@ -459,8 +464,9 @@ const views = {
       </section>
       <div class="panel">
         <div class="kv">
+          <label class="muted small" for="ukName" data-i18n="Name">Name</label><div><input type="text" id="ukName" maxlength="40" value="${esc(u.name === `Universal key ${u.slot}` ? '' : u.name)}" placeholder="${esc(tr(`Universal key ${u.slot}`))}" autocomplete="off"></div>
           <div class="muted small" data-i18n="Universal key">Universal key</div>
-          <div class="row"><span class="mono" id="ukey">${esc(s.universalKey)}</span>
+          <div class="row"><span class="mono" id="ukey">${esc(u.masked)}</span>
             <button class="btn sm" data-act="ukCopy" data-i18n="Copy">Copy</button><button class="btn sm" data-act="ukShow" data-i18n="Show">Show</button><button class="btn sm danger" data-act="ukRotate" data-i18n="Rotate">Rotate</button></div>
           <div class="muted small" data-i18n="Gateway listening on">Gateway listening on</div><div class="row small mono">${esc((state.network?.bound?.length ? state.network.bound : ['127.0.0.1']).map(h => `${h}:${port}`).join(' · '))}</div>
           <div class="muted small" data-i18n="Load spreading">Load spreading</div><div><label class="check" data-style="margin:0"><input type="checkbox" id="spreadLoad" ${s.gateway?.spreadLoad ? 'checked' : ''}> Prefer the key with the most rate limit left (from x-ratelimit headers). Nearly exhausted keys always drop behind.</label></div>
@@ -475,13 +481,13 @@ const views = {
         </div>
       </div>
       <div class="panel">
-        <div class="row" data-style="margin-bottom:6px"><h2 class="grow" data-style="margin:0" data-i18n="Fallback chain">Fallback chain</h2>
+        <div class="row" data-style="margin-bottom:6px"><h2 class="grow" data-style="margin:0" ><span data-i18n="Fallback chain">Fallback chain</span> <span class="pill">${esc(tr(u.name))}</span></h2>
           <button class="btn sm primary" data-act="chainPick" data-i18n="Add from saved keys">Add from saved keys</button></div>
         <div class="row" data-style="margin-top:8px"><button class="btn sm" data-act="hostedCatalog" data-i18n="Check free hosted models">Check free hosted models</button></div>
         <div id="hostedCatalogResults" aria-live="polite"></div>
         <p class="small muted" data-style="margin:0 0 12px" data-i18n="The universal key tries these in order. When a key is out of credits, tokens or quota, rate-limited, rejected or down, the same request moves straight to the next key, even on a different provider. Only keys you have already saved can be added. Drag rows or use ↑ ↓ to reorder.">The universal key tries these in order. When a key is out of credits, tokens or quota, rate-limited, rejected or down, the same request moves straight to the next key, even on a different provider. Only keys you have already saved can be added. Drag rows or use ↑ ↓ to reorder.</p>
         ${state.chainPruned ? `<div class="chain-notice row"><span class="grow small">${state.chainPruned} chain entr${state.chainPruned === 1 ? 'y' : 'ies'} pointed at a key that no longer exists and ${state.chainPruned === 1 ? 'was' : 'were'} removed.</span><button class="btn sm" data-act="chainPrunedOk">OK</button></div>` : ''}
-        ${state.chain.length ? state.chain.map((c, i) => `
+        ${chain.length ? chain.map((c, i) => `
           <div class="chain-item" draggable="true" data-chain-key="${esc(c.keyId)}" data-chain-i="${i}">
             <div class="chain-pos" title="Drag to reorder" data-i18n-title="Drag to reorder">${i + 1}</div>
             <div><div data-style="font-weight:600">${esc(c.name)}</div><div class="row small muted">${providerBit(c.name, provName(c.provider)) ? `${esc(providerBit(c.name, provName(c.provider)))} ` : ''}${badge(c.state, c.keyId)}</div>${noteLine(c.notes)}</div>
@@ -489,7 +495,7 @@ const views = {
               <button class="btn sm" data-act="models" data-i="${i}" data-id="${esc(c.keyId)}" title="Fetch this key's models" data-i18n-title="Fetch this key's models" data-i18n="Models">Models</button></div>
             <div class="row">${isBad(c) ? `<button class="btn sm swap" data-act="swap" data-id="${esc(c.keyId)}">Swap ↗</button>` : ''}
               <button class="btn sm" data-act="up" data-id="${esc(c.keyId)}" data-i="${i}" ${i === 0 ? 'disabled' : ''} aria-label="Move up" data-i18n-label="Move up">↑</button>
-              <button class="btn sm" data-act="down" data-id="${esc(c.keyId)}" data-i="${i}" ${i === state.chain.length - 1 ? 'disabled' : ''} aria-label="Move down" data-i18n-label="Move down">↓</button>
+              <button class="btn sm" data-act="down" data-id="${esc(c.keyId)}" data-i="${i}" ${i === chain.length - 1 ? 'disabled' : ''} aria-label="Move down" data-i18n-label="Move down">↓</button>
               <button class="btn sm danger" data-act="chainRemove" data-id="${esc(c.keyId)}" data-i18n="Remove">Remove</button></div>
           </div>`).join('') : `<div class="empty"><span data-i18n="The chain is empty.">The chain is empty.</span> <button class="btn sm primary" data-act="chainPick" data-i18n="Add from saved keys">Add from saved keys</button></div>`}
       </div>
@@ -2047,24 +2053,25 @@ document.addEventListener('click', async (e) => {
     case 'chainPickGoAdd': if (modal.open) modal.close('cancel'); return keyModal();
     case 'chainPickGoPaste': if (modal.open) modal.close('cancel'); return pasteModal();
     case 'chainPrunedOk': await call('chain:dismissPruned'); return refresh();
-    case 'chainRemove': await safely(() => call('chain:remove', id), tr('Removed from the chain')); return refresh();
-    case 'up': case 'down': await safely(() => call('chain:move', { keyId: id, to: b.dataset.act === 'up' ? i - 1 : i + 1 })); return refresh();
+    case 'chainRemove': await safely(() => call('chain:remove', { keyId: id, slot: ukSlot }), tr('Removed from the chain')); return refresh();
+    case 'up': case 'down': await safely(() => call('chain:move', { keyId: id, to: b.dataset.act === 'up' ? i - 1 : i + 1, slot: ukSlot })); return refresh();
     case 'checkClient': {
       const out = $('#connectResult');
       if (!out || b.disabled) return;
       b.disabled = true; out.textContent = tr('Checking the local gateway…');
       try {
-        const result = await call('gateway:checkClient');
+        const result = await call('gateway:checkClient', ukSlot);
         if (out.isConnected) out.textContent = tr(connectionResults[result.status] || connectionResults.unreachable);
       } catch {
         if (out.isConnected) out.textContent = tr('The check could not finish. Make sure this profile is unlocked and try again.');
       } finally { b.disabled = false; }
       return;
     }
-    case 'ukCopy': return safely(() => call('universal:copy'), tr('Universal key copied'));
-    case 'ukShow': $('#ukey').textContent = await safely(() => call('universal:reveal')); setTimeout(() => { const el = $('#ukey'); if (el) el.textContent = state.settings.universalKey; }, 15000); return;
+    case 'ukSlot': ukSlot = i; return render();
+    case 'ukCopy': return safely(() => call('universal:copy', ukSlot), tr('Universal key copied'));
+    case 'ukShow': $('#ukey').textContent = await safely(() => call('universal:reveal', ukSlot)); setTimeout(() => { const el = $('#ukey'); if (el && ukNow()) el.textContent = ukNow().masked; }, 15000); return;
     case 'ukRotate': if (!await confirmModal({ title: tr('Rotate universal key?'), body: tr('Agents using the old universal key will stop working until you update them.'), confirmLabel: tr('Rotate key'), danger: true })) return;
-      await safely(() => call('settings:rotateUniversal'), tr('Universal key rotated')); return refresh();
+      await safely(() => call('settings:rotateUniversal', ukSlot), tr('Universal key rotated')); return refresh();
     case 'saveGuardrails': {
       const patch = Object.fromEntries(['secrets', 'pii', 'injection'].map(k => [k, $(`#guard-${k}`).value]));
       await safely(() => call('guardrails:set', patch), tr('Guardrails saved'));
@@ -2227,8 +2234,9 @@ document.addEventListener('change', async (e) => {
     return refreshRouteModels(editor);
   }
   if (t.dataset.model !== undefined) {
-    await safely(() => call('chain:model', { keyId: t.dataset.model, model: t.value }), 'Model saved'); return refresh();
+    await safely(() => call('chain:model', { keyId: t.dataset.model, model: t.value, slot: ukSlot }), 'Model saved'); return refresh();
   }
+  if (t.id === 'ukName') { await safely(() => call('universal:rename', { slot: ukSlot, name: t.value }), tr('Name saved')); return refresh(); }
   if (t.dataset.pickProv !== undefined) return updatePickCount();
   if (t.id === 'secretMode') { await safely(() => call('settings:update', { secretAccess: t.value }), tr({ ask: 'Agents must ask first', off: 'Raw secret access off', on: 'Agents can read raw secrets' }[t.value])); return refresh(); }
   if (t.id === 'spendPeriod') { spendPeriod = t.value; return loadSpend(); }
@@ -2297,7 +2305,7 @@ document.addEventListener('drop', e => {
   e.preventDefault(); dragDepth = 0; document.body.classList.remove('dragging');
   if (chainDrag) {
     const row = e.target.closest?.('[data-chain-key]'); const key = chainDrag; chainDrag = null;
-    if (row && row.dataset.chainKey !== key) safely(() => call('chain:move', { keyId: key, to: Number(row.dataset.chainI) })).then(refresh);
+    if (row && row.dataset.chainKey !== key) safely(() => call('chain:move', { keyId: key, to: Number(row.dataset.chainI), slot: ukSlot })).then(refresh);
     return;
   }
   const files = [...(e.dataTransfer?.files || [])];
@@ -2692,7 +2700,8 @@ function updatePickCount() {
   const btn = modalForm.querySelector('button[value="add"]'); if (btn) { btn.disabled = !n; btn.textContent = n ? `Add ${n} to chain` : 'Add to chain'; }
 }
 async function chainPickModal() {
-  const groups = await safely(() => call('chain:options')); if (!groups) return;
+  const slot = ukSlot;   // the key this dialog was opened for
+  const groups = await safely(() => call('chain:options', slot)); if (!groups) return;
   if (modal.open) modal.close('cancel');
   modal.classList.add('wide');
   const free = groups.filter(g => g.keys.some(k => !k.inChain));
@@ -2716,7 +2725,7 @@ async function chainPickModal() {
     if (modal.returnValue !== 'add') return;
     const keyIds = [...modalForm.querySelectorAll('[data-pick-prov]:checked:not(:disabled)')].map(x => x.value);
     if (!keyIds.length) return;
-    await safely(() => call('chain:add', { keyIds }), `Added ${keyIds.length} key${keyIds.length === 1 ? '' : 's'} to the chain`);
+    await safely(() => call('chain:add', { keyIds, slot }), `Added ${keyIds.length} key${keyIds.length === 1 ? '' : 's'} to the chain`);
     refresh();
   };
 }

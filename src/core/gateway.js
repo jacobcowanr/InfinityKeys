@@ -32,6 +32,7 @@ import { LOCAL_IMAGE_TEXT_PATH, IMAGE_MAX_BYTES, imageTextFormat, validateImageT
 import { LOCAL_TRANSCRIBE_PATH, LOCAL_TRANSCRIBE_MAX_BODY, normalizeTranscriptionAudio, localTranscriptionFormat, transcribeLocalWav, TranscriptionUnavailable } from './local-transcription.js';
 import { LOCAL_PIPELINE_PATHS, LOCAL_PIPELINE_BODY_MAX, PipelineError, planLocalPipeline, summarizeLocalPipeline, runLocalPipeline } from './local-pipeline.js';
 import { appendAudit } from './audit.js';
+import { chainHolder, universalSecrets } from './vault.js';
 import { isRetired } from './lifecycle.js';
 import { isTokenKey } from '../renderer/token-kind.js';
 import { APPROVAL_HEADER, APPROVAL_MAX_AGE_MS, approvalMac, macMatches } from './approval-auth.js';
@@ -39,7 +40,7 @@ import { APPROVAL_HEADER, APPROVAL_MAX_AGE_MS, approvalMac, macMatches } from '.
 const HOP_HEADERS = new Set(['content-encoding', 'content-length', 'transfer-encoding', 'connection', 'keep-alive']);
 const ANTHROPIC_BASE = 'https://api.anthropic.com';
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com';
-const MASTER = { agent: 'master', agentLabel: 'Universal key', scoped: null };
+const MASTER = { agent: 'master', agentLabel: 'Universal key', scoped: null, master: true, slot: 1 };
 const NETWORK = { agent: 'network', agentLabel: 'Network access key', scoped: null };
 const REQUEST_ERRORS = new Set([400, 404, 405, 422]);   // this provider can't take this request: try the next key, no cooldown
 
@@ -343,6 +344,8 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
     const token = presentedToken(req);
     if (!token) return { error: 'missing' };
     if (safeEqual(token, data.settings.universalKey)) return remote ? { error: 'local_only' } : MASTER;
+    const extra = (data.universals || []).find(u => u.key && safeEqual(token, u.key));
+    if (extra) return remote ? { error: 'local_only' } : { agent: `universal-${extra.slot}`, agentLabel: extra.name || `Universal key ${extra.slot}`, scoped: null, master: true, slot: extra.slot };
     const nw = data.settings.network || {};
     if (nw.enabled && nw.accessKey && safeEqual(token, nw.accessKey)) return NETWORK;
     const sk = vault.matchScopedToken(token, data);
@@ -395,14 +398,14 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
       // Anthropic endpoint), every other chain key translated. Anthropic's own API would refuse the dialect.
       const chainModel = new Map(data.chain.map(c => [c.keyId, c.model]));
       const inChain = data.chain.map(c => byId.get(c.keyId)).filter(k => k && getProvider(k.provider)?.anthropicBaseUrl);
-      const rest = data.keys.filter(k => sendable(k) && getProvider(k.provider)?.anthropicBaseUrl && !inChain.includes(k));
+      const rest = data.keys.filter(k => !data.chainOnly && sendable(k) && getProvider(k.provider)?.anthropicBaseUrl && !inChain.includes(k));
       const native = [...new Set([...inChain, ...rest])];
       return [...native.map(k => ({ key: k, model: chainModel.get(k.id) || '', dshNative: true })),
         ...translatedFrom(data.chain.map(c => ({ key: byId.get(c.keyId), model: c.model })), native, 'deepseek')];
     }
     if (route === 'anthropic') {
       const inChain = data.chain.map(c => byId.get(c.keyId)).filter(k => k && getProvider(k.provider)?.anthropic);
-      const rest = data.keys.filter(k => sendable(k) && getProvider(k.provider)?.anthropic && !inChain.includes(k));
+      const rest = data.keys.filter(k => !data.chainOnly && sendable(k) && getProvider(k.provider)?.anthropic && !inChain.includes(k));
       const native = [...inChain, ...rest];
       // Then every other key in the fallback chain, translated: an Anthropic client can be served by any OpenAI-compatible key.
       return [...native.map(k => ({ key: k, model: '' })), ...translatedFrom(data.chain.map(c => ({ key: byId.get(c.keyId), model: c.model })), native)];
@@ -411,7 +414,7 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
       // Google keys get the Gemini request as sent (chain first, then the rest); every other chain key gets it translated.
       const chainModel = new Map(data.chain.map(c => [c.keyId, c.model]));
       const inChain = data.chain.map(c => byId.get(c.keyId)).filter(k => k && getProvider(k.provider)?.gemini);
-      const rest = data.keys.filter(k => sendable(k) && getProvider(k.provider)?.gemini && !inChain.includes(k));
+      const rest = data.keys.filter(k => !data.chainOnly && sendable(k) && getProvider(k.provider)?.gemini && !inChain.includes(k));
       const native = [...new Set([...inChain, ...rest])];
       return [...native.map(k => ({ key: k, model: chainModel.get(k.id) || '' })), ...translatedFrom(data.chain.map(c => ({ key: byId.get(c.keyId), model: c.model })), native, route)];
     }
@@ -554,7 +557,7 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
     let parsed = null;
     if (raw && raw.length) { try { parsed = JSON.parse(raw.toString('utf8')); } catch {} }
     // Shared (unique or network) keys: listed endpoints only, a JSON object body only, so what is checked is what is sent.
-    const shared = principal !== MASTER;
+    const shared = !principal.master;
     if (shared) {
       if (req.method !== 'POST' || !SHARED_PATHS[route].test(subPath.split('?')[0])) {
         return deny(403, 'infinitykeys_endpoint', 'This key may only send chat, completion, response, embedding and message requests. Use the universal key on the Mac for anything else.');
@@ -567,7 +570,7 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
     let rewritten = false;
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
       const secrets = [...data.keys.filter(k => k.secret).map(k => ({ value: k.secret, label: k.provider })),
-        { value: settings.universalKey, label: 'InfinityKeys' }, { value: settings.network?.accessKey, label: 'InfinityKeys' }];
+        ...universalSecrets(data).map(value => ({ value, label: 'InfinityKeys' })), { value: settings.network?.accessKey, label: 'InfinityKeys' }];
       const g = applyGuardrails(parsed, settings.guardrails, { secrets });
       if (g.counts.secrets || g.counts.pii || g.counts.injection) {
         stats.guarded = (stats.guarded || 0) + 1;
@@ -703,7 +706,7 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
         ? 'InfinityKeys has no Google keys and no OpenAI-compatible keys in the fallback chain.'
         : route === 'anthropic'
         ? (combo ? `No key in combo ${combo.name} can take this request. Check its keys in InfinityKeys → Universal Key → Combos.` : `InfinityKeys has no ${dsh ? 'DeepSeek' : 'Anthropic'} keys and no OpenAI-compatible keys in the fallback chain.`)
-        : combo ? `No key in combo ${combo.name} can take this request. Check its keys in InfinityKeys → Universal Key → Combos.` : alias ? `No keys match ${alias}. Add keys or edit the alias in InfinityKeys.` : 'InfinityKeys fallback chain is empty. Add keys to the chain in the app.' } });
+        : combo ? `No key in combo ${combo.name} can take this request. Check its keys in InfinityKeys → Universal Key → Combos.` : alias ? `No keys match ${alias}. Add keys or edit the alias in InfinityKeys.` : data.chainOnly ? `The fallback chain of universal key ${data.chainOnly} is empty. Add keys to it in InfinityKeys → Universal Key.` : 'InfinityKeys fallback chain is empty. Add keys to the chain in the app.' } });
     }
 
     // Response cache (opt-in)
@@ -1054,7 +1057,7 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
         plan = planLocalDsh(body, route.model);
       } catch { return fail(400, 'invalid_request_error', 'Local DSH accepts a bounded text conversation and function tools, not files or images.'); }
       if (route.countTokens) return json(res, 200, { input_tokens: estimateInputTokens(body) }, { 'x-infinitykeys-estimate': 'true' });
-      const secrets = [...data.keys.map(k => ({ value: k.secret })), { value: data.settings.universalKey }, { value: data.settings.network?.accessKey }];
+      const secrets = [...data.keys.map(k => ({ value: k.secret })), ...universalSecrets(data).map(value => ({ value })), { value: data.settings.network?.accessKey }];
       // Keep real vault credentials out of the local daemon, but respect the user's pattern-scanning mode.
       // Treating every key-like pattern as an exact secret breaks DSH on ordinary temp filenames or tool IDs.
       const known = secrets.map(s => s.value).filter(v => typeof v === 'string' && v.length >= 12);
@@ -1111,7 +1114,7 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
       const result = await recognizeImage(raw, { format, signal: controller.signal });
       if (res.destroyed) return;
       if (!validImageTextResult(result)) throw new Error('Invalid OCR result.');
-      const secrets = [...data.keys.map(k => ({ value: k.secret })), { value: data.settings.universalKey }, { value: data.settings.network?.accessKey }];
+      const secrets = [...data.keys.map(k => ({ value: k.secret })), ...universalSecrets(data).map(value => ({ value })), { value: data.settings.network?.accessKey }];
       const g = applyGuardrails({ messages: [{ role: 'user', content: result.text }] }, { ...data.settings.guardrails, secrets: 'block' }, { secrets });
       if (g.blocked) return fail(400, 'guardrail', 'A guardrail blocked the recognized text. Matched text is not shown.');
       return json(res, 200, { text: g.body.messages[0].content, width: result.width, height: result.height, provider: 'apple-vision-local' }, { 'Cache-Control': 'no-store' });
@@ -1153,7 +1156,7 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
       const result = await labelImage(raw, { format, signal: controller.signal });
       if (res.destroyed) return;
       if (!validImageLabelsResult(result)) throw new Error('Invalid image label result.');
-      const secrets = [...data.keys.map(k => ({ value: k.secret })), { value: data.settings.universalKey }, { value: data.settings.network?.accessKey }];
+      const secrets = [...data.keys.map(k => ({ value: k.secret })), ...universalSecrets(data).map(value => ({ value })), { value: data.settings.network?.accessKey }];
       const g = applyGuardrails({ messages: result.labels.map(l => ({ role: 'user', content: l.label })) },
         { ...data.settings.guardrails, secrets: 'block' }, { secrets });
       if (g.blocked) return fail(400, 'guardrail', 'A guardrail blocked an image label. Matched text is not shown.');
@@ -1196,7 +1199,7 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
       const result = await recognizeVideo(video, { signal: controller.signal });
       if (res.destroyed) return;
       if (!validVideoTextResult(result)) throw new Error('Invalid video OCR result.');
-      const secrets = [...data.keys.map(k => ({ value: k.secret })), { value: data.settings.universalKey }, { value: data.settings.network?.accessKey }];
+      const secrets = [...data.keys.map(k => ({ value: k.secret })), ...universalSecrets(data).map(value => ({ value })), { value: data.settings.network?.accessKey }];
       const g = applyGuardrails({ messages: result.frames.map(f => ({ role: 'user', content: f.text })) },
         { ...data.settings.guardrails, secrets: 'block' }, { secrets });
       if (g.blocked) return fail(400, 'guardrail', 'A guardrail blocked text in the video. Matched text is not shown.');
@@ -1241,7 +1244,7 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
       const transcript = await transcribe(wav, { signal: controller.signal });
       if (res.destroyed) return;
       if (typeof transcript !== 'string' || Buffer.byteLength(transcript, 'utf8') > 256 * 1024) throw new Error('Invalid backend response.');
-      const secrets = [...data.keys.map(k => ({ value: k.secret })), { value: data.settings.universalKey }, { value: data.settings.network?.accessKey }];
+      const secrets = [...data.keys.map(k => ({ value: k.secret })), ...universalSecrets(data).map(value => ({ value })), { value: data.settings.network?.accessKey }];
       const g = applyGuardrails({ messages: [{ role: 'user', content: transcript }] }, { ...data.settings.guardrails, secrets: 'block' }, { secrets });
       if (g.blocked) {
         log({ type: 'transcription_blocked', reason: g.blocked });
@@ -1274,7 +1277,7 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
     const cap = capStatus(data.settings.caps);
     if (cap.global.state === 'over' && cap.action === 'block') return fail(429, 'infinitykeys_speech_cap', 'The global cap is set to block requests.');
 
-    const secrets = [...data.keys.map(k => ({ value: k.secret })), { value: data.settings.universalKey }, { value: data.settings.network?.accessKey }];
+    const secrets = [...data.keys.map(k => ({ value: k.secret })), ...universalSecrets(data).map(value => ({ value })), { value: data.settings.network?.accessKey }];
     const guarded = applyGuardrails({ messages: [{ role: 'user', content: input }] }, { ...data.settings.guardrails, secrets: 'block' }, { secrets });
     if (guarded.blocked) {
       log({ type: 'speech_blocked', reason: guarded.blocked });
@@ -1304,7 +1307,7 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
   let pipelineBusy = false;
   async function handleLocalPipeline(req, res, p, data, principal, remote) {
     const fail = (status, type, message, stage) => json(res, status, { error: { type, message, ...(stage ? { stage } : {}) } });
-    const master = principal === MASTER;
+    const master = !!principal.master;
     const scoped = principal.scoped;
     const allows = (key, model) => key?.allowLocalWorkflows === true && key.kind === 'agent' &&
       key.providers?.length === 1 && key.providers.includes('ollama') && (model == null || key.models?.includes(model));
@@ -1337,7 +1340,7 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
     res.once('close', disconnected);
     try {
       const secrets = [...data.keys.map(k => ({ value: k.secret })),
-        { value: data.settings.universalKey }, { value: data.settings.network?.accessKey }];
+        ...universalSecrets(data).map(value => ({ value })), { value: data.settings.network?.accessKey }];
       const authorizeStage = (stage, n) => {
         if (master) return;
         const fresh = vault.matchScopedToken(presentedToken(req));
@@ -1395,7 +1398,7 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
     // From the network it needs a key and says nothing more than "ok".
     if (p === '/health' && !remote) {
       const token = presentedToken(req);
-      const full = token && safeEqual(token, readVault().settings.universalKey);
+      const full = token && universalSecrets(readVault()).some(k => safeEqual(token, k));
       return json(res, 200, { ok: true, name: 'InfinityKeys', ...(full ? { profile: safeProfileId(), ...stats } : {}) });
     }
     // Per-source bad-auth cool-off (defense in depth). It throttles BAD logins only: a request that authenticates
@@ -1409,8 +1412,10 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
     const cooling = !!(af && af.cooldownUntil && nowT < af.cooldownUntil);
     const rateLimited = () => json(res, 429, { error: { type: 'infinitykeys_rate_limit', message: 'Too many failed authentication attempts. Try again in a minute.' } });
     if (cooling && !presentedToken(req)) { stats.blocked++; return rateLimited(); }   // nothing to check: refuse cheaply
-    const data = readVault();
+    let data = readVault();
     const principal = authenticate(req, data, remote);
+    // Universal keys 2 and 3: everything below sees that key's own fallback chain, and never reaches past it on its own.
+    if (principal.slot > 1) data = { ...data, chain: chainHolder(data, principal.slot).chain || [], chainOnly: principal.slot };
     if (principal.honey) {
       // A planted canary was just presented. Alert the owner, audit it, and answer with the SAME
       // generic 401 a wrong key gets — the caller must not learn this was a tripwire.
@@ -1446,7 +1451,7 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
       return json(res, 401, { error: { type: 'infinitykeys_auth', message: msg } });
     }
     // A good request does not clear the count of bad ones: it expires with its window.
-    const master = principal === MASTER;
+    const master = !!principal.master;
     if (p.startsWith(LOCAL_DSH_PREFIX)) return handleLocalDsh(req, res, p, data, master, remote);
     if (p === LOCAL_VIDEO_TEXT_PATH) return handleLocalVideoText(req, res, data, master, remote);
     if (p === LOCAL_IMAGE_LABELS_PATH) return handleLocalImageLabels(req, res, data, master, remote);
