@@ -169,7 +169,10 @@ export function mcpSnippets() {
     dshYaml: ['# DeepSeek Harness (DSH): add as an MCP-client plugin entry', '- id: mcp-infinitykeys',
       "  name: '@deepseek-ai/dsh-mcp-client'", '  config:', '    serverName: infinitykeys', '    transport: stdio',
       `    command: ${JSON.stringify(l.command)}`, `    args: ${JSON.stringify(l.args)}`,
-      ...(hasEnv ? ['    env:', ...Object.entries(l.env).map(([k, v]) => `      ${k}: ${JSON.stringify(v)}`)] : [])].join('\n')
+      ...(hasEnv ? ['    env:', ...Object.entries(l.env).map(([k, v]) => `      ${k}: ${JSON.stringify(v)}`)] : []),
+      '# This one entry carries every InfinityKeys MCP tool, including list_servers. With "Let agents',
+      '# start and stop linked servers" on (Agents & MCP), DSH can also start and stop the GPU servers',
+      '# behind your uncensored models with server_start / server_stop.'].join('\n')
   };
 }
 

@@ -540,9 +540,70 @@ server.registerTool('configure_guardrails', {
 server.registerTool('search_audit', {
   description: 'Search the audit trail: which agent or unique key used which provider and key, when, tokens, estimated cost and status. Also records raw-secret requests and unique-key changes. Never contains secrets.',
   inputSchema: { query: z.string().optional(), agent: z.string().optional().describe('Agent id or label'), provider: z.string().optional(),
-    event: z.string().optional().describe('request, blocked, secret_access, scoped_key_created, scoped_key_revoked'),
+    event: z.string().optional().describe('request, blocked, secret_access, scoped_key_created, scoped_key_revoked, server_control'),
     status: z.string().optional().describe('ok, error, or an HTTP status'), since: z.string().optional(), until: z.string().optional(),
     limit: z.number().int().min(1).max(500).optional() }
 }, async ({ query, agent, provider, event, status, since, until, limit }) => ok(searchAudit({ q: query, agent, provider, event, status, since, until, limit: limit || 50 })));
+
+// ---- linked GPU servers (Thunder Compute / RunPod) ------------------------------------------
+// Listing is read-only and always available. Starting and stopping are gated by Settings →
+// Agents & MCP's "Let agents start and stop linked servers" (agentServerControl, default off):
+// Stop deletes a Thunder instance, so an agent must never be able to do that uninvited. This
+// controller never arms the idle auto-stop — only the app's gateway counts use, so an idle tick
+// here would stop a server the app is actively using. Tests can inject fake hosts and a fake
+// fetch through INFINITYKEYS_MOCK_HOSTS (a module exporting { thunder, runpod, fetch });
+// nothing else changes.
+import { createServerControl } from '../core/server-control.js';
+import { createUse } from '../core/server-use.js';
+import { pathToFileURL } from 'node:url';
+const serverUse = createUse();
+// Tests can inject fake hosts and a fake fetch through INFINITYKEYS_MOCK_HOSTS (a module exporting
+// { thunder, runpod, fetch }). Loaded once here so the first start/stop is not delayed by the import.
+const mockHosts = process.env.INFINITYKEYS_MOCK_HOSTS ? await import(pathToFileURL(process.env.INFINITYKEYS_MOCK_HOSTS)) : null;
+const mockFetch = mockHosts ? (...a) => (mockHosts.fetch ?? fetch)(...a) : null;
+let serverControl = null;
+const servers = () => (serverControl ||= createServerControl({
+  getVault: () => vault, use: serverUse, notify: () => {}, onChange: () => {},
+  ...(mockHosts ? { fetchImpl: mockFetch, hostFor: (link, token) => mockHosts[link.host]({ token, fetchImpl: mockFetch }) } : {})
+}));
+const publicServer = (k) => ({ keyId: k.id, register: regLabel(k.regNo) || null, name: k.name, host: k.server.host,
+  state: k.server.state, idleMinutes: k.server.idleMinutes ?? 0, message: k.server.message || '', busy: servers().busy(k.id) });
+const serverGate = () => vault.getSettings().agentServerControl === true ? null
+  : fail('Starting and stopping servers from agents is off. Turn on "Let agents start and stop linked servers" in InfinityKeys → Agents & MCP.');
+
+server.registerTool('list_servers', {
+  description: 'List the GPU servers linked to keys (Thunder Compute / RunPod): each one\'s state (stopped, starting, running, stopping, failed), idle auto-stop minutes, last message, and whether an operation is running. Read-only; no switch needed.',
+  inputSchema: {}
+}, async () => ok(vault.listKeys().filter(k => k.server).map(publicServer)));
+
+server.registerTool('server_start', {
+  description: 'Start the GPU server linked to a key (Thunder Compute or RunPod). Needs "Let agents start and stop linked servers" in InfinityKeys → Agents & MCP. Returns at once with the state "starting"; poll list_servers until it says running (or failed, with the host\'s reason). Thunder needs a ready snapshot of the linked name; a RunPod pod whose machine is full may be recreated on another machine at a different price (it is stopped at once if dearer).',
+  inputSchema: { key: z.string().describe('Key id or name whose server to start') }
+}, async ({ key }) => {
+  const gate = serverGate(); if (gate) return gate;
+  const k = find(key);
+  if (!k?.server) return fail(`No key named or with id "${key}" is linked to a server.`);
+  if (servers().busy(k.id)) return fail(`${k.name}'s server is still busy (${vault.getKey(k.id).server.state}). Poll list_servers.`);
+  const p = servers().start(k.id);
+  p.catch(e => { try { if (!vault.getKey(k.id)?.server?.message) vault.patchServer(k.id, { message: e.message }); } catch {} });
+  appendAudit({ event: 'server_control', agent: 'mcp', agentLabel: 'MCP agent', keyId: k.id, keyName: k.name, ok: true, action: 'start' });
+  await new Promise(r => setTimeout(r, 0));   // let the operation claim the key before reporting its state
+  return ok({ ...publicServer(vault.getKey(k.id)), note: 'Starting in the background. Poll list_servers until the state is running or failed.' });
+});
+
+server.registerTool('server_stop', {
+  description: 'Stop the GPU server linked to a key. Needs "Let agents start and stop linked servers" in InfinityKeys → Agents & MCP. Thunder Compute is stopped by deleting the instance, and only when a ready snapshot of the linked name exists (changes after that snapshot are lost); a stopped RunPod pod still bills for its disk. Returns at once with the state "stopping"; poll list_servers until it says stopped.',
+  inputSchema: { key: z.string().describe('Key id or name whose server to stop') }
+}, async ({ key }) => {
+  const gate = serverGate(); if (gate) return gate;
+  const k = find(key);
+  if (!k?.server) return fail(`No key named or with id "${key}" is linked to a server.`);
+  if (servers().busy(k.id)) return fail(`${k.name}'s server is still busy (${vault.getKey(k.id).server.state}). Poll list_servers.`);
+  const p = servers().stop(k.id);
+  p.catch(e => { try { if (!vault.getKey(k.id)?.server?.message) vault.patchServer(k.id, { message: e.message }); } catch {} });
+  appendAudit({ event: 'server_control', agent: 'mcp', agentLabel: 'MCP agent', keyId: k.id, keyName: k.name, ok: true, action: 'stop' });
+  await new Promise(r => setTimeout(r, 0));   // let the operation claim the key before reporting its state
+  return ok({ ...publicServer(vault.getKey(k.id)), note: 'Stopping in the background. Poll list_servers until the state is stopped (or failed, with the reason).' });
+});
 
 await server.connect(new StdioServerTransport());

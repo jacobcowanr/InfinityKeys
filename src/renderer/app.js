@@ -389,39 +389,35 @@ function vaultHealth(c) {
 
 const vaultKeySearchText = (k) => [k.name, k.provider, provName(k.provider), k.notes, k.purpose, k.environment, k.lifecycle, regLabel(k.regNo), ...(k.tags || [])].join('\n').toLowerCase();
 function vaultKeyGroup(id, keys, heading, q = '') {
-  // One full-width card per key: the name runs across the screen, notes and status sit under it,
-  // and a bottom row carries the masked secret and status on the left with the actions right-aligned.
+  // One full-width card per key, in up to three bands: who it is, its server (with the server's buttons),
+  // and the key itself (masked secret and status, with the key's buttons).
   const cardOf = (k) => {
     const txt = vaultKeySearchText(k);
     const hide = q && !txt.includes(q);
     const srv = serverCardParts(k, esc, tr);
     return `
     <div class="keycard${isRetired(k) ? ' retired' : ` st-${esc(k.status?.state || 'unchecked')}`}" data-vault-row="${esc(txt)}"${hide ? ' hidden' : ''}>
-      <div class="keycard-top" data-style="font-weight:600">${k.regNo ? `<span class="regno">${esc(regLabel(k.regNo))}</span> ` : ''}<span class="key-name">${esc(k.name)}</span>
-        ${keyMeta(k.name, k.provider, k)}</div>
+      <div class="keycard-top" data-style="font-weight:600">${k.regNo ? `<span class="regno">${esc(regLabel(k.regNo))}</span> ` : ''}<span class="key-name">${esc(k.name)}</span></div>
+      <div class="keycard-meta">${keyMeta(k.name, k.provider, k)}${addedLine(k.createdAt)}</div>
       <div class="keycard-body">
         ${k.purpose ? `<div class="small purpose-line" title="Purpose">↳ ${esc(noteSnippet(k.purpose, 70))}</div>` : ''}
         ${noteLine(k.notes)}
-        ${srv.info}
-        ${addedLine(k.createdAt)}
-        ${k.token ? `<div class="keycard-status"><span class="badge s-token">Token</span><span class="small muted status-msg">Not an API key, so it is not health-checked.</span><a href="#" class="keylink small" data-act="moveTokens" data-ids="${esc(k.id)}">Move to Tokens</a></div>`
+        ${isBad(k) && looksOAuth(k.name) ? `<a href="#" class="keylink small" data-act="oauthFromKey" data-provider="${esc(oauthProviderFor(k.provider))}" data-name="${esc(k.name)}">Where to get a new token ↗</a>` : isBad(k) && k.keyPage ? `<a href="#" class="keylink small" data-open="${esc(k.keyPage)}">Get a new ${esc(provShort(k.provider))} key ↗</a>` : ''}
+      </div>
+      ${srv.panel}
+      <div class="keycard-foot">
+        ${k.token ? `<div class="keycard-status"><span class="mono small muted" data-secret="${esc(k.id)}">${esc(k.masked)}</span><span class="badge s-token">Token</span><span class="small muted status-msg">Not an API key, so it is not health-checked.</span><a href="#" class="keylink small" data-act="moveTokens" data-ids="${esc(k.id)}">Move to Tokens</a></div>`
         : isRetired(k) ? `<div class="keycard-status">${lifeBadge(k.lifecycle)}<span class="small muted status-msg">Not used or checked${k.lifecycleAt ? ` since ${esc(dateOnly(k.lifecycleAt))}` : ''}</span></div>`
         : `<div class="keycard-status"><span class="mono" data-secret="${esc(k.id)}">${esc(k.masked)}</span>${badge(k.status?.state, k.id)}${!checking.has(k.id) && statusLine(k.status?.message) ? `<span class="small muted status-msg">${esc(statusLine(k.status?.message))}</span>` : ''}
         <span class="small muted">${esc(ago(k.status?.checkedAt))}${k.status?.latencyMs ? ` · ${k.status.latencyMs}ms` : ''}</span></div>`}
-        ${isBad(k) && looksOAuth(k.name) ? `<a href="#" class="keylink small" data-act="oauthFromKey" data-provider="${esc(oauthProviderFor(k.provider))}" data-name="${esc(k.name)}">Where to get a new token ↗</a>` : isBad(k) && k.keyPage ? `<a href="#" class="keylink small" data-open="${esc(k.keyPage)}">Get a new ${esc(provShort(k.provider))} key ↗</a>` : ''}
-      </div>
-      <div class="keycard-foot">
-        ${k.token ? `<span class="mono small muted" data-secret="${esc(k.id)}">${esc(k.masked)}</span>` : ''}
-        <div class="keycard-btns">
-          ${srv.buttons}
-          <div class="row actions">
-            ${isBad(k) && !k.token ? `<button class="btn sm swap" data-act="swap" data-id="${esc(k.id)}">Swap ↗</button>` : ''}
-            ${k.token ? '' : `<button class="btn sm" data-act="check" data-id="${esc(k.id)}" ${checking.has(k.id) ? 'disabled' : ''}>${checking.has(k.id) ? 'Checking…' : 'Check'}</button>`}
-            ${isBad(k) && !k.token ? '' : `<button class="btn sm" data-act="reveal" data-id="${esc(k.id)}">Show</button>
-            <button class="btn sm" data-act="copy" data-id="${esc(k.id)}">Copy</button>`}
-            <button class="btn sm" data-act="edit" data-id="${esc(k.id)}">Edit</button>
-            <button class="btn sm danger" data-act="delete" data-id="${esc(k.id)}">Delete</button>
-          </div>
+        <div class="row actions">
+          ${srv.link}
+          ${isBad(k) && !k.token ? `<button class="btn sm swap" data-act="swap" data-id="${esc(k.id)}">Swap ↗</button>` : ''}
+          ${k.token ? '' : `<button class="btn sm" data-act="check" data-id="${esc(k.id)}" ${checking.has(k.id) ? 'disabled' : ''}>${checking.has(k.id) ? 'Checking…' : 'Check'}</button>`}
+          ${isBad(k) && !k.token ? '' : `<button class="btn sm" data-act="reveal" data-id="${esc(k.id)}">Show</button>
+          <button class="btn sm" data-act="copy" data-id="${esc(k.id)}">Copy</button>`}
+          <button class="btn sm" data-act="edit" data-id="${esc(k.id)}">Edit</button>
+          <button class="btn sm danger" data-act="delete" data-id="${esc(k.id)}">Delete</button>
         </div>
       </div>
     </div>`;
@@ -637,6 +633,11 @@ const views = {
         <select id="secretMode" data-style="width:auto">${[['ask', 'Ask me every time (recommended)'], ['off', 'Always refuse'], ['on', 'Always allow']]
           .map(([v, l]) => `<option value="${v}" ${state.settings.secretAccess === v ? 'selected' : ''} data-i18n="${esc(l)}">${esc(l)}</option>`).join('')}</select>
         <p class="small muted">${locale === 'es' ? `<b>Preguntarme siempre</b> muestra un cuadro de diálogo para permitir o denegar cada solicitud en este equipo. Si no respondes en 60 segundos, la solicitud se deniega. Solo funciona mientras InfinityKeys está abierto. Cada solicitud se registra en la auditoría. Los agentes suelen poder usar la clave universal o una clave con permisos limitados sin ver ningún secreto.` : `<b>Ask</b> shows an Allow / Deny dialog on ${thisMachine()} for each request, and denies it if you don't answer within 60 seconds. It only works while InfinityKeys is open. Every request is written to the audit trail. Agents can usually use the universal key or a scoped key instead and never see a real key.`}</p>
+      </div>
+      <div class="panel">
+        <h2 data-i18n="Linked servers from agents">Linked servers from agents</h2>
+        <label class="check" data-style="margin-top:8px"><input type="checkbox" id="agentServerControl" ${state.settings.agentServerControl === true ? 'checked' : ''}> <span data-i18n="Let agents start and stop linked servers (MCP server_start / server_stop)">Let agents start and stop linked servers (MCP <span class="mono">server_start</span> / <span class="mono">server_stop</span>)</span></label>
+        <p class="small muted">${locale === 'es' ? `Apagado por defecto: <b>Stop</b> en Thunder Compute elimina la instancia, así que ningún agente debería poder hacerlo sin tu permiso. Encendido, cualquier agente MCP en este perfil puede iniciar y detener los servidores vinculados; cada llamada queda en la auditoría. Listar servidores siempre está permitido. El agente no puede cambiar el auto-stop por inactividad ni guardar instantáneas.` : `Off by default: <b>Stop</b> on Thunder Compute deletes the instance, so no agent should be able to do that uninvited. On, any MCP agent on this profile can start and stop the linked servers, and every call lands in the audit trail. Listing servers is always allowed. The agent cannot change the idle auto-stop or save snapshots.`}</p>
       </div>
       <div class="panel" id="mcpPanel"><div class="muted" data-i18n="Loading MCP config…">Loading MCP config…</div></div>`;
   },
@@ -1497,7 +1498,7 @@ async function loadMcp() {
     <p class="small muted"><span data-i18n="A ready-made config also lives at">A ready-made config also lives at</span> <span class="mono">${esc(info.configPath)}</span>.</p>
     <label data-i18n="Tools exposed">Tools exposed</label>
     <div class="row small">${['list_keys', 'get_universal_endpoint', 'get_secret', 'add_key', 'check_key', 'check_all_keys', 'get_fallback_chain', 'set_fallback_chain', 'list_free_providers', 'import_keys_from_text', 'health_report', 'gateway_activity', 'gateway_doctor',
-      'usage_summary', 'list_scoped_keys', 'create_scoped_key', 'revoke_scoped_key', 'scan_for_leaks', 'import_leaked_key', 'key_reminders', 'set_key_rotation', 'get_model_routes', 'set_model_routes', 'list_combos', 'set_combo', 'delete_combo', 'cache_stats', 'configure_cache', 'configure_guardrails', 'search_audit', 'import_keys_from_file', 'list_cloud_credentials', 'get_cloud_credential']
+      'usage_summary', 'list_scoped_keys', 'create_scoped_key', 'revoke_scoped_key', 'scan_for_leaks', 'import_leaked_key', 'key_reminders', 'set_key_rotation', 'get_model_routes', 'set_model_routes', 'list_combos', 'set_combo', 'delete_combo', 'cache_stats', 'configure_cache', 'configure_guardrails', 'search_audit', 'import_keys_from_file', 'list_cloud_credentials', 'get_cloud_credential', 'list_servers', 'server_start', 'server_stop']
       .map(t => `<span class="tag mono">${t}</span>`).join(' ')}</div>`;
 }
 
@@ -2358,6 +2359,7 @@ document.addEventListener('change', async (e) => {
   if (t.id === 'ukName') { await safely(() => call('universal:rename', { slot: ukSlot, name: t.value }), tr('Name saved')); return refresh(); }
   if (t.dataset.pickProv !== undefined) return updatePickCount();
   if (t.id === 'secretMode') { await safely(() => call('settings:update', { secretAccess: t.value }), tr({ ask: 'Agents must ask first', off: 'Raw secret access off', on: 'Agents can read raw secrets' }[t.value])); return refresh(); }
+  if (t.id === 'agentServerControl') { await safely(() => call('settings:update', { agentServerControl: t.checked }), t.checked ? tr('Agents can start and stop linked servers') : tr('Server control from agents is off')); return refresh(); }
   if (t.id === 'spendPeriod') { spendPeriod = t.value; return loadSpend(); }
   if (t.id === 'leakFilter') { leak.filter = t.value; return render(); }
   if (t.dataset.leakSel !== undefined) { const n = Number(t.dataset.leakSel); if (t.checked) leak.selected.add(n); else leak.selected.delete(n); return render(); }
