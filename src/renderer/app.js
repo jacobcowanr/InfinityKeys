@@ -482,7 +482,7 @@ const views = {
         </div>
       </div>
       <div class="panel">
-        <div class="row" data-style="margin-bottom:6px"><h2 class="grow" data-style="margin:0" ><span data-i18n="Fallback chain">Fallback chain</span> <span class="pill">${esc(tr(u.name))}</span></h2>
+        <div class="row" data-style="margin-bottom:6px"><h2 data-style="margin:0" data-i18n="Fallback chain">Fallback chain</h2> <span class="pill">${esc(tr(u.name))}</span><span class="grow"></span>
           <button class="btn sm primary" data-act="chainPick" data-i18n="Add from saved keys">Add from saved keys</button></div>
         <div class="row" data-style="margin-top:8px"><button class="btn sm" data-act="hostedCatalog" data-i18n="Check free hosted models">Check free hosted models</button></div>
         <div id="hostedCatalogResults" aria-live="polite"></div>
