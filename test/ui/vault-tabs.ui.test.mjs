@@ -52,15 +52,24 @@ test('vault category tabs filter and count keys by kind, and a tag can refile a 
     const tabBox = await tab('ssh').boundingBox();
     const searchBox = await page.locator('#vaultQ').boundingBox();
     assert.ok(tabBox && searchBox && tabBox.y < searchBox.y, 'category tabs sit above the search box');
-    // One header line only: no separate Keys tab, Leak Scan last, every tab carries an icon.
+    // One header line only: no separate Keys tab, Providers and Leak Scan last, no per-tab icons.
     assert.equal(await page.evaluate(() => [...document.querySelectorAll('.subtabs button')].filter(b => b.textContent.trim() === 'Keys').length), 0);
     const tabLabels = await page.locator('.subtabs button').evaluateAll(els => els.map(el => el.textContent.trim().replace(/\s+/g, ' ')));
     assert.equal(tabLabels.at(-1), 'Leak Scan');
-    assert.ok(await page.locator('.subtabs svg.tab-ic').count() >= 8, 'each tab has an icon');
-    // Tabs match the header buttons' size (Check all / Add key row above).
-    const tabH = (await tab('all').boundingBox()).height;
-    const btnH = (await page.locator('.head-actions .btn').first().boundingBox()).height;
-    assert.ok(Math.abs(tabH - btnH) <= 2, `tab height ${tabH} matches header button height ${btnH}`);
+    assert.equal(tabLabels.at(-2), 'Providers');
+    assert.equal(await page.locator('.subtabs svg').count(), 0, 'tabs carry no icons');
+    // Only the category tabs carry counts, and (this vault has one key per category) none is a 0-pill.
+    assert.equal(await page.locator('.subtabs .pill').count(), (await page.locator('.subtabs button').count()) - 2, 'only category tabs carry counts');
+    for (const b of await page.locator('.subtabs button[data-empty="1"]').all()) assert.fail(`tab "${await b.textContent()}" is marked empty though every seeded category has a key`);
+    // The strip wraps and never overflows the default 1280x840 window.
+    assert.ok(await page.evaluate(() => {
+      const s = document.querySelector('.subtabs');
+      return s.scrollWidth <= s.clientWidth && [...s.querySelectorAll('button')].every(b => b.getBoundingClientRect().right <= window.innerWidth + 1);
+    }), 'the tab strip never overflows the window');
+    // The Providers tab opens the providers page (whose own header has no strip), and the sidebar returns.
+    await page.locator('.subtabs [data-goto="providers"]').click();
+    await page.locator('#provQ').waitFor();
+    await page.locator('#nav [data-view="vault"]').click();
 
     await tab('scrapers').click();
     await until(['TavilySearch'], 'scrapers');

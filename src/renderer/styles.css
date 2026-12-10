@@ -546,14 +546,15 @@ html[data-effects="off"] .wm-logo { filter: none; opacity: calc(var(--wm-a, .08)
 @media (max-width: 900px) { .ik-watermark { left: 0; top: 120px; } }
 
 /* ---------- Vault sub-tabs (Keys | Leak Scan) ---------- */
-.subtabs { display: inline-flex; gap: 4px; padding: 4px; margin: -8px 0 18px; border: 1px solid var(--line); border-radius: calc(12px * var(--rf, 1)); background: rgba(var(--s1), .55); }
+/* The tab strip wraps to a second line on narrow windows instead of overflowing. A tab with no
+   keys shows no 0-pill and is dimmed, so the strip carries only real counts. */
+.subtabs { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; margin: -8px 0 18px; border: 1px solid var(--line); border-radius: calc(12px * var(--rf, 1)); background: rgba(var(--s1), .55); }
 .subtabs button { all: unset; cursor: pointer; padding: 6px 14px; border-radius: calc(9px * var(--rf, 1)); font-weight: 600; font-size: 13px; color: var(--muted); }
 .subtabs button:hover { color: var(--text); background: rgba(var(--a1), .10); }
 .subtabs button[aria-selected="true"] { color: var(--on-accent, #fff); background: var(--grad-btn); }
 .subtabs button:focus-visible { outline: 2px solid var(--violet); outline-offset: 2px; }
-/* Vault header tabs: same size as the header buttons above, with an icon before each name. */
-.subtabs.tabs-lg button { padding: 7px 13px; font-size: inherit; display: inline-flex; align-items: center; flex: none; white-space: nowrap; }
-.subtabs .tab-ic { width: 16px; height: 16px; flex: none; margin-right: 7px; }
+.subtabs button[data-empty="1"] { opacity: .55; }
+.subtabs button[aria-selected="true"][data-empty="1"] { opacity: 1; }
 
 /* ---------- Settings: bold, consistent section headings ---------- */
 .settings-sec .sec-h { display: flex; align-items: center; gap: 10px; font-size: 17px; font-weight: 800; letter-spacing: .2px; color: var(--hi);

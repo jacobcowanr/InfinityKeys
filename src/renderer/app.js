@@ -233,25 +233,16 @@ function vaultPool() {
 }
 function providerCatOfKey(k) { return (providers.providers || []).find(p => p.id === k.provider)?.category || ''; }
 // Vault header tabs, one line: the key categories (All keys … SSH), then Tokens (its page, which
-// also surfaces token-classified keys still filed as keys) and Leak Scan at the end. Counts are
-// over the same state-filtered pool the Keys list shows.
-const TAB_IC = {
-  all: '<path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="M3 13l9 5 9-5"/>',
-  regular: '<circle cx="8" cy="15" r="4"/><path d="m11 12 9-9"/><path d="M17 6l3 3"/>',
-  uncensored: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.9-1.2"/>',
-  scrapers: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18"/><path d="M12 3a14 14 0 0 0 0 18"/>',
-  tokens: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/>',
-  secrets: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
-  ssh: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3"/><path d="M12 15h5"/>',
-  leaks: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/>',
-};
-const tabIcon = (id) => `<svg class="tab-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${TAB_IC[id] || ''}</svg>`;
+// also surfaces token-classified keys still filed as keys), Providers and Leak Scan at the end.
+// Counts are over the same state-filtered pool the Keys list shows; a category with nothing in it
+// keeps its tab (dimmed) but carries no count.
 const vaultTabs = (cur) => {
   const counts = vaultCategoryCounts(vaultPool(), providerCatOfKey);
+  const btn = (name, count, attrs, selected) => `<button type="button" role="tab"${attrs} aria-selected="${selected}"${count ? '' : ' data-empty="1"'}><span data-i18n="${esc(name)}">${esc(name)}</span>${count ? ` <span class="pill">${count}</span>` : ''}</button>`;
   const catBtn = (t) => t.id === 'tokens'
-    ? `<button type="button" role="tab" data-goto="tokens" aria-selected="${cur === 'tokens'}">${tabIcon(t.id)}<span data-i18n="${esc(t.label)}">${esc(t.label)}</span> <span class="pill">${counts[t.id] ?? 0}</span></button>`
-    : `<button type="button" role="tab" data-vault-cat="${t.id}" aria-selected="${cur === 'vault' && vaultCategoryFilter === t.id}">${tabIcon(t.id)}<span data-i18n="${esc(t.label)}">${esc(t.label)}</span> <span class="pill">${counts[t.id] ?? 0}</span></button>`;
-  return `<div class="subtabs tabs-lg" data-style="display:flex;margin:0 0 18px" role="tablist" data-i18n-label="Vault sections" aria-label="Vault sections">${VAULT_TABS.map(catBtn).join('')}<button type="button" role="tab" data-goto="leaks" aria-selected="${cur === 'leaks'}">${tabIcon('leaks')}<span data-i18n="Leak Scan">Leak Scan</span></button></div>`;
+    ? btn(t.label, counts[t.id] ?? 0, ' data-goto="tokens"', cur === 'tokens')
+    : btn(t.label, counts[t.id] ?? 0, ` data-vault-cat="${t.id}"`, cur === 'vault' && vaultCategoryFilter === t.id);
+  return `<div class="subtabs" role="tablist" data-i18n-label="Vault sections" aria-label="Vault sections">${VAULT_TABS.map(catBtn).join('')}<button type="button" role="tab" data-goto="providers" aria-selected="${cur === 'providers'}"><span data-i18n="Providers">Providers</span></button><button type="button" role="tab" data-goto="leaks" aria-selected="${cur === 'leaks'}"><span data-i18n="Leak Scan">Leak Scan</span></button></div>`;
 };
 // Bold, consistent section headings in Settings.
 const SEC_IC = {

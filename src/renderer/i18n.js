@@ -640,6 +640,7 @@ const spanish = Object.freeze({
   'Team Members': 'Miembros del equipo',
   'Keys Audit': 'Auditoría de claves',
   'Free Providers': 'Proveedores gratuitos',
+  'Providers': 'Proveedores',
   'Agents & MCP': 'Agentes y MCP',
   'Agent Monitor': 'Monitor de agentes',
   Diagnostics: 'Diagnóstico',
