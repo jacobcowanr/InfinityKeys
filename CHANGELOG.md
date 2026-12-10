@@ -2,6 +2,10 @@
 
 User-facing changes, newest first.
 
+### Unreleased
+
+- **Vault tabs.** The Vault's **Keys** list now has tabs with counts: **All keys**, **Regular keys**, **Uncensored keys**, **Web scrapers** (search and scraping providers such as Tavily and Firecrawl), **Tokens**, **Secrets** and **SSH**. Keys are filed automatically by provider, name, purpose and tags; tag a key `scraper`, `ssh`, `secret` or `token` to file it under that tab.
+
 ### 0.3.10 (2026-12-10)
 
 - **Three universal keys.** A switch at the top of **Universal Key** moves between keys 1, 2 and 3. Each has its own name, key and fallback chain, and can be copied and rotated on its own. Keys 2 and 3 use only their own chain, and work from this computer only, not over network access.

@@ -4,6 +4,7 @@ import { serverControls } from './server-row.js';
 import { updateControls } from './update-row.js';
 import { isPodKey } from './pod-key.js';
 import { isUncensored, namedUncensored, splitUncensored, tagUncensored } from './uncensored.js';
+import { VAULT_TABS, vaultCategory, vaultCategoryCounts } from './vault-categories.js';
 import { groupModels, GROUP_LABELS, moderationLabel } from './model-groups.js';
 // InfinityKeys renderer. All data comes from the main process over window.ik.
 const $ = (s, el = document) => el.querySelector(s);
@@ -127,6 +128,7 @@ let monitorLive = '';
 let spendPeriod = 'today';
 let vaultQuery = '';
 let vaultStateFilter = 'all';
+let vaultCategoryFilter = 'all';
 let palIdx = 0;
 /** Link a key to the Thunder or RunPod server behind it. */
 function serverLinkModal(key) {
@@ -366,7 +368,15 @@ const views = {
     const q = vaultQuery.trim().toLowerCase();
     const keySearchText = (k) => [k.name, k.provider, provName(k.provider), k.notes, k.purpose, k.environment, k.lifecycle, regLabel(k.regNo), ...(k.tags || [])].join('\n').toLowerCase();
     const statePool = state.keys.filter(matchesFilter);
-    const shown = q ? statePool.filter(k => keySearchText(k).includes(q)) : statePool;
+    // Category tabs (All / Regular / Uncensored / Web scrapers / Tokens / Secrets / SSH):
+    // a pure classification of each key, counted over the state-filtered pool.
+    const providerCats = new Map((providers.providers || []).map(p => [p.id, p.category || '']));
+    const providerCatOf = (k) => providerCats.get(k.provider) || '';
+    const catOf = (k) => vaultCategory(k, providerCatOf(k));
+    const catPool = vaultCategoryFilter === 'all' ? statePool : statePool.filter(k => catOf(k) === vaultCategoryFilter);
+    const catCounts = vaultCategoryCounts(statePool, providerCatOf);
+    const catLabel = VAULT_TABS.find(t => t.id === vaultCategoryFilter)?.label || 'All keys';
+    const shown = q ? catPool.filter(k => keySearchText(k).includes(q)) : catPool;
     const rowOf = (k) => {
       const txt = keySearchText(k);
       const hide = q && !txt.includes(q);
@@ -395,8 +405,8 @@ const views = {
       </tr>`;
     };
     const groups = splitUncensored(statePool);
-    const keyGroup = (id, keys) => keys.length ? `<section data-vault-group="${id}"${keys.some(k => shown.includes(k)) ? '' : ' hidden'}>
-        ${groups.uncensored.length ? `<h2 class="vault-group-h">${esc(tr(id === 'uncensored' ? 'Uncensored keys' : 'Other keys'))}</h2>` : ''}
+    const keyGroup = (id, keys, heading) => keys.length ? `<section data-vault-group="${id}"${keys.some(k => shown.includes(k)) ? '' : ' hidden'}>
+        ${heading ? `<h2 class="vault-group-h">${esc(tr(heading))}</h2>` : groups.uncensored.length ? `<h2 class="vault-group-h">${esc(tr(id === 'uncensored' ? 'Uncensored keys' : 'Other keys'))}</h2>` : ''}
         <div class="tablewrap"><table><thead><tr><th data-i18n="Key">Key</th><th data-i18n="Secret">Secret</th><th data-i18n="Status">Status</th><th data-i18n="Checked">Checked</th><th></th></tr></thead><tbody>${keys.map(rowOf).join('')}</tbody></table></div></section>` : '';
     return `
       <div class="head vault-head"><div><h1 data-i18n="Vault">Vault</h1><p class="sub">${state.platform === 'darwin' || !state.platform ? 'Every key is encrypted on this Mac (AES-256-GCM, key held in the macOS Keychain)' : 'Every key is encrypted on this device (AES-256-GCM, key held in a local 0600 key file)'} and health-checked against its provider.</p></div>
@@ -428,9 +438,10 @@ const views = {
         </div>`).join('')}</div>` : ''}
       ${state.health.issues.length ? `<div class="panel"><h2>Needs attention</h2><ul class="issues small">${state.health.issues.map(i => `<li>${esc(i)}</li>`).join('')}</ul></div>` : ''}
       ${tokenStrayPanel(state.keys.filter(k => k.token), true)}
+      ${state.keys.length ? `<div class="subtabs" data-style="margin:0 0 12px" role="tablist" data-i18n-label="Key categories" aria-label="Key categories">${VAULT_TABS.map(t => `<button type="button" role="tab" data-vault-cat="${t.id}" aria-selected="${vaultCategoryFilter === t.id}"><span data-i18n="${esc(t.label)}">${esc(t.label)}</span> <span class="pill">${catCounts[t.id] ?? 0}</span></button>`).join('')}</div>` : ''}
       ${state.keys.length ? `<div class="row" data-style="margin:0 0 10px"><input type="search" id="vaultQ" value="${esc(vaultQuery)}" placeholder="Search name, provider, purpose, tags, notes, K-001… (${paletteKey()} to jump)" data-style="max-width:390px" data-i18n-label="Search vault" aria-label="Search vault">${vaultStateFilter !== 'all' ? `<button type="button" class="btn sm" data-vault-filter="all">Showing: ${esc(STATE_LABEL[vaultStateFilter] || vaultStateFilter)} ✕</button>` : ''}</div>` : ''}
-      ${keyGroup('uncensored', groups.uncensored)}${keyGroup('others', groups.others)}
-      <div class="tablewrap"${statePool.length ? ` id="vaultEmptyFilter"${shown.length ? ' hidden' : ''}` : ''}>${statePool.length ? `<div class="empty"><p data-i18n="No keys match your filter.">No keys match your filter.</p></div>`
+      ${vaultCategoryFilter === 'all' ? `${keyGroup('uncensored', groups.uncensored)}${keyGroup('others', groups.others)}` : keyGroup(vaultCategoryFilter, catPool, catLabel)}
+      <div class="tablewrap"${statePool.length ? ` id="vaultEmptyFilter"${shown.length ? ' hidden' : ''}` : ''}>${statePool.length ? `<div class="empty">${vaultCategoryFilter !== 'all' && !catPool.length ? `<p>No keys in the ${esc(tr(catLabel))} tab.</p><button type="button" class="btn sm" data-vault-cat="all" data-i18n="Show all keys">Show all keys</button>` : `<p data-i18n="No keys match your filter.">No keys match your filter.</p>`}</div>`
         : state.keys.length ? `<div class="empty"><p>No ${esc((STATE_LABEL[vaultStateFilter] || vaultStateFilter).toLowerCase())} keys.</p><button type="button" class="btn sm" data-vault-filter="all" data-i18n="Show all keys">Show all keys</button></div>`
         : `<div class="empty"><span class="eyebrow" data-i18n="Local vault">Local vault</span><h2 data-i18n="Your vault is empty">Your vault is empty</h2><p>Keys you add are encrypted on ${thisMachine()}. Drop a <span class="mono">.env</span>, JSON, PDF, spreadsheet or screenshot anywhere on this window and InfinityKeys finds the keys in it, or get a free key from a provider first.</p><button class="btn primary" data-act="import" data-i18n="Import files">Import files</button> <button class="btn" data-act="paste" data-i18n="Paste keys">Paste keys</button> <button class="btn" data-act="add" data-i18n="Add a key">Add a key</button> <button class="btn" data-goto="providers" data-i18n="Browse free providers">Browse free providers</button> <button class="btn" data-act="backupOpen" data-i18n="Restore a recovery backup">Restore a recovery backup</button><p class="small muted" data-style="margin-top:14px"><b>Before you add keys:</b> the app lock and the Allow / Deny prompts stop agents that use the gateway or the MCP tools. An agent that can run shell commands as you can still open the vault, unless you turn on a vault passphrase in Settings → Security. Make a Recovery Backup first: nothing can recover a forgotten passphrase.</p></div>`}</div>
       <div class="panel" id="cloudPanel"><div class="muted small">Loading cloud credentials…</div></div>`;
@@ -1044,6 +1055,8 @@ document.addEventListener('click', e => {
   if (e.target.closest?.('#navProfilePill')) { view = 'settings'; render(); $('#profilesPanel')?.scrollIntoView({ block: 'start' }); return; }
   const vf = e.target.closest?.('[data-vault-filter]');
   if (vf) { vaultStateFilter = vf.dataset.vaultFilter; render(); return; }
+  const vc = e.target.closest?.('[data-vault-cat]');
+  if (vc) { vaultCategoryFilter = vc.dataset.vaultCat; render(); return; }
   const item = e.target.closest?.('[data-pal]');
   if (item) {
     const [v, anchor] = item.dataset.pal.split('#'); view = v; closePalette(); render();
@@ -1473,6 +1486,7 @@ function keyModal({ key = null, provider = '' } = {}) {
     </div>
     <label for="fName" data-i18n="Name">Name</label><input type="text" id="fName" value="${esc(key?.name || '')}" placeholder="e.g. Groq personal">
     <label for="fTags" data-i18n="Tags (comma separated)">Tags (comma separated)</label><input type="text" id="fTags" value="${esc((key?.tags || []).join(', '))}">
+    <div class="small muted" data-style="margin-top:4px" data-i18n="Tags scraper, ssh, secret or token file this key under that tab in the vault.">Tags scraper, ssh, secret or token file this key under that tab in the vault.</div>
     <label class="check" data-style="margin-top:10px"><input type="checkbox" id="fUncensored" ${isUncensored(key) ? 'checked' : ''} ${namedUncensored(key?.name) ? 'disabled' : ''}> <span data-i18n="Uncensored model (shows in the Uncensored section)">Uncensored model (shows in the Uncensored section)</span></label>
     ${key ? '' : `<label class="check" data-style="margin-top:14px"><input type="checkbox" id="fChain" ${prov?.openaiBaseUrl ? 'checked' : ''}> <span data-i18n="Add to universal-key fallback chain">Add to universal-key fallback chain</span></label>
       <input type="text" id="fModel" placeholder="Model for the chain (blank = ${esc(prov?.defaultModel || 'provider default')})" data-style="margin-top:6px">`}

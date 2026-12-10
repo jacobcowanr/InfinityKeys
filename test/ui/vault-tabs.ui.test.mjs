@@ -1,0 +1,86 @@
+// Real window, throwaway vault: the Vault's category tabs file keys by kind
+// (regular, uncensored, web scrapers, tokens, secrets, ssh), with counts.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const require = createRequire(import.meta.url);
+const { _electron } = require('playwright-core');
+
+test('vault category tabs filter and count keys by kind, and a tag can refile a key', { timeout: 120000 }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ik-ui-vault-tabs-'));
+  const env = { ...process.env, INFINITYKEYS_HOME: path.join(dir, 'vault'), INFINITYKEYS_KEYSTORE: 'file',
+    INFINITYKEYS_USER_DATA: path.join(dir, 'electron'), INFINITYKEYS_GATEWAY_PORT: '19293', INFINITYKEYS_NO_STARTUP_CHECK: '1' };
+  delete env.INFINITYKEYS_PROFILE; delete env.INFINITYKEYS_SMOKE_DIR;
+  let app;
+  try {
+    execFileSync(process.execPath, ['--input-type=module', '-e', `
+      import { Vault } from './src/core/vault.js';
+      const v = new Vault().init();
+      const seeds = [
+        { name: 'Alpha', provider: 'custom' },
+        { name: 'Beta-Heretic', provider: 'custom' },
+        { name: 'TavilySearch', provider: 'tavily' },
+        { name: 'GITHUB_TOKEN', provider: 'custom' },
+        { name: 'deploy_SECRET', provider: 'custom' },
+        { name: 'ssh-deploy', provider: 'custom' },
+        { name: 'Gamma', provider: 'custom' },
+      ];
+      seeds.forEach((s, n) => v.addKey({ ...s, secret: 'fixture-key-only-' + n, baseUrl: 'http://127.0.0.1:9/v1' }));
+    `], { env, cwd: root });
+    app = await _electron.launch({ executablePath: require('electron'), args: [process.env.IK_UI_APP_ROOT || root], env });
+    const page = await app.firstWindow();
+    page.setDefaultTimeout(10000);
+    const section = (id) => page.locator(`[data-vault-group="${id}"]`);
+    const names = (id) => section(id).locator('tr[data-vault-row]:not([hidden])').evaluateAll(els => els.map(el => el.querySelector('.key-name').textContent));
+    const until = async (want, id) => { for (let n = 0; n < 100; n++) { if (JSON.stringify(await names(id)) === JSON.stringify(want)) return; await page.waitForTimeout(100); } assert.deepEqual(await names(id), want); };
+    const tab = (id) => page.locator(`[data-vault-cat="${id}"]`).first();
+    const countOf = (id) => tab(id).locator('.pill').textContent();
+
+    // Default "All keys" keeps the familiar Uncensored / Other sections.
+    await section('uncensored').getByRole('heading', { name: 'Uncensored keys' }).waitFor();
+    await until(['Beta-Heretic'], 'uncensored');
+    for (const [id, want] of [['all', '7'], ['regular', '2'], ['uncensored', '1'], ['scrapers', '1'], ['tokens', '1'], ['secrets', '1'], ['ssh', '1']]) {
+      assert.equal(await countOf(id), want, id);
+    }
+
+    await tab('scrapers').click();
+    await until(['TavilySearch'], 'scrapers');
+    await section('scrapers').getByRole('heading', { name: 'Web scrapers' }).waitFor();
+
+    await tab('tokens').click();
+    await until(['GITHUB_TOKEN'], 'tokens');
+
+    await tab('secrets').click();
+    await until(['deploy_SECRET'], 'secrets');
+
+    await tab('ssh').click();
+    await until(['ssh-deploy'], 'ssh');
+
+    await tab('uncensored').click();
+    await until(['Beta-Heretic'], 'uncensored');
+
+    await tab('regular').click();
+    await until(['Alpha', 'Gamma'], 'regular');
+
+    // Tagging a regular key with ssh refiles it under SSH.
+    await tab('all').click();
+    await until(['Beta-Heretic'], 'uncensored');
+    await section('others').locator('tr', { hasText: 'Gamma' }).locator('[data-act="edit"]').click();
+    await page.locator('#fTags').fill('ssh');
+    await page.locator('#fSave').click();
+    await tab('ssh').click();
+    await until(['ssh-deploy', 'Gamma'], 'ssh');
+    assert.equal(await countOf('regular'), '1');
+    await tab('regular').click();
+    await until(['Alpha'], 'regular');
+  } finally {
+    await app?.close().catch(() => {});
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
