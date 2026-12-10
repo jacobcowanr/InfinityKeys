@@ -220,7 +220,7 @@ Override any alias in **Universal Key → Smart routing** or via MCP `set_model_
 
 The model picker shows a moderation label separately from price. The official [OpenRouter catalog](https://openrouter.ai/docs/api/api-reference/models/get-models) reports whether a model's top provider moderates; it does not guarantee the behavior of the model or of another endpoint. Anything without verified catalog metadata shows **Moderation unknown**. These labels do not affect routing or guardrails.
 
-**Development build:** In **Universal Key → Smart routing → Uncensored models**, pick a specific saved OpenAI-compatible endpoint and its exact model ID. Select `ik:uncensored` in the client to use those targets. The alias starts off, never borrows the default fallback chain, and does not alter gateway guardrails, key limits, or the upstream model's behavior. Setting this route does not change which saved keys other aliases or the ordinary chain can use.
+**Development build:** In **Universal Key → Smart routing → ik:uncensored**, pick a specific saved OpenAI-compatible endpoint and its exact model ID. Select `ik:uncensored` in the client to use those targets. The alias starts off, never borrows the default fallback chain, and does not alter gateway guardrails, key limits, or the upstream model's behavior. Setting this route does not change which saved keys other aliases or the ordinary chain can use.
 
 **Universal Key → Additional gateway keys** exposes the same independently revocable client keys as **Unique Keys**. Use the same gateway URL with a separate `ik-…` key per client. To use a target outside the default chain with an additional key, include its provider in that key's provider allowlist, and use an exact upstream model ID if setting a model limit.
 

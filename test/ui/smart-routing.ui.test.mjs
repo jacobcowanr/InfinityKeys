@@ -120,6 +120,7 @@ test('Smart routing loads models when a provider is picked, grouped by price, ne
     ]);
     const explicit = page.locator('#routesPanel .route-row').filter({ hasText: 'ik:uncensored' });
     await explicit.getByText('Off until configured').waitFor();
+    assert.equal(await explicit.getByRole('heading', { name: 'Uncensored models', exact: true }).count(), 0);
     const saved = explicit.getByRole('combobox', { name: 'Saved key', exact: true });
     await saved.selectOption({ label: 'OpenRouter · Second fixture' });
     const exact = explicit.getByRole('textbox', { name: 'Model', exact: true });

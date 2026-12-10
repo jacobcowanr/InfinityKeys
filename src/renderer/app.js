@@ -1119,7 +1119,7 @@ async function loadRoutes() {
     <p class="small muted" data-i18n="Moderation labels describe catalog metadata, not model behavior or InfinityKeys guardrails.">Moderation labels describe catalog metadata, not model behavior or InfinityKeys guardrails.</p>
     <p class="small muted" data-i18n="Choose a provider, click Choose model, then select a model and click Add to save it to that route.">Choose a provider, click Choose model, then select a model and click Add to save it to that route.</p>
     <p class="small muted">Send one of these as the <span class="mono">model</span> and the gateway picks a healthy key and model for you, then falls back down the list like the chain does. Leave an alias on automatic, or pick providers you have saved keys for, in the order you want.</p>
-    ${routes.map(r => `<div class="route-row"><div>${r.alias === explicitAlias ? '<h3 class="sub-h">Uncensored models</h3>' : ''}<span class="pill mono">${esc(r.alias)}</span></div><div>
+    ${routes.map(r => `<div class="route-row"><div><span class="pill mono">${esc(r.alias)}</span></div><div>
       <div class="small muted">${esc(desc[r.alias] || '')}</div>
       <div class="row" data-style="margin-top:6px">${r.entries.length ? r.entries.map((e, i) => `<span class="tag">${i + 1}. ${esc(e.keyName || provName(e.provider))}${e.model ? ` · <span class="mono">${esc(e.model)}</span>` : ''}
           ${i ? `<button class="btn sm" data-act="routeUp" data-alias="${esc(r.alias)}" data-i="${i}" aria-label="Move up">↑</button>` : ''}<button class="btn sm" data-act="routeDel" data-alias="${esc(r.alias)}" data-i="${i}" aria-label="Remove">✕</button></span>`).join('')
