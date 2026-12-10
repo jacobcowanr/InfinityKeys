@@ -48,6 +48,10 @@ test('vault category tabs filter and count keys by kind, and a tag can refile a 
     for (const [id, want] of [['all', '7'], ['regular', '2'], ['uncensored', '1'], ['scrapers', '1'], ['tokens', '1'], ['secrets', '1'], ['ssh', '1']]) {
       assert.equal(await countOf(id), want, id);
     }
+    // The category tabs live in the header, above the health banner and the search box.
+    const tabBox = await tab('ssh').boundingBox();
+    const searchBox = await page.locator('#vaultQ').boundingBox();
+    assert.ok(tabBox && searchBox && tabBox.y < searchBox.y, 'category tabs sit above the search box');
 
     await tab('scrapers').click();
     await until(['TavilySearch'], 'scrapers');
