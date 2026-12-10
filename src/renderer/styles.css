@@ -232,6 +232,19 @@ dialog.pass-dialog { width: min(380px, 92vw); z-index: 1000; }
 dialog::backdrop { background: rgba(var(--veil-rgb), .7); backdrop-filter: blur(4px); }
 dialog form { padding: 24px; margin: 0; }
 dialog .foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+#modalForm:has(> .key-modal-fields) {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  max-height: calc(100dvh - 36px);
+  padding: 0;
+}
+#modalForm > h2:has(+ .key-modal-fields) { margin: 0; padding: 24px 24px 12px; }
+.key-modal-fields { overflow-y: auto; padding: 4px 24px 12px; }
+.key-modal-fields + .foot {
+  margin: 0;
+  padding: 12px 24px 20px;
+  border-top: 1px solid var(--line);
+}
 details summary { cursor: pointer; color: var(--muted); margin-top: 16px; font-size: 13px; }
 #toast { position: fixed; z-index: 60; bottom: 22px; right: 22px; background: var(--grad-btn); color: var(--on-accent); padding: 10px 15px; border-radius: calc(10px * var(--rf, 1)); opacity: 0; transform: translateY(8px); transition: .2s; pointer-events: none; max-width: 440px; box-shadow: var(--glow); }
 #toast.show { opacity: 1; transform: none; }

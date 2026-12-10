@@ -112,7 +112,16 @@ test('vault category tabs filter and count keys by kind, and a tag can refile a 
     await until(['Alpha'], 'regular');
 
     // The Edit form files a key by hand: Category beats the name heuristics.
+    const window = await app.browserWindow(page);
+    await window.evaluate(win => win.setContentSize(1024, 600));
     await section('regular').locator('tr', { hasText: 'Alpha' }).locator('[data-act="edit"]').click();
+    await page.locator('#modal summary[data-i18n="Advanced"]').click();
+    const actionsVisible = await page.locator('#modal .foot button').evaluateAll(buttons => buttons.every(button => {
+      const { left, right, top, bottom } = button.getBoundingClientRect();
+      return top >= 0 && bottom <= innerHeight && [top + 2, bottom - 2].every(y =>
+        button.contains(document.elementFromPoint((left + right) / 2, y)));
+    }));
+    assert.ok(actionsVisible, 'Save and Cancel stay visible with Advanced open in a short window');
     assert.deepEqual(await page.locator('#fCategory option').evaluateAll(o => o.map(x => x.value)),
       ['', 'regular', 'uncensored', 'scrapers', 'secrets', 'ssh'], 'Automatic plus the fileable categories');
     await page.selectOption('#fCategory', 'uncensored');

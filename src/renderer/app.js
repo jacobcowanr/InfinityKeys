@@ -1506,6 +1506,7 @@ function keyModal({ key = null, provider = '' } = {}) {
   const prov = providers.providers.find(p => p.id === (key?.provider || provider));
   modalForm.innerHTML = `
     <h2>${esc(tr(key ? 'Edit key' : 'Add key'))}</h2>
+    <div class="key-modal-fields">
     ${prov?.signupUrl && !key ? `<p class="small muted">Need a key? <a href="#" data-open="${esc(prov.signupUrl)}">Get one from ${esc(prov.name)} ↗</a></p>` : ''}
     <label for="fSecret">${esc(tr('API key'))}${key ? esc(tr(' (leave blank to keep current)')) : ''}</label>
     <input type="password" id="fSecret" autocomplete="off" spellcheck="false" ${key ? '' : 'required'} placeholder="Paste the key; formatting is fixed and provider detected automatically" data-i18n-placeholder="Paste the key; formatting is fixed and provider detected automatically">
@@ -1565,6 +1566,7 @@ function keyModal({ key = null, provider = '' } = {}) {
       ${[...key.history].reverse().map(h => `<div class="ver-row"><span class="small muted">${esc(dateOnly(h.at))} ${esc(new Date(h.at).toLocaleTimeString())}</span><span class="mono small">${esc(h.masked)}</span><button type="button" class="btn sm" data-act="verRestore" data-id="${esc(key.id)}" data-at="${esc(h.at)}" data-i18n="Restore">Restore</button></div>`).join('')}
       <button type="button" class="btn sm danger" data-act="verClear" data-id="${esc(key.id)}" data-i18n="Delete old versions">Delete old versions</button>
     </details>` : ''}
+    </div>
     <div class="foot"><button class="btn" value="cancel" formnovalidate data-i18n="Cancel">Cancel</button><button class="btn primary" value="save" id="fSave">${esc(tr(key ? 'Save' : 'Add & check'))}</button></div>`;
   // The checkbox is a view of the name and the "uncensored" tag: a name that says so cannot be unticked.
   const syncUncensored = () => {
