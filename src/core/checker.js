@@ -7,6 +7,7 @@ import { isRetired } from './lifecycle.js';
 import { statusLine } from '../renderer/status-line.js';
 import { discoverCheck, scanPlan, unscannableReason } from './discover.js';
 import { isTokenKey } from '../renderer/token-kind.js';
+import { isPodKey } from '../renderer/pod-key.js';
 
 export function buildRequest(check, secret) {
   const url = new URL(check.url);
@@ -58,10 +59,11 @@ export async function checkKey(key, { fetchImpl = fetch, timeoutMs = 15000 } = {
   }
   // A self-hosted provider (OmniRoute) runs wherever you put it, so your own base URL beats its default check address.
   const baseCheck = key.baseUrl ? { method: 'GET', url: `${key.baseUrl.replace(/\/$/, '')}/models`, auth: 'bearer' } : null;
+  // A RunPod pod's model key belongs to that pod: RunPod's account API would only reject it.
   // Direct TypeSafe keys only go to the bundled authenticated metadata endpoint; ignore old overrides.
   const check = key.provider === 'typesafe' ? provider?.check
     : key.check?.url ? key.check
-    : provider?.selfHosted && baseCheck ? baseCheck
+    : (provider?.selfHosted || isPodKey(key)) && baseCheck ? baseCheck
     : provider?.check ? provider.check
     : baseCheck;
   if (!check) return { state: 'unchecked', checkedAt, httpStatus: null, latencyMs: null, noCheck: true, message: 'No health check defined for this provider. Add a custom check URL to enable it.' };

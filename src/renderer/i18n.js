@@ -462,6 +462,7 @@ const spanish = Object.freeze({
   "Provider": "Proveedor",
   "Account ID": "ID de cuenta",
   "32 letters and digits": "32 letras y dígitos",
+  "Account key (starts with rpa_): leave this blank. Key for a model on a pod: enter the pod's address.": "Clave de la cuenta (empieza por rpa_): deja esto en blanco. Clave de un modelo en un pod: escribe la dirección del pod.",
   "Base URL (the provider's OpenAI-compatible /v1 address)": "URL base (dirección /v1 del proveedor compatible con OpenAI)",
   "Name": "Nombre",
   "Tags (comma separated)": "Etiquetas (separadas por comas)",

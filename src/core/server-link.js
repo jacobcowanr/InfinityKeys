@@ -1,5 +1,6 @@
 // A server link: how InfinityKeys starts and stops the rented GPU server behind a saved key.
 // Stored as key.server in the vault. It holds no secret: the account key is referenced by its id.
+import { isPodKey } from '../renderer/pod-key.js';
 
 export const IDLE_DEFAULT = 20;   // minutes; 0 turns auto-stop off
 export const SERVER_HOSTS = {
@@ -30,7 +31,7 @@ export function cleanServerLink(input, { key, keys }) {
   if (!key || !['custom', 'runpod'].includes(key.provider)) throw new Error('Only a Custom or RunPod key can be linked to a server.');
   if (input.accountKeyId === key.id) throw new Error('A key cannot be its own account key. Save the server\'s model key and your account key separately.');
   const account = (keys || []).find(k => k.id === input.accountKeyId);
-  if (!account || account.provider !== host.accountProvider) throw new Error(`Choose a saved ${host.name} account key.`);
+  if (!account || account.provider !== host.accountProvider || isPodKey(account)) throw new Error(`Choose a saved ${host.name} account key.`);
 
   const port = whole(input.port ?? 8000, 1, 65535);
   if (!port || port === 22) throw new Error('Enter a port between 1 and 65535 (not 22).');
