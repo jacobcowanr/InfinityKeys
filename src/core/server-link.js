@@ -7,6 +7,10 @@ export const SERVER_HOSTS = {
   runpod: { name: 'RunPod', accountProvider: 'runpod' }
 };
 
+// A linked server that is not up: never sent a request and never health-checked.
+const DOWN = new Set(['stopped', 'starting', 'stopping']);
+export const serverDown = (key) => DOWN.has(key?.server?.state);
+
 export const thunderAddress = (uuid, port) => `https://${uuid}-${port}.thundercompute.net/v1`;
 
 /** { uuid, port } when the address is a Thunder forwarded port, else null. */
@@ -51,6 +55,16 @@ export function cleanServerLink(input, { key, keys }) {
   }
   const uuid = /^[A-Za-z0-9-]{1,64}$/.test(String(input.uuid || '')) ? String(input.uuid) : null;
   return { ...link, snapshotName, snapshotAt: null, uuid, gpuType, numGpus, cpuCores, diskGb };
+}
+
+/** The link to store when the user saves the Link server dialog (new or edited). */
+export function linkFor(key, input, keys) {
+  const address = uuidFromAddress(key?.baseUrl);
+  const old = key?.server;
+  // The tracked ID is newer than the address while a server is starting; once it is gone, the address is the better guess.
+  const uuid = old?.uuid && old.state !== 'stopped' ? old.uuid : address?.uuid || old?.uuid;
+  const link = cleanServerLink({ ...input, uuid, port: input.port || address?.port }, { key, keys });
+  return { ...link, snapshotAt: old && old.snapshotName === link.snapshotName ? old.snapshotAt ?? null : null };
 }
 
 /** A link brought in from a backup: auto-stop off and state unknown until this computer has looked. */

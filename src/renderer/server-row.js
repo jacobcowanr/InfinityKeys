@@ -1,0 +1,20 @@
+// The server line under a key in the vault list: Link server, or the state and its buttons. Pure, so it is tested.
+const STATE_LABEL = { unknown: 'Unknown', stopped: 'Stopped', starting: 'Starting', running: 'Running', stopping: 'Stopping', failed: 'Failed' };
+
+export function serverControls(key, esc, tr) {
+  if (!['custom', 'runpod'].includes(key.provider) || key.token) return '';
+  const button = (act, label, kind = '') => `<button class="btn sm ${kind}" data-act="${act}" data-id="${esc(key.id)}">${esc(tr(label))}</button>`;
+  const server = key.server;
+  if (!server) return `<div class="row server-line">${button('serverLink', 'Link server')}</div>`;
+  const { state, host, idleMinutes, message } = server;
+  const idle = idleMinutes > 0 ? `${tr('stops after')} ${Number(idleMinutes)} ${tr('idle min')}` : tr('auto-stop off');
+  return `<div class="small muted server-line">${esc(tr('Server'))}: ${esc(tr(STATE_LABEL[state] || 'Unknown'))} · ${esc(idle)}</div>
+    ${message ? `<div class="small muted status-msg">${esc(message)}</div>` : ''}
+    <div class="row server-line">
+      ${['stopped', 'unknown', 'failed'].includes(state) ? button('serverStart', 'Start') : ''}
+      ${['running', 'starting', 'failed'].includes(state) ? button('serverStop', 'Stop') : ''}
+      ${state === 'running' && host === 'thunder' ? button('serverSnapshot', 'Save snapshot') : ''}
+      ${button('serverLink', 'Edit link')}
+      ${button('serverUnlink', 'Unlink')}
+    </div>`;
+}

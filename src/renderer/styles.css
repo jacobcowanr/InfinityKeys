@@ -822,3 +822,5 @@ input[type=number].fbwait { width: 5.5em; display: inline-block; padding: 2px 6p
 
 /* Tier badge on unique keys (Free / Cheap / Paid) */
 .badge.tier-badge { margin-left: 6px; }
+
+.server-line { margin-top: 4px; gap: 6px; flex-wrap: wrap; }

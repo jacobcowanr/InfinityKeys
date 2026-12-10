@@ -1,5 +1,6 @@
 // Key health checks. Each provider defines a cheap authenticated request; the
 // HTTP status tells us whether the key is good. Secrets never appear in output.
+import { serverDown } from './server-link.js';
 import { getProvider, isTypeSafeCredential, isOpenWhisprCredential, isDirectNonChatCredential, vaultOnlyNotice, noCheckNotice } from './providers.js';
 import { secretSafeUrl, fetchSameOrigin, REDIRECT_REFUSED } from './net.js';
 import { isRetired } from './lifecycle.js';
@@ -117,6 +118,8 @@ async function discoverAndCheck(vault, k, { fetchImpl, timeoutMs, force = false 
 }
 
 export async function checkWithDiscovery(vault, k, opts = {}) {
+  // A stopped server cannot answer; probing it would file a good key under "Keys to swap".
+  if (serverDown(k)) return { state: 'unchecked', checkedAt: new Date().toISOString(), httpStatus: null, latencyMs: null, message: 'Server stopped, so it was not checked.' };
   const { noCheck, ...status } = await discoverAndCheck(vault, k, opts);   // the flag is internal, never stored
   return status;
 }

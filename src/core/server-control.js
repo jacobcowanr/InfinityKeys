@@ -259,6 +259,7 @@ export function createServerControl({
     stop,
     saveSnapshot: (keyId) => run('snapshot', keyId, snapshotThunder),
     reconcile,
-    idleTick
+    idleTick,
+    busy: (keyId) => ops.has(keyId)
   };
 }

@@ -43,6 +43,10 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import os from 'node:os';
 import QRCode from 'qrcode';
 import { home, profileId, setActiveProfile } from '../core/paths.js';
+import { createServerControl } from '../core/server-control.js';
+import { createUse } from '../core/server-use.js';
+import { linkFor, uuidFromAddress } from '../core/server-link.js';
+import { createThunder } from '../core/hosts/thunder.js';
 import { ensureIndex, listProfiles, getProfile, createProfile, renameProfile, deleteProfile, switchProfile as recordActiveProfile, noteProfileFacts } from '../core/profiles.js';
 import { scanFiles, scanUploads, publicCandidate, normalizeSecret } from '../core/importer.js';
 import crypto from 'node:crypto';
@@ -252,6 +256,50 @@ async function approveSecretRequest(info) {
   } finally { clearTimeout(timer); }
 }
 
+// One tracker and one controller for the life of the app; the controller always asks for the current profile's vault.
+const serverUse = createUse();
+let serverControl = null;
+const servers = () => (serverControl ||= createServerControl({
+  getVault: () => vault, use: serverUse, notify: (title, body) => notify(title, body),
+  onChange: () => send('state:changed', { what: 'keys' })
+}));
+
+/** Start, stop or snapshot in the background: the row shows progress, a failure is also notified. */
+function serverAction(id, action) {
+  const key = vault.getKey(id);
+  if (!key?.server) throw new Error('This key is not linked to a server.');
+  action().catch(e => {
+    if (!vault.getKey(id)?.server?.message) vault.patchServer(id, { message: e.message });
+    notify(`InfinityKeys: ${key.name}`, e.message);
+    send('state:changed', { what: 'keys' });
+  });
+  return { started: true };
+}
+
+// Changing a link while its server is starting, stopping or being saved would lose track of it.
+function whenIdle(id) {
+  if (servers().busy(id)) throw new Error('Wait for this server to finish starting, stopping or saving, then try again.');
+}
+
+function linkServer(id, input) {
+  const key = vault.getKey(id);
+  if (!key) throw new Error('Key not found');
+  whenIdle(id);
+  const saved = vault.setServer(id, linkFor(key, input, vault.read().keys));
+  servers().reconcile().catch(() => {});
+  return saved;
+}
+
+/** The hardware of the running Thunder server behind this key's address, or null. */
+async function detectServer(id, accountKeyId) {
+  const account = vault.getKey(accountKeyId);
+  if (account?.provider !== 'thundercompute') return null;   // never send any other key to Thunder
+  const address = uuidFromAddress(vault.getKey(id)?.baseUrl);
+  if (!address) return null;
+  const found = (await createThunder({ token: account.secret }).list()).find(i => i.uuid === address.uuid);
+  return found ? { gpuType: found.gpuType, numGpus: found.numGpus, cpuCores: found.cpuCores, diskGb: found.storage } : null;
+}
+
 function runReminders() {
   const s = vault.getSettings();
   const due = dueKeys(vault.read().keys, { leadDays: s.reminderLeadDays ?? 7 });
@@ -265,7 +313,7 @@ async function startGateway() {
   if (gateway?.running) await gateway.stop();
   remoteUi = remoteUi || createRemoteUI({ vault, gatewayInfo: () => ({ port: gateway?.port, hosts: gateway?.hosts, stats: gateway?.stats }),
     onChange: (what) => send('state:changed', { what }), isLocked: () => locked });
-  gateway = createGateway({ vault, ui: remoteUi });
+  gateway = createGateway({ vault, ui: remoteUi, use: serverUse });
   gateway.onEvent(e => {
     send('gateway:event', e);
     if (e.type === 'honey_triggered') {
@@ -340,6 +388,10 @@ function schedule() {
   timers.updates = setInterval(() => checkForAppUpdates().catch(() => {}), 6 * 3600_000);
   timers.reminders = setInterval(() => { try { runReminders(); } catch {} }, 6 * 3600_000);
   timers.lock = setInterval(() => { try { autoLockTick(); } catch {} }, 20_000);
+  // Linked GPU servers: stop idle ones every minute, and compare with the host's own list every five.
+  timers.serverIdle = setInterval(() => servers().idleTick(), 60_000);
+  timers.serverSync = setInterval(() => servers().reconcile().catch(() => {}), 5 * 60_000);
+  servers().reconcile().catch(() => {});
 }
 
 // ---- app auto-update (electron-updater; works for packaged, published builds) ----
@@ -602,6 +654,13 @@ function registerIpc() {
   });
   handle('keys:check', id => checkOne(vault, id));
   handle('keys:checkAll', () => runChecks('manual'));
+  handle('servers:link', (id, input) => linkServer(id, input || {}));
+  handle('servers:unlink', id => { whenIdle(id); return vault.setServer(id, null); });
+  handle('servers:detect', (id, accountKeyId) => detectServer(id, accountKeyId));
+  handle('servers:busy', id => serverUse.inFlight(id) > 0);
+  handle('servers:start', id => serverAction(id, () => servers().start(id)));
+  handle('servers:stop', id => serverAction(id, () => servers().stop(id)));
+  handle('servers:snapshot', id => serverAction(id, () => servers().saveSnapshot(id)));
   // The chain is built only from saved keys: pick a provider's key(s), reorder, set a model, remove.
   handle('appearance:get', () => appearance());
   handle('appearance:set', patch => {
@@ -1065,6 +1124,8 @@ function lockOnSleep() {
     }
   };
   try { powerMonitor.on('suspend', lock); powerMonitor.on('lock-screen', lock); } catch {}
+  // Time asleep counts as idle, so look as soon as the computer wakes.
+  try { powerMonitor.on('resume', () => { if (!sealed()) servers().idleTick(); }); } catch {}
 }
 
 function trayImage() {

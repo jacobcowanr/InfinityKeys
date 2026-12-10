@@ -18,6 +18,7 @@ import { isAlias, resolveAlias, anthropicModelFor, ALIASES } from './routing.js'
 import { TIERS, tierAllows, tierClass } from './tiers.js';
 import { findCombo, comboCandidates, createComboState, contextRequirement } from './combos.js';
 import { createResilience, modelUnavailable } from './breaker.js';
+import { serverDown } from './server-link.js';
 import { anthropicToOpenAIRequest, openAIToAnthropicResponse, openAIErrorToAnthropic, OpenAIToAnthropicStream, anthropicMessageToSse, estimateInputTokens } from './translate.js';
 import { parseGeminiPath, geminiPathFor, withoutKeyParam, geminiToOpenAIRequest, openAIToGeminiResponse, openAIErrorToGemini, OpenAIToGeminiStream, geminiToSse, estimateGeminiTokens } from './gemini.js';
 import { responsesTranslatable, responsesToChatRequest, chatToResponsesResponse, ChatToResponsesStream, responsesToSse } from './responses.js';
@@ -205,10 +206,6 @@ export function readGatewayLog(limit = 100) {
   } catch { return []; }
   finally { if (fd !== undefined) fs.closeSync(fd); }
 }
-
-// A linked server (key.server) that is not up is never called.
-const SERVER_DOWN = new Set(['stopped', 'starting', 'stopping']);
-const serverDown = (k) => SERVER_DOWN.has(k.server?.state);
 
 /** Does a scoped key's model list allow this model? Entries may end in * as a prefix wildcard. */
 export function modelAllowed(models = [], model = '') {

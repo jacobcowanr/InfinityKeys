@@ -1,5 +1,6 @@
 import { LANGUAGES, readLocale, translate, writeLocale } from './i18n.js';
 import { statusLine, providerBit, visibleTags, shortProviderName } from './status-line.js';
+import { serverControls } from './server-row.js';
 import { groupModels, GROUP_LABELS } from './model-groups.js';
 // InfinityKeys renderer. All data comes from the main process over window.ik.
 const $ = (s, el = document) => el.querySelector(s);
@@ -122,6 +123,64 @@ let spendPeriod = 'today';
 let vaultQuery = '';
 let vaultStateFilter = 'all';
 let palIdx = 0;
+/** Link a key to the Thunder or RunPod server behind it. */
+function serverLinkModal(key) {
+  const cur = key.server || {};
+  const accounts = state.keys.filter(k => ['thundercompute', 'runpod'].includes(k.provider) && k.id !== key.id);
+  const host = cur.host || (key.provider === 'runpod' ? 'runpod' : 'thunder');
+  const field = (name, label, value, hint = '') => `<label for="sl_${name}">${esc(tr(label))}</label>
+    <input type="text" id="sl_${name}" name="${name}" value="${esc(value ?? '')}" placeholder="${esc(hint)}" autocomplete="off" spellcheck="false">`;
+  const d = document.createElement('dialog'); d.className = 'pass-dialog';
+  d.innerHTML = `<form><h2>${esc(tr('Link server'))}: ${esc(key.name)}</h2>
+    <label for="sl_host">${esc(tr('Host'))}</label>
+    <select id="sl_host" name="host"><option value="thunder">Thunder Compute</option><option value="runpod">RunPod</option></select>
+    <label for="sl_account">${esc(tr('Account key'))}</label>
+    <select id="sl_account" name="accountKeyId"></select>
+    <div data-host="thunder">${field('snapshotName', 'Snapshot name', cur.snapshotName)}${field('port', 'Port', cur.port, '8000')}
+      ${field('gpuType', 'GPU type', cur.gpuType, 'a6000')}${field('numGpus', 'GPU count', cur.numGpus, '1')}
+      ${field('cpuCores', 'CPU cores', cur.cpuCores, '6')}${field('diskGb', 'Disk (GB)', cur.diskGb, '100')}</div>
+    <div data-host="runpod">${field('podId', 'Pod ID', cur.podId)}</div>
+    ${field('idleMinutes', 'Stop after idle minutes', cur.idleMinutes ?? 20, '0 = off')}
+    <p class="small muted">${esc(tr('Only requests through InfinityKeys count as use. Auto-stop needs this app open on this profile and your computer awake.'))}</p>
+    <p class="small status-msg" data-error role="alert"></p>
+    <div class="row" data-style="margin-top:14px;justify-content:flex-end"><button class="btn" type="button" data-cancel>${esc(tr('Cancel'))}</button><button class="btn primary" type="submit">${esc(tr('Save'))}</button></div></form>`;
+  applyDataStyles(d);
+  document.body.appendChild(d);
+  const $d = (sel) => d.querySelector(sel);
+  const input = (name) => $d(`[name="${name}"]`);
+
+  // Fill the Thunder hardware from the running server, when the key's address names one.
+  const detect = async () => {
+    if (input('host').value !== 'thunder' || !input('accountKeyId').value) return;
+    const found = await call('servers:detect', key.id, input('accountKeyId').value).catch(() => null);
+    if (found) for (const [name, v] of Object.entries(found)) if (!input(name).value) input(name).value = v;
+  };
+  const showHost = () => {
+    const h = input('host').value;
+    for (const part of d.querySelectorAll('[data-host]')) part.hidden = part.dataset.host !== h;
+    const mine = accounts.filter(a => a.provider === (h === 'thunder' ? 'thundercompute' : 'runpod'));
+    input('accountKeyId').innerHTML = mine.length ? mine.map(a => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('')
+      : `<option value="">${esc(tr('Add your account key to the vault first'))}</option>`;
+    if (mine.some(a => a.id === cur.accountKeyId)) input('accountKeyId').value = cur.accountKeyId;
+    detect();
+  };
+  input('host').value = host;
+  input('host').addEventListener('change', showHost);
+  input('accountKeyId').addEventListener('change', detect);
+  $d('[data-cancel]').addEventListener('click', () => d.close());
+  d.addEventListener('close', () => d.remove());
+  $d('form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const values = Object.fromEntries(new FormData(e.target));
+    if (values.port === '') delete values.port;
+    if (values.idleMinutes === '') delete values.idleMinutes;
+    try { await call('servers:link', key.id, values); d.close(); await refresh(); }
+    catch (err) { $d('[data-error]').textContent = err.message; }
+  });
+  showHost();
+  d.showModal();
+}
+
 function confirmModal({ title, body = '', confirmLabel = 'Confirm', danger = false }) {
   return new Promise(resolve => {
     const d = document.createElement('dialog'); d.className = 'pass-dialog';
@@ -309,6 +368,7 @@ const views = {
             ${keyMeta(k.name, k.provider, k)}
             ${k.purpose ? `<div class="small purpose-line" title="Purpose">↳ ${esc(noteSnippet(k.purpose, 70))}</div>` : ''}
             ${noteLine(k.notes)}
+            ${serverControls(k, esc, tr)}
             ${addedLine(k.createdAt)}</td>
         <td class="mono" data-secret="${esc(k.id)}">${esc(k.masked)}</td>
         <td>${k.token ? `<span class="badge s-token">Token</span><div class="small muted status-msg">Not an API key, so it is not health-checked.</div><a href="#" class="keylink small" data-act="moveTokens" data-ids="${esc(k.id)}">Move to Tokens</a>`
@@ -1848,6 +1908,29 @@ document.addEventListener('click', async (e) => {
     }
     case 'insert': return keyModal({ provider: b.dataset.provider });
     case 'edit': return keyModal({ key: state.keys.find(k => k.id === id) });
+    case 'serverLink': return serverLinkModal(state.keys.find(k => k.id === id));
+    case 'serverStart': {
+      const k = state.keys.find(x => x.id === id);
+      if (/website/.test(k.server?.message || '') && !await confirmModal({ title: 'Start another server?', body: esc(k.server.message), confirmLabel: 'Start', danger: true })) return;
+      await safely(() => call('servers:start', id), 'Starting the server'); return refresh();
+    }
+    case 'serverStop': {
+      const k = state.keys.find(x => x.id === id);
+      const busy = await call('servers:busy', id).catch(() => false);
+      const date = k.server.snapshotAt ? new Date(k.server.snapshotAt).toLocaleString() : tr('an unknown date');
+      const body = k.server.host === 'runpod' ? esc(tr('The pod stops. Its disk still bills.'))
+        : esc(`${tr('This deletes the instance. Anything changed since the snapshot is lost. Snapshot from')} ${date}.`);
+      if (!await confirmModal({ title: 'Stop this server?', body: body + (busy ? `<br>${esc(tr('A reply is in progress.'))}` : ''), confirmLabel: 'Stop', danger: true })) return;
+      await safely(() => call('servers:stop', id), 'Stopping the server'); return refresh();
+    }
+    case 'serverSnapshot': {
+      if (!await confirmModal({ title: 'Save a snapshot?', body: esc(tr('Each snapshot bills monthly until you delete it on the Thunder website.')), confirmLabel: 'Save snapshot' })) return;
+      await safely(() => call('servers:snapshot', id), 'Saving a snapshot'); return refresh();
+    }
+    case 'serverUnlink': {
+      if (!await confirmModal({ title: 'Unlink this server?', body: esc(tr('Unlinking does not stop the server. If it is running, it keeps billing.')), confirmLabel: 'Unlink' })) return;
+      await safely(() => call('servers:unlink', id), 'Server unlinked'); return refresh();
+    }
     case 'check': {
       b.disabled = true; b.textContent = 'Checking…';
       try { toast(checkSummary([await call('keys:check', id)])); } catch (err) { toast(err.message); }
