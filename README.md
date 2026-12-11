@@ -133,12 +133,12 @@ The separate web vault at **[infinitykeys.app/vault](https://infinitykeys.app/va
 
 ## Run from source
 
-To reproduce a published release rather than build the default branch, check out its tag. The example below builds v0.3.10. The release source requires Node.js 24 or newer.
+To reproduce a published release rather than build the default branch, check out its tag. The example below builds v0.3.11. The release source requires Node.js 24 or newer.
 
 ```bash
 git clone https://github.com/jacobcowanr/InfinityKeys.git
 cd InfinityKeys
-git checkout v0.3.10
+git checkout v0.3.11
 npm ci
 npm start
 ```

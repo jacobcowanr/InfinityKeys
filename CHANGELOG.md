@@ -2,7 +2,7 @@
 
 User-facing changes, newest first.
 
-### Unreleased
+### 0.3.11 (2026-12-10)
 
 - **One full-width card per key.** Every key in the Vault is a card: the name runs across the screen, the notes, purpose and status sit underneath, and the Check / Show / Copy / Edit / Delete buttons line up at the bottom right. The card's left edge keeps the health-color stripe.
 - **Start and stop your GPU servers from DSH.** The MCP server gains **list_servers**, **server_start** and **server_stop**, so DeepSeek Harness (or any MCP agent) can drive the servers behind your uncensored models. Off by default: turn on **Let agents start and stop linked servers** in Agents & MCP; listing is always allowed and every start or stop lands in the audit trail. The agent cannot change the idle auto-stop or save snapshots, and this copy never auto-stops a server on its own.
