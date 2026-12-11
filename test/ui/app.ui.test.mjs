@@ -157,20 +157,29 @@ test('OpenWhispr appears in the provider catalog and its keys can be saved witho
   await page.waitForSelector('#guardrailsPanel');
 });
 
-test('Add Key and the provider catalog show provider names in alphabetical order', async () => {
+test('Add Key lists used providers first, then the unused rest, each alphabetical; the catalog stays alphabetical', async () => {
   const compare = (a, b) => a.localeCompare(b, 'en', { sensitivity: 'base', numeric: true });
   const assertSorted = names => {
     assert.ok(names.length > 10, 'the unfiltered view lists many providers');
     assert.deepEqual(names, [...names].sort(compare));
   };
+  // Used-providers-first: the list is two alphabetical runs (the vault's providers, then the rest).
+  const assertUsedFirst = names => {
+    assert.ok(names.length > 10, 'the unfiltered view lists many providers');
+    const breaks = names.filter((n, i) => i && compare(names[i - 1], n) > 0).length;
+    assert.ok(breaks <= 1, `expected at most one used/unused boundary, saw ${breaks} in ${names.join(', ')}`);
+  };
   await page.locator('[data-view="vault"]').click();
   try {
     await page.locator('[data-act="add"]').first().click();
     const options = await page.locator('#fProvider option').evaluateAll(nodes =>
-      nodes.map(o => ({ id: o.value, name: o.textContent.trim() })));
-    assert.equal(options.at(-1)?.id, 'custom', 'keep the manual entry at the bottom');
+      nodes.map(o => ({ id: o.value, name: o.textContent.trim(), group: o.parentElement?.label || '' })));
     assert.ok(options.some(o => o.id === 'nous' && o.name === 'Nous Portal (Hermes)'));
-    assertSorted(options.slice(0, -1).map(o => o.name));
+    assert.deepEqual([...new Set(options.map(o => o.group))], ['Model providers', 'API providers']);
+    for (const group of ['Model providers', 'API providers']) {
+      assertUsedFirst(options.filter(o => o.group === group).map(o => o.name));
+    }
+    assert.equal(options.find(o => o.id === 'custom')?.group, 'API providers');
   } finally {
     await page.evaluate(() => document.querySelector('dialog[open]')?.close('cancel'));
   }
@@ -178,7 +187,17 @@ test('Add Key and the provider catalog show provider names in alphabetical order
   try {
     await page.uncheck('#provFree');
     await page.fill('#provQ', '');
-    assertSorted(await page.locator('.card.prov:has([data-act="insert"]) .name').allTextContents());
+    const sections = await page.evaluate(() => {
+      const out = {};
+      let cur = null;
+      for (const el of document.querySelectorAll('h2.vault-group-h, .card.prov .name')) {
+        if (el.tagName === 'H2') cur = el.textContent.trim();
+        else if (cur) (out[cur] ||= []).push(el.textContent.trim());
+      }
+      return out;
+    });
+    assertSorted(sections['Model providers']);
+    assertSorted(sections['API providers']);
   } finally {
     await page.check('#provFree');
     await page.locator('[data-view="universal"]').click();
@@ -199,7 +218,7 @@ test('Hermes is searchable in the catalog and a Nous Portal key can join the cha
     await page.getByRole('button', { name: 'Add & check', exact: true }).click();
     await page.locator('#toast').filter({ hasText: 'Nous Portal key added' }).waitFor({ state: 'visible' });
     await page.click('[data-view="vault"]');
-    const row = page.locator('tr', { hasText: 'Nous Portal UI test' });
+    const row = page.locator('[data-vault-row]', { hasText: 'Nous Portal UI test' });
     await row.getByText(/No request was sent/).waitFor();
   } finally {
     await page.evaluate(() => document.querySelector('dialog[open]')?.close('cancel'));
@@ -270,13 +289,15 @@ test('desktop language switches navigation, survives view changes and preserves 
     assert.equal(await show.textContent(), 'Ocultar');
     await show.click();
     assert.equal(await page.locator('#bkPass').getAttribute('type'), 'password');
-    await page.click('[data-view="audit"]');
+    await page.click('[data-view="activity"]');
+    await page.locator('.subtabs [data-goto="audit"]').click();
     await page.getByPlaceholder('Clave, modelo o ruta…').waitFor();
     assert.equal(await page.locator('#auEvent option[value="secret_access"]').textContent(), 'Solicitudes de secretos');
     await page.click('[data-view="team"]');
     await page.getByRole('heading', { name: 'Añadir miembro', exact: true }).waitFor();
     assert.equal(await page.locator('#tmPeriod option[value="monthly"]').textContent(), 'Mensual');
-    await page.click('[data-view="monitor"]');
+    await page.click('[data-view="activity"]');
+    await page.locator('.subtabs [data-goto="monitor"]').click();
     await page.getByRole('button', { name: 'Ejecutar ahora', exact: true }).waitFor();
     assert.equal(await page.locator('#monInterval option[value="720"]').textContent(), 'Cada 12 horas');
     await app.evaluate(({ dialog }) => {
@@ -332,7 +353,7 @@ test('desktop language switches navigation, survives view changes and preserves 
     assert.equal(await page.locator('#fSave').textContent(), 'Añadir a la bóveda');
     await page.getByRole('button', { name: 'Cancelar', exact: true }).click();
     await page.getByRole('button', { name: 'Bóveda', exact: true }).click();
-    await page.locator('tr', { hasText: 'OpenWhispr UI test' }).locator('[data-act="edit"]').click();
+    await page.locator('[data-vault-row]', { hasText: 'OpenWhispr UI test' }).locator('[data-act="edit"]').click();
     await page.getByRole('heading', { name: 'Editar clave', exact: true }).waitFor();
     await page.getByRole('button', { name: 'Guardar', exact: true }).waitFor();
     await page.getByRole('button', { name: 'Cancelar', exact: true }).click();
@@ -340,8 +361,10 @@ test('desktop language switches navigation, survives view changes and preserves 
     await page.getByRole('heading', { name: 'Acceso a secretos sin ocultar', exact: true }).waitFor();
     assert.equal(await page.locator('#secretMode option[value="off"]').textContent(), 'Denegar siempre');
     await page.getByRole('heading', { name: 'Conectar un agente', exact: true }).waitFor();
-    assert.match(await page.locator('#mcpPanel [data-copy]').last().getAttribute('data-copy'), /mcpServers/);
-    await page.getByRole('button', { name: 'Diagnóstico', exact: true }).click();
+    const mcpCopies = await page.locator('#mcpPanel [data-copy]').evaluateAll(els => els.map(el => el.getAttribute('data-copy')));
+    assert.ok(mcpCopies.some(c => /mcpServers/.test(c)), 'the generic mcpServers snippet is offered');
+    await page.getByRole('button', { name: 'Actividad', exact: true }).click();
+    await page.locator('.subtabs [data-goto="diagnostics"]').click();
     await page.getByRole('heading', { name: 'Eventos recientes de la pasarela', exact: true }).waitFor();
     await page.getByRole('button', { name: 'Uso', exact: true }).click();
     await page.getByRole('heading', { name: 'Límites de uso', exact: true }).waitFor();

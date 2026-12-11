@@ -1,9 +1,10 @@
 import { LANGUAGES, readLocale, translate, writeLocale } from './i18n.js';
 import { statusLine, providerBit, visibleTags, shortProviderName } from './status-line.js';
-import { serverControls } from './server-row.js';
+import { serverCardParts } from './server-row.js';
 import { updateControls } from './update-row.js';
 import { isPodKey } from './pod-key.js';
-import { isUncensored, namedUncensored, splitUncensored, tagUncensored } from './uncensored.js';
+import { isUncensored, namedUncensored, tagUncensored } from './uncensored.js';
+import { VAULT_TABS, FILEABLE_CATEGORIES, vaultCategory, vaultCategoryCounts } from './vault-categories.js';
 import { groupModels, GROUP_LABELS, moderationLabel } from './model-groups.js';
 // InfinityKeys renderer. All data comes from the main process over window.ik.
 const $ = (s, el = document) => el.querySelector(s);
@@ -122,11 +123,13 @@ let state = null;
 let providers = { providers: [] };
 let storageList = { storage: [] };
 let view = 'vault';
+let lastActivity = 'audit';   // the Activity view's remembered subtab (Keys Audit / Agent Monitor / Diagnostics)
 let provFilter = { q: '', cat: 'all', freeOnly: true };
 let monitorLive = '';
 let spendPeriod = 'today';
 let vaultQuery = '';
 let vaultStateFilter = 'all';
+let vaultCategoryFilter = 'regular';
 let palIdx = 0;
 /** Link a key to the Thunder or RunPod server behind it. */
 function serverLinkModal(key) {
@@ -221,11 +224,42 @@ const noteLine = (s) => {
 // InfinityKeys logo mark (replaces the old glowing orb on the lock screens and the drop zone).
 // Stroke gradient references the sidebar's #ikg definition; the stop colors follow the theme via .ik-s1/.ik-s2/.ik-s3.
 const ikMark = (cls) => `<svg viewBox="70 40 260 160" class="${cls}" aria-hidden="true"><g fill="none" stroke="url(#ikg)" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"><path d="M164.6 145.4A50 50 0 1 1 164.6 74.6L262 172M244 154l-12 12M262 172l-12 12"/><path d="M235.4 145.4A50 50 0 1 0 235.4 74.6L138 172M156 154l12 12M138 172l12 12"/></g></svg>`;
-// Vault sub-tabs: Keys | Tokens | Leak Scan (Tokens and Leak Scan live inside the Vault page, not the side nav).
-const vaultTabs = (cur) => `<div class="subtabs" role="tablist" data-i18n-label="Vault sections" aria-label="Vault sections">
-  <button type="button" role="tab" data-goto="vault" aria-selected="${cur === 'vault'}"><span aria-hidden="true">◈</span> <span data-i18n="Keys">Keys</span></button>
-  <button type="button" role="tab" data-goto="tokens" aria-selected="${cur === 'tokens'}"><span aria-hidden="true">❖</span> <span data-i18n="Tokens">Tokens</span></button>
-  <button type="button" role="tab" data-goto="leaks" aria-selected="${cur === 'leaks'}"><span aria-hidden="true">⌕</span> <span data-i18n="Leak Scan">Leak Scan</span></button></div>`;
+// The vault keys matching the health-state filter cards (shared by the Keys list and the tab counts).
+function vaultPool() {
+  return state.keys.filter(k => {
+    if (vaultStateFilter === 'all' || vaultStateFilter === 'total') return true;
+    if (vaultStateFilter === 'retired') return isRetired(k);
+    return !isRetired(k) && (k.status?.state || 'unchecked') === vaultStateFilter;
+  });
+}
+function providerCatOfKey(k) { return (providers.providers || []).find(p => p.id === k.provider)?.category || ''; }
+function savedProviderKeys() { return state.keys.filter(k => k.category === 'providers'); }
+const VAULT_TAB_ICONS = {
+  providers: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
+  regular: '<circle cx="8" cy="9" r="4"/><path d="m11 12 8 8m-3-3 3-3m-1 5 3-3"/>',
+  uncensored: '<rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 7-2m-3 9v3"/>',
+  scrapers: '<circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/>',
+  tokens: '<path d="M12 3 21 8v8l-9 5-9-5V8z"/><circle cx="12" cy="12" r="2"/>',
+  secrets: '<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/>',
+  ssh: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m7 9 3 3-3 3m6 0h4"/>',
+};
+// Providers always shows all keys filed there, regardless of the Vault's status filter.
+const vaultTabs = (cur) => {
+  const counts = vaultCategoryCounts(vaultPool(), providerCatOfKey);
+  counts.providers = savedProviderKeys().length;
+  const tab = ({ id, label }) => {
+    const opensPage = id === 'providers' || id === 'tokens';
+    const selected = opensPage ? cur === id : cur === 'vault' && vaultCategoryFilter === id;
+    const count = counts[id];
+    return `<button type="button" role="tab" ${opensPage ? 'data-goto' : 'data-vault-cat'}="${id}" aria-selected="${selected}"${id !== 'providers' && count === 0 ? ' data-empty="1"' : ''}>
+      <svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${VAULT_TAB_ICONS[id]}</svg>
+      <span data-i18n="${esc(label)}">${esc(label)}</span>${count ? `<span class="pill">${count}</span>` : ''}</button>`;
+  };
+  return `<div class="subtabs vault-tabs" role="tablist" data-i18n-label="Vault sections" aria-label="Vault sections">${VAULT_TABS.map(tab).join('')}</div>`;
+};
+const diagnosticsTabs = (cur) => `<div class="subtabs diagnostics-tabs" role="tablist" data-i18n-label="Diagnostics sections" aria-label="Diagnostics sections">
+  <button type="button" role="tab" data-goto="diagnostics" aria-selected="${cur === 'diagnostics'}"><span data-i18n="Diagnostics">Diagnostics</span></button>
+  <button type="button" role="tab" data-goto="leaks" aria-selected="${cur === 'leaks'}"><span data-i18n="Leak Scan">Leak Scan</span></button></div>`;
 // Bold, consistent section headings in Settings.
 const SEC_IC = {
   profiles: '<circle cx="9" cy="8" r="3.2"/><path d="M3 19c.8-3.2 3.2-5 6-5s5.2 1.8 6 5"/><circle cx="17" cy="9" r="2.4"/><path d="M16 14.2c2.4.2 4.2 1.8 5 4.8"/>',
@@ -354,50 +388,61 @@ function vaultHealth(c) {
       <div class="vh-legend">${segs.map(([k, l]) => `<span class="vh-key seg-${k}"><b>${c[k]}</b> ${esc(l)}</span>`).join('')}</div></div></div>`;
 }
 
-// ---------------------------------------------------------------- views
-const views = {
-  vault() {
-    const c = state.health.counts;
-    const matchesFilter = (k) => {
-      if (vaultStateFilter === 'all' || vaultStateFilter === 'total') return true;
-      if (vaultStateFilter === 'retired') return isRetired(k);
-      return !isRetired(k) && (k.status?.state || 'unchecked') === vaultStateFilter;
-    };
-    const q = vaultQuery.trim().toLowerCase();
-    const keySearchText = (k) => [k.name, k.provider, provName(k.provider), k.notes, k.purpose, k.environment, k.lifecycle, regLabel(k.regNo), ...(k.tags || [])].join('\n').toLowerCase();
-    const statePool = state.keys.filter(matchesFilter);
-    const shown = q ? statePool.filter(k => keySearchText(k).includes(q)) : statePool;
-    const rowOf = (k) => {
-      const txt = keySearchText(k);
-      const hide = q && !txt.includes(q);
-      return `
-      <tr class="${isRetired(k) ? 'retired' : `st-${esc(k.status?.state || 'unchecked')}`}" data-vault-row="${esc(txt)}"${hide ? ' hidden' : ''}>
-        <td><div data-style="font-weight:600">${k.regNo ? `<span class="regno">${esc(regLabel(k.regNo))}</span> ` : ''}<span class="key-name">${esc(k.name)}</span></div>
-            ${keyMeta(k.name, k.provider, k)}
-            ${k.purpose ? `<div class="small purpose-line" title="Purpose">↳ ${esc(noteSnippet(k.purpose, 70))}</div>` : ''}
-            ${noteLine(k.notes)}
-            ${serverControls(k, esc, tr)}
-            ${addedLine(k.createdAt)}</td>
-        <td class="mono" data-secret="${esc(k.id)}">${esc(k.masked)}</td>
-        <td>${k.token ? `<span class="badge s-token">Token</span><div class="small muted status-msg">Not an API key, so it is not health-checked.</div><a href="#" class="keylink small" data-act="moveTokens" data-ids="${esc(k.id)}">Move to Tokens</a>`
-          : isRetired(k) ? `${lifeBadge(k.lifecycle)}<div class="small muted status-msg">Not used or checked${k.lifecycleAt ? ` since ${esc(dateOnly(k.lifecycleAt))}` : ''}</div>`
-          : `${badge(k.status?.state, k.id)}${!checking.has(k.id) && statusLine(k.status?.message) ? `<div class="small muted status-msg">${esc(statusLine(k.status?.message))}</div>` : ''}`}
-          ${isBad(k) && looksOAuth(k.name) ? `<a href="#" class="keylink small" data-act="oauthFromKey" data-provider="${esc(oauthProviderFor(k.provider))}" data-name="${esc(k.name)}">Where to get a new token ↗</a>` : isBad(k) && k.keyPage ? `<a href="#" class="keylink small" data-open="${esc(k.keyPage)}">Get a new ${esc(provShort(k.provider))} key ↗</a>` : ''}</td>
-        <td class="small muted" data-style="white-space:nowrap">${esc(ago(k.status?.checkedAt))}${k.status?.latencyMs ? ` · ${k.status.latencyMs}ms` : ''}</td>
-        <td><div class="row actions">
+const vaultKeySearchText = (k) => [k.name, k.provider, provName(k.provider), k.notes, k.purpose, k.environment, k.lifecycle, regLabel(k.regNo), ...(k.tags || [])].join('\n').toLowerCase();
+function vaultKeyGroup(id, keys, heading, q = '') {
+  // One full-width card per key, in up to three bands: who it is, its server (with the server's buttons),
+  // and the key itself (masked secret and status, with the key's buttons).
+  const cardOf = (k) => {
+    const txt = vaultKeySearchText(k);
+    const hide = q && !txt.includes(q);
+    const srv = serverCardParts(k, esc, tr);
+    return `
+    <div class="keycard${isRetired(k) ? ' retired' : ` st-${esc(k.status?.state || 'unchecked')}`}" data-vault-row="${esc(txt)}"${hide ? ' hidden' : ''}>
+      <div class="keycard-top" data-style="font-weight:600">${k.regNo ? `<span class="regno">${esc(regLabel(k.regNo))}</span> ` : ''}<span class="key-name">${esc(k.name)}</span></div>
+      <div class="keycard-meta">${keyMeta(k.name, k.provider, k)}${addedLine(k.createdAt)}</div>
+      <div class="keycard-body">
+        ${k.purpose ? `<div class="small purpose-line" title="Purpose">↳ ${esc(noteSnippet(k.purpose, 70))}</div>` : ''}
+        ${noteLine(k.notes)}
+        ${isBad(k) && looksOAuth(k.name) ? `<a href="#" class="keylink small" data-act="oauthFromKey" data-provider="${esc(oauthProviderFor(k.provider))}" data-name="${esc(k.name)}">Where to get a new token ↗</a>` : isBad(k) && k.keyPage ? `<a href="#" class="keylink small" data-open="${esc(k.keyPage)}">Get a new ${esc(provShort(k.provider))} key ↗</a>` : ''}
+      </div>
+      ${srv.panel}
+      <div class="keycard-foot">
+        ${k.token ? `<div class="keycard-status"><span class="mono small muted" data-secret="${esc(k.id)}">${esc(k.masked)}</span><span class="badge s-token">Token</span><span class="small muted status-msg">Not an API key, so it is not health-checked.</span><a href="#" class="keylink small" data-act="moveTokens" data-ids="${esc(k.id)}">Move to Tokens</a></div>`
+        : isRetired(k) ? `<div class="keycard-status">${lifeBadge(k.lifecycle)}<span class="small muted status-msg">Not used or checked${k.lifecycleAt ? ` since ${esc(dateOnly(k.lifecycleAt))}` : ''}</span></div>`
+        : `<div class="keycard-status"><span class="mono" data-secret="${esc(k.id)}">${esc(k.masked)}</span>${badge(k.status?.state, k.id)}${!checking.has(k.id) && statusLine(k.status?.message) ? `<span class="small muted status-msg">${esc(statusLine(k.status?.message))}</span>` : ''}
+        <span class="small muted">${esc(ago(k.status?.checkedAt))}${k.status?.latencyMs ? ` · ${k.status.latencyMs}ms` : ''}</span></div>`}
+        <div class="row actions">
+          ${srv.link}
           ${isBad(k) && !k.token ? `<button class="btn sm swap" data-act="swap" data-id="${esc(k.id)}">Swap ↗</button>` : ''}
           ${k.token ? '' : `<button class="btn sm" data-act="check" data-id="${esc(k.id)}" ${checking.has(k.id) ? 'disabled' : ''}>${checking.has(k.id) ? 'Checking…' : 'Check'}</button>`}
           ${isBad(k) && !k.token ? '' : `<button class="btn sm" data-act="reveal" data-id="${esc(k.id)}">Show</button>
           <button class="btn sm" data-act="copy" data-id="${esc(k.id)}">Copy</button>`}
           <button class="btn sm" data-act="edit" data-id="${esc(k.id)}">Edit</button>
           <button class="btn sm danger" data-act="delete" data-id="${esc(k.id)}">Delete</button>
-        </div></td>
-      </tr>`;
-    };
-    const groups = splitUncensored(statePool);
-    const keyGroup = (id, keys) => keys.length ? `<section data-vault-group="${id}"${keys.some(k => shown.includes(k)) ? '' : ' hidden'}>
-        ${groups.uncensored.length ? `<h2 class="vault-group-h">${esc(tr(id === 'uncensored' ? 'Uncensored keys' : 'Other keys'))}</h2>` : ''}
-        <div class="tablewrap"><table><thead><tr><th data-i18n="Key">Key</th><th data-i18n="Secret">Secret</th><th data-i18n="Status">Status</th><th data-i18n="Checked">Checked</th><th></th></tr></thead><tbody>${keys.map(rowOf).join('')}</tbody></table></div></section>` : '';
+        </div>
+      </div>
+    </div>`;
+  };
+  return keys.length ? `<section data-vault-group="${id}"${keys.some(k => !q || vaultKeySearchText(k).includes(q)) ? '' : ' hidden'}>
+      <h2 class="vault-group-h">${esc(tr(heading))}</h2>
+      <div class="keycards">${keys.map(cardOf).join('')}</div></section>` : '';
+}
+
+// ---------------------------------------------------------------- views
+// One Activity section in the sidebar, three subtabs on the page: Keys Audit, Agent Monitor,
+// Diagnostics. The sidebar stays short and every screen keeps its own heading and loaders.
+const activityTabs = (cur) => `<div class="subtabs" role="tablist" data-i18n-label="Activity sections" aria-label="Activity sections">
+  <button type="button" role="tab" data-goto="audit" aria-selected="${cur === 'audit'}"><span data-i18n="Keys Audit">Keys Audit</span></button>
+  <button type="button" role="tab" data-goto="monitor" aria-selected="${cur === 'monitor'}"><span data-i18n="Agent Monitor">Agent Monitor</span></button>
+  <button type="button" role="tab" data-goto="diagnostics" aria-selected="${cur === 'diagnostics'}"><span data-i18n="Diagnostics">Diagnostics</span></button></div>`;
+const views = {
+  vault() {
+    const c = state.health.counts;
+    const q = vaultQuery.trim().toLowerCase();
+    const statePool = vaultPool();
+    const catPool = statePool.filter(k => vaultCategory(k, providerCatOfKey(k)) === vaultCategoryFilter);
+    const catLabel = VAULT_TABS.find(t => t.id === vaultCategoryFilter).label;
+    const shown = q ? catPool.filter(k => vaultKeySearchText(k).includes(q)) : catPool;
     return `
       <div class="head vault-head"><div><h1 data-i18n="Vault">Vault</h1><p class="sub">${state.platform === 'darwin' || !state.platform ? 'Every key is encrypted on this Mac (AES-256-GCM, key held in the macOS Keychain)' : 'Every key is encrypted on this device (AES-256-GCM, key held in a local 0600 key file)'} and health-checked against its provider.</p></div>
         <div class="row head-actions"><button class="btn tone tone-ok" data-act="checkAll" ${checking.size ? 'disabled' : ''}><svg class="btn-ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span${checking.size ? '' : ' data-i18n="Check all"'}>${checking.size ? `Checking ${checking.size}…` : 'Check all'}</span></button><button class="btn tone tone-warn" data-act="import"><svg class="btn-ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/><path d="M12 18v-6"/><path d="m9 15 3 3 3-3"/></svg><span data-i18n="Import files">Import files</span></button><button class="btn tone tone-info" data-act="paste"><svg class="btn-ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg><span data-i18n="Paste keys">Paste keys</span></button><button class="btn primary" data-act="add"><svg class="btn-ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span data-i18n="Add key">Add key</span></button><button class="btn tone tone-bad" data-act="lockNow" data-i18n-title="Lock now" title="Lock now"><svg class="btn-ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><span data-i18n="Lock">Lock</span></button></div></div>
@@ -429,19 +474,25 @@ const views = {
       ${state.health.issues.length ? `<div class="panel"><h2>Needs attention</h2><ul class="issues small">${state.health.issues.map(i => `<li>${esc(i)}</li>`).join('')}</ul></div>` : ''}
       ${tokenStrayPanel(state.keys.filter(k => k.token), true)}
       ${state.keys.length ? `<div class="row" data-style="margin:0 0 10px"><input type="search" id="vaultQ" value="${esc(vaultQuery)}" placeholder="Search name, provider, purpose, tags, notes, K-001… (${paletteKey()} to jump)" data-style="max-width:390px" data-i18n-label="Search vault" aria-label="Search vault">${vaultStateFilter !== 'all' ? `<button type="button" class="btn sm" data-vault-filter="all">Showing: ${esc(STATE_LABEL[vaultStateFilter] || vaultStateFilter)} ✕</button>` : ''}</div>` : ''}
-      ${keyGroup('uncensored', groups.uncensored)}${keyGroup('others', groups.others)}
-      <div class="tablewrap"${statePool.length ? ` id="vaultEmptyFilter"${shown.length ? ' hidden' : ''}` : ''}>${statePool.length ? `<div class="empty"><p data-i18n="No keys match your filter.">No keys match your filter.</p></div>`
-        : state.keys.length ? `<div class="empty"><p>No ${esc((STATE_LABEL[vaultStateFilter] || vaultStateFilter).toLowerCase())} keys.</p><button type="button" class="btn sm" data-vault-filter="all" data-i18n="Show all keys">Show all keys</button></div>`
+      ${vaultKeyGroup(vaultCategoryFilter, catPool, catLabel, q)}
+      <div class="tablewrap"${statePool.length ? ` id="vaultEmptyFilter"${shown.length ? ' hidden' : ''}` : ''}>${statePool.length ? `<div class="empty">${!catPool.length ? `<p>No keys in the ${esc(tr(catLabel))} tab.</p>` : `<p data-i18n="No keys match your filter.">No keys match your filter.</p>`}</div>`
+        : state.keys.length ? `<div class="empty"><p>No ${esc((STATE_LABEL[vaultStateFilter] || vaultStateFilter).toLowerCase())} keys.</p><button type="button" class="btn sm" data-vault-filter="all" data-i18n="Clear status filter">Clear status filter</button></div>`
         : `<div class="empty"><span class="eyebrow" data-i18n="Local vault">Local vault</span><h2 data-i18n="Your vault is empty">Your vault is empty</h2><p>Keys you add are encrypted on ${thisMachine()}. Drop a <span class="mono">.env</span>, JSON, PDF, spreadsheet or screenshot anywhere on this window and InfinityKeys finds the keys in it, or get a free key from a provider first.</p><button class="btn primary" data-act="import" data-i18n="Import files">Import files</button> <button class="btn" data-act="paste" data-i18n="Paste keys">Paste keys</button> <button class="btn" data-act="add" data-i18n="Add a key">Add a key</button> <button class="btn" data-goto="providers" data-i18n="Browse free providers">Browse free providers</button> <button class="btn" data-act="backupOpen" data-i18n="Restore a recovery backup">Restore a recovery backup</button><p class="small muted" data-style="margin-top:14px"><b>Before you add keys:</b> the app lock and the Allow / Deny prompts stop agents that use the gateway or the MCP tools. An agent that can run shell commands as you can still open the vault, unless you turn on a vault passphrase in Settings → Security. Make a Recovery Backup first: nothing can recover a forgotten passphrase.</p></div>`}</div>
       <div class="panel" id="cloudPanel"><div class="muted small">Loading cloud credentials…</div></div>`;
   },
 
   tokens() {
     const strays = state.keys.filter(k => k.token);
+    const taggedKeys = state.keys.filter(k => !k.token && vaultCategory(k, providerCatOfKey(k)) === 'tokens');
     return `
       <div class="head"><div><h1 data-i18n="Vault">Vault</h1><p class="sub">Tokens are not API keys: they are never health-checked like one and never used by the fallback chain, so they live here.</p></div></div>
       ${vaultTabs('tokens')}
       ${tokenStrayPanel(strays)}
+      ${taggedKeys.length ? `<div class="panel"><h2 data-i18n="Keys tagged as tokens">Keys tagged as tokens</h2>
+        ${taggedKeys.map(k => `<div class="swap-row"><div class="grow"><b>${esc(k.name)}</b> <span class="small muted">${esc(k.masked)}</span></div>
+          <button class="btn sm" data-act="copy" data-id="${esc(k.id)}" data-i18n="Copy">Copy</button>
+          <button class="btn sm" data-act="edit" data-id="${esc(k.id)}" data-i18n="Edit">Edit</button>
+          <button class="btn sm danger" data-act="delete" data-id="${esc(k.id)}" data-i18n="Delete">Delete</button></div>`).join('')}</div>` : ''}
       <div class="panel" id="oauthPanel"><div class="muted small">Loading tokens…</div></div>`;
   },
 
@@ -453,6 +504,7 @@ const views = {
       <div class="head"><div><h1 data-i18n="Universal Key">Universal Key</h1><p class="sub" data-i18n="One local key for every agent. Requests go to the first working key in the chain; if a key fails (invalid, out of credits, rate-limited, provider down) the next one takes over in the same request, so the agent session keeps going.">One local key for every agent. Requests go to the first working key in the chain; if a key fails (invalid, out of credits, rate-limited, provider down) the next one takes over in the same request, so the agent session keeps going.</p></div>
         <button class="btn" data-act="gwRestart" data-i18n="Restart gateway">Restart gateway</button></div>
       <div class="row uk-pick"><div class="seg" role="group" aria-label="${esc(tr('Universal keys'))}">${state.universals.map(x => `<button type="button" data-act="ukSlot" data-i="${x.slot}" aria-pressed="${x.slot === u.slot}">${esc(tr(x.name))}</button>`).join('')}</div>
+        <label class="muted small" for="ukName" data-i18n="Name">Name</label><input type="text" id="ukName" maxlength="40" value="${esc(u.name === `Universal key ${u.slot}` ? '' : u.name)}" placeholder="${esc(tr(`Universal key ${u.slot}`))}" autocomplete="off" data-style="width:190px" aria-label="${esc(tr('Universal key name'))}" title="${esc(tr('Name this universal key'))}" data-i18n-title="Name this universal key">
         <span class="small muted" data-i18n="Three keys, each with its own fallback chain. Unique keys, team members and network access use key 1's chain.">Three keys, each with its own fallback chain. Unique keys, team members and network access use key 1's chain.</span></div>
       <section class="panel" id="guidedConnect" aria-labelledby="guidedConnectTitle">
         <h2 id="guidedConnectTitle" data-i18n="Connect your first client">Connect your first client</h2>
@@ -471,7 +523,6 @@ const views = {
       </section>
       <div class="panel">
         <div class="kv">
-          <label class="muted small" for="ukName" data-i18n="Name">Name</label><div><input type="text" id="ukName" maxlength="40" value="${esc(u.name === `Universal key ${u.slot}` ? '' : u.name)}" placeholder="${esc(tr(`Universal key ${u.slot}`))}" autocomplete="off"></div>
           <div class="muted small" data-i18n="Universal key">Universal key</div>
           <div class="row"><span class="mono" id="ukey">${esc(u.masked)}</span>
             <button class="btn sm" data-act="ukCopy" data-i18n="Copy">Copy</button><button class="btn sm" data-act="ukShow" data-i18n="Show">Show</button><button class="btn sm danger" data-act="ukRotate" data-i18n="Rotate">Rotate</button></div>
@@ -550,9 +601,22 @@ const views = {
     const sList = sPool.filter(s => sMatch(s, q));
     const shown = storageOnly ? sList.length : list.length;
     const have = new Set(state.keys.map(k => k.provider));
+    const provCard = (p) => `
+        <div class="card prov">
+          <div class="row"><span class="name grow">${esc(p.name)}</span>${have.has(p.id) ? '<span class="pill" data-i18n="in vault">in vault</span>' : ''}</div>
+          <div class="row small"><span class="tag">${esc(p.category)}</span>${p.openaiBaseUrl ? '<span class="tag" data-i18n="chain-ready">chain-ready</span>' : ''}${p.check ? '<span class="tag" data-i18n="health check">health check</span>' : ''}${p.keyless ? '<span class="tag" data-i18n="no key needed">no key needed</span>' : ''}${p.source === 'freellmapi' ? '<span class="tag warn" title="Listed from the community freellmapi list and not reviewed by InfinityKeys. Your prompts and key go to this company." data-i18n-title="Listed from the community freellmapi list and not reviewed by InfinityKeys. Your prompts and key go to this company." data-i18n="unverified third party">unverified third party</span>' : ''}</div>
+          <div class="small muted">${esc(p.freeTier || '')}</div>
+          <div class="actions">${p.signupUrl ? `<button class="btn sm" data-open="${esc(p.signupUrl)}" data-i18n="Get key ↗">Get key ↗</button>` : ''}
+            <button class="btn sm primary" data-act="insert" data-provider="${esc(p.id)}" data-i18n="Insert">Insert</button></div>
+        </div>
+`;
+    const modelList = list.filter(p => p.category === 'llm');
+    const apiList = list.filter(p => p.category !== 'llm');
     return `
       <div class="head"><div><h1 data-i18n="Free Providers">Free Providers</h1><p class="sub">${providers.providers.filter(p => p.free).length} providers with free API keys. Click <b>Get key</b> to open the signup page, then <b data-i18n="Insert">Insert</b> to store it. Free tiers change, so confirm terms on each site. Providers marked <b data-i18n="unverified third party">unverified third party</b> come from a community list and were not reviewed: some are small resellers or proxies, and your prompts and key pass through them. List version ${esc(providers.version)} (${esc(providers.origin)}).</p></div>
         <button class="btn" data-act="provUpdate" data-i18n="Update list">Update list</button></div>
+      ${vaultTabs('providers')}
+      ${vaultKeyGroup('providers', savedProviderKeys(), 'Saved provider keys')}
       <div class="row" data-style="margin-bottom:14px">
         <input type="text" class="search" id="provQ" placeholder="Search providers" data-i18n-placeholder="Search providers" value="${esc(provFilter.q)}">
         <select id="provCat" data-style="width:auto"><option value="all">${esc(tr('All categories'))} (${pool.length + (sPool.length || 0)})</option>${cats.map(c => `<option value="${esc(c)}" ${c === provFilter.cat ? 'selected' : ''}>${esc(c)} (${catCount[c]})</option>`).join('')}${sPool.length ? `<option value="storage" ${storageOnly ? 'selected' : ''}>${esc(tr('cloud storage'))} (${sPool.length})</option>` : ''}</select>
@@ -560,14 +624,10 @@ const views = {
         <span class="muted small">${shown} <span data-i18n="shown">shown</span></span>
       </div>
       ${storageOnly || list.length ? '' : `<div class="empty"><span data-i18n="No providers match">No providers match</span>${provFilter.freeOnly ? ' with <b data-i18n="Free only">Free only</b> on. Untick it to include paid providers' : ''}.</div>`}
-      ${storageOnly ? '' : `<div class="grid">${list.map(p => `
-        <div class="card prov">
-          <div class="row"><span class="name grow">${esc(p.name)}</span>${have.has(p.id) ? '<span class="pill" data-i18n="in vault">in vault</span>' : ''}</div>
-          <div class="row small"><span class="tag">${esc(p.category)}</span>${p.openaiBaseUrl ? '<span class="tag" data-i18n="chain-ready">chain-ready</span>' : ''}${p.check ? '<span class="tag" data-i18n="health check">health check</span>' : ''}${p.keyless ? '<span class="tag" data-i18n="no key needed">no key needed</span>' : ''}${p.source === 'freellmapi' ? '<span class="tag warn" title="Listed from the community freellmapi list and not reviewed by InfinityKeys. Your prompts and key go to this company." data-i18n-title="Listed from the community freellmapi list and not reviewed by InfinityKeys. Your prompts and key go to this company." data-i18n="unverified third party">unverified third party</span>' : ''}</div>
-          <div class="small muted">${esc(p.freeTier || '')}</div>
-          <div class="actions">${p.signupUrl ? `<button class="btn sm" data-open="${esc(p.signupUrl)}" data-i18n="Get key ↗">Get key ↗</button>` : ''}
-            <button class="btn sm primary" data-act="insert" data-provider="${esc(p.id)}" data-i18n="Insert">Insert</button></div>
-        </div>`).join('')}</div>`}
+      ${storageOnly ? '' : provFilter.cat === 'all' ? `
+        ${modelList.length ? `<h2 class="vault-group-h" data-i18n="Model providers">Model providers</h2><div class="grid">${modelList.map(provCard).join('')}</div>` : ''}
+        ${apiList.length ? `<h2 class="vault-group-h" data-i18n="API providers">API providers</h2><div class="grid">${apiList.map(provCard).join('')}</div>` : ''}`
+      : `<div class="grid">${list.map(provCard).join('')}</div>`}
       ${storageOnly || provFilter.cat === 'all' ? storageSection(q, sList) : ''}`;
   },
 
@@ -581,12 +641,18 @@ const views = {
           .map(([v, l]) => `<option value="${v}" ${state.settings.secretAccess === v ? 'selected' : ''} data-i18n="${esc(l)}">${esc(l)}</option>`).join('')}</select>
         <p class="small muted">${locale === 'es' ? `<b>Preguntarme siempre</b> muestra un cuadro de diálogo para permitir o denegar cada solicitud en este equipo. Si no respondes en 60 segundos, la solicitud se deniega. Solo funciona mientras InfinityKeys está abierto. Cada solicitud se registra en la auditoría. Los agentes suelen poder usar la clave universal o una clave con permisos limitados sin ver ningún secreto.` : `<b>Ask</b> shows an Allow / Deny dialog on ${thisMachine()} for each request, and denies it if you don't answer within 60 seconds. It only works while InfinityKeys is open. Every request is written to the audit trail. Agents can usually use the universal key or a scoped key instead and never see a real key.`}</p>
       </div>
+      <div class="panel">
+        <h2 data-i18n="Linked servers from agents">Linked servers from agents</h2>
+        <label class="check" data-style="margin-top:8px"><input type="checkbox" id="agentServerControl" ${state.settings.agentServerControl === true ? 'checked' : ''}> <span data-i18n="Let agents start and stop linked servers (MCP server_start / server_stop)">Let agents start and stop linked servers (MCP <span class="mono">server_start</span> / <span class="mono">server_stop</span>)</span></label>
+        <p class="small muted">${locale === 'es' ? `Apagado por defecto: <b>Stop</b> en Thunder Compute elimina la instancia, así que ningún agente debería poder hacerlo sin tu permiso. Encendido, cualquier agente MCP en este perfil puede iniciar y detener los servidores vinculados; cada llamada queda en la auditoría. Listar servidores siempre está permitido. El agente no puede cambiar el auto-stop por inactividad ni guardar instantáneas.` : `Off by default: <b>Stop</b> on Thunder Compute deletes the instance, so no agent should be able to do that uninvited. On, any MCP agent on this profile can start and stop the linked servers, and every call lands in the audit trail. Listing servers is always allowed. The agent cannot change the idle auto-stop or save snapshots.`}</p>
+      </div>
       <div class="panel" id="mcpPanel"><div class="muted" data-i18n="Loading MCP config…">Loading MCP config…</div></div>`;
   },
 
   monitor() {
     const s = state.settings;
     return `
+      ${activityTabs('monitor')}
       <div class="head"><div><h1 data-i18n="Agent Monitor">Agent Monitor</h1><p class="sub">Pick which agent reviews your keys. InfinityKeys checks every key, then hands the agent a snapshot with no secrets in it (health, fallback chain, gateway failovers, usage, reminders) and the agent writes the report. Subscription agents use the login already on ${thisMachine()}; InfinityKeys never touches their tokens.</p></div>
         <button class="btn primary" data-act="monitorRun" id="monBtn" data-i18n="Run now">Run now</button></div>
       <p class="small muted" data-i18n="Privacy: the snapshot (key names, providers, chain layout, key states, status codes, usage totals) is sent to whichever model or company you pick below. It never contains a secret, a request URL or a provider's error message.">Privacy: the snapshot (key names, providers, chain layout, key states, status codes, usage totals) is sent to whichever model or company you pick below. It never contains a secret, a request URL or a provider's error message.</p>
@@ -690,8 +756,8 @@ const views = {
     const r = leak.result;
     const shown = r ? r.findings.filter(f => leak.filter === 'all' || (leak.filter === 'new' ? !f.vaultKey : !!f.vaultKey)) : [];
     return `
-      <div class="head"><div><h1 data-i18n="Vault">Vault</h1><p class="sub">${state.platform === 'darwin' || !state.platform ? 'Every key is encrypted on this Mac (AES-256-GCM, key held in the macOS Keychain)' : 'Every key is encrypted on this device (AES-256-GCM, key held in a local 0600 key file)'} and health-checked against its provider.</p></div></div>
-      ${vaultTabs('leaks')}
+      <div class="head"><div><h1 data-i18n="Leak Scan">Leak Scan</h1><p class="sub">Find exposed keys in local files and repositories. Scanning reads files only.</p></div></div>
+      ${diagnosticsTabs('leaks')}
       <div class="panel">
         <h2>Leak Scan</h2>
         <p class="small muted" data-style="margin-top:0">Looks for API keys sitting in plain files: known key formats, plus any value that matches a key in your vault (compared by hash). Values are always masked. It only reads files; it never edits, moves or deletes anything.</p>
@@ -741,6 +807,7 @@ const views = {
 
   audit() {
     return `
+      ${activityTabs('audit')}
       <div class="head"><div><h1 data-i18n="Keys Audit">Keys Audit</h1><p class="sub" data-i18n="An append-only record of every gateway request (which agent or unique key, which provider and key, tokens, estimated cost, status), every raw-secret request, and unique-key changes. It never contains secrets. The log rotates at 5 MB and keeps one older file.">An append-only record of every gateway request (which agent or unique key, which provider and key, tokens, estimated cost, status), every raw-secret request, and unique-key changes. It never contains secrets. The log rotates at 5 MB and keeps one older file.</p></div>
         <button class="btn" data-act="auditRefresh" data-i18n="Refresh">Refresh</button></div>
       <div class="panel"><div class="formgrid">
@@ -765,8 +832,10 @@ const views = {
 
   diagnostics() {
     return `
+      ${activityTabs('diagnostics')}
       <div class="head"><div><h1 data-i18n="Diagnostics">Diagnostics</h1><p class="sub" data-i18n="Local health only. Gateway log lines never include secrets.">Local health only. Gateway log lines never include secrets.</p></div>
         <button class="btn" data-act="diagRefresh" data-i18n="Refresh">Refresh</button></div>
+      ${diagnosticsTabs('diagnostics')}
       <div class="panel" id="diagBody"><div class="muted" data-i18n="Loading…">Loading…</div></div>`;
   },
 
@@ -879,7 +948,7 @@ function render() {
   clearRevealedSecrets();
   // The Settings gear lives in .nav-bottom (outside #nav), so it is matched by data-view as well.
   for (const b of document.querySelectorAll('#nav button, .nav-bottom button[data-view]')) {
-    const on = b.dataset.view === (view === 'leaks' || view === 'tokens' ? 'vault' : view);
+    const on = b.dataset.view === (view === 'tokens' ? 'vault' : ['leaks', 'audit', 'monitor', 'diagnostics'].includes(view) ? 'activity' : view);
     b.classList.toggle('active', on);
     if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   }
@@ -894,6 +963,14 @@ function render() {
   const extraKeys = $('#additionalGatewayKeys');
   extraKeys?.addEventListener('toggle', () => { if (extraKeys.isConnected) additionalGatewayKeysOpen = extraKeys.open; });
   main.insertAdjacentHTML('afterbegin', updateBanner());
+  // The settings gear glows blue while an update is waiting (same dismissal as the banner).
+  const gear = document.querySelector('.nav-bottom [data-view="settings"]');
+  if (gear) {
+    const u = state.update || {};
+    let dismissed = false;
+    try { dismissed = u.version && languageStorage()?.getItem(UPDATE_DISMISSED) === u.version; } catch {}
+    gear.classList.toggle('upd-glow', u.status === 'available' && !dismissed);
+  }
   if (focusId && $('#' + focusId)) { const el = $('#' + focusId); el.focus(); if (pos != null && el.setSelectionRange) el.setSelectionRange(pos, pos); }
   if (view === 'universal') { loadLog(); loadAgents(); }
   if (view === 'vault') loadCloud();
@@ -1022,7 +1099,7 @@ async function loadDiagnostics() {
 }
 
 const PALETTE = [
-  ['vault', 'Vault'], ['tokens', 'Vault › Tokens'], ['leaks', 'Vault › Leak Scan'], ['universal', 'Universal Key'], ['spend', 'Spend'], ['agentkeys', 'Unique Keys'], ['team', 'Team Members'],
+  ['vault', 'Vault'], ['tokens', 'Vault › Tokens'], ['leaks', 'Diagnostics › Leak Scan'], ['universal', 'Universal Key'], ['spend', 'Spend'], ['agentkeys', 'Unique Keys'], ['team', 'Team Members'],
   ['audit', 'Keys Audit'], ['providers', 'Free Providers'], ['agents', 'Agents & MCP'],
   ['monitor', 'Agent Monitor'], ['localmodels', 'Local Models'], ['diagnostics', 'Diagnostics'], ['settings', 'Settings'],
   ['settings#networkPanel', 'Settings › Tailscale Settings'], ['settings#exportPanel', 'Settings › Export & Import Keys'], ['settings#appearancePanel', 'Settings › Appearance']
@@ -1044,6 +1121,8 @@ document.addEventListener('click', e => {
   if (e.target.closest?.('#navProfilePill')) { view = 'settings'; render(); $('#profilesPanel')?.scrollIntoView({ block: 'start' }); return; }
   const vf = e.target.closest?.('[data-vault-filter]');
   if (vf) { vaultStateFilter = vf.dataset.vaultFilter; render(); return; }
+  const vc = e.target.closest?.('[data-vault-cat]');
+  if (vc) { vaultCategoryFilter = vc.dataset.vaultCat; view = 'vault'; render(); return; }
   const item = e.target.closest?.('[data-pal]');
   if (item) {
     const [v, anchor] = item.dataset.pal.split('#'); view = v; closePalette(); render();
@@ -1346,7 +1425,7 @@ async function comboModal(existing = null) {
 }
 function renderComboModal() {
   const d = comboDraft; const st = comboCache.strategies || {};
-  const keyOpts = (sel) => d.groups.map(g => `<optgroup label="${esc(g.providerName)}">${g.keys.map(k => `<option value="${esc(k.id)}" ${k.id === sel ? 'selected' : ''}>${esc(k.name)}</option>`).join('')}</optgroup>`).join('');
+  const keyOpts = (sel) => [...d.groups].sort((x, y) => x.providerName.localeCompare(y.providerName, undefined, { sensitivity: 'base', numeric: true })).map(g => `<optgroup label="${esc(g.providerName)}">${[...g.keys].sort((x, y) => x.name.localeCompare(y.name, undefined, { sensitivity: 'base', numeric: true })).map(k => `<option value="${esc(k.id)}" ${k.id === sel ? 'selected' : ''}>${esc(k.name)}</option>`).join('')}</optgroup>`).join('');
   const weighted = d.strategy === 'weighted';
   const contextFit = d.strategy === 'context-fit';
   modalForm.innerHTML = `<h2>${esc(tr(d.previousName ? 'Edit combo' : 'New combo'))}</h2>
@@ -1409,12 +1488,27 @@ async function loadMcp() {
     <div class="codebox">${esc(info.snippets.hermesYaml)}<button class="btn sm" data-copy="${esc(info.snippets.hermesYaml)}" data-i18n="Copy">Copy</button></div>
     <label data-i18n="Claude Code (one command)">Claude Code (one command)</label>
     <div class="codebox">${esc(info.snippets.claudeCode)}<button class="btn sm" data-copy="${esc(info.snippets.claudeCode)}" data-i18n="Copy">Copy</button></div>
+    <label>Codex CLI (~/.codex/config.toml; merge in)</label>
+    <div class="codebox">${esc(info.snippets.codexToml)}<button class="btn sm" data-copy="${esc(info.snippets.codexToml)}" data-i18n="Copy">Copy</button></div>
+    <label>OpenCode (opencode.json; merge under mcp)</label>
+    <div class="codebox">${esc(info.snippets.opencode)}<button class="btn sm" data-copy="${esc(info.snippets.opencode)}" data-i18n="Copy">Copy</button></div>
+    <label>Gemini CLI (~/.gemini/settings.json; merge under mcpServers)</label>
+    <div class="codebox">${esc(info.snippets.gemini)}<button class="btn sm" data-copy="${esc(info.snippets.gemini)}" data-i18n="Copy">Copy</button></div>
+    <label>Grok Build (~/.grok/config.toml; merge in)</label>
+    <div class="codebox">${esc(info.snippets.grokToml)}<button class="btn sm" data-copy="${esc(info.snippets.grokToml)}" data-i18n="Copy">Copy</button></div>
+    <label>DeepSeek Harness / DSH (add as an MCP-client plugin entry)</label>
+    <div class="codebox">${esc(info.snippets.dshYaml)}<button class="btn sm" data-copy="${esc(info.snippets.dshYaml)}" data-i18n="Copy">Copy</button></div>
     <label>Claude Desktop, Cursor, Windsurf, Hermes (mcpServers JSON)</label>
     <div class="codebox">${esc(info.snippets.json)}<button class="btn sm" data-copy="${esc(info.snippets.json)}" data-i18n="Copy">Copy</button></div>
+    <label>Antigravity (~/.gemini/config/mcp_config.json)</label>
+    <div class="codebox">${esc(info.snippets.antigravity)}<button class="btn sm" data-copy="${esc(info.snippets.antigravity)}" data-i18n="Copy">Copy</button></div>
+    <label>ZCode / Z.ai (~/.zcode/cli/config.json; merge under mcp.servers)</label>
+    <div class="codebox">${esc(info.snippets.zcode)}<button class="btn sm" data-copy="${esc(info.snippets.zcode)}" data-i18n="Copy">Copy</button></div>
+    <p class="small muted">Other clients: Ollama, Obsidian, Grok, Grok Bot, OpenWhispr and OpenMouseBot have no InfinityKeys-specific snippet above. If yours accepts custom stdio MCP servers, paste the mcpServers JSON (Obsidian: through an MCP client plugin; bots that run through Hermes, including Grok Bot profiles: use the Hermes snippet). Apps without MCP client support (Ollama, Grok chat, OpenWhispr) reach InfinityKeys through the gateway instead — see Universal Key → Connect your first client. Grok chat's Connectors page and Grok Bot's Add a custom connector ask for a public HTTPS MCP URL, and Grok Bot's Command option runs on its own cloud computer, not this Mac: the InfinityKeys MCP server runs locally over stdio and serves nothing on the network, so there is no address or command to paste there. The supported Grok connection is Grok Build on this computer.</p>
     <p class="small muted"><span data-i18n="A ready-made config also lives at">A ready-made config also lives at</span> <span class="mono">${esc(info.configPath)}</span>.</p>
     <label data-i18n="Tools exposed">Tools exposed</label>
     <div class="row small">${['list_keys', 'get_universal_endpoint', 'get_secret', 'add_key', 'check_key', 'check_all_keys', 'get_fallback_chain', 'set_fallback_chain', 'list_free_providers', 'import_keys_from_text', 'health_report', 'gateway_activity', 'gateway_doctor',
-      'usage_summary', 'list_scoped_keys', 'create_scoped_key', 'revoke_scoped_key', 'scan_for_leaks', 'import_leaked_key', 'key_reminders', 'set_key_rotation', 'get_model_routes', 'set_model_routes', 'list_combos', 'set_combo', 'delete_combo', 'cache_stats', 'configure_cache', 'configure_guardrails', 'search_audit', 'import_keys_from_file', 'list_cloud_credentials', 'get_cloud_credential']
+      'usage_summary', 'list_scoped_keys', 'create_scoped_key', 'revoke_scoped_key', 'scan_for_leaks', 'import_leaked_key', 'key_reminders', 'set_key_rotation', 'get_model_routes', 'set_model_routes', 'list_combos', 'set_combo', 'delete_combo', 'cache_stats', 'configure_cache', 'configure_guardrails', 'search_audit', 'import_keys_from_file', 'list_cloud_credentials', 'get_cloud_credential', 'list_servers', 'server_start', 'server_stop']
       .map(t => `<span class="tag mono">${t}</span>`).join(' ')}</div>`;
 }
 
@@ -1452,17 +1546,24 @@ const accountOf = (prov, url) => {
 
 const vaultOnlyProvider = id => id === 'openwhispr';
 function keyModal({ key = null, provider = '' } = {}) {
-  const opts = providersAZ().map(p => `<option value="${esc(p.id)}" ${p.id === (key?.provider || provider) ? 'selected' : ''}>${esc(p.name)}</option>`).join('');
+  const optOf = (p) => `<option value="${esc(p.id)}" ${p.id === (key?.provider || provider) ? 'selected' : ''}>${esc(p.name)}</option>`;
+  // Providers that already have keys in the vault come first (A→Z), so the ones you use are one
+  // click away; the unused rest follows (A→Z). A newly added key's provider tops the list next time.
+  const used = new Set(state.keys.map(k => k.provider));
+  const az = providersAZ().sort((a, b) => (used.has(b.id) - used.has(a.id))
+    || a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }));
+  const opts = `<optgroup label="${esc(tr('Model providers'))}">${az.filter(p => p.category === 'llm').map(optOf).join('')}</optgroup><optgroup label="${esc(tr('API providers'))}">${az.filter(p => p.category !== 'llm').map(optOf).join('')}</optgroup>`;
   const prov = providers.providers.find(p => p.id === (key?.provider || provider));
   modalForm.innerHTML = `
     <h2>${esc(tr(key ? 'Edit key' : 'Add key'))}</h2>
+    <div class="key-modal-fields">
     ${prov?.signupUrl && !key ? `<p class="small muted">Need a key? <a href="#" data-open="${esc(prov.signupUrl)}">Get one from ${esc(prov.name)} ↗</a></p>` : ''}
     <label for="fSecret">${esc(tr('API key'))}${key ? esc(tr(' (leave blank to keep current)')) : ''}</label>
     <input type="password" id="fSecret" autocomplete="off" spellcheck="false" ${key ? '' : 'required'} placeholder="Paste the key; formatting is fixed and provider detected automatically" data-i18n-placeholder="Paste the key; formatting is fixed and provider detected automatically">
     ${key ? `<div class="row" data-style="margin-top:6px"><button type="button" class="btn sm" id="fLoadSecret" data-i18n="Show current key to fix a typo">Show current key to fix a typo</button></div>` : ''}
     <div id="fFix" class="small"></div>
     <label for="fProvider" data-i18n="Provider">Provider</label><select id="fProvider">${opts}</select>
-    <div class="small muted" data-style="margin-top:4px">Not listed? Pick <b>Custom API key</b> at the bottom of the list.</div>
+    <div class="small muted" data-style="margin-top:4px">Not listed? Pick <b>Custom API key</b> under API providers.</div>
     <div id="fAcctWrap" ${prov?.accountBaseUrl ? '' : 'hidden'}>
       <label for="fAcct" data-i18n="Account ID">Account ID</label><input type="text" id="fAcct" autocomplete="off" spellcheck="false" value="${esc(accountOf(prov, key?.baseUrl))}" placeholder="32 letters and digits" data-i18n-placeholder="32 letters and digits">
       <div class="small muted" id="fAcctHint" data-style="margin-top:4px">${esc(prov?.accountIdHint || '')}</div>
@@ -1473,6 +1574,15 @@ function keyModal({ key = null, provider = '' } = {}) {
     </div>
     <label for="fName" data-i18n="Name">Name</label><input type="text" id="fName" value="${esc(key?.name || '')}" placeholder="e.g. Groq personal">
     <label for="fTags" data-i18n="Tags (comma separated)">Tags (comma separated)</label><input type="text" id="fTags" value="${esc((key?.tags || []).join(', '))}">
+    <div class="small muted" data-style="margin-top:4px" data-i18n="Tags scraper, ssh, secret or token file this key under that tab in the vault.">Tags scraper, ssh, secret or token file this key under that tab in the vault.</div>
+    <div id="fCatWrap" ${key?.token ? 'hidden' : ''}>
+      <label for="fCategory" data-i18n="Category">Category</label>
+      <select id="fCategory" aria-label="${esc(tr('Which tab this key is filed under'))}">
+        <option value="" ${!key?.category ? 'selected' : ''} data-i18n="Automatic">Automatic</option>
+        ${FILEABLE_CATEGORIES.map(c => `<option value="${c.id}" ${key?.category === c.id ? 'selected' : ''}>${esc(tr(c.label))}</option>`).join('')}
+      </select>
+      <div class="small muted" data-style="margin-top:4px" data-i18n="Automatic files the key by its name, provider and tags; a choice here always wins.">Automatic files the key by its name, provider and tags; a choice here always wins.</div>
+    </div>
     <label class="check" data-style="margin-top:10px"><input type="checkbox" id="fUncensored" ${isUncensored(key) ? 'checked' : ''} ${namedUncensored(key?.name) ? 'disabled' : ''}> <span data-i18n="Uncensored model (shows in the Uncensored section)">Uncensored model (shows in the Uncensored section)</span></label>
     ${key ? '' : `<label class="check" data-style="margin-top:14px"><input type="checkbox" id="fChain" ${prov?.openaiBaseUrl ? 'checked' : ''}> <span data-i18n="Add to universal-key fallback chain">Add to universal-key fallback chain</span></label>
       <input type="text" id="fModel" placeholder="Model for the chain (blank = ${esc(prov?.defaultModel || 'provider default')})" data-style="margin-top:6px">`}
@@ -1506,6 +1616,7 @@ function keyModal({ key = null, provider = '' } = {}) {
       ${[...key.history].reverse().map(h => `<div class="ver-row"><span class="small muted">${esc(dateOnly(h.at))} ${esc(new Date(h.at).toLocaleTimeString())}</span><span class="mono small">${esc(h.masked)}</span><button type="button" class="btn sm" data-act="verRestore" data-id="${esc(key.id)}" data-at="${esc(h.at)}" data-i18n="Restore">Restore</button></div>`).join('')}
       <button type="button" class="btn sm danger" data-act="verClear" data-id="${esc(key.id)}" data-i18n="Delete old versions">Delete old versions</button>
     </details>` : ''}
+    </div>
     <div class="foot"><button class="btn" value="cancel" formnovalidate data-i18n="Cancel">Cancel</button><button class="btn primary" value="save" id="fSave">${esc(tr(key ? 'Save' : 'Add & check'))}</button></div>`;
   // The checkbox is a view of the name and the "uncensored" tag: a name that says so cannot be unticked.
   const syncUncensored = () => {
@@ -1581,6 +1692,7 @@ function keyModal({ key = null, provider = '' } = {}) {
       chainEl.disabled = tok; chainEl.checked = tok ? false : chainWas; $('#fModel').disabled = tok;
     }
     wasTok = tok;
+    $('#fCatWrap').hidden = !!tok;   // a token is filed by the app, not by hand
     $('#fSave').textContent = tr(tok ? 'Add to Tokens' : vaultOnlyProvider(providerId) ? 'Add to vault' : 'Add & check');
   };
   // fromPaste: the key itself changed, so a recognised shape may pick the provider. A provider you choose yourself is kept.
@@ -1612,6 +1724,7 @@ function keyModal({ key = null, provider = '' } = {}) {
     const secret = corrected || secretEl.value.trim();
     const payload = {
       provider: $('#fProvider').value, name: $('#fName').value.trim(),
+      category: $('#fCategory')?.value || '',   // '' = Automatic: the heuristics file the key
       tags: $('#fTags').value.split(',').map(s => s.trim()).filter(Boolean),
       baseUrl: $('#fBase').value.trim(), notes: $('#fNotes').value, keyPageUrl: $('#fKeyPage').value.trim(),
       check: $('#fCheck').value.trim() ? (key?.check?.url === $('#fCheck').value.trim() ? key.check : { url: $('#fCheck').value.trim(), auth: 'bearer', method: 'GET' }) : null,
@@ -1812,8 +1925,8 @@ function renderImport() {
 // ---------------------------------------------------------------- events
 document.addEventListener('click', async (e) => {
   const navBtn = e.target.closest('#nav button, .nav-bottom button[data-view]');
-  if (navBtn) { view = navBtn.dataset.view; monitorLive = view === 'monitor' ? monitorLive : monitorLive; render(); return; }
-  const go = e.target.closest('[data-goto]'); if (go) { view = go.dataset.goto; render(); return; }
+  if (navBtn) { view = navBtn.dataset.view === 'activity' ? lastActivity : navBtn.dataset.view; if (['audit', 'monitor', 'diagnostics'].includes(view)) lastActivity = view; render(); return; }
+  const go = e.target.closest('[data-goto]'); if (go) { view = go.dataset.goto; if (['audit', 'monitor', 'diagnostics'].includes(view)) lastActivity = view; render(); return; }
   const open = e.target.closest('[data-open]'); if (open) { e.preventDefault(); safely(() => call('open:external', open.dataset.open)); return; }
   const cp = e.target.closest('[data-copy]'); if (cp) { e.preventDefault(); await safely(() => call('clipboard:write', cp.dataset.copy), 'Copied'); return; }
   const b = e.target.closest('[data-act]'); if (!b) return;
@@ -2256,6 +2369,7 @@ document.addEventListener('change', async (e) => {
   if (t.id === 'ukName') { await safely(() => call('universal:rename', { slot: ukSlot, name: t.value }), tr('Name saved')); return refresh(); }
   if (t.dataset.pickProv !== undefined) return updatePickCount();
   if (t.id === 'secretMode') { await safely(() => call('settings:update', { secretAccess: t.value }), tr({ ask: 'Agents must ask first', off: 'Raw secret access off', on: 'Agents can read raw secrets' }[t.value])); return refresh(); }
+  if (t.id === 'agentServerControl') { await safely(() => call('settings:update', { agentServerControl: t.checked }), t.checked ? tr('Agents can start and stop linked servers') : tr('Server control from agents is off')); return refresh(); }
   if (t.id === 'spendPeriod') { spendPeriod = t.value; return loadSpend(); }
   if (t.id === 'leakFilter') { leak.filter = t.value; return render(); }
   if (t.dataset.leakSel !== undefined) { const n = Number(t.dataset.leakSel); if (t.checked) leak.selected.add(n); else leak.selected.delete(n); return render(); }
@@ -2288,12 +2402,12 @@ document.addEventListener('input', (e) => {
     vaultQuery = e.target.value;
     const q = vaultQuery.trim().toLowerCase();
     let visible = 0;
-    for (const tr of document.querySelectorAll('tr[data-vault-row]')) {
-      const show = !q || tr.dataset.vaultRow.includes(q);
-      tr.hidden = !show;
+    for (const row of document.querySelectorAll('[data-vault-row]')) {
+      const show = !q || row.dataset.vaultRow.includes(q);
+      row.hidden = !show;
       if (show) visible++;
     }
-    for (const g of document.querySelectorAll('[data-vault-group]')) g.hidden = !g.querySelector('tr[data-vault-row]:not([hidden])');
+    for (const g of document.querySelectorAll('[data-vault-group]')) g.hidden = !g.querySelector('[data-vault-row]:not([hidden])');
     const empty = $('#vaultEmptyFilter'); if (empty) empty.hidden = visible > 0;
     return;
   }
@@ -2720,16 +2834,20 @@ function updatePickCount() {
 async function chainPickModal() {
   const slot = ukSlot;   // the key this dialog was opened for
   const groups = await safely(() => call('chain:options', slot)); if (!groups) return;
+  groups.sort((x, y) => x.providerName.localeCompare(y.providerName, undefined, { sensitivity: 'base', numeric: true }));
+  for (const g of groups) g.keys = [...g.keys].sort((x, y) => x.name.localeCompare(y.name, undefined, { sensitivity: 'base', numeric: true }));
   if (modal.open) modal.close('cancel');
   modal.classList.add('wide');
   const free = groups.filter(g => g.keys.some(k => !k.inChain));
   modalForm.innerHTML = `<h2>Add to the fallback chain</h2>
     <p class="small muted">Pick from the providers you already have keys for. Keys are added to the end of the chain; reorder them afterwards.</p>
+    ${groups.length ? `<input type="search" id="chainPickQ" placeholder="${esc(tr('Search by name, provider or notes…'))}" data-style="margin:0 0 12px" aria-label="${esc(tr('Search saved keys'))}" autocomplete="off">
+    <p class="small muted" id="chainPickNone" data-i18n="No saved keys match your search." hidden>No saved keys match your search.</p>` : ''}
     ${groups.length ? `<div class="pick-list">${groups.map(g => `
       <div class="pick-group">
         <div class="row"><b class="grow">${esc(g.providerName)}</b>${g.free ? '<span class="tag">free tier</span>' : ''}<span class="small muted">${g.keys.length} key${g.keys.length === 1 ? '' : 's'}</span>
           ${g.keys.filter(k => !k.inChain).length > 1 ? `<button type="button" class="btn sm" data-act="chainPickAll" data-prov="${esc(g.provider)}">Select all</button>` : ''}</div>
-        ${g.keys.map(k => `<label class="pick-key ${k.inChain ? 'off' : ''}"><input type="checkbox" data-pick-prov="${esc(g.provider)}" value="${esc(k.id)}" ${k.inChain ? 'disabled checked' : ''}>
+        ${g.keys.map(k => `<label class="pick-key ${k.inChain ? 'off' : ''}" data-pick-search="${esc(`${g.providerName} ${k.name} ${k.notes || ''}`.toLowerCase())}"><input type="checkbox" data-pick-prov="${esc(g.provider)}" value="${esc(k.id)}" ${k.inChain ? 'disabled checked' : ''}>
           <span class="grow"><span>${esc(k.name)}</span> <span class="mono small muted">${esc(k.masked)}</span>${k.notes ? `<div class="small muted notes-snip" title="${esc(k.notes)}">${esc(noteSnippet(k.notes))}</div>` : ''}</span>
           ${badge(k.state, k.id)}${k.inChain ? ` <span class="pill">chain #${k.chainPosition}</span>` : ''}</label>`).join('')}
       </div>`).join('')}</div>
@@ -2737,7 +2855,26 @@ async function chainPickModal() {
     : `<div class="empty">No saved keys can go in the chain yet. Add one first, then come back here.</div>`}
     <div class="row small"><span class="muted grow">Need another provider?</span><button type="button" class="btn sm" data-act="chainPickGoAdd" data-i18n="Add a key">Add a key</button><button type="button" class="btn sm" data-act="chainPickGoPaste" data-i18n="Paste keys">Paste keys</button></div>
     <div class="foot"><button class="btn" value="cancel" formnovalidate>Cancel</button><button class="btn primary" value="add" disabled>Add to chain</button></div>`;
+  // Search filters the picker rows in place, so anything already ticked stays ticked.
+  const pickQ = modalForm.querySelector('#chainPickQ');
+  pickQ?.addEventListener('input', () => {
+    const needle = pickQ.value.trim().toLowerCase();
+    let any = false;
+    modalForm.querySelectorAll('.pick-group').forEach(g => {
+      let vis = 0;
+      g.querySelectorAll('.pick-key').forEach(row => {
+        const hit = !needle || (row.dataset.pickSearch || '').includes(needle);
+        row.style.display = hit ? '' : 'none';
+        if (hit) vis++;
+      });
+      g.style.display = vis ? '' : 'none';
+      if (vis) any = true;
+    });
+    const none = modalForm.querySelector('#chainPickNone');
+    if (none) none.hidden = any;
+  });
   modal.showModal();
+  pickQ?.focus();
   modal.onclose = async () => {
     modal.onclose = null;
     if (modal.returnValue !== 'add') return;
@@ -2794,7 +2931,8 @@ const THEME_INFO = [
   ['matcha', 'Matcha', 'Forest green, sage and ivory'],
   ['blue-hour', 'Blue Hour', 'Midnight navy, white and warm yellow'],
   ['daybreak', 'Daybreak', 'Cream with brick red and mint'],
-  ['graphite', 'Graphite', 'Woven carbon fiber and violet']];
+  ['graphite', 'Graphite', 'Woven carbon fiber and violet'],
+  ['onyx', 'Onyx', 'Warm charcoal, ivory and brushed copper']];
 // Previews are real full-window screenshots of each theme (fake demo keys), bundled in assets/themes/.
 function themeShot(id) {
   if (id === 'system') return `<div class="tp-shot tp-shot-split"><img src="assets/themes/system-light.jpg" alt="" decoding="async"><img src="assets/themes/system-dark.jpg" alt="" decoding="async"></div>`;

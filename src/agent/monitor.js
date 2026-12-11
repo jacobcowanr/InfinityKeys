@@ -151,10 +151,28 @@ export function mcpSnippets() {
   const l = mcpLaunch();
   const q = s => (/[\s"']/.test(s) ? `"${s}"` : s);
   const envFlags = Object.entries(l.env).map(([k, v]) => `-e ${k}=${v} `).join('');
+  const hasEnv = Object.keys(l.env).length > 0;
+  const json = JSON.stringify({ mcpServers: { infinitykeys: { command: l.command, args: l.args, ...(hasEnv ? { env: l.env } : {}) } } }, null, 2);
+  // Codex CLI and Grok Build both take [mcp_servers.<name>] TOML (different files).
+  const toml = ['[mcp_servers.infinitykeys]', `command = ${JSON.stringify(l.command)}`, `args = ${JSON.stringify(l.args)}`,
+    ...(hasEnv ? ['[mcp_servers.infinitykeys.env]', ...Object.entries(l.env).map(([k, v]) => `${k} = ${JSON.stringify(v)}`)] : [])].join('\n');
   return {
     hermesYaml: hermesMcpYaml(l),
     claudeCode: `claude mcp add infinitykeys --scope user ${envFlags}-- ${q(l.command)} ${l.args.map(q).join(' ')}`,
-    json: JSON.stringify({ mcpServers: { infinitykeys: { command: l.command, args: l.args, ...(Object.keys(l.env).length ? { env: l.env } : {}) } } }, null, 2)
+    json,
+    codexToml: toml,
+    grokToml: toml,
+    opencode: JSON.stringify({ mcp: { infinitykeys: { type: 'local', command: [l.command, ...l.args], ...(hasEnv ? { environment: l.env } : {}) } } }, null, 2),
+    gemini: JSON.stringify({ mcpServers: { infinitykeys: { command: l.command, args: l.args, ...(hasEnv ? { env: l.env } : {}), trust: true } } }, null, 2),
+    antigravity: json,
+    zcode: JSON.stringify({ mcp: { servers: { infinitykeys: { command: l.command, args: l.args, ...(hasEnv ? { env: l.env } : {}) } } } }, null, 2),
+    dshYaml: ['# DeepSeek Harness (DSH): add as an MCP-client plugin entry', '- id: mcp-infinitykeys',
+      "  name: '@deepseek-ai/dsh-mcp-client'", '  config:', '    serverName: infinitykeys', '    transport: stdio',
+      `    command: ${JSON.stringify(l.command)}`, `    args: ${JSON.stringify(l.args)}`,
+      ...(hasEnv ? ['    env:', ...Object.entries(l.env).map(([k, v]) => `      ${k}: ${JSON.stringify(v)}`)] : []),
+      '# This one entry carries every InfinityKeys MCP tool, including list_servers. With "Let agents',
+      '# start and stop linked servers" on (Agents & MCP), DSH can also start and stop the GPU servers',
+      '# behind your uncensored models with server_start / server_stop.'].join('\n')
   };
 }
 

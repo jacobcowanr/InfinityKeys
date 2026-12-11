@@ -55,7 +55,8 @@ test('health check refuses to send a key over plain http to a public host', asyn
   const r = await checkKey({ provider: 'custom', secret: 'fake-secret-x', check: { url: 'http://example.com/models' } },
     { fetchImpl: async () => { called = true; return new Response('{}'); } });
   assert.equal(called, false);
-  assert.equal(r.state, 'error');
+  // Not checked is not rejected: a refusal must not file the key as broken (Keys to swap).
+  assert.equal(r.state, 'unchecked');
   assert.match(r.message, /https/);
   assert.ok(!r.message.includes('fake-secret-x'));
 });

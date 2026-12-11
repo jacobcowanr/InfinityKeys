@@ -1,5 +1,7 @@
 // One health summary shared by the UI, the MCP server and the Claude Code monitor.
 import { isTokenKey } from '../renderer/token-kind.js';
+import { isUncensored } from '../renderer/uncensored.js';
+import { serverControlled } from './server-link.js';
 import { readGatewayLog } from './gateway.js';
 import { keyPageFor, BAD_STATES } from './providers.js';
 import { dueKeys } from './reminders.js';
@@ -8,6 +10,10 @@ import { statusLine } from '../renderer/status-line.js';
 
 const DAY = 24 * 3600 * 1000;
 
+// Uncensored models on your own servers are never flagged as not working (see checker.js):
+// even a stale stored result counts as unchecked here, and never lands in "Keys to swap".
+const effectiveState = (k) => (isUncensored(k) && serverControlled(k) ? 'unchecked' : (k.status?.state || 'unchecked'));
+
 export function healthReport(vault, d = vault.read()) {
   // Health covers active keys only; superseded / revoked keys are counted separately.
   const active = d.keys.filter(k => !isRetired(k));
@@ -15,13 +21,14 @@ export function healthReport(vault, d = vault.read()) {
     retired: d.keys.length - active.length };
   const stale = [];
   for (const k of active) {
-    counts[k.status?.state || 'unchecked']++;
-    if (!k.status?.checkedAt || Date.now() - Date.parse(k.status.checkedAt) > DAY) stale.push(k.name);
+    const skipped = isUncensored(k) && serverControlled(k);
+    counts[skipped ? 'unchecked' : (k.status?.state || 'unchecked')]++;
+    if (!skipped && (!k.status?.checkedAt || Date.now() - Date.parse(k.status.checkedAt) > DAY)) stale.push(k.name);
   }
   const byId = new Map(d.keys.map(k => [k.id, k]));
   const chain = d.chain.map((c, i) => {
     const k = byId.get(c.keyId);
-    return { position: i + 1, name: k?.name, provider: k?.provider, model: c.model, state: k?.status?.state };
+    return { position: i + 1, name: k?.name, provider: k?.provider, model: c.model, state: k ? effectiveState(k) : undefined };
   });
   const usable = chain.filter(c => ['valid', 'unchecked', 'rate_limited'].includes(c.state));
   const providersInChain = new Set(usable.map(c => c.provider));
@@ -33,8 +40,8 @@ export function healthReport(vault, d = vault.read()) {
 
   // Keys that need swapping, each with a direct link to the provider's API-key page.
   const chainPos = new Map(d.chain.map((c, i) => [c.keyId, i + 1]));
-  const brokenKeys = active.filter(k => BAD_STATES.includes(k.status?.state) && !isTokenKey(k)).map(k => ({
-    id: k.id, name: k.name, provider: k.provider, state: k.status.state, message: statusLine(k.status.message),
+  const brokenKeys = active.filter(k => BAD_STATES.includes(effectiveState(k)) && !isTokenKey(k)).map(k => ({
+    id: k.id, name: k.name, provider: k.provider, state: effectiveState(k), message: statusLine(k.status.message),
     chainPosition: chainPos.get(k.id) ?? null, keyPageUrl: keyPageFor(k)
   }));
 

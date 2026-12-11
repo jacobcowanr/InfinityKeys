@@ -29,9 +29,10 @@ test('exposes the expected tools', async () => {
     'get_universal_endpoint', 'health_report', 'import_keys_from_text', 'list_free_providers', 'list_keys', 'set_fallback_chain',
     'usage_summary', 'preview_prompt_budget', 'list_scoped_keys', 'create_scoped_key', 'revoke_scoped_key', 'scan_for_leaks', 'import_leaked_key', 'key_reminders',
     'set_key_rotation', 'get_model_routes', 'set_model_routes', 'cache_stats', 'configure_cache', 'configure_guardrails', 'search_audit',
-    'list_cloud_credentials', 'get_cloud_credential', 'key_register', 'list_combos', 'set_combo', 'delete_combo']) assert.ok(names.includes(n), n);
+    'list_cloud_credentials', 'get_cloud_credential', 'key_register', 'list_combos', 'set_combo', 'delete_combo',
+    'list_servers', 'server_start', 'server_stop']) assert.ok(names.includes(n), n);
   assert.ok(!names.includes('import_keys_from_file'), 'arbitrary file reads are off by default');
-  assert.equal(names.length, 34);
+  assert.equal(names.length, 37);
 });
 
 test('preview_prompt_budget returns estimates without contacting the gateway or echoing text', async () => {

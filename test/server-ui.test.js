@@ -58,9 +58,13 @@ test('the new controls are translated', () => {
   }
 });
 
-test('agents, the CLI and the phone dashboard have no way to start or stop', () => {
-  const files = ['src/mcp/server.js', 'src/cli/infinitykeys.js', 'src/remote/app.js', 'src/core/remoteui.js', 'src/core/gateway.js'];
-  for (const f of files) assert.doesNotMatch(fs.readFileSync(new URL(`../${f}`, import.meta.url), 'utf8'), /servers:|server-control/, f);
+test('agents can start and stop only through the gated MCP tools; the CLI, phone dashboard and gateway still cannot', () => {
+  // The MCP server is the one agent surface with server control, and only behind agentServerControl.
+  const mcp = fs.readFileSync(new URL('../src/mcp/server.js', import.meta.url), 'utf8');
+  assert.match(mcp, /serverGate/);
+  assert.match(mcp, /agentServerControl === true/);
+  for (const f of ['src/cli/infinitykeys.js', 'src/remote/app.js', 'src/core/remoteui.js', 'src/core/gateway.js'])
+    assert.doesNotMatch(fs.readFileSync(new URL(`../${f}`, import.meta.url), 'utf8'), /servers:|server-control/, f);
 });
 
 test('a stopped server is not health-checked, so it is never filed as a broken key', async () => {

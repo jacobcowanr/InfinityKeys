@@ -698,7 +698,7 @@ function registerIpc() {
   handle('chain:dismissPruned', () => { chainPruned = 0; return true; });
   handle('settings:update', async patch => {
     const prev = vault.getSettings();
-    const allowed = ['gatewayPort', 'checkIntervalMin', 'monitorIntervalMin', 'providersFeedUrl', 'autoUpdate', 'updateNotices', 'secretAccess', 'reminderLeadDays', 'pricingOverrides'];
+    const allowed = ['gatewayPort', 'checkIntervalMin', 'monitorIntervalMin', 'providersFeedUrl', 'autoUpdate', 'updateNotices', 'secretAccess', 'reminderLeadDays', 'pricingOverrides', 'agentServerControl'];
     const clean = Object.fromEntries(Object.entries(patch).filter(([k]) => allowed.includes(k)));
     if (clean.secretAccess !== undefined && !SECRET_ACCESS_MODES.includes(clean.secretAccess)) throw new Error('Unknown secret access mode');
     if (clean.updateNotices !== undefined) clean.updateNotices = clean.updateNotices === true;

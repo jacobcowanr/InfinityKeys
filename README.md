@@ -133,12 +133,12 @@ The separate web vault at **[infinitykeys.app/vault](https://infinitykeys.app/va
 
 ## Run from source
 
-To reproduce a published release rather than build the default branch, check out its tag. The example below builds v0.3.10. The release source requires Node.js 24 or newer.
+To reproduce a published release rather than build the default branch, check out its tag. The example below builds v0.3.11. The release source requires Node.js 24 or newer.
 
 ```bash
 git clone https://github.com/jacobcowanr/InfinityKeys.git
 cd InfinityKeys
-git checkout v0.3.10
+git checkout v0.3.11
 npm ci
 npm start
 ```
@@ -382,7 +382,7 @@ If one of your keys points at a model you host on a rented GPU, InfinityKeys can
 - **Thunder Compute has no pause.** Stop deletes the instance, and only when a ready snapshot of the linked name exists. Changes made after that snapshot are lost. Snapshots bill monthly until you delete them on Thunder's website.
 - **A stopped RunPod pod still bills for its disk**, and may not get its GPU back at once.
 - **Idle stop** is 20 minutes by default (0 turns it off). Only requests through InfinityKeys count as use, and it needs the app open on that profile and your computer awake. Restoring a backup turns it off; set the minutes again under **Edit link**.
-- Starting and stopping are available only in the desktop app, not to agents, the CLI or the phone dashboard.
+- **From DSH (or any MCP agent):** the MCP server exposes `list_servers`, `server_start` and `server_stop`. They are off until you turn on **Let agents start and stop linked servers** in Agents & MCP; listing is always allowed and every start or stop is audited. The agent cannot change the idle auto-stop or save snapshots, and starting and stopping stay out of the CLI and the phone dashboard.
 
 ---
 

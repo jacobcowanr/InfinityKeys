@@ -69,7 +69,7 @@ test('moving keys to Tokens: secret preserved, key and chain entry gone, API key
 test('wiring: Tokens tab, the stray-keys panel, the move action and IPC', () => {
   const rd = (p) => fs.readFileSync(new URL(p, import.meta.url), 'utf8');
   const app = rd('../src/renderer/app.js'), main = rd('../src/main/main.js');
-  assert.match(app, /data-goto="tokens"/); assert.match(app, /\n  tokens\(\) \{/); assert.match(app, /function tokenStrayPanel/);
+  assert.match(app, /\n  tokens\(\) \{/); assert.match(app, /vaultTabs\('tokens'\)/); assert.match(app, /function tokenStrayPanel/);
   assert.match(app, /case 'moveTokens'/);
   assert.match(main, /handle\('keys:moveToTokens'/);
 });

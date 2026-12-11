@@ -19,5 +19,6 @@ test('the Settings gear is outside #nav but still navigates and highlights', () 
 
 test('every data-view button in the sidebar maps to a real view', () => {
   const views = [...html.matchAll(/data-view="([a-z]+)"/g)].map(m => m[1]);
-  for (const v of views) assert.match(js, new RegExp(`\\n  ${v}\\([^\\n)]*\\) \\{`), `views.${v} exists`);
+  for (const v of views) if (v !== 'activity') assert.match(js, new RegExp(`\\n  ${v}\\([^\\n)]*\\) \\{`), `views.${v} exists`);
+  assert.match(js, /lastActivity/, 'the Activity nav item opens the remembered subtab');
 });

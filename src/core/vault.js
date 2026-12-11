@@ -15,6 +15,10 @@ import { TIER_IDS } from './tiers.js';
 
 export const STATES = ['valid', 'invalid', 'rate_limited', 'no_credits', 'provider_down', 'error', 'unchecked'];
 
+// The filing categories a hand-set Category can take in the Add/Edit form ('' = Automatic: the
+// renderer's heuristics decide). Labels live in src/renderer/vault-categories.js; tests pin the two lists together.
+export const FILEABLE_CATEGORIES = ['providers', 'regular', 'uncensored', 'scrapers', 'secrets', 'ssh'];
+
 // ---- key register fields (lifecycle, purpose, environment, issued date) ----------------------
 export { LIFECYCLES, ENVIRONMENT_SUGGESTIONS, isRetired, regLabel };
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -218,9 +222,10 @@ export class Vault {
   }
 
   addKey({ name, provider = 'custom', secret, tags = [], notes = '', baseUrl = '', check = null, keyPageUrl = '', expiresAt = null, rotateEveryDays = 0,
-    purpose = '', environment = '', issuedAt = null, lifecycle = 'active', isApiKey = false }) {
+    purpose = '', environment = '', issuedAt = null, lifecycle = 'active', isApiKey = false, category = '' }) {
     if (!secret || typeof secret !== 'string') throw new Error('secret is required');
     if (!LIFECYCLES.includes(lifecycle)) throw new Error(`Status must be one of: ${LIFECYCLES.join(', ')}`);
+    if (!FILEABLE_CATEGORIES.includes(category)) category = '';   // '' = Automatic: the renderer's heuristics file the key
     secret = secret.trim();
     const notice = vaultOnlyNotice(provider);
     if (notice) { baseUrl = ''; check = null; }
@@ -230,6 +235,7 @@ export class Vault {
       tags, notes: String(notes ?? '').slice(0, 2000), baseUrl, check, keyPageUrl, expiresAt: expiresAt || null, rotateEveryDays: Number(rotateEveryDays) || 0,
       purpose: cleanText(purpose, 200), environment: cleanText(environment, 40), issuedAt: cleanDay(issuedAt, 'Issued date'),
       lifecycle, lifecycleAt: lifecycle === 'active' ? null : now, replacedBy: null,
+      category,   // a filing set by hand; '' = Automatic
       createdAt: now, updatedAt: now, rotatedAt: now,
       ...(isApiKey ? { isApiKey: true } : {}),   // the user said it is an API key: never treat it as a token
       status: { state: 'unchecked', checkedAt: null, httpStatus: null, message: notice || 'Not checked yet', latencyMs: null }
@@ -243,7 +249,7 @@ export class Vault {
   }
 
   updateKey(id, patch) {
-    const allowed = ['name', 'provider', 'secret', 'tags', 'notes', 'baseUrl', 'check', 'checkScanAt', 'keyPageUrl', 'expiresAt', 'rotateEveryDays'];
+    const allowed = ['name', 'provider', 'secret', 'tags', 'notes', 'baseUrl', 'check', 'checkScanAt', 'keyPageUrl', 'expiresAt', 'rotateEveryDays', 'category'];
     return this.mutate(d => {
       const k = d.keys.find(x => x.id === id);
       if (!k) throw new Error('Key not found');
@@ -256,7 +262,8 @@ export class Vault {
       }
       const switchingToVaultOnly = !!vaultOnlyNotice(patch.provider) && k.provider !== patch.provider;
       const switchingToTypeSafe = patch.provider === 'typesafe' && k.provider !== 'typesafe';
-      for (const f of allowed) if (patch[f] !== undefined) k[f] = f === 'notes' ? String(patch[f] ?? '').slice(0, 2000) : patch[f];
+      for (const f of allowed) if (patch[f] !== undefined)
+        k[f] = f === 'notes' ? String(patch[f] ?? '').slice(0, 2000) : f === 'category' ? (FILEABLE_CATEGORIES.includes(patch[f]) ? patch[f] : '') : patch[f];
       if (k.provider === 'typesafe') {
         // Forget stale provider overrides, especially from a key previously filed as OpenRouter.
         k.baseUrl = ''; k.check = null; k.checkScanAt = null;
