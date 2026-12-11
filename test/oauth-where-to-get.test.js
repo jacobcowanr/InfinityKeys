@@ -29,14 +29,14 @@ test('wiring: OAuth-named keys get "Where to get it" instead of the API key page
   assert.match(main, /if \(looksOAuthName\(k\.name\)\) return null;/);
 });
 
-test('OpenClaw is in the tokens provider list, named tokens file under it, and the card stacks the button rows', () => {
+test('OpenClaw is in the tokens provider list, named tokens file under it, and each card band keeps its own buttons', () => {
   const p = OAUTH_PROVIDERS.find(x => x.id === 'openclaw');
   assert.ok(p, 'openclaw is listed');
   assert.equal(p.name, 'OpenClaw');
   assert.ok(p.get.note, 'it says where the token comes from');
-  assert.doesNotMatch(app, /serverControls\(k, esc, tr\)/, 'the card uses the split parts, buttons stacked over the key actions');
+  assert.doesNotMatch(app, /serverControls\(k, esc, tr\)/, 'the card places the server strip and the link button separately');
   assert.match(app, /serverCardParts\(k, esc, tr\)/);
-  assert.match(app, /class="keycard-btns"/);
+  assert.match(app, /\$\{srv\.panel\}\s*<div class="keycard-foot">/, 'the server strip sits above the key row');
   const css = fs.readFileSync(new URL('../src/renderer/styles.css', import.meta.url), 'utf8');
-  assert.match(css, /\.keycard-btns \{ display: flex; flex-direction: column/);
+  assert.doesNotMatch(css, /keycard-btns/, 'no stacked button rows');
 });
