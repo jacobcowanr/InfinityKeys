@@ -343,7 +343,7 @@ if (cmd === 'gateway') {
   await agentCommand(cmd);
 } else if (cmd === 'mcp-config') {
   const s = mcpSnippets();
-  console.log(`Hermes Agent:\n${s.hermesYaml}\n\nClaude Code:\n  ${s.claudeCode}\n\nJSON (Claude Desktop, Cursor, etc.):\n${s.json}`);
+  console.log(`Hermes Agent:\n${s.hermesYaml}\n\nClaude Code:\n  ${s.claudeCode}\n\nOpenClaw (~/.openclaw/openclaw.json; merge under mcp.servers):\n${s.openclaw}\n\nJSON (Claude Desktop, Cursor, etc.):\n${s.json}`);
 } else {
   console.log('usage: infinitykeys <gateway|run <tool> [-- args]|run -- <command>|configure <tool> [--remove]|pipeline <preview|run> <request.json>|fusion <preview|run> <request.json>|speech <input.txt> <new-output.wav>|transcribe <input.wav|input.mp3|input.aiff>|image-text <input.png|input.jpg>|image-labels <input.png|input.jpg>|image-caption <input.png|input.jpg> --model <tag>|video-text <input.avi|input.mp4|input.mov> [--plain]|prompt-budget|hosted-preview <model> <model> [model]|hosted-catalog [nous|openrouter]|network-doctor|check|health|usage [today|month|all]|scan [paths…] [--git]|reminders [days]|monitor|mcp-config|precommit|profiles|list|register [file]|add --name --provider [--notes]|delete <id or name>|export [file]|env <file>>   [--profile <id or name>]');
 }

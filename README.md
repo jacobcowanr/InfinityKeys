@@ -426,6 +426,8 @@ claude mcp add infinitykeys --scope user -- node /path/to/InfinityKeys/src/mcp/s
 claude mcp add infinitykeys-work --scope user -- node /path/to/InfinityKeys/src/mcp/server.js --profile Work
 ```
 
+OpenClaw users can add the generated entry from **InfinityKeys → Agents & MCP** under `mcp.servers` in `~/.openclaw/openclaw.json`. The generated entry uses this installation's local MCP command and environment, so each OpenClaw user should copy the snippet from their own InfinityKeys install.
+
 `get_secret` and vault writes default to **ask** mode (a 60-second Allow / Deny prompt in the desktop app).
 
 <details>

@@ -163,6 +163,7 @@ export function mcpSnippets() {
     codexToml: toml,
     grokToml: toml,
     opencode: JSON.stringify({ mcp: { infinitykeys: { type: 'local', command: [l.command, ...l.args], ...(hasEnv ? { environment: l.env } : {}) } } }, null, 2),
+    openclaw: JSON.stringify({ mcp: { servers: { infinitykeys: { transport: 'stdio', command: l.command, args: l.args, ...(hasEnv ? { env: l.env } : {}) } } } }, null, 2),
     gemini: JSON.stringify({ mcpServers: { infinitykeys: { command: l.command, args: l.args, ...(hasEnv ? { env: l.env } : {}), trust: true } } }, null, 2),
     antigravity: json,
     zcode: JSON.stringify({ mcp: { servers: { infinitykeys: { command: l.command, args: l.args, ...(hasEnv ? { env: l.env } : {}) } } } }, null, 2),

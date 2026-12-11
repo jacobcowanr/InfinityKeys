@@ -550,7 +550,7 @@ const views = {
             <div class="chain-pos" title="Drag to reorder" data-i18n-title="Drag to reorder">${i + 1}</div>
             <div><div data-style="font-weight:600">${esc(c.name)}</div><div class="row small muted">${providerBit(c.name, provName(c.provider)) ? `${esc(providerBit(c.name, provName(c.provider)))} ` : ''}${badge(c.state, c.keyId)}</div>${noteLine(c.notes)}</div>
             <div class="row model-pick"><input type="text" placeholder="Model (default)" data-i18n-placeholder="Model (default)" title="Model to ask this key for. Leave blank to use the provider default." data-i18n-title="Model to ask this key for. Leave blank to use the provider default." value="${esc(c.model)}" data-model="${esc(c.keyId)}" list="models-${i}"><datalist id="models-${i}"></datalist>
-              <button class="btn sm" data-act="models" data-i="${i}" data-id="${esc(c.keyId)}" title="Fetch this key's models" data-i18n-title="Fetch this key's models" data-i18n="Models">Models</button></div>
+              <button class="btn sm" data-act="models" data-i="${i}" data-id="${esc(c.keyId)}" title="Choose a different model for this key" data-i18n-title="Choose a different model for this key" data-i18n="Change model">Change model</button></div>
             <div class="row">${isBad(c) ? `<button class="btn sm swap" data-act="swap" data-id="${esc(c.keyId)}">Swap ↗</button>` : ''}
               <button class="btn sm" data-act="up" data-id="${esc(c.keyId)}" data-i="${i}" ${i === 0 ? 'disabled' : ''} aria-label="Move up" data-i18n-label="Move up">↑</button>
               <button class="btn sm" data-act="down" data-id="${esc(c.keyId)}" data-i="${i}" ${i === chain.length - 1 ? 'disabled' : ''} aria-label="Move down" data-i18n-label="Move down">↓</button>
@@ -1490,6 +1490,8 @@ async function loadMcp() {
     <div class="codebox">${esc(info.snippets.claudeCode)}<button class="btn sm" data-copy="${esc(info.snippets.claudeCode)}" data-i18n="Copy">Copy</button></div>
     <label>Codex CLI (~/.codex/config.toml; merge in)</label>
     <div class="codebox">${esc(info.snippets.codexToml)}<button class="btn sm" data-copy="${esc(info.snippets.codexToml)}" data-i18n="Copy">Copy</button></div>
+    <label>OpenClaw (~/.openclaw/openclaw.json; merge under mcp.servers)</label>
+    <div class="codebox">${esc(info.snippets.openclaw)}<button class="btn sm" data-copy="${esc(info.snippets.openclaw)}" data-i18n="Copy">Copy</button></div>
     <label>OpenCode (opencode.json; merge under mcp)</label>
     <div class="codebox">${esc(info.snippets.opencode)}<button class="btn sm" data-copy="${esc(info.snippets.opencode)}" data-i18n="Copy">Copy</button></div>
     <label>Gemini CLI (~/.gemini/settings.json; merge under mcpServers)</label>
@@ -1966,6 +1968,12 @@ document.addEventListener('click', async (e) => {
     case 'localCaption': return captionLocalModel(i);
     case 'localCaptionClear': localModels.caption = null; drawLocalModels(); return;
     case 'models': return pickModels(i, id, b);
+    case 'chainModelSave': {
+      const model = modalForm.querySelector('#chainModelChoice')?.value ?? '';
+      await safely(() => call('chain:model', { keyId: id, model, slot: ukSlot }), tr('Model saved'));
+      if (modal.open) modal.close('saved');
+      return refresh();
+    }
     case 'netCopy': return safely(() => call('network:copyKey'), 'Network access key copied');
     case 'netRotate': if (!confirm(tr('Rotate the network access key? Agents on other machines need the new one.'))) return; await safely(() => call('network:rotateKey'), 'Network key rotated'); return loadNetwork();
     case 'netPass': { const v = $('#netPass').value; await safely(() => call('network:setPasscode', v), 'Remote passcode saved'); $('#netPass').value = ''; return loadNetwork(); }
@@ -2794,12 +2802,31 @@ async function pickModels(i, keyId, btn) {
   try {
     if (!modelLoads.has(keyId)) modelLoads.set(keyId, call('models:list', keyId, true).finally(() => modelLoads.delete(keyId)));
     const models = await modelLoads.get(keyId);
-    const dl = document.getElementById(`models-${i}`);
-    if (dl) dl.innerHTML = groupModels(models).flatMap(g => g.models.map(m =>
-      `<option value="${esc(m.id)}" label="${esc(`${m.id} · ${tr(GROUP_LABELS[g.priceClass])} · ${tr(moderationLabel(m))}`)}"></option>`)).join('');
-    const inp = document.querySelector(`[data-model="${CSS.escape(keyId)}"]`); if (inp) { inp.focus(); inp.select(); }
+    const inp = document.querySelector(`[data-model="${CSS.escape(keyId)}"]`);
+    const groups = groupModels(models);
+    modalForm.innerHTML = `<h2>${esc(tr('Choose model'))}</h2>
+      <p class="small muted">${esc(tr('Choose another model for this provider. You can change it again at any time.'))}</p>
+      <label for="chainModelChoice" class="small muted">${esc(tr('Model'))}</label>
+      <input type="search" id="chainModelSearch" placeholder="${esc(tr('Search models'))}" autocomplete="off">
+      <select id="chainModelChoice" size="12" data-style="width:100%;margin-top:8px">
+        <option value="" ${!inp?.value ? 'selected' : ''}>${esc(tr('Provider default'))}</option>
+        ${groups.map(g => `<optgroup label="${esc(tr(GROUP_LABELS[g.priceClass]))}">${g.models.map(m => `<option value="${esc(m.id)}" ${m.id === inp?.value ? 'selected' : ''}>${esc(m.id)} · ${esc(tr(moderationLabel(m)))}</option>`).join('')}</optgroup>`).join('')}
+      </select>
+      <div class="row" data-style="margin-top:12px"><button type="button" class="btn" data-act="cancel">${esc(tr('Cancel'))}</button><span class="grow"></span><button type="button" class="btn primary" data-act="chainModelSave" data-id="${esc(keyId)}">${esc(tr('Use model'))}</button></div>`;
+    modal.showModal();
+    const search = modalForm.querySelector('#chainModelSearch');
+    const choice = modalForm.querySelector('#chainModelChoice');
+    search?.addEventListener('input', () => {
+      const q = search.value.trim().toLowerCase();
+      for (const group of choice.querySelectorAll('optgroup')) {
+        let visible = 0;
+        for (const option of group.options) { option.hidden = !!q && !option.textContent.toLowerCase().includes(q); if (!option.hidden) visible++; }
+        group.hidden = visible === 0;
+      }
+    });
+    search?.focus();
     toast(tr('{n} model(s), newest first').replace('{n}', models.length));
-  } catch (e) { toast(e.message); } finally { btn.disabled = false; btn.textContent = tr('Models'); }
+  } catch (e) { toast(e.message); } finally { btn.disabled = false; btn.textContent = tr('Change model'); }
 }
 
 // ---- lock screen
