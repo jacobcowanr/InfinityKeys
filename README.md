@@ -4,7 +4,7 @@
 
 # InfinityKeys
 
-**One vault. One local key. Keep working when a provider fails.**
+**One vault. Three universal keys. Keep working when a provider fails.**
 
 InfinityKeys is an **open-source AI gateway and encrypted API key vault** for macOS, Windows, and Linux. Point your coding agent at one `ik-…` key. If your first provider rejects a request, hits a rate limit, or runs out of credits, InfinityKeys can retry with the next compatible route in the same request. Real provider keys stay out of your agent’s config.
 
