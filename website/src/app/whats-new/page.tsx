@@ -1,118 +1,92 @@
 import { publicMetadata } from "@/lib/seo";
-import { omarchyReleaseUrl } from "@/lib/site";
 import Link from "next/link";
 import { SiteFooter, SiteHeader } from "@/components/site-chrome";
 
-const release = "https://github.com/jacobcowanr/InfinityKeys/releases/tag/v0.3.9";
+const release = "https://github.com/jacobcowanr/InfinityKeys/releases/tag/v0.3.11";
+const video = "https://www.youtube-nocookie.com/embed/_5QWs4lS8U8";
 
 export const metadata = publicMetadata("/whats-new",
-  "What’s New in 0.3.9",
-  "See RunPod and cheaper server providers, Free, Cheap and Paid agent keys, new-version notices, vault recovery, and what each InfinityKeys platform supports.",
+  "What’s New in 0.3.11",
+  "Three universal keys, GPU server start and stop, key cards, vault tabs, one Activity section, the Onyx theme, and a live demo of it all.",
 );
 
 const changes = [
   {
-    id: "server-providers",
-    title: "RunPod and cheaper server providers",
-    body: "The catalog now lists seven GPU server providers: RunPod, Vast.ai, Akash, SaladCloud, Thunder Compute, Hyperstack, and JarvisLabs. It also adds five low-cost chat providers: DeepInfra, CoreWeave, AkashML, Prime Intellect, and Crusoe. All are paid, so turn off Free only to see them.",
+    id: "three-keys",
+    title: "Three universal keys",
+    body: "A switch at the top of Universal Key moves between keys 1, 2, and 3. Each has its own name, key, and fallback chain, and can be copied and rotated on its own. Keys 2 and 3 answer only from their own chain, and only from this computer.",
     href: "/features#current-release",
     link: "See desktop features",
   },
   {
-    id: "price-tiers",
-    title: "Keep an agent on free or cheap models",
-    body: "When you create a unique key, pick Free, Cheap, or Paid. A Free or Cheap key refuses models outside its tier, using InfinityKeys’ own price list. Custom stays the default and works as before. A tier isn’t a spending limit, so set a budget too if you need one.",
+    id: "servers",
+    title: "Start and stop your GPU server from InfinityKeys",
+    body: "Link a Custom or RunPod key to its Thunder Compute or RunPod server, then use Start and Stop on that key. Idle servers stop themselves after 20 quiet minutes. Letting agents do the same is a switch you control, off by default.",
     href: "/features#current-release",
     link: "See desktop features",
   },
   {
-    id: "model-choice",
-    title: "Choose a Smart routing model by price",
-    body: "Choosing a provider loads its models, grouped by price with the newest first. Models with no known price are marked unknown instead of guessed.",
+    id: "key-cards",
+    title: "One full-width card per key",
+    body: "The key name runs across the screen, notes, purpose and status sit underneath, and Check, Show, Copy, Edit and Delete line up at the bottom right. The health stripe moved to the card’s left edge.",
     href: "/features#current-release",
     link: "See desktop features",
   },
   {
-    id: "update-notices",
-    title: "Know when a new version is out",
-    body: "InfinityKeys checks GitHub for a new release at most once a day and shows a notice with a Download button. Nothing downloads by itself, and nothing about you or your vault is sent. You can turn the notice off in Settings.",
+    id: "vault-tabs",
+    title: "Everything files itself",
+    body: "The Vault header carries tabs with counts: Regular keys, Uncensored keys, Web scrapers, Tokens, Secrets and SSH, then Providers and Leak Scan. Empty categories stay dimmed with no count, and the strip wraps on narrow windows.",
+    href: "/features#current-release",
+    link: "See desktop features",
+  },
+  {
+    id: "category",
+    title: "File a key where you want it",
+    body: "Add key and Edit have a Category choice. Automatic files by name, provider and tags as before; a hand-picked category always wins, and Automatic puts it back. Tokens stay classified by the app.",
+    href: "/features#current-release",
+    link: "See desktop features",
+  },
+  {
+    id: "activity",
+    title: "One Activity section",
+    body: "Keys Audit, Agent Monitor and Diagnostics share a single sidebar item with a three-tab bar. Every screen keeps its own heading, filters and loaders, deep links still land on the right tab, and the last-visited tab is remembered.",
+    href: "/features#current-release",
+    link: "See desktop features",
+  },
+  {
+    id: "providers",
+    title: "Providers you use come first",
+    body: "The Add key list puts providers that already have keys in your vault at the top of each group, alphabetically, with the unused rest after them. The Providers page groups everything into Model providers and API providers.",
+    href: "/features#current-release",
+    link: "See desktop features",
+  },
+  {
+    id: "onyx",
+    title: "New theme: Onyx",
+    body: "Warm charcoal, ivory text, and a brushed-copper accent, with the same WCAG AA contrast check as every other theme. Settings → Appearance picks it; the preview is bundled with the app.",
     href: "/download",
     link: "Get the latest version",
   },
   {
-    id: "recovery",
-    title: "Restore your vault on a new computer",
-    body: "A fresh install can restore keys, stored credentials, and fallback order from an encrypted backup. You need both the backup file and its passphrase. A web vault login reset can’t decrypt a backup.",
-    href: "/security#security-boundaries",
-    link: "Read the security boundaries",
+    id: "update-glow",
+    title: "A blue glow when an update is waiting",
+    body: "While a newer release is on GitHub and not dismissed, the Settings gear carries a glowing blue dot and the Open downloads button in Settings → General pulses blue.",
+    href: "/download",
+    link: "Get the latest version",
   },
   {
-    id: "nous",
-    title: "Nous Portal keys can join the fallback chain",
-    body: "Nous Portal (Hermes) keys route to Nous’s OpenAI-compatible endpoint, with deepseek/deepseek-v4-flash as the default model. Nous bills pay-as-you-go, so every request it serves spends your Nous credits. Nous has no free way to verify a key, so the first request through the chain shows whether it works.",
+    id: "mcp",
+    title: "Connect more agents by copy and paste",
+    body: "Agents & MCP now offers copy-ready MCP setup for Codex CLI, OpenCode, Gemini CLI, Grok Build, DeepSeek Harness, Antigravity and ZCode, each in that client’s own config format — and says plainly that Grok chat and Grok Bot connector forms need a public HTTPS MCP URL, which the local server can’t provide.",
     href: "/quick-start",
-    link: "Make your first gateway request",
-  },
-  {
-    id: "edit-keys",
-    title: "Edit a saved key, and keep tokens apart from API keys",
-    body: "Each row in Keys has an Edit button: swap a key that failed (invalid, out of credits) for a new one, or load the saved key to fix a typo. GitHub tokens (ghp_, github_pat_ and similar, or names like GITHUB_TOKEN_N8N) now sit under Tokens instead of API keys and never join the fallback chain. To route one to GitHub Models anyway, add it with “This is an API key”.",
-    href: "/features#current-release",
-    link: "See desktop features",
-  },
-  {
-    id: "opencode",
-    title: "OpenCode (Zen) is easier to find",
-    body: "The catalog lists it as OpenCode (Zen) and sends requests to OpenCode’s documented endpoint, with a key check and a default model. OpenCode’s free models work only inside OpenCode, so requests routed there use paid models. It isn’t a free provider, so turn off Free only to see it in the catalog.",
-    href: "/features#current-release",
-    link: "See desktop features",
-  },
-  {
-    id: "windows",
-    title: "Windows feels more like the Mac app",
-    body: "Windows Hello on Windows 11 replaces Touch ID for vault unlock and sensitive actions, including revealing protected keys or changing security settings. Set an InfinityKeys app passcode first; it stays available as a fallback. Closing the window keeps the gateway running in the tray. Settings can check for an update, but you still install it manually.",
-    href: "/download#windows",
-    link: "Windows download and setup",
-  },
-  {
-    id: "agents",
-    title: "Use one key with more coding agents",
-    body: "Hermes Agent, OpenCode, Claude Code, Codex CLI, and Gemini CLI can connect to the local gateway. They use the provider API credentials in your vault, not chat app subscriptions. Model and tool support depend on the selected route.",
-    href: "/quick-start",
-    link: "Make your first gateway request",
-  },
-  {
-    id: "local-models",
-    title: "See what your local Ollama models can do",
-    body: "Local Models shows installed Ollama models and indicates which support tools or vision. Caption a PNG or JPEG with an installed vision model without uploading it to a hosted provider. Optional local pipelines and fusion run only when explicitly requested, using installed models without hosted fallback.",
-    href: "/quick-start#local-ollama",
-    link: "Set up local inference",
-  },
-  {
-    id: "providers",
-    title: "Find providers and check free model listings",
-    body: "Browse the provider picker A–Z. Store Nous Portal (Hermes) and OpenWhispr credentials in the vault without automatically adding them to chat routing. Preview publicly listed zero-priced OpenRouter and Nous models before choosing a route. Previewing doesn’t enable routing or verify private-account pricing, quotas, or billing. Core desktop screens also offer Spanish.",
-    href: "/features#current-release",
-    link: "See desktop features",
-  },
-  {
-    id: "gateway",
-    title: "More control over routing and prompt size",
-    body: "Context-fit combos can pick a model with room for the request. Gateway guardrails can log, redact, or block by category, depending on what you enable. Prompt-budget tools can estimate token pressure and compare candidate edits locally; they don’t silently rewrite live prompts.",
-    href: "/security#security-boundaries",
-    link: "Read the security boundaries",
-  },
-  {
-    id: "media",
-    title: "Process audio and images without a hosted provider",
-    body: "Text-to-speech writes WAV files with the installed system voice on Windows or macOS. On macOS, Apple Vision can read text or label still images and sample visible text from short clips. Offline English transcription uses a separately installed Whisper model. None of those Mac-only helpers are advertised as Windows or Linux features.",
-    href: "#platforms",
-    link: "Compare platform support",
+    link: "Connect an agent",
   },
 ] as const;
 
 const capabilities = [
   ["Vault, gateway, provider catalog, and local Ollama tools", "Yes", "Yes", "Yes"],
+  ["Three universal keys, one per chain", "Yes", "Yes", "Yes"],
+  ["GPU server Start / Stop from a key", "Yes", "Yes", "Yes"],
   ["Native app lock", "Touch ID when available", "Windows Hello on Windows 11", "App passcode"],
   ["Local system-voice WAV", "Yes", "Yes", "Not available"],
   ["Offline OCR, image labels, short video text, and Whisper audio transcription", "Yes", "Not available", "Not available"],
@@ -125,16 +99,27 @@ export default function WhatsNewPage() {
       <SiteHeader />
       <main id="content" className="page-main">
         <div className="wrap quick-start release-page">
-          <p className="eyebrow">Desktop release · 0.3.9</p>
+          <p className="eyebrow">Desktop release · 0.3.11</p>
           <h1>What’s new in InfinityKeys</h1>
           <p className="lede">
-            Add RunPod and cheaper server providers, keep agents on free or cheap models, and hear when a new version is out.
-            Highlights from 0.3.6 to 0.3.8 are still here.
+            Three universal keys, GPU server start and stop, key cards, vault tabs, one Activity section, and the Onyx theme — shown live in the 90-second demo below.
+            Highlights from 0.3.9 and 0.3.10 are still on <a href="https://github.com/jacobcowanr/InfinityKeys/releases">GitHub</a>.
           </p>
           <div className="actions release-actions">
             <Link href="/download" className="button">Download InfinityKeys</Link>
             <a href={release} className="button button-quiet">GitHub release notes</a>
           </div>
+          <section className="release-card" id="video" aria-label="0.3.11 demo video">
+            <div className="video-embed">
+              <iframe
+                src={video}
+                title="InfinityKeys 0.3.11 Demo | Three Universal Keys and Live Failover"
+                allow="accelerometer; clipboard-write; encrypted-media; picture-in-picture; web-share"
+                referrerPolicy="strict-origin-when-cross-origin"
+                allowFullScreen
+              />
+            </div>
+          </section>
           <div className="release-grid" aria-label="Highlights">
             {changes.map((change) => (
               <section className="release-card" key={change.id} id={change.id}>
@@ -148,14 +133,13 @@ export default function WhatsNewPage() {
             <h2 id="platform-heading">What runs on your computer?</h2>
             <div className="release-table-scroll" tabIndex={0} role="region" aria-label="Desktop platform comparison">
               <table className="release-table">
-                <caption className="sr-only">InfinityKeys 0.3.9 support by desktop platform</caption>
+                <caption className="sr-only">InfinityKeys 0.3.11 support by desktop platform</caption>
                 <thead><tr><th scope="col">Capability</th><th scope="col">macOS</th><th scope="col">Windows</th><th scope="col">Linux</th></tr></thead>
                 <tbody>{capabilities.map(([feature, ...platforms]) => (
                   <tr key={feature}><th scope="row">{feature}</th>{platforms.map((value, i) => <td key={i}>{value}</td>)}</tr>
                 ))}</tbody>
               </table>
             </div>
-            <p className="fine"><a href={omarchyReleaseUrl}>Arch Linux and Omarchy</a> also have separate native 0.3.9 packages for x86_64 and ARM64. The Omarchy variant follows your active theme.</p>
             <p className="fine">The browser vault is separate from the desktop vault. The phone dashboard connects to your desktop; it does not run a gateway on your phone.</p>
           </section>
         </div>

@@ -55,7 +55,7 @@ export default function FeaturesPage() {
           <Link href="/local-ai" className="button button-quiet">Local and offline AI</Link>
         </nav>
         <section className="wrap release-guide" id="current-release" aria-labelledby="current-release-h">
-          <h2 id="current-release-h">New in 0.3.9</h2>
+          <h2 id="current-release-h">New in 0.3.11</h2>
           <div className="release-grid">
             <div className="release-card"><h3>RunPod and cheaper providers</h3><p>The catalog now lists RunPod and six other GPU server providers, plus five low-cost chat providers. All of them are paid.</p><Link href="/whats-new#server-providers">See the list</Link></div>
             <div className="release-card"><h3>Free, Cheap and Paid agent keys</h3><p>Give an agent a key that refuses models outside its price tier. Budgets and expiry dates still work on any key.</p><Link href="/whats-new#price-tiers">How tiers work</Link></div>
