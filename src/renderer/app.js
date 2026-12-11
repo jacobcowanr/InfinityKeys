@@ -123,6 +123,7 @@ let state = null;
 let providers = { providers: [] };
 let storageList = { storage: [] };
 let view = 'vault';
+let lastActivity = 'audit';   // the Activity view's remembered subtab (Keys Audit / Agent Monitor / Diagnostics)
 let provFilter = { q: '', cat: 'all', freeOnly: true };
 let monitorLive = '';
 let spendPeriod = 'today';
@@ -428,6 +429,12 @@ function vaultKeyGroup(id, keys, heading, q = '') {
 }
 
 // ---------------------------------------------------------------- views
+// One Activity section in the sidebar, three subtabs on the page: Keys Audit, Agent Monitor,
+// Diagnostics. The sidebar stays short and every screen keeps its own heading and loaders.
+const activityTabs = (cur) => `<div class="subtabs" role="tablist" data-i18n-label="Activity sections" aria-label="Activity sections">
+  <button type="button" role="tab" data-goto="audit" aria-selected="${cur === 'audit'}"><span data-i18n="Keys Audit">Keys Audit</span></button>
+  <button type="button" role="tab" data-goto="monitor" aria-selected="${cur === 'monitor'}"><span data-i18n="Agent Monitor">Agent Monitor</span></button>
+  <button type="button" role="tab" data-goto="diagnostics" aria-selected="${cur === 'diagnostics'}"><span data-i18n="Diagnostics">Diagnostics</span></button></div>`;
 const views = {
   vault() {
     const c = state.health.counts;
@@ -645,6 +652,7 @@ const views = {
   monitor() {
     const s = state.settings;
     return `
+      ${activityTabs('monitor')}
       <div class="head"><div><h1 data-i18n="Agent Monitor">Agent Monitor</h1><p class="sub">Pick which agent reviews your keys. InfinityKeys checks every key, then hands the agent a snapshot with no secrets in it (health, fallback chain, gateway failovers, usage, reminders) and the agent writes the report. Subscription agents use the login already on ${thisMachine()}; InfinityKeys never touches their tokens.</p></div>
         <button class="btn primary" data-act="monitorRun" id="monBtn" data-i18n="Run now">Run now</button></div>
       <p class="small muted" data-i18n="Privacy: the snapshot (key names, providers, chain layout, key states, status codes, usage totals) is sent to whichever model or company you pick below. It never contains a secret, a request URL or a provider's error message.">Privacy: the snapshot (key names, providers, chain layout, key states, status codes, usage totals) is sent to whichever model or company you pick below. It never contains a secret, a request URL or a provider's error message.</p>
@@ -799,6 +807,7 @@ const views = {
 
   audit() {
     return `
+      ${activityTabs('audit')}
       <div class="head"><div><h1 data-i18n="Keys Audit">Keys Audit</h1><p class="sub" data-i18n="An append-only record of every gateway request (which agent or unique key, which provider and key, tokens, estimated cost, status), every raw-secret request, and unique-key changes. It never contains secrets. The log rotates at 5 MB and keeps one older file.">An append-only record of every gateway request (which agent or unique key, which provider and key, tokens, estimated cost, status), every raw-secret request, and unique-key changes. It never contains secrets. The log rotates at 5 MB and keeps one older file.</p></div>
         <button class="btn" data-act="auditRefresh" data-i18n="Refresh">Refresh</button></div>
       <div class="panel"><div class="formgrid">
@@ -823,6 +832,7 @@ const views = {
 
   diagnostics() {
     return `
+      ${activityTabs('diagnostics')}
       <div class="head"><div><h1 data-i18n="Diagnostics">Diagnostics</h1><p class="sub" data-i18n="Local health only. Gateway log lines never include secrets.">Local health only. Gateway log lines never include secrets.</p></div>
         <button class="btn" data-act="diagRefresh" data-i18n="Refresh">Refresh</button></div>
       ${diagnosticsTabs('diagnostics')}
@@ -938,7 +948,7 @@ function render() {
   clearRevealedSecrets();
   // The Settings gear lives in .nav-bottom (outside #nav), so it is matched by data-view as well.
   for (const b of document.querySelectorAll('#nav button, .nav-bottom button[data-view]')) {
-    const on = b.dataset.view === (view === 'tokens' ? 'vault' : view === 'leaks' ? 'diagnostics' : view);
+    const on = b.dataset.view === (view === 'tokens' ? 'vault' : ['leaks', 'audit', 'monitor', 'diagnostics'].includes(view) ? 'activity' : view);
     b.classList.toggle('active', on);
     if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   }
@@ -1415,7 +1425,7 @@ async function comboModal(existing = null) {
 }
 function renderComboModal() {
   const d = comboDraft; const st = comboCache.strategies || {};
-  const keyOpts = (sel) => d.groups.map(g => `<optgroup label="${esc(g.providerName)}">${g.keys.map(k => `<option value="${esc(k.id)}" ${k.id === sel ? 'selected' : ''}>${esc(k.name)}</option>`).join('')}</optgroup>`).join('');
+  const keyOpts = (sel) => [...d.groups].sort((x, y) => x.providerName.localeCompare(y.providerName, undefined, { sensitivity: 'base', numeric: true })).map(g => `<optgroup label="${esc(g.providerName)}">${[...g.keys].sort((x, y) => x.name.localeCompare(y.name, undefined, { sensitivity: 'base', numeric: true })).map(k => `<option value="${esc(k.id)}" ${k.id === sel ? 'selected' : ''}>${esc(k.name)}</option>`).join('')}</optgroup>`).join('');
   const weighted = d.strategy === 'weighted';
   const contextFit = d.strategy === 'context-fit';
   modalForm.innerHTML = `<h2>${esc(tr(d.previousName ? 'Edit combo' : 'New combo'))}</h2>
@@ -1915,8 +1925,8 @@ function renderImport() {
 // ---------------------------------------------------------------- events
 document.addEventListener('click', async (e) => {
   const navBtn = e.target.closest('#nav button, .nav-bottom button[data-view]');
-  if (navBtn) { view = navBtn.dataset.view; monitorLive = view === 'monitor' ? monitorLive : monitorLive; render(); return; }
-  const go = e.target.closest('[data-goto]'); if (go) { view = go.dataset.goto; render(); return; }
+  if (navBtn) { view = navBtn.dataset.view === 'activity' ? lastActivity : navBtn.dataset.view; if (['audit', 'monitor', 'diagnostics'].includes(view)) lastActivity = view; render(); return; }
+  const go = e.target.closest('[data-goto]'); if (go) { view = go.dataset.goto; if (['audit', 'monitor', 'diagnostics'].includes(view)) lastActivity = view; render(); return; }
   const open = e.target.closest('[data-open]'); if (open) { e.preventDefault(); safely(() => call('open:external', open.dataset.open)); return; }
   const cp = e.target.closest('[data-copy]'); if (cp) { e.preventDefault(); await safely(() => call('clipboard:write', cp.dataset.copy), 'Copied'); return; }
   const b = e.target.closest('[data-act]'); if (!b) return;
@@ -2824,6 +2834,8 @@ function updatePickCount() {
 async function chainPickModal() {
   const slot = ukSlot;   // the key this dialog was opened for
   const groups = await safely(() => call('chain:options', slot)); if (!groups) return;
+  groups.sort((x, y) => x.providerName.localeCompare(y.providerName, undefined, { sensitivity: 'base', numeric: true }));
+  for (const g of groups) g.keys = [...g.keys].sort((x, y) => x.name.localeCompare(y.name, undefined, { sensitivity: 'base', numeric: true }));
   if (modal.open) modal.close('cancel');
   modal.classList.add('wide');
   const free = groups.filter(g => g.keys.some(k => !k.inChain));

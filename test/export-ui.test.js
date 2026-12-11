@@ -78,7 +78,8 @@ test('main wires export/import with a save dialog, confirmation for plain export
 
 test('"Monitor" is renamed to "Agent Monitor" in the UI', () => {
   const html = read('src/renderer/index.html'); const app = read('src/renderer/app.js');
-  assert.match(html, /<button data-view="monitor">[^\n]*<span data-i18n="Agent Monitor">Agent Monitor<\/span><\/button>/);
+  assert.match(html, /<button data-view="activity">[^\n]*<span data-i18n="Activity">Activity<\/span><\/button>/, 'one Activity nav item');
+  assert.match(app, /data-goto="monitor" aria-selected/, 'Agent Monitor is an Activity subtab');
   assert.doesNotMatch(html, /data-i18n="Monitor">Monitor<\/span>/);
   assert.match(app, /<h1 data-i18n="Agent Monitor">Agent Monitor<\/h1>/);
   assert.match(app, /\['monitor', 'Agent Monitor'\]/);
@@ -91,7 +92,7 @@ test('Leak Scan lives under Diagnostics', () => {
   assert.match(app, /\$\{diagnosticsTabs\('diagnostics'\)\}/);
   assert.match(app, /\$\{diagnosticsTabs\('leaks'\)\}/);
   assert.match(app, /\['leaks', 'Diagnostics › Leak Scan'\]/);
-  assert.match(app, /view === 'leaks' \? 'diagnostics' : view/);
+  assert.match(app, /\['leaks', 'audit', 'monitor', 'diagnostics'\]\.includes\(view\) \? 'activity' : view/);
 });
 
 test('Settings has bold section headings, including "Tailscale Settings" and export', () => {

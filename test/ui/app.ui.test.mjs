@@ -289,13 +289,15 @@ test('desktop language switches navigation, survives view changes and preserves 
     assert.equal(await show.textContent(), 'Ocultar');
     await show.click();
     assert.equal(await page.locator('#bkPass').getAttribute('type'), 'password');
-    await page.click('[data-view="audit"]');
+    await page.click('[data-view="activity"]');
+    await page.locator('.subtabs [data-goto="audit"]').click();
     await page.getByPlaceholder('Clave, modelo o ruta…').waitFor();
     assert.equal(await page.locator('#auEvent option[value="secret_access"]').textContent(), 'Solicitudes de secretos');
     await page.click('[data-view="team"]');
     await page.getByRole('heading', { name: 'Añadir miembro', exact: true }).waitFor();
     assert.equal(await page.locator('#tmPeriod option[value="monthly"]').textContent(), 'Mensual');
-    await page.click('[data-view="monitor"]');
+    await page.click('[data-view="activity"]');
+    await page.locator('.subtabs [data-goto="monitor"]').click();
     await page.getByRole('button', { name: 'Ejecutar ahora', exact: true }).waitFor();
     assert.equal(await page.locator('#monInterval option[value="720"]').textContent(), 'Cada 12 horas');
     await app.evaluate(({ dialog }) => {
@@ -361,7 +363,8 @@ test('desktop language switches navigation, survives view changes and preserves 
     await page.getByRole('heading', { name: 'Conectar un agente', exact: true }).waitFor();
     const mcpCopies = await page.locator('#mcpPanel [data-copy]').evaluateAll(els => els.map(el => el.getAttribute('data-copy')));
     assert.ok(mcpCopies.some(c => /mcpServers/.test(c)), 'the generic mcpServers snippet is offered');
-    await page.getByRole('button', { name: 'Diagnóstico', exact: true }).click();
+    await page.getByRole('button', { name: 'Actividad', exact: true }).click();
+    await page.locator('.subtabs [data-goto="diagnostics"]').click();
     await page.getByRole('heading', { name: 'Eventos recientes de la pasarela', exact: true }).waitFor();
     await page.getByRole('button', { name: 'Uso', exact: true }).click();
     await page.getByRole('heading', { name: 'Límites de uso', exact: true }).waitFor();
