@@ -2919,7 +2919,8 @@ const THEME_INFO = [
   ['matcha', 'Matcha', 'Forest green, sage and ivory'],
   ['blue-hour', 'Blue Hour', 'Midnight navy, white and warm yellow'],
   ['daybreak', 'Daybreak', 'Cream with brick red and mint'],
-  ['graphite', 'Graphite', 'Woven carbon fiber and violet']];
+  ['graphite', 'Graphite', 'Woven carbon fiber and violet'],
+  ['onyx', 'Onyx', 'Warm charcoal, ivory and brushed copper']];
 // Previews are real full-window screenshots of each theme (fake demo keys), bundled in assets/themes/.
 function themeShot(id) {
   if (id === 'system') return `<div class="tp-shot tp-shot-split"><img src="assets/themes/system-light.jpg" alt="" decoding="async"><img src="assets/themes/system-dark.jpg" alt="" decoding="async"></div>`;
