@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { submitProductFeedback } from "@/app/actions/feedback";
+import { GuardFields } from "@/components/form-guard-fields";
 
 const RATING_LABELS: Record<number, string> = {
   1: "1 / 5 — Rough",
@@ -85,6 +86,7 @@ export function AboutFeedback() {
       </div>
 
       <form className="about-feedback-card" onSubmit={onSubmit} noValidate>
+        <GuardFields />
         <div className="feedback-field">
           <span className="feedback-label" id="rating-label">
             Overall rating <span className="feedback-req">*</span>

@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { connection } from "next/server";
 import { Bricolage_Grotesque, Fraunces, IBM_Plex_Mono, Source_Sans_3 } from "next/font/google";
 import { publicOrigin, shareImage } from "@/lib/seo";
 import "./globals.css";
@@ -51,8 +50,7 @@ export const metadata: Metadata = {
   },
 };
 
-export default async function RootLayout({ children }: { children: React.ReactNode }) {
-  await connection();
+export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className={`${display.variable} ${hero.variable} ${text.variable} ${mono.variable}`}>
       <body>{children}</body>

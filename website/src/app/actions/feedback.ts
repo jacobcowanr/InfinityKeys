@@ -1,6 +1,7 @@
 "use server";
 
 import { createClient } from "@/lib/supabase/server";
+import { formGuard } from "@/lib/form-guard";
 
 const PRIMARY_USES = new Set([
   "Local AI agents",
@@ -20,6 +21,11 @@ export type FeedbackResult = {
 };
 
 export async function submitProductFeedback(formData: FormData): Promise<FeedbackResult> {
+  const guard = formGuard(formData);
+  if (!guard.ok) {
+    return { ok: false, message: guard.message };
+  }
+
   const rawRating = Number(formData.get("rating"));
   if (!Number.isInteger(rawRating) || rawRating < 1 || rawRating > 5) {
     return { ok: false, message: "Pick a star rating from 1 to 5." };

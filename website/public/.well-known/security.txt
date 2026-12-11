@@ -1,0 +1,4 @@
+Contact: mailto:contact@infinitykeys.app
+Expires: 2027-06-11T00:00:00Z
+Preferred-Languages: en
+Policy: https://github.com/jacobcowanr/InfinityKeys/blob/main/SECURITY.md

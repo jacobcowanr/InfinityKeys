@@ -16,6 +16,10 @@ function makeForm(overrides: Record<string, string> = {}): FormData {
   form.set("platform", "macOS");
   form.set("wouldRecommend", "Yes");
   form.set("comment", "Love the local gateway.");
+  // formGuard defaults: empty honeypot, timestamp 10s back so the 3-second
+  // timing floor passes.
+  form.set("website", "");
+  form.set("ts", String(Date.now() - 10_000));
   for (const [key, value] of Object.entries(overrides)) {
     form.set(key, value);
   }
@@ -67,5 +71,17 @@ describe("submitProductFeedback", () => {
     const res = await submitProductFeedback(makeForm());
     expect(res.ok).toBe(false);
     expect(res.message).toMatch(/Could not save/);
+  });
+
+  it("rejects honeypot submissions", async () => {
+    const res = await submitProductFeedback(makeForm({ website: "http://spam.example" }));
+    expect(res.ok).toBe(false);
+    expect(insertMock).not.toHaveBeenCalled();
+  });
+
+  it("rejects instant (bot) submissions", async () => {
+    const res = await submitProductFeedback(makeForm({ ts: String(Date.now()) }));
+    expect(res.ok).toBe(false);
+    expect(insertMock).not.toHaveBeenCalled();
   });
 });

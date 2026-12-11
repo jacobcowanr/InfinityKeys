@@ -1,10 +1,16 @@
 "use server";
 
 import { createClient } from "@/lib/supabase/server";
+import { formGuard } from "@/lib/form-guard";
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export async function joinWaitlist(formData: FormData): Promise<{ ok: boolean; message: string }> {
+  const guard = formGuard(formData);
+  if (!guard.ok) {
+    return { ok: false, message: guard.message };
+  }
+
   const email = String(formData.get("email") ?? "").trim().toLowerCase();
   if (!EMAIL.test(email) || email.length > 254) {
     return { ok: false, message: "Enter a valid email address." };

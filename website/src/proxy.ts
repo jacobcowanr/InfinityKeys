@@ -29,6 +29,7 @@ function contentSecurityPolicy(nonce: string): string {
     "media-src 'self'",
     "font-src 'self'",
     "worker-src 'self'",
+    "frame-src 'self' https://www.youtube-nocookie.com",
     `connect-src 'self' ${supabaseConnect()} ${auditOrigins}`,
     "object-src 'none'",
     "base-uri 'self'",

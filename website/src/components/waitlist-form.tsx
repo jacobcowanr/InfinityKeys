@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { joinWaitlist } from "@/app/actions/waitlist";
+import { GuardFields } from "@/components/form-guard-fields";
 
 export function WaitlistForm() {
   const [message, setMessage] = useState<string | null>(null);
@@ -25,6 +26,7 @@ export function WaitlistForm() {
         One email, stored in the waitlist. No account, and it is not used for anything else.
       </p>
       <form onSubmit={onSubmit}>
+        <GuardFields />
         <label htmlFor="waitlist-email">Email</label>
         <input
           id="waitlist-email"
