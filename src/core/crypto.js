@@ -1,18 +1,32 @@
 // Vault encryption: AES-256-GCM with a random 32-byte data key.
 // The data key lives in the macOS Keychain (via /usr/bin/security) so the
 // desktop app, the MCP server and the CLI can all open the vault without a
-// password prompt. Elsewhere (or INFINITYKEYS_KEYSTORE=file) it lives in a 0600 file.
+// password prompt. On Windows it is stored DPAPI-protected (user scope) inside
+// master.key, reached through PowerShell's ProtectedData so the app, the CLI and
+// the ELECTRON_RUN_AS_NODE MCP server share one code path (Electron's safeStorage
+// is main-process-only and would leave the CLI/MCP unable to open the vault).
+// Elsewhere (or INFINITYKEYS_KEYSTORE=file) it lives in a 0600 file.
 //
 // Optional passphrase wrap (opt-in, per profile): the stored item can instead be a
 // scrypt+AES-256-GCM *wrapped* copy of the data key. The Keychain/file then holds only
 // ciphertext, so a process that reads the Keychain can't open the vault without the
 // passphrase (held in memory after unlock). The data key itself never changes, so
-// vault.enc is never re-encrypted when you turn the passphrase on or off.
+// vault.enc is never re-encrypted when you turn the passphrase on or off. A
+// passphrase-protected vault is also the fallback when DPAPI is unavailable: its wrapped
+// blob is stored as-is (never a plaintext key), and it needs no OS key store at all.
 //
-// Limitation without the passphrase (see SECURITY.md): because /usr/bin/security creates the
-// item, it is not bound to the InfinityKeys app. Any process running as you can read a *raw*
-// (unwrapped) item while the login keychain is unlocked, and with it decrypt vault.enc. Turning
-// on the passphrase closes that. The key is passed to `security` on stdin, never on the command line.
+// Windows custody (0.3.13): a master.key holding a bare base64 key (≤ 0.3.12) is
+// re-protected into a DPAPI envelope the first time any process opens the vault. The
+// envelope is written, read back and decrypted, and only then replaces the legacy file;
+// on any failure the legacy file is restored exactly as it was. DPAPI is scoped to the
+// Windows user, not to InfinityKeys, and a vault moved to another machine or Windows
+// profile cannot be decrypted there — encrypted export remains the way to move keys.
+//
+// Limitation without the passphrase (see SECURITY.md): on macOS /usr/bin/security creates the
+// item, so it is not bound to the InfinityKeys app; on Windows DPAPI scopes to the user. In both
+// cases any process running as you can read a *raw* (unwrapped) key while the OS store is
+// unlocked/available, and with it decrypt vault.enc. Turning on the passphrase closes that. Key
+// material is passed to `security` / PowerShell on stdin, never on the command line.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -40,18 +54,83 @@ const cached = new Map();
 
 function keystoreMode() {
   if (process.env.INFINITYKEYS_KEYSTORE) return process.env.INFINITYKEYS_KEYSTORE;
-  return process.platform === 'darwin' ? 'keychain' : 'file';
+  if (process.platform === 'darwin') return 'keychain';
+  if (process.platform === 'win32') return 'dpapi';
+  return 'file';
 }
 export { keystoreMode };
 
-// ---- stored item: a base64 raw key (legacy) OR a JSON wrapped blob -------------------
+// ---- Windows DPAPI ---------------------------------------------------------------------
+// master.key holds a one-line JSON envelope: {"dpapi":true,"v":1,"data":"<base64 DPAPI blob>"}.
+// The blob protects exactly the string the legacy file held (a base64 raw key). A passphrase-
+// wrapped blob is stored WITHOUT an envelope: it is already ciphertext, and keeping it out of
+// DPAPI is what lets the passphrase keep working as the fallback when DPAPI is unavailable.
+// Tests inject a fake codec with setDpapiForTests; a Windows-only test exercises the real one.
+let dpapiTest = null;
+export function setDpapiForTests(hook) { dpapiTest = hook; }
+
+function dpapiCall(op, b64) {
+  // Every failure becomes the user-facing message (the underlying error stays on .cause for logs).
+  const fail = (cause) => { const e = new Error(dpapiUnavailable(op)); if (cause) e.cause = cause; return e; };
+  try {
+    if (dpapiTest) {
+      const fn = dpapiTest[op];
+      if (typeof fn !== 'function') throw new Error(`no ${op} codec`);
+      return fn(b64);
+    }
+    if (process.platform !== 'win32') throw new Error('Windows DPAPI is only available on Windows');
+    const script = [
+      "$ErrorActionPreference = 'Stop'",
+      'Add-Type -AssemblyName System.Security',
+      '$in = [Console]::In.ReadToEnd().Trim()',
+      "if (-not $in) { throw 'empty input' }",
+      '$b = [Convert]::FromBase64String($in)',
+      op === 'protect'
+        ? '$o = [System.Security.Cryptography.ProtectedData]::Protect($b, $null, [System.Security.Cryptography.DataProtectionScope]::CurrentUser)'
+        : '$o = [System.Security.Cryptography.ProtectedData]::Unprotect($b, $null, [System.Security.Cryptography.DataProtectionScope]::CurrentUser)',
+      '[Console]::Out.Write([Convert]::ToBase64String($o))',
+    ].join('\n');
+    const encoded = Buffer.from(script, 'utf16le').toString('base64');
+    const out = execFileSync('powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encoded],
+      { input: `${b64}\n`, encoding: 'utf8', timeout: 30000, windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
+    const v = String(out).trim();
+    if (!v) throw new Error('DPAPI helper returned nothing');
+    return v;
+  } catch (e) { throw fail(e); }
+}
+
+/** User-facing message for a DPAPI failure: storing refuses (never plaintext), reading explains. */
+const dpapiUnavailable = (op) => op === 'protect'
+  ? 'Windows key protection (DPAPI) is unavailable, so InfinityKeys refuses to store the vault key unprotected. Turn on a vault passphrase instead (a passphrase-protected vault needs no DPAPI), or repair Windows (powershell.exe with .NET System.Security).'
+  : 'The vault key is protected with Windows DPAPI but could not be decrypted on this Windows profile. If this vault was moved or copied from another machine or user, put it back there — to move keys between machines, use an encrypted export instead.';
+
+// ---- stored item shapes ----------------------------------------------------------------
+// legacy raw:      base64 of the 32-byte key — unprotected (file mode; ≤ 0.3.12 off-macOS)
+// legacy wrapped:  one-line JSON {"wrapped":true,...} (passphrase; any platform)
+// dpapi envelope:  one-line JSON {"dpapi":true,"v":1,"data":"<b64 DPAPI blob over a legacy raw key>"}
 function parseStored(str) {
   if (!str) return null;
   const s = String(str).trim();
-  if (s.startsWith('{')) { try { const o = JSON.parse(s); if (o && o.wrapped) return { wrapped: true, blob: o }; } catch {} }
+  if (s.startsWith('{')) {
+    let o = null;
+    try { o = JSON.parse(s); } catch {}
+    if (o && o.dpapi === true) return { dpapi: true, v: o.v, data: String(o.data ?? '') };
+    if (o && o.wrapped) return { wrapped: true, blob: o };
+  }
   return { wrapped: false, key: Buffer.from(s, 'base64') };
 }
 
+const isWrappedStored = (s) => { try { const o = JSON.parse(s); return !!(o && o.wrapped); } catch { return false; } };
+
+/** Wrap the inner string into a DPAPI envelope. Throws before anything is written if DPAPI is unavailable. */
+function dpapiEnvelope(inner) {
+  return JSON.stringify({ dpapi: true, v: 1, data: dpapiCall('protect', String(inner)) });
+}
+
+// ---- stored item I/O -------------------------------------------------------------------
+// readStored returns the stored string exactly as written: for dpapi mode that is the envelope
+// (a cheap file read — the DPAPI decrypt happens only where the key itself is needed).
 function readStored(mode, account) {
   if (mode === 'keychain') {
     try {
@@ -63,30 +142,52 @@ function readStored(mode, account) {
   try { return fs.readFileSync(keyFile(), 'utf8').trim(); } catch { return null; }
 }
 
-function writeStored(mode, account, value) {
+/** Write the stored string byte-for-byte (no DPAPI transformation). Used for exact restores. */
+function writeStoredRaw(mode, account, raw) {
   if (mode === 'keychain') {
     // add-generic-password -U updates an existing item in place (no delete-then-add window in which a
     // failed add would leave the vault without its key).
-    const { args, input } = keychainWriteCommand(value, account);
+    const { args, input } = keychainWriteCommand(raw, account);
     execFileSync('security', args, { input, stdio: ['pipe', 'ignore', 'ignore'] });
   } else {
-    fs.writeFileSync(keyFile(), value, { mode: 0o600 });
+    fs.writeFileSync(keyFile(), raw, { mode: 0o600 });
   }
 }
 
+/** Write a key value (base64 raw key or wrapped blob). In dpapi mode a bare key is DPAPI-protected
+ * first — DPAPI being unavailable refuses the write instead of ever writing a plaintext key. */
+function writeStored(mode, account, value) {
+  writeStoredRaw(mode, account, mode === 'dpapi' && !isWrappedStored(value) ? dpapiEnvelope(value) : value);
+}
+
+/** The stored string as the legacy code sees it: for dpapi mode the envelope is decrypted here.
+ * Throws the DPAPI message when the envelope cannot be decrypted on this machine/profile. */
+function readStoredInner(mode, account) {
+  const raw = readStored(mode, account);
+  const s = parseStored(raw);
+  if (!s?.dpapi) return raw;
+  return dpapiCall('unprotect', s.data);
+}
+
 /**
- * Replace the stored item, then read it back. If the write or the read-back fails, put the previous
- * value back and throw, so a failed change can never leave the vault without its key.
+ * Replace the stored item, then read it back (for DPAPI storage: read back and decrypt, so the
+ * vault provably opens from the new storage). If anything fails, put the previous stored string
+ * back byte-for-byte and throw, so a failed change can never leave the vault without its key.
  */
 function writeStoredVerified(mode, account, value) {
   const previous = readStored(mode, account);
   try {
     writeStored(mode, account, value);
-    if (readStored(mode, account) !== value) throw new Error('read-back mismatch');
+    const back = readStored(mode, account);
+    if (mode === 'dpapi' && !isWrappedStored(value)) {
+      const env = parseStored(back);
+      if (!env?.dpapi || dpapiCall('unprotect', env.data) !== value) throw new Error('read-back mismatch');
+    } else if (back !== value) throw new Error('read-back mismatch');
   } catch {
-    if (previous != null) { try { writeStored(mode, account, previous); } catch {} }
+    if (previous != null) { try { writeStoredRaw(mode, account, previous); } catch {} }
     throw new Error('Could not update the vault key safely. Your previous key was left in place.');
   }
+  invalidateProtection(mode);
 }
 
 const aad = (h) => Buffer.from(JSON.stringify({ wrapped: true, v: h.v, kdf: h.kdf }));
@@ -124,15 +225,25 @@ export const MIN_PASSPHRASE = 10;
 // Keychain read), and the app asks on every IPC call, so it's read once and updated only by our own writes.
 const protectionCache = new Map();
 
-/** How the current profile's data key is protected: 'passphrase', 'keychain' (raw) or 'none' (no vault yet). */
+/** How the current profile's data key is protected: 'passphrase' (wrapped, any platform),
+ * 'keychain' (raw in the macOS Keychain), 'dpapi' (raw, Windows-protected), 'file' (raw in a
+ * plain file — unprotected; on Windows this is a ≤ 0.3.12 vault that migrates on next open)
+ * or 'none' (no vault yet). Answers from the stored item only: a DPAPI envelope is not decrypted here. */
 export function keyProtection() {
-  const slot = `${keystoreMode()}|${home()}`;
+  const mode = keystoreMode();
+  const slot = `${mode}|${home()}`;
   if (protectionCache.has(slot)) return protectionCache.get(slot);
-  const s = parseStored(readStored(keystoreMode(), keychainAccount()));
-  const r = !s ? 'none' : s.wrapped ? 'passphrase' : 'keychain';
+  const s = parseStored(readStored(mode, keychainAccount()));
+  const r = !s ? 'none'
+    : s.dpapi ? 'dpapi'
+    : s.wrapped ? 'passphrase'
+    : mode === 'dpapi' ? 'file'      // legacy bare key: honest label until the automatic migration
+    : 'keychain';
   if (r !== 'none') protectionCache.set(slot, r);   // "none" isn't remembered: a key may be created next
   return r;
 }
+
+function invalidateProtection(mode) { protectionCache.delete(`${mode}|${home()}`); }
 
 /** Opaque marker for the stored data-key item. MCP uses it to reject a long-lived
  * process if the app turns passphrase protection on/off or changes the passphrase. */
@@ -156,13 +267,19 @@ export function getDataKey({ allowCreate, passphrase } = {}) {
   const slot = `${mode}|${home()}`;
   if (cached.has(slot)) return cached.get(slot);
   const account = keychainAccount();
-  const stored = parseStored(readStored(mode, account));
+  const raw = readStored(mode, account);
+  const stored = parseStored(raw);
   let key;
-  if (stored?.wrapped) {
+  if (stored?.dpapi) {
+    const innerKey = parseStored(dpapiCall('unprotect', stored.data))?.key;
+    if (innerKey?.length !== 32) throw new Error('Vault key storage is corrupt (the DPAPI envelope does not hold a data key)');
+    key = innerKey;
+  } else if (stored?.wrapped) {
     if (passphrase == null) throw new Error(PASSPHRASE_REQUIRED);
     key = unwrapKey(stored.blob, passphrase);      // throws WRONG_PASSPHRASE
   } else if (stored) {
     key = stored.key;
+    maybeMigrateToDpapi(mode, account, stored, raw);
   } else {
     if (!allowCreate) {
       throw new Error(mode === 'keychain'
@@ -170,11 +287,25 @@ export function getDataKey({ allowCreate, passphrase } = {}) {
         : `Vault exists but ${keyFile()} is missing.`);
     }
     key = crypto.randomBytes(32);
-    writeStored(mode, account, key.toString('base64'));
+    writeStored(mode, account, key.toString('base64'));   // dpapi mode: refuses instead of writing plaintext
   }
   if (key.length !== 32) throw new Error('Vault data key has the wrong length');
   cached.set(slot, key);
   return key;
+}
+
+// Windows migration: a ≤ 0.3.12 vault holds a bare base64 key in master.key. Re-protect that
+// exact string into a DPAPI envelope (write → read back → decrypt → compare) before the legacy
+// file is retired; on any failure the legacy file is restored and the vault keeps working exactly
+// as before. A wrapped (passphrase) vault needs no migration — its blob is already ciphertext —
+// so only a stored bare key gets migrated here.
+function maybeMigrateToDpapi(mode, account, stored, raw) {
+  if (mode !== 'dpapi' || !stored || stored.dpapi || stored.wrapped) return;
+  try {
+    writeStoredVerified(mode, account, raw);
+  } catch (e) {
+    console.warn('InfinityKeys: the vault key could not be moved to Windows-protected (DPAPI) storage; the previous storage was kept and the vault still works.', e?.message || e);
+  }
 }
 
 /** Turn the passphrase on for the current profile. Needs the key available (unlocked) first. */
@@ -182,24 +313,23 @@ export function enablePassphrase(passphrase) {
   if (keyProtection() === 'passphrase') throw new Error('This profile already uses a passphrase');
   const key = getDataKey({ allowCreate: false });          // the current raw key
   writeStoredVerified(keystoreMode(), keychainAccount(), wrapKey(key, passphrase));
-  protectionCache.set(`${keystoreMode()}|${home()}`, 'passphrase');
   cached.set(`${keystoreMode()}|${home()}`, key);          // stays unlocked
   return true;
 }
 
 /** Turn the passphrase off (store the raw key again). Needs the current passphrase. */
 export function disablePassphrase(passphrase) {
-  const stored = parseStored(readStored(keystoreMode(), keychainAccount()));
+  const mode = keystoreMode();
+  const stored = parseStored(readStoredInner(mode, keychainAccount()));
   if (!stored?.wrapped) throw new Error('This profile does not use a passphrase');
   const key = unwrapKey(stored.blob, passphrase);          // verifies the passphrase
-  writeStoredVerified(keystoreMode(), keychainAccount(), key.toString('base64'));
-  protectionCache.set(`${keystoreMode()}|${home()}`, 'keychain');
-  cached.set(`${keystoreMode()}|${home()}`, key);
+  writeStoredVerified(mode, keychainAccount(), key.toString('base64'));
+  cached.set(`${mode}|${home()}`, key);
   return true;
 }
 
 export function changePassphrase(oldPassphrase, newPassphrase) {
-  const stored = parseStored(readStored(keystoreMode(), keychainAccount()));
+  const stored = parseStored(readStoredInner(keystoreMode(), keychainAccount()));
   if (!stored?.wrapped) throw new Error('This profile does not use a passphrase');
   const key = unwrapKey(stored.blob, oldPassphrase);
   writeStoredVerified(keystoreMode(), keychainAccount(), wrapKey(key, newPassphrase));

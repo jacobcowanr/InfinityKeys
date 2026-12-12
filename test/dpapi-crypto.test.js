@@ -1,0 +1,166 @@
+// Windows DPAPI custody (0.3.13): the 'dpapi' keystore mode with an injected fake codec.
+// Covers the envelope format, the automatic migration of a ≤ 0.3.12 bare-key master.key,
+// fail-closed behaviour when DPAPI is unavailable (never a plaintext key), and the passphrase
+// flows that must keep working with and without DPAPI. Fake keys + temp home only; the real
+// PowerShell DPAPI path is exercised on Windows by test/dpapi-windows.test.js.
+import { test, before, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { tempHome } from './helpers.js';
+
+let C, home, keyFilePath;
+const PASS = 'correct horse battery staple';
+
+// Fake codec: real AES-256-GCM under a fixed test key (so the ciphertext never contains the
+// plaintext, like actual DPAPI output), prefixed to look like a blob. fakeMachine simulates a
+// vault moved to another machine/profile (DPAPI refuses to decrypt it).
+const FAKE_DPAPI_KEY = Buffer.alloc(32, 0x5a);   // test-only key; the real codec uses OS DPAPI
+const codec = {
+  broken: false,
+  fakeMachine: false,
+  protect(b64) {
+    if (codec.broken) throw new Error('DPAPI protect unavailable');
+    return Buffer.from(`DP!${C.encrypt(b64, FAKE_DPAPI_KEY)}`, 'latin1').toString('base64');
+  },
+  unprotect(b64) {
+    if (codec.broken) throw new Error('DPAPI unprotect unavailable');
+    if (codec.fakeMachine) throw new Error('the data is invalid');
+    const raw = Buffer.from(b64, 'base64').toString('latin1');
+    if (!raw.startsWith('DP!')) throw new Error('not a DPAPI blob');
+    return C.decrypt(raw.slice(3), FAKE_DPAPI_KEY);
+  },
+};
+
+before(async () => {
+  home = tempHome();                        // sets INFINITYKEYS_HOME + KEYSTORE=file
+  process.env.INFINITYKEYS_KEYSTORE = 'dpapi';
+  C = await import('../src/core/crypto.js');
+  keyFilePath = path.join(home, 'master.key');
+  C.setDpapiForTests(codec);
+});
+beforeEach(() => {
+  codec.broken = false;
+  codec.fakeMachine = false;
+  C.resetKeyCache();
+  fs.rmSync(keyFilePath, { force: true });
+});
+
+const envelopeOf = () => JSON.parse(fs.readFileSync(keyFilePath, 'utf8'));
+
+test('a new vault stores the key DPAPI-protected, never as plaintext', () => {
+  const key = C.getDataKey({ allowCreate: true });
+  const raw = fs.readFileSync(keyFilePath, 'utf8');
+  const o = envelopeOf();
+  assert.equal(o.dpapi, true);
+  assert.equal(o.v, 1);
+  assert.equal(typeof o.data, 'string');
+  assert.ok(!raw.includes(key.toString('base64')), 'raw key must not appear in master.key');
+  assert.equal(C.keyProtection(), 'dpapi');
+  // Reopen from a clean cache: same key, decoded through the envelope.
+  C.resetKeyCache();
+  assert.deepEqual(C.getDataKey({ allowCreate: false }), key);
+});
+
+test('DPAPI-unavailable: creating a vault refuses instead of writing plaintext', () => {
+  codec.broken = true;
+  assert.throws(() => C.getDataKey({ allowCreate: true }), /refuses to store the vault key unprotected/);
+  assert.equal(fs.existsSync(keyFilePath), false, 'master.key must not be created');
+});
+
+test('keyStorageFingerprint is stable and changes when protection changes', () => {
+  C.getDataKey({ allowCreate: true });
+  const fp1 = C.keyStorageFingerprint();
+  assert.equal(C.keyStorageFingerprint(), fp1);
+  C.enablePassphrase(PASS);
+  assert.notEqual(C.keyStorageFingerprint(), fp1);
+  assert.equal(C.keyProtection(), 'passphrase');
+});
+
+test('a passphrase-wrapped blob is stored without a DPAPI envelope', () => {
+  C.getDataKey({ allowCreate: true });
+  C.enablePassphrase(PASS);
+  const raw = fs.readFileSync(keyFilePath, 'utf8');
+  assert.equal(JSON.parse(raw).wrapped, true);
+  assert.equal(JSON.parse(raw).dpapi, undefined);
+  // Sealed: no passphrase → PASSPHRASE_REQUIRED, correct one → same key again.
+  C.lockVaultKey();
+  assert.throws(() => C.getDataKey({ allowCreate: false }), e => e.message === C.PASSPHRASE_REQUIRED);
+  assert.doesNotThrow(() => C.unlockWithPassphrase(PASS));
+  C.lockVaultKey();
+  assert.throws(() => C.unlockWithPassphrase('wrong pass phrase!!'), e => e.message === C.WRONG_PASSPHRASE);
+});
+
+test('a ≤ 0.3.12 bare-key file migrates to a DPAPI envelope on open', () => {
+  const legacyKey = C.getDataKey({ allowCreate: true });          // create, then downgrade the file
+  const bare = legacyKey.toString('base64');
+  fs.writeFileSync(keyFilePath, bare);
+  C.resetKeyCache();
+  assert.equal(C.keyProtection(), 'file');                        // honest label for the legacy state
+  assert.deepEqual(C.getDataKey({ allowCreate: false }), legacyKey);
+  const raw = fs.readFileSync(keyFilePath, 'utf8');
+  assert.equal(JSON.parse(raw).dpapi, true);
+  assert.ok(!raw.includes(bare), 'no legacy bare key may remain after migration');
+  C.resetKeyCache();
+  assert.equal(C.keyProtection(), 'dpapi');
+  assert.deepEqual(C.getDataKey({ allowCreate: false }), legacyKey);
+});
+
+test('a passphrase-wrapped legacy vault is stored as-is (no envelope, no plaintext)', () => {
+  const key = C.getDataKey({ allowCreate: true });
+  const wrapped = C.wrapKey(key, PASS);
+  fs.writeFileSync(keyFilePath, wrapped);
+  C.resetKeyCache();
+  assert.equal(C.keyProtection(), 'passphrase');
+  assert.doesNotThrow(() => C.unlockWithPassphrase(PASS));
+  assert.equal(fs.readFileSync(keyFilePath, 'utf8'), wrapped, 'wrapped blob must not be rewritten');
+});
+
+test('migration failure keeps the legacy file and the vault working', () => {
+  const key = C.getDataKey({ allowCreate: true });
+  const bare = key.toString('base64');
+  fs.writeFileSync(keyFilePath, bare);
+  C.resetKeyCache();
+  codec.broken = true;
+  assert.doesNotThrow(() => C.getDataKey({ allowCreate: false }));
+  assert.equal(fs.readFileSync(keyFilePath, 'utf8'), bare, 'legacy file must be left in place');
+  codec.broken = false;
+  C.resetKeyCache();
+  assert.deepEqual(C.getDataKey({ allowCreate: false }), key);    // and a later open migrates
+});
+
+test('an envelope that cannot be decrypted is a clear error, never a fresh key', () => {
+  const key = C.getDataKey({ allowCreate: true });
+  const before = fs.readFileSync(keyFilePath, 'utf8');
+  C.resetKeyCache();
+  codec.fakeMachine = true;
+  assert.throws(() => C.getDataKey({ allowCreate: false }), /could not be decrypted on this Windows profile/);
+  assert.equal(fs.readFileSync(keyFilePath, 'utf8'), before, 'master.key must be untouched');
+  codec.fakeMachine = false;
+  C.resetKeyCache();
+  assert.deepEqual(C.getDataKey({ allowCreate: false }), key);
+});
+
+test('passphrase flows keep working through DPAPI storage', () => {
+  const key = C.getDataKey({ allowCreate: true });
+  C.enablePassphrase(PASS);
+  C.changePassphrase(PASS, 'a longer second passphrase!');
+  C.lockVaultKey();
+  assert.doesNotThrow(() => C.unlockWithPassphrase('a longer second passphrase!'));
+  C.disablePassphrase('a longer second passphrase!');
+  C.resetKeyCache();
+  assert.equal(C.keyProtection(), 'dpapi');
+  assert.deepEqual(C.getDataKey({ allowCreate: false }), key);
+});
+
+test('DPAPI-unavailable: disabling the passphrase refuses and the passphrase stays on', () => {
+  C.getDataKey({ allowCreate: true });
+  C.enablePassphrase(PASS);
+  C.lockVaultKey();
+  codec.broken = true;
+  assert.throws(() => C.disablePassphrase(PASS));
+  C.resetKeyCache();
+  assert.equal(C.keyProtection(), 'passphrase');
+  codec.broken = false;
+  assert.doesNotThrow(() => C.unlockWithPassphrase(PASS));
+});

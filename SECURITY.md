@@ -11,7 +11,7 @@ Local-only API-key vault for one computer. No cloud account, no telemetry of sec
 | Platform | Where the data key is kept | What else can read it |
 |---|---|---|
 | macOS | Login Keychain item (see **Keychain** below) | Any process running as you while the keychain is unlocked |
-| Windows | `master.key` file in `%USERPROFILE%\.infinitykeys` | Anything running as you. Windows has no `0600` mode: the file takes your user profile's access list |
+| Windows | Windows DPAPI-protected (user scope) inside the `master.key` file in `%USERPROFILE%\.infinitykeys` (see **Windows key protection** below) | Anything running as you: DPAPI scopes to your Windows user account, not to InfinityKeys, so malware running as you can still decrypt it |
 | Linux | `master.key` file in `~/.infinitykeys`, mode `0600` | Anything running as you |
 
 On every platform the **vault passphrase** (below) wraps the data key, so the stored key alone no longer opens the vault. Most sections below name macOS features (Touch ID, the Keychain, Gatekeeper). Where a section says "Mac", read "this computer" for Windows and Linux, unless it names a macOS-only feature.
@@ -23,7 +23,7 @@ On every platform the **vault passphrase** (below) wraps the data key, so the st
 ## Assets
 
 - Provider API keys and cloud credentials (the vault)
-- The 32-byte vault data key (macOS Keychain item `InfinityKeys Vault` / `infinitykeys-data-key`, or a `0600` file off-macOS)
+- The 32-byte vault data key (macOS Keychain item `InfinityKeys Vault` / `infinitykeys-data-key`; Windows DPAPI-protected inside `master.key`; a `0600` file on Linux)
 - The universal gateway key and optional network access key
 - Clipboard copies of secrets
 - Gateway and MCP request traffic (prompts, not provider secrets)
@@ -50,7 +50,7 @@ Everything running as your macOS user can, in the end, read the vault (see **Key
 
 **Repudiation.** Audit log is append-only, never stores secrets, rotates at 5 MB. Agent write requests (approved or not) are logged as `agent_write`.
 
-**Information disclosure.** Renderer never receives raw secrets except via explicit reveal/copy IPC after unlock. Leak scanner and import previews are masked. Clipboard auto-clear covers `keys:copy`, `universal:copy`, cloud secret fields and agent snippets. Secrets are never passed on a command line: the Keychain item is written through `security -i` on stdin, and the monitor gives Hermes a key only through its environment. The Agent Monitor sends a secret-free snapshot (key names, providers, chain layout, key states, status codes, spend) to the model you pick, and **Preview what is sent** shows it first. Request paths, query strings and provider error messages are not in it. The gateway activity log keeps routes only (no query strings) and each failed attempt as a status code or a short error category. Plaintext exports (`.env`, plain JSON, `infinitykeys env`) are written to a new owner-only file that replaces the destination, even if a file was already there, and are refused inside a Git work tree.
+**Information disclosure.** Renderer never receives raw secrets except via explicit reveal/copy IPC after unlock. Leak scanner and import previews are masked. Clipboard auto-clear covers `keys:copy`, `universal:copy`, cloud secret fields and agent snippets. Secrets are never passed on a command line: the Keychain item is written through `security -i` on stdin, the Windows DPAPI helper gets its input on stdin (the PowerShell script itself is `-EncodedCommand`, so no key material is ever on a command line), and the monitor gives Hermes a key only through its environment. The Agent Monitor sends a secret-free snapshot (key names, providers, chain layout, key states, status codes, spend) to the model you pick, and **Preview what is sent** shows it first. Request paths, query strings and provider error messages are not in it. The gateway activity log keeps routes only (no query strings) and each failed attempt as a status code or a short error category. Plaintext exports (`.env`, plain JSON, `infinitykeys env`) are written to a new owner-only file that replaces the destination, even if a file was already there, and are refused inside a Git work tree.
 
 **Denial of service.** Per-provider circuit breaker: 5xx and network failures mark `provider_down` and cool the key briefly so the chain moves on. Each upstream attempt has a short first-byte timeout (15 s for streams, 60 s otherwise) before failing over. Spend caps can block or fall back.
 
@@ -80,7 +80,7 @@ Before distributing a new build, verify that the installed app starts, locked op
 - `profiles.json` holds names, ids, key counts and a has-passcode flag. No secrets.
 - Switching locks the current profile, clears in-memory scans that hold secrets, and restarts the gateway and remote dashboard (old dashboard sessions end).
 - With several profiles, a profile's app passcode is required to unlock it (Touch ID alone is not enough, since anyone enrolled on the Mac could use it). Wrong-passcode limits are per profile and survive switching.
-- **Limit:** profiles separate data inside the app. They are not a boundary against processes running as the same macOS user, which can read every profile's Keychain item (see below). Use separate macOS accounts to separate people who don't trust each other.
+- **Limit:** profiles separate data inside the app. They are not a boundary against processes running as the same macOS user, which can read every profile's Keychain item (see below) — and on Windows, every profile's DPAPI-protected key file. Use separate OS accounts to separate people who don't trust each other.
 
 ## Keychain
 
@@ -105,6 +105,20 @@ What this means:
 - While the app is running and unlocked, the data key is in its memory. This protects the key **at rest**; it is not a defence against a fully compromised, live session as you.
 - The CLI and MCP server are separate processes and need the passphrase too (`INFINITYKEYS_PASSPHRASE`, or a hidden prompt for the CLI). **For an MCP server the variable sits in the agent host's config, where that agent can read it**, so it protects against *other* processes, not against the agent you gave it to. Leaving the MCP server sealed (its tools then say so) is the strict choice.
 - It doesn't make the app a security boundary against code that can attach to or inject into the running app.
+
+## Windows key protection
+
+Since 0.3.13 the data key is stored **Windows DPAPI-protected** (user scope) inside `%USERPROFILE%\.infinitykeys\master.key` as a one-line JSON envelope (`{"dpapi":true,"v":1,"data":"…"}`). DPAPI is reached through PowerShell's `ProtectedData`, so the app, the CLI and the MCP server all use the same storage (Electron's `safeStorage` is main-process-only). The key material is passed to PowerShell on stdin, never on a command line.
+
+- **What DPAPI buys:** the raw key is no longer readable as a file. Other Windows users cannot decrypt it, and a `master.key` copied off the machine (a synced folder, a backup) is useless there.
+- **What it does not buy:** DPAPI scopes to *your Windows user account*, not to InfinityKeys. **Malware running as you can still decrypt it.** Windows Hello protects app access, not the stored key. As on macOS, only the **vault passphrase** protects the key at rest from code that runs as you.
+- **Migration:** a vault created before 0.3.13 holds a bare base64 key in `master.key`. The first time any process (app, CLI, MCP server) opens such a vault, the key is re-protected into the envelope. The new storage is written, read back and decrypted, and only then replaces the old file; if anything fails, the old file is restored untouched and the vault keeps working, and the next open tries again.
+- **Moving the vault:** a DPAPI-protected vault cannot be decrypted on another machine or Windows profile. To move keys, use an **encrypted export** (Settings → Export & Import) or a Recovery Backup — those are passphrase-based and portable.
+- **If DPAPI is unavailable** (a broken PowerShell/.NET): InfinityKeys **refuses to store a vault key unprotected**. A passphrase-protected vault needs no DPAPI at all, so turning on the vault passphrase is always available, and disabling the passphrase is refused while DPAPI is down.
+
+## Linux key file
+
+`master.key` is a `0600` file. There is no OS key store in use yet; turning on the **vault passphrase** is the way to keep the stored blob from being usable on its own.
 
 ### Why the app-bound ACL isn't done yet
 

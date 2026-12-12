@@ -1257,7 +1257,7 @@ function registerUpgradeIpc() {
     passFails.set(pid, []); authOkUntil = Date.now() + 60_000; return true;
   });
   // ---- vault passphrase (F-1 mitigation: wraps the data key so the Keychain holds only ciphertext)
-  handle('security:keyProtection', () => ({ protection: (() => { try { return keyProtection(); } catch { return keystoreMode() === 'keychain' ? 'keychain' : 'file'; } })(), minPassphrase: MIN_VAULT_PASS, keystore: keystoreMode() }));
+  handle('security:keyProtection', () => ({ protection: (() => { try { return keyProtection(); } catch { return keystoreMode(); } })(), minPassphrase: MIN_VAULT_PASS, keystore: keystoreMode() }));
   handle('vault:unlock', async passphrase => {
     // Only for a vault that is actually sealed. For anything else the data key is already in memory, so a
     // passphrase wouldn't be checked at all, and this call must never be a way around Touch ID / the app passcode.
