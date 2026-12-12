@@ -99,10 +99,11 @@ export default function WhatsNewPage() {
       <SiteHeader />
       <main id="content" className="page-main">
         <div className="wrap quick-start release-page">
-          <p className="eyebrow">Desktop release · 0.3.11</p>
+          <p className="eyebrow">GitHub desktop release · 0.3.11</p>
           <h1>What’s new in InfinityKeys</h1>
           <p className="lede">
             Three universal keys, GPU server start and stop, key cards, vault tabs, one Activity section, and the Onyx theme — shown live in the 90-second demo below.
+            GitHub releases and Microsoft Store packages ship on separate schedules. The InfinityKeys app is free (MIT); hosted APIs and linked GPU servers bill your own provider accounts.
             Highlights from 0.3.9 and 0.3.10 are still on <a href="https://github.com/jacobcowanr/InfinityKeys/releases">GitHub</a>.
           </p>
           <div className="actions release-actions">

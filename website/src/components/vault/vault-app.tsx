@@ -37,6 +37,7 @@ import { applyDemoAudit, demoDocument, freshDocument, mintUniversalKey } from "@
 import { createClient } from "@/lib/supabase/client";
 import { supabaseEnv } from "@/lib/supabase/env";
 import { normalizeDocument } from "@/lib/vault-document";
+import { passphraseSaltChanged } from "@/lib/vault-session";
 
 const IDLE_CHOICES = [1, 5, 15] as const;
 
@@ -152,6 +153,7 @@ export function VaultApp({ demo }: { demo: boolean }) {
   }, []);
 
   const [securityRevision, setSecurityRevision] = useState(0);
+  const [keyRevision, setKeyRevision] = useState(0);
   const supabaseUrl = env?.url ?? "";
   useEffect(() => {
     if (demo) return;
@@ -267,6 +269,85 @@ export function VaultApp({ demo }: { demo: boolean }) {
     };
   }, [phase, idleMinutes, lock]);
 
+  // A passphrase change creates a new salt. Recheck the stored record while the
+  // vault is open so another tab or device cannot leave this tab unlocked on
+  // the old key indefinitely.
+  useEffect(() => {
+    if (phase.name !== "unlocked" || phase.demo) return;
+    const key = keyRef.current;
+    const salt = saltRef.current;
+    const userId = userRef.current;
+    if (!key || !salt || !userId) return;
+    const expectedSalt = bytesToBase64(salt);
+    const email = phase.email;
+    let active = true;
+    let checking = false;
+
+    async function checkPassphraseVersion() {
+      if (checking) return;
+      checking = true;
+      const controller = new AbortController();
+      const timeout = window.setTimeout(() => controller.abort(), 10_000);
+      try {
+        const { data, error } = await createClient()
+          .from("vaults")
+          .select("ciphertext,kdf_salt,kdf_params,version,updated_at")
+          .eq("user_id", userId)
+          .abortSignal(controller.signal)
+          .maybeSingle();
+        if (!active || keyRef.current !== key || userRef.current !== userId) return;
+        if (error || !data) {
+          lockForUnverifiedPassphrase();
+          return;
+        }
+        if (!passphraseSaltChanged(expectedSalt, data.kdf_salt)) return;
+        const record: VaultRecord = {
+          ciphertext: data.ciphertext,
+          kdf_salt: data.kdf_salt,
+          kdf_params: data.kdf_params as KdfParams,
+          version: data.version,
+          updated_at: data.updated_at,
+        };
+        recordRef.current = record;
+        setSyncedAt(record.updated_at);
+        keyRef.current = null;
+        saltRef.current = null;
+        setDocument((current) => wipeDocument(current));
+        setRevealed(null);
+        setCopied(null);
+        setPendingDelete(null);
+        setDraft(null);
+        setPhase({ name: "locked", email, record });
+        setBanner("The vault passphrase changed elsewhere. Unlock it again with the new passphrase.");
+      } catch {
+        lockForUnverifiedPassphrase();
+      } finally {
+        window.clearTimeout(timeout);
+        checking = false;
+      }
+    }
+
+    function lockForUnverifiedPassphrase() {
+      if (!active || keyRef.current !== key || userRef.current !== userId) return;
+      keyRef.current = null;
+      saltRef.current = null;
+      setDocument((current) => wipeDocument(current));
+      setRevealed(null);
+      setCopied(null);
+      setPendingDelete(null);
+      setDraft(null);
+      setPhase({ name: "error", message: "Could not verify the vault is current. Reload the vault before unlocking." });
+    }
+
+    const interval = window.setInterval(() => void checkPassphraseVersion(), 15_000);
+    window.addEventListener("focus", checkPassphraseVersion);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+      window.removeEventListener("focus", checkPassphraseVersion);
+    };
+  }, [phase, keyRevision]);
+
   async function persist(nextDocument: VaultDocument, key: CryptoKey, salt: Uint8Array, params: KdfParams) {
     const userId = userRef.current;
     if (!userId) throw new Error("signed-out");
@@ -302,20 +383,6 @@ export function VaultApp({ demo }: { demo: boolean }) {
     setSyncedAt(record.updated_at);
   }
 
-  async function saveDocument(nextDocument: VaultDocument) {
-    const key = keyRef.current;
-    const salt = saltRef.current;
-    const normalized = normalizeDocument(nextDocument);
-    if (!key || !salt) throw new Error("locked");
-    try {
-      await persist(normalized, key, salt, paramsRef.current);
-    } catch (error) {
-      if (error instanceof Error && error.message === CONFLICT) await pullLatest(key, salt);
-      throw error;
-    }
-    setDocument(normalized);
-  }
-
   // After a conflict, load the newer copy another device saved so the user can retry without signing in again.
   async function pullLatest(key: CryptoKey, salt: Uint8Array) {
     try {
@@ -340,6 +407,20 @@ export function VaultApp({ demo }: { demo: boolean }) {
     } catch {
       /* keep the stale view; the banner still tells the user to reload */
     }
+  }
+
+  async function saveDocument(nextDocument: VaultDocument) {
+    const key = keyRef.current;
+    const salt = saltRef.current;
+    const normalized = normalizeDocument(nextDocument);
+    if (!key || !salt) throw new Error("locked");
+    try {
+      await persist(normalized, key, salt, paramsRef.current);
+    } catch (error) {
+      if (error instanceof Error && error.message === CONFLICT) await pullLatest(key, salt);
+      throw error;
+    }
+    setDocument(normalized);
   }
 
   async function saveEntries(nextEntries: VaultEntry[]) {
@@ -420,12 +501,15 @@ export function VaultApp({ demo }: { demo: boolean }) {
       </header>
       <main className="vault-body" id="content" tabIndex={-1}>
         {phase.name === "unlocked" && !phase.demo && <AuthenticatorSetup />}
-        {!env ? (
+        {!env && !demo ? (
           <p className="gate">This vault is missing its Supabase configuration.</p>
         ) : phase.name === "loading" ? (
           <p className="gate">Checking the session…</p>
         ) : phase.name === "error" ? (
-          <p className="gate">{phase.message}</p>
+          <div className="gate">
+            <p>{phase.message}</p>
+            <button className="ghost" type="button" onClick={() => window.location.reload()}>Reload vault</button>
+          </div>
         ) : phase.name === "signed-out" ? (
           <AuthPanel notice={phase.notice} />
         ) : phase.name === "security" ? (
@@ -506,7 +590,7 @@ export function VaultApp({ demo }: { demo: boolean }) {
                 setDocument(normalizeDocument(next));
                 return;
               }
-              void saveDocument(next).catch((e) => setBanner(saveMessage(e, "The change was not saved.")));
+              return saveDocument(next).catch((e) => setBanner(saveMessage(e, "The change was not saved.")));
             }}
             onAudit={async () => {
               if (phase.demo) {
@@ -589,12 +673,15 @@ export function VaultApp({ demo }: { demo: boolean }) {
               setBusy(true);
               setBanner(null);
               try {
+                const currentDocument = documentRef.current;
                 const salt = crypto.getRandomValues(new Uint8Array(16));
                 const key = await deriveAesKey(next, salt, DEFAULT_KDF);
-                await persist(documentRef.current, key, salt, DEFAULT_KDF);
+                await persist(currentDocument, key, salt, DEFAULT_KDF);
                 keyRef.current = key;
                 saltRef.current = salt;
                 paramsRef.current = DEFAULT_KDF;
+                setDocument(normalizeDocument(currentDocument));
+                setKeyRevision((current) => current + 1);
                 setBanner("Passphrase updated. The previous one no longer opens this vault.");
               } catch (error) {
                 setBanner(saveMessage(error, "The passphrase was not changed."));
@@ -828,9 +915,21 @@ function AuthPanel({ notice }: { notice?: string }) {
           {mode === "create" ? "Sign in" : "Create an account"}
         </button>
       </p>
-      <p className="fine">
-        The web vault is a separate vault in your browser. It does not sync with the desktop app.
-      </p>
+      <section className="vault-pre-signin" aria-label="Before you sign in">
+        <p className="fine">
+          <strong>Separate from the desktop app:</strong> this web vault lives in your browser and does not sync automatically with the InfinityKeys desktop app.
+        </p>
+        <p className="fine">
+          <strong>What is stored &amp; recovery limits:</strong> your email, sign-in verification state, and your browser-encrypted vault ciphertext (PBKDF2-SHA-256, 600,000 iterations, AES-256-GCM) are stored; your passphrase is never sent to the server. If you forget your passphrase, there is no reset—only an exported backup you saved beforehand can recover your keys.
+        </p>
+        <p className="fine">
+          <Link href="/security#web-vault">Web security &amp; privacy summary</Link>
+          {" · "}
+          <a href="mailto:support@infinitykeys.app">Support (support@infinitykeys.app)</a>
+          {" · "}
+          <Link href="/about#contact">More contact options</Link>
+        </p>
+      </section>
     </div>
   );
 }
@@ -1164,6 +1263,7 @@ function PassphraseBlock({
   return (
     <details style={{ marginTop: 16, maxWidth: "36rem" }}>
       <summary>Change passphrase</summary>
+      <p className="fine">Changing the passphrase also revokes any saved legacy agent connection.</p>
       <form
         className="stack-form"
         onSubmit={(event) => {

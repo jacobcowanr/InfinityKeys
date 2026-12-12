@@ -80,6 +80,19 @@ $r.Headers['x-infinitykeys-attempts']
             </li>
           </ol>
 
+          <section id="opencode-demo" className="release-guide" aria-labelledby="opencode-demo-h">
+            <h2 id="opencode-demo-h">Watch your first OpenCode failover with demo keys</h2>
+            <p>
+              You can verify failover before risking paid credits: in <strong>Vault</strong>, add a made-up first key (for example <span className="mono">gsk_demo_invalid_test_key</span> under Groq), then add a local <a href="#local-ollama">Ollama</a> endpoint or a free-tier key second in the <strong>Universal Key</strong> chain.
+            </p>
+            <p>
+              Point <span className="mono">opencode.json</span> at <span className="mono">http://127.0.0.1:8790/v1</span> with <span className="mono">{`{env:INFINITYKEYS_KEY}`}</span> and model <span className="mono">infinitykeys/auto</span> (copy the exact config on <Link href="/how-it-works#try">How it works</Link>), then ask OpenCode one question.
+            </p>
+            <p>
+              The gateway tries the dummy key, catches the <span className="mono">401</span>, moves to your second key in the same request, marks the dummy key <strong>Invalid</strong>, and logs <span className="mono">failover_served</span> under <strong>Activity → Diagnostics</strong>—without putting provider keys in OpenCode.
+            </p>
+          </section>
+
           <section id="local-ollama" className="release-guide" aria-labelledby="ollama-heading">
             <h2 id="ollama-heading">Try a model on your own machine</h2>
             <p>Run a trusted local Ollama service with a model you’ve installed. In InfinityKeys, open <strong>Local Models</strong> to see which models support tools or vision. Choose a vision model and use <strong>Caption image</strong> to describe a PNG or JPEG without sending it to a hosted provider.</p>

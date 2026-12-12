@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { connection } from "next/server";
 
 export const metadata: Metadata = {
   title: "Web vault",
@@ -6,6 +7,7 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-export default function VaultLayout({ children }: { children: React.ReactNode }) {
+export default async function VaultLayout({ children }: { children: React.ReactNode }) {
+  await connection();
   return children;
 }

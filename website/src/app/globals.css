@@ -754,6 +754,19 @@ textarea {
   color: var(--ink);
   font-weight: 700;
 }
+
+.vault-pre-signin {
+  margin-top: 18px;
+  padding: 14px 18px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--mist);
+  display: grid;
+  gap: 8px;
+}
+.vault-pre-signin .fine {
+  margin: 0;
+}
 .signup-steps b {
   color: var(--ink);
 }
@@ -2573,12 +2586,6 @@ main.about-main {
 .vault-sheet .lede { max-width: 66ch; font-size: 1.04rem; color: var(--muted); margin: 12px 0 20px; }
 .vault-sheet .desktop-note { background: var(--accent-tint); color: var(--accent-ink); border: 0; border-left: 3px solid #9583ce; }
 .vault-sheet .vault-section > h3 { margin: 28px 0 12px; font-size: 1.45rem; }
-.connected-app-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
-.connected-app-card { display: flex; min-height: 132px; flex-direction: column; justify-content: space-between; gap: 12px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
-.connected-app-card p { margin: 4px 0 0; }
-.connected-app-accounts { display: grid; gap: 8px; }
-.connected-app-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.connected-app-config { overflow-x: auto; margin-top: 14px; padding: 16px; border-radius: 10px; background: var(--surface); border: 1px solid var(--line); }
 .key-label, .key-note { display: block; }
 .key-note { font-size: .8rem; max-width: 32ch; }
 .vault-sheet .entry-table th { background: var(--mist); }

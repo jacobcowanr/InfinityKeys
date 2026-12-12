@@ -19,11 +19,14 @@ function supabaseConnect(): string {
   }
 }
 
-function contentSecurityPolicy(nonce: string): string {
+function contentSecurityPolicy(nonce: string | null): string {
   const isDev = process.env.NODE_ENV === "development";
+  const scriptSrc = nonce
+    ? `script-src 'self' 'nonce-${nonce}'${isDev ? " 'unsafe-eval'" : ""}`
+    : `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}`;
   return [
     "default-src 'self'",
-    `script-src 'self' 'nonce-${nonce}'${isDev ? " 'unsafe-eval'" : ""}`,
+    scriptSrc,
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob:",
     "media-src 'self'",
@@ -41,10 +44,12 @@ function contentSecurityPolicy(nonce: string): string {
 }
 
 export async function proxy(request: NextRequest) {
-  const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
+  const path = request.nextUrl.pathname;
+  const needsNonce = path === "/vault" || path.startsWith("/vault/") || path.startsWith("/auth/");
+  const nonce = needsNonce ? Buffer.from(crypto.randomUUID()).toString("base64") : null;
   const csp = contentSecurityPolicy(nonce);
   const requestHeaders = new Headers(request.headers);
-  requestHeaders.set("x-nonce", nonce);
+  if (nonce) requestHeaders.set("x-nonce", nonce);
   requestHeaders.set("Content-Security-Policy", csp);
 
   const response = NextResponse.next({

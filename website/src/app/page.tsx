@@ -64,7 +64,7 @@ export default function HomePage() {
               </Link>
               <StarButton />
             </div>
-            <p className="discovery-trust">Free and open source · Mac, Windows, and Linux · Bring your own keys</p>
+            <p className="discovery-trust">Free app (MIT) · Mac, Windows, and Linux · Provider APIs &amp; GPU servers bill your own accounts</p>
             <p className="release-teaser"><Link href="/whats-new">New in 0.3.11:</Link> Three universal keys, GPU server start and stop, key cards, vault tabs, one Activity section, and the Onyx theme.</p>
             <WaysToUse />
             <Link className="hero-pill" href="/security#artex">
@@ -154,8 +154,8 @@ export default function HomePage() {
             </div>
             <h2 id="closing-h">Ready to keep your keys local?</h2>
             <p className="hiw-lede" style={{ textAlign: "center", margin: "12px auto 0" }}>
-              Run the desktop app on macOS, Windows, or Linux—or try the zero-knowledge web vault in
-              your browser.
+              Run the desktop app on macOS, Windows, or Linux—or use the separate browser-only
+              web vault (no desktop sync).
             </p>
             <div className="actions closing-actions">
               <Link className="button" href="/download">

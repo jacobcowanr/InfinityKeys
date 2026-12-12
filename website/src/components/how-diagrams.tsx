@@ -80,7 +80,6 @@ export function SequenceDiagram() {
             type="button"
             role="tab"
             aria-selected={reqIndex === 0}
-            aria-pressed={reqIndex === 0}
             onClick={() => setReqIndex(0)}
           >
             Request 1: the first question ({REQUEST_ONE.length} steps)
@@ -89,7 +88,6 @@ export function SequenceDiagram() {
             type="button"
             role="tab"
             aria-selected={reqIndex === 1}
-            aria-pressed={reqIndex === 1}
             onClick={() => setReqIndex(1)}
           >
             Request 2: the second question ({REQUEST_TWO.length} steps)

@@ -28,7 +28,10 @@ export default function DownloadPage() {
             <OsDownloads />
           </Suspense>
           <p className="download-next">
-            <Link href="/whats-new">What’s new in 0.3.11?</Link> Compare desktop features and see the latest changes.
+            <Link href="/whats-new">What’s new in the GitHub 0.3.11 release?</Link> Compare desktop features and see the latest changes.
+          </p>
+          <p className="download-next">
+            <strong>Release channels &amp; pricing:</strong> GitHub Releases and the Microsoft Store are separate channels with separate packaging and approval schedules, so version numbers can differ. The InfinityKeys app and local gateway are free (MIT); hosted provider APIs and linked GPU servers bill your own provider accounts.
           </p>
           <p className="download-next">
             Installed it? The <Link href="/quick-start">quick start</Link> takes you from your first

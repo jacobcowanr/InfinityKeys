@@ -57,6 +57,31 @@ export default function SecurityPage() {
               </div>
             </div>
 
+            <section id="gateway-trust" className="release-guide" aria-labelledby="gateway-trust-h">
+              <h2 id="gateway-trust-h">What the local gateway trusts—and what it does not</h2>
+              <p>
+                On port <span className="mono">8790</span>, the gateway accepts requests only on loopback (<span className="mono">127.0.0.1</span>), or on Tailscale / explicit opt-in LAN interfaces with a separate network key, and only when the caller presents a valid <span className="mono">ik-</span> universal or scoped token.
+              </p>
+              <p>
+                It refuses foreign <span className="mono">Host</span> headers and browser <span className="mono">Origin</span> requests so web pages cannot call your local gateway, never follows upstream <span className="mono">3xx</span> redirects, and requires a passcode + IP-bound <span className="mono">HttpOnly</span> session for the remote <span className="mono">/ui</span>.
+              </p>
+              <p>
+                <strong>What it does not guarantee:</strong> local lock screens (Touch ID, Windows Hello, app passcode) do not block malware running as your OS user unless you enable a vault passphrase, and failover cannot answer if every compatible route in your chain fails or times out.
+              </p>
+            </section>
+            <section id="web-vault" className="release-guide" aria-labelledby="web-vault-h">
+              <h2 id="web-vault-h">Web vault scope and limits</h2>
+              <p>
+                The <Link href="/vault">web vault</Link> is separate from the desktop app and does not sync with it automatically.
+                Your browser derives the encryption key from your passphrase using PBKDF2-SHA-256 (600,000 iterations) and seals the vault with AES-256-GCM (a fresh IV on every save) before storing ciphertext in Supabase.
+              </p>
+              <p>
+                Only your email, authentication verification state (passkey/2FA enrollment), and encrypted vault record are stored on the backend—your passphrase and decrypted API keys stay in the browser. There is no passphrase reset or server-side recovery if you lose your passphrase.
+              </p>
+              <p>
+                <strong>Limits:</strong> a web app is only as trustworthy as the JavaScript served to your browser, and the ARTEX test record below covers the desktop app rather than a signed-in web vault session. For sensitive local workflows or agent routing, prefer the desktop app and local gateway. Questions or account help: <a href="mailto:support@infinitykeys.app">support@infinitykeys.app</a>.
+              </p>
+            </section>
             <section id="windows-hello" className="release-guide" aria-labelledby="windows-hello-h">
               <h2 id="windows-hello-h">Windows Hello and vault encryption are separate</h2>
               <p>On Windows 11, Windows Hello can unlock InfinityKeys and approve sensitive actions. InfinityKeys never receives your Windows PIN or biometrics. The app passcode remains a fallback; separate profiles on the same Windows account use their own app passcodes.</p>

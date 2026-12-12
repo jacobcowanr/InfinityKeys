@@ -105,7 +105,7 @@
 .order-queue-top {display:flex;flex-direction:column;gap:12px;color:#606b85;font-size:.86rem;}
 .order-switch {display:flex;padding:4px;border:1px solid #d8deeb;border-radius:8px;background:#e7ecf5;}
 .order-switch button {flex:1;padding:9px 12px;border:0;background:transparent;color:#525e7c;font:600 .95rem var(--font-text),sans-serif;cursor:pointer;border-radius:5px;}
-.order-switch button[aria-pressed=true] {background:#fff;color:#243c6b;box-shadow:0 2px 5px #263b6014;}
+.order-switch button[aria-pressed=true], .order-switch button[aria-selected=true] {background:#fff;color:#243c6b;box-shadow:0 2px 5px #263b6014;}
 .order-columns {display:grid;grid-template-columns:30px 1fr auto;gap:12px;font-size:.77rem;color:#66728b;margin:22px 0 8px;padding:0 10px;}
 .order-rows {list-style:none;padding:0;margin:0;position:relative;height:310px;}
 .order-rows li {position:absolute;top:0;left:0;right:0;height:56px;display:grid;grid-template-columns:30px minmax(0,1fr) auto;gap:12px;align-items:center;padding:0 10px;background:white;border:1px solid #e1e6f0;border-radius:7px;transition:transform .5s cubic-bezier(.2,.7,.2,1);}

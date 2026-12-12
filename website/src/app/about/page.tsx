@@ -107,10 +107,10 @@ export default function AboutPage() {
                 </p>
                 <p>
                   Everything else I found was built strictly for businesses: high per-seat prices
-                  and dashboards designed for a procurement team. So I vibe-coded my own API key
-                  manager with everything I wanted in one place—including the ability to collaborate
-                  with peers you choose by sharing scoped keys with clear provider, model, and
-                  budget limits.
+                  and dashboards designed for a procurement team. So I built a local-first API key
+                  manager around how developers actually run keys and agents—with everything in one
+                  place, including scoped keys so you can share access with teammates under clear
+                  provider, model, and budget limits.
                 </p>
               </div>
               <div className="actions">
