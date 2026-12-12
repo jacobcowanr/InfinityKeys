@@ -134,6 +134,13 @@ export function keyProtection() {
   return r;
 }
 
+/** Opaque marker for the stored data-key item. MCP uses it to reject a long-lived
+ * process if the app turns passphrase protection on/off or changes the passphrase. */
+export function keyStorageFingerprint() {
+  const stored = readStored(keystoreMode(), keychainAccount());
+  return crypto.createHash('sha256').update(String(stored ?? '')).digest('hex');
+}
+
 /** Is the current profile's key cached (i.e. unlocked / available without a passphrase prompt)? */
 export function keyAvailable() { return cached.has(`${keystoreMode()}|${home()}`); }
 

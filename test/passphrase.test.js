@@ -193,6 +193,25 @@ test('MCP: a sealed vault gives a readable message; with the passphrase the tool
   assert.ok(!open.content[0].text.includes(FAKE_SECRET), 'masked');
 });
 
+test('MCP: a live connection loses cached access when passphrase protection is enabled', async () => {
+  freshVault();
+  new Vault().addKey({ name: 'sealed-groq', provider: 'groq', secret: FAKE_SECRET });
+  const client = new Client({ name: 'live-passphrase-test', version: '1.0.0' });
+  await client.connect(new StdioClientTransport({ command: process.execPath,
+    args: [path.join(ROOT, 'src/mcp/server.js')], env: childEnv() }));
+  try {
+    const before = await client.callTool({ name: 'list_keys', arguments: {} });
+    assert.equal(before.isError, undefined);
+    assert.match(before.content[0].text, /sealed-groq/);
+
+    C.enablePassphrase(PASS);
+    const after = await client.callTool({ name: 'list_keys', arguments: {} });
+    assert.equal(after.isError, true);
+    assert.match(after.content[0].text, /key protection changed.*access is sealed/i);
+    assert.ok(!after.content[0].text.includes(FAKE_SECRET));
+  } finally { await client.close(); }
+});
+
 test('app wiring: unlock endpoints, security gates, sealed state and launch behavior', () => {
   const main = fs.readFileSync(path.join(ROOT, 'src/main/main.js'), 'utf8');
   const policy = fs.readFileSync(path.join(ROOT, 'src/main/policy.js'), 'utf8');

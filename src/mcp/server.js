@@ -29,7 +29,7 @@ import { searchAudit, appendAudit } from '../core/audit.js';
 import { healthReport } from '../core/health.js';
 import { scanFiles, scanUploads, publicCandidate, normalizeSecret } from '../core/importer.js';
 import { resolveProfileArg, getProfile } from '../core/profiles.js';
-import { unlockFromEnv, PASSPHRASE_REQUIRED } from '../core/crypto.js';
+import { unlockFromEnv, PASSPHRASE_REQUIRED, keyStorageFingerprint, lockVaultKey } from '../core/crypto.js';
 
 // The server serves one profile for its whole life: --profile <id or name>, else INFINITYKEYS_PROFILE,
 // else the profile that was active in the app when the agent started it.
@@ -38,6 +38,12 @@ try { profileId = resolveProfileArg(process.argv, process.env); } catch (e) { pr
 // A passphrase-protected profile can only be read once unlocked. The MCP server stays up either way
 // (so the agent host sees a clear message instead of "connection closed"); tools just report the state.
 const unlockState = unlockFromEnv();
+// A connected MCP process can outlive a passphrase change made in the app. Detect
+// any change to the stored data-key item on every tool call, discard its cached
+// key, and require the client to start a fresh MCP process.
+const startupKeyFingerprint = keyStorageFingerprint();
+let keyStorageChanged = false;
+const keyStorageChangedMessage = 'This vault\'s key protection changed while this MCP connection was running. Vault access is sealed; restart this MCP connection before using it.';
 if (unlockState === 'needs-passphrase' || unlockState === 'wrong') {
   process.stderr.write(`infinitykeys mcp: this profile's vault is passphrase-protected and ${unlockState === 'wrong' ? 'INFINITYKEYS_PASSPHRASE is wrong' : 'INFINITYKEYS_PASSPHRASE is not set'}. Tools will report "vault sealed" until it is unlocked.\n`);
 }
@@ -48,7 +54,14 @@ const server = new McpServer({ name: 'infinitykeys', version: MCP_VERSION });
 // Every tool: a sealed vault becomes a clear message, not a stack trace.
 const _register = server.registerTool.bind(server);
 server.registerTool = (name, config, cb) => _register(name, config, async (...args) => {
-  try { return await cb(...args); }
+  try {
+    if (keyStorageChanged || keyStorageFingerprint() !== startupKeyFingerprint) {
+      keyStorageChanged = true;
+      lockVaultKey();
+      return { content: [{ type: 'text', text: keyStorageChangedMessage }], isError: true };
+    }
+    return await cb(...args);
+  }
   catch (e) {
     if (e?.message === PASSPHRASE_REQUIRED) return { content: [{ type: 'text', text: sealedMessage }], isError: true };
     throw e;
