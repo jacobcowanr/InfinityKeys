@@ -2,6 +2,10 @@
 
 User-facing changes, newest first.
 
+### 0.3.13 (2026-12-12)
+
+- **Your vault key is protected by Windows itself.** On Windows the vault's data key is now stored DPAPI-protected (scoped to your Windows user account) inside the vault folder instead of as a plain file, so it can no longer be read straight off the disk and a copied or synced vault file is useless on another machine. Vaults created before this release are upgraded automatically the next time the vault opens — the new storage is verified before the old one is replaced, and if the upgrade can't finish your vault keeps working exactly as before and the app retries later. Windows key protection cannot stop malware running as your user; the vault passphrase remains the strongest at-rest protection, and turning it on, off or changing it works exactly as before.
+
 ### 0.3.11 (2026-12-10)
 
 - **One full-width card per key.** Every key in the Vault is a card: the name runs across the screen, the notes, purpose and status sit underneath, and the Check / Show / Copy / Edit / Delete buttons line up at the bottom right. The card's left edge keeps the health-color stripe.
