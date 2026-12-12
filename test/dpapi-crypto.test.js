@@ -129,6 +129,23 @@ test('migration failure keeps the legacy file and the vault working', () => {
   assert.deepEqual(C.getDataKey({ allowCreate: false }), key);    // and a later open migrates
 });
 
+test('migration verifies the staged envelope before replacing the live key', (t) => {
+  const legacy = Buffer.alloc(32, 0x42);
+  const bare = legacy.toString('base64');
+  fs.writeFileSync(keyFilePath, bare);
+  const observed = [];
+  const unprotect = codec.unprotect.bind(codec);
+  t.mock.method(codec, 'unprotect', b64 => {
+    observed.push(fs.readFileSync(keyFilePath, 'utf8'));
+    return unprotect(b64);
+  });
+  t.mock.method(fs, 'renameSync', () => { throw new Error('simulated interruption before replacement'); });
+  assert.deepEqual(C.getDataKey({ allowCreate: false }), legacy);
+  assert.deepEqual(observed, [bare]);
+  assert.equal(fs.readFileSync(keyFilePath, 'utf8'), bare);
+  assert.equal(fs.readdirSync(home).some(name => name.startsWith('master.key.')), false);
+});
+
 test('an envelope that cannot be decrypted is a clear error, never a fresh key', () => {
   const key = C.getDataKey({ allowCreate: true });
   const before = fs.readFileSync(keyFilePath, 'utf8');

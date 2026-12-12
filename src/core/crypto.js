@@ -18,7 +18,7 @@
 // Windows custody (0.3.13): a master.key holding a bare base64 key (≤ 0.3.12) is
 // re-protected into a DPAPI envelope the first time any process opens the vault. The
 // envelope is written, read back and decrypted, and only then replaces the legacy file;
-// on any failure the legacy file is restored exactly as it was. DPAPI is scoped to the
+// a failed write or verification leaves the legacy file in place. DPAPI is scoped to the
 // Windows user, not to InfinityKeys, and a vault moved to another machine or Windows
 // profile cannot be decrypted there — encrypted export remains the way to move keys.
 //
@@ -169,23 +169,45 @@ function readStoredInner(mode, account) {
   return dpapiCall('unprotect', s.data);
 }
 
-/**
- * Replace the stored item, then read it back (for DPAPI storage: read back and decrypt, so the
- * vault provably opens from the new storage). If anything fails, put the previous stored string
- * back byte-for-byte and throw, so a failed change can never leave the vault without its key.
- */
-function writeStoredVerified(mode, account, value) {
-  const previous = readStored(mode, account);
+/** Verify Windows replacements off to the side so an interrupted write cannot truncate the live key. */
+function replaceWindowsKey(account, value, expected) {
+  const file = keyFile();
+  const staged = `${file}.${process.pid}.${crypto.randomUUID()}.tmp`;
+  const wrapped = isWrappedStored(value);
   try {
-    writeStored(mode, account, value);
-    const back = readStored(mode, account);
-    if (mode === 'dpapi' && !isWrappedStored(value)) {
-      const env = parseStored(back);
-      if (!env?.dpapi || dpapiCall('unprotect', env.data) !== value) throw new Error('read-back mismatch');
-    } else if (back !== value) throw new Error('read-back mismatch');
-  } catch {
-    if (previous != null) { try { writeStoredRaw(mode, account, previous); } catch {} }
-    throw new Error('Could not update the vault key safely. Your previous key was left in place.');
+    const fd = fs.openSync(staged, 'wx', 0o600);
+    try {
+      fs.writeFileSync(fd, wrapped ? value : dpapiEnvelope(value));
+      fs.fsyncSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
+    const back = fs.readFileSync(staged, 'utf8');
+    const envelope = wrapped ? null : parseStored(back);
+    const verified = wrapped ? back === value : envelope?.dpapi && dpapiCall('unprotect', envelope.data) === value;
+    if (!verified) throw new Error('read-back mismatch');
+    if (readStored('dpapi', account) !== expected) throw new Error('key storage changed during verification');
+    fs.renameSync(staged, file);
+  } finally {
+    try { fs.rmSync(staged, { force: true }); } catch {}
+  }
+}
+
+function writeStoredVerified(mode, account, value, previous = readStored(mode, account)) {
+  if (mode === 'dpapi') {
+    try {
+      replaceWindowsKey(account, value, previous);
+    } catch {
+      throw new Error('Could not update the vault key safely. The replacement was not installed.');
+    }
+  } else {
+    try {
+      writeStored(mode, account, value);
+      if (readStored(mode, account) !== value) throw new Error('read-back mismatch');
+    } catch {
+      if (previous != null) { try { writeStoredRaw(mode, account, previous); } catch {} }
+      throw new Error('Could not update the vault key safely. Your previous key was left in place.');
+    }
   }
   invalidateProtection(mode);
 }
@@ -296,13 +318,13 @@ export function getDataKey({ allowCreate, passphrase } = {}) {
 
 // Windows migration: a ≤ 0.3.12 vault holds a bare base64 key in master.key. Re-protect that
 // exact string into a DPAPI envelope (write → read back → decrypt → compare) before the legacy
-// file is retired; on any failure the legacy file is restored and the vault keeps working exactly
+// file is retired; on any failure the legacy file stays in place and the vault keeps working exactly
 // as before. A wrapped (passphrase) vault needs no migration — its blob is already ciphertext —
 // so only a stored bare key gets migrated here.
 function maybeMigrateToDpapi(mode, account, stored, raw) {
   if (mode !== 'dpapi' || !stored || stored.dpapi || stored.wrapped) return;
   try {
-    writeStoredVerified(mode, account, raw);
+    writeStoredVerified(mode, account, raw, raw);
   } catch (e) {
     console.warn('InfinityKeys: the vault key could not be moved to Windows-protected (DPAPI) storage; the previous storage was kept and the vault still works.', e?.message || e);
   }
