@@ -132,7 +132,8 @@
     },
     "dmg": {
       "icon": "build/icon.icns"
-    }
+    },
+    "electronUpdaterCompatibility": ">=6"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
