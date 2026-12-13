@@ -71,6 +71,9 @@ test('Connect an agent offers MCP snippets for Codex, OpenCode, Gemini, Grok Bui
     await page.locator('.subtabs [data-goto="spend"]').click();
     await page.getByRole('heading', { name: 'Usage', exact: true }).waitFor();
     assert.equal(await page.locator('#nav [data-view="activity"]').getAttribute('aria-current'), 'page');
+
+    // Glowing blue update button sits next to Settings in the sidebar footer.
+    await page.locator('.nav-bottom #navUpdateBtn.upd-glow').waitFor({ state: 'visible' });
   } finally {
     try { await app?.close(); } catch {}
     fs.rmSync(dir, { recursive: true, force: true });

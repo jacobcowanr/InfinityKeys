@@ -40,6 +40,9 @@
       <!-- Settings gear, pinned to the bottom left of the sidebar. The profile switcher lives in Settings → Profiles; gateway status in Settings → General. -->
       <div class="nav-bottom">
         <button data-view="settings" class="nav-icon-btn" aria-label="Settings" title="Settings"><img src="assets/settings-gear.png" class="gear-ic" alt="" aria-hidden="true"></button>
+        <button type="button" id="navUpdateBtn" class="nav-upd-btn upd-glow" data-act="updAction" title="Check for updates" aria-label="Check for updates" data-i18n-title="Check for updates" data-i18n-label="Check for updates">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        </button>
         <button type="button" id="navProfilePill" class="nav-profile-pill" hidden title="Active profile — click to manage"></button>
         <button type="button" id="navPalBtn" class="nav-pal-btn" title="Search" aria-label="Search" aria-controls="palette" aria-expanded="false">
           <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/></svg>

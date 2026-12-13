@@ -1053,13 +1053,24 @@ function render() {
   const extraKeys = $('#additionalGatewayKeys');
   extraKeys?.addEventListener('toggle', () => { if (extraKeys.isConnected) additionalGatewayKeysOpen = extraKeys.open; });
   main.insertAdjacentHTML('afterbegin', updateBanner());
-  // The settings gear glows blue while an update is waiting (same dismissal as the banner).
+  // The settings gear & update button indicate when an update is waiting (same dismissal as the banner).
   const gear = document.querySelector('.nav-bottom [data-view="settings"]');
-  if (gear) {
+  const updBtn = $('#navUpdateBtn');
+  if (gear || updBtn) {
     const u = state.update || {};
     let dismissed = false;
     try { dismissed = u.version && languageStorage()?.getItem(UPDATE_DISMISSED) === u.version; } catch {}
-    gear.classList.toggle('upd-glow', u.status === 'available' && !dismissed);
+    const waiting = u.status === 'available' && !dismissed;
+    gear?.classList.toggle('upd-glow', waiting);
+    if (updBtn) {
+      updBtn.classList.toggle('upd-avail', waiting || u.status === 'ready');
+      const tip = u.status === 'ready' ? tr('Restart & install')
+        : waiting ? `${tr('Download')} (${u.version})`
+        : state.updateFrom === 'store' ? tr('Open Microsoft Store')
+        : tr('Check for updates');
+      updBtn.title = tip;
+      updBtn.setAttribute('aria-label', tip);
+    }
   }
   if (focusId && $('#' + focusId)) { const el = $('#' + focusId); el.focus(); if (pos != null && el.setSelectionRange) el.setSelectionRange(pos, pos); }
   if (view === 'universal') loadLog();
@@ -2518,6 +2529,23 @@ document.addEventListener('click', async (e) => {
     case 'leakReveal': return safely(() => call('leaks:reveal', b.dataset.file));
     case 'auditRefresh': return loadAudit();
     case 'diagRefresh': return loadDiagnostics();
+    case 'updAction': {
+      if (state?.locked || state?.sealed) return;
+      if (state.update?.status === 'ready') return call('update:install');
+      if (state.update?.status === 'available' || state.updateFrom === 'store') return safely(() => call('update:downloads'));
+      b.disabled = true;
+      try {
+        const u = await safely(() => call('update:check'));
+        if (u) {
+          state.update = u;
+          const msg = $('#updMsg'); if (msg) msg.textContent = u.message;
+          const downloads = $('#updDownloads'); if (downloads) downloads.hidden = u.status !== 'available';
+          if (u.status === 'available' || u.status === 'ready') render();
+          else if (u.message) toast(u.message);
+        }
+      } finally { b.disabled = false; }
+      return;
+    }
     case 'updCheck': {
       b.disabled = true;
       try {

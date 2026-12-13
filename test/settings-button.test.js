@@ -22,3 +22,8 @@ test('every data-view button in the sidebar maps to a real view', () => {
   for (const v of views) if (v !== 'activity') assert.match(js, new RegExp(`\\n  ${v}\\([^\\n)]*\\) \\{`), `views.${v} exists`);
   assert.match(js, /lastActivity/, 'the Activity nav item opens the remembered subtab');
 });
+
+test('the glowing blue update button sits next to Settings in .nav-bottom', () => {
+  assert.match(html, /data-view="settings"[\s\S]*?<button[^>]*id="navUpdateBtn"[^>]*class="[^"]*upd-glow[^"]*"[^>]*data-act="updAction"/);
+  assert.match(js, /case 'updAction':/);
+});
