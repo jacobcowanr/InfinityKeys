@@ -10,10 +10,10 @@ export const AGENTS = [
   { id: 'hermes', name: 'Hermes Agent', route: 'openai', where: '~/.hermes/config.yaml (or run `hermes model` and pick a custom endpoint)' },
   { id: 'opencode', name: 'OpenCode', route: 'openai', where: '~/.config/opencode/opencode.json' },
   { id: 'openclaw', name: 'OpenClaw', route: 'openai', where: '~/.openclaw/openclaw.json (merge under models.providers)' },
-  { id: 'aider', name: 'Aider', route: 'openai', where: 'Command line, or ~/.aider.conf.yml' },
+  { id: 'agy', name: 'Antigravity CLI (agy)', route: 'gemini', where: '~/.gemini/antigravity-cli/settings.json and the current terminal session' },
   { id: 'continue', name: 'Continue', route: 'openai', where: '~/.continue/config.yaml' },
   { id: 'cline', name: 'Cline', route: 'openai', where: 'Cline → Settings → API Provider' },
-  { id: 'generic', name: 'Any chat-API (/v1) client', route: 'openai', where: 'Environment variables / SDK options' }
+  { id: 'generic', name: 'Connect any AI agent', route: 'openai', where: 'Environment variables / SDK options' }
 ];
 
 export function maskKey(k = '') { return k.length > 12 ? `${k.slice(0, 5)}…${k.slice(-4)}` : '••••'; }
@@ -31,6 +31,9 @@ export function agentSnippet(id, { baseUrl, key, model = 'auto', anthropicModel 
     case 'gemini-cli': return {
       text: `export GOOGLE_GEMINI_BASE_URL=${baseUrl}/gemini\nexport GEMINI_API_KEY=${key}\nunset GOOGLE_API_KEY\ngemini`,
       note: 'Uses the /gemini route: your Google keys first (sent as they are), then every other key in the fallback chain, translated. Gemini CLI only uses the address when it signs in with a Gemini API key: run /auth and pick it, or infinitykeys configure gemini once. Then from a terminal: infinitykeys run gemini.' };
+    case 'agy': return {
+      text: `# Merge this setting into ~/.gemini/antigravity-cli/settings.json (keep your other settings):\n# { "modelProvider": "gemini" }\n\n# Then run in your terminal:\nexport GOOGLE_GEMINI_BASE_URL='${baseUrl}/gemini'\nexport GEMINI_API_KEY='${key}'\nunset AGY_ADC_AUTH\nagy`,
+      note: 'For Antigravity CLI only, not the desktop app. Set modelProvider to gemini to enable custom endpoints. Use an InfinityKeys key, not a Google API key. If you normally sign in with Google, remove modelProvider to switch back.' };
     case 'cursor': return {
       text: `OpenAI API Key:          ${key}\nOverride OpenAI Base URL: ${v1}\nModel name to add:       ${model}`,
       note: 'Cursor sends custom-endpoint requests from its own servers, so 127.0.0.1 is not reachable from them. Use a network or tunnel URL that Cursor can reach, or use the other agents locally.' };

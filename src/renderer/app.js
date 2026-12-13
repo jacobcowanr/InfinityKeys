@@ -1673,6 +1673,12 @@ function clientPicker(action, clients) {
   </div>`;
 }
 
+function otherClientButton(action, client, description, descriptionId) {
+  return `<button type="button" class="mcp-client-btn mcp-other-btn" data-act="${action}" data-client="${esc(client.id)}" aria-label="${esc(tr(client.name))}" aria-describedby="${descriptionId}">
+      ${clientMark(client.id)}<span><b>${esc(tr(client.name))}</b> <span id="${descriptionId}" class="small muted mcp-other-description">${esc(tr(description))}</span></span>
+    </button>`;
+}
+
 function setupModal({ title, clientId, where, snippet, notes = [], copyButton }) {
   if (state?.locked || state?.sealed || modal.open || !snippet) return;
   modal.classList.remove('wide');
@@ -1740,9 +1746,7 @@ async function loadMcp() {
     <h2>MCP</h2>
     <p class="small muted">${esc(tr('Connect tools such as vault and health checks. Choose a client to see its MCP configuration.'))}</p>
     ${clientPicker('mcpPick', MCP_CLIENTS)}
-    <button type="button" class="mcp-client-btn mcp-other-btn" data-act="mcpPick" data-client="otherMcp" aria-label="${esc(tr(MCP_OTHER.name))}" aria-describedby="mcp-other-description">
-      ${clientMark(MCP_OTHER.id)}<span><b>${esc(tr(MCP_OTHER.name))}</b> <span id="mcp-other-description" class="small muted mcp-other-description">${esc(tr('Windsurf and other clients that support local MCP servers'))}</span></span>
-    </button>
+    ${otherClientButton('mcpPick', MCP_OTHER, 'Windsurf and other clients that support local MCP servers', 'mcp-other-description')}
     <section class="panel" data-style="margin-top:16px"><h2>Z.ai MCP tools</h2><p class="small muted">Make Z.ai Web Search, Web Reader, and Vision tools available through the local InfinityKeys MCP server. Uses a selected Z.ai key already stored in this profile.</p>
       <label for="zaiMcpKeyId">Z.ai key</label><div class="row"><select id="zaiMcpKeyId" ${zaiKeys.length ? '' : 'disabled'}><option value="">${zaiKeys.length > 1 ? 'Choose a Z.ai key' : 'No Z.ai key selected'}</option>${zaiKeys.map(k => `<option value="${esc(k.id)}"${k.id === zaiKeyId ? ' selected' : ''}>${esc(k.name)} · ${esc(k.masked || '')}</option>`).join('')}</select>${!zaiKeys.length ? '<button class="btn sm" data-goto="providers">Add Z.ai key</button>' : ''}</div>
       <p class="small muted">Requires access to Z.ai’s MCP services. Restart your MCP client after selecting a key. Vision analyzes files the connected agent asks it to inspect.</p></section>
@@ -3095,12 +3099,14 @@ async function loadAgents() {
   const eligible = (state.keys || []).filter(k => !k.token && (k.lifecycle || 'active') === 'active');
   const selected = eligible.find(k => k.id === agentTestKey);
   if (selected && !agentTestModel) agentTestModel = state.chain?.find(c => c.keyId === selected.id)?.model || '';
+  const generic = r.agents.find(a => a.id === 'generic');
   el.innerHTML = `<div class="row" data-style="margin-bottom:10px"><h2 class="grow" data-style="margin:0" data-i18n="Connect an agent">Connect an agent</h2>
       ${r.baseUrls.length > 1 ? `<label class="small muted" for="agentBase" data-i18n="Reach the gateway at">Reach the gateway at</label>
       <select id="agentBase" data-style="width:auto">${r.baseUrls.map(u => `<option value="${esc(u.url)}" ${u.url === r.baseUrl ? 'selected' : ''}>${esc(u.label)} · ${esc(u.url)}</option>`).join('')}</select>` : ''}</div>
     <p class="small muted">${esc(tr('Send model requests through InfinityKeys. Choose a client to see its setup.'))}</p>
     <section class="panel"><h3 data-i18n="Test your provider">Test your provider</h3><label for="agentTestKey" data-i18n="Validated provider key">Validated provider key</label><select id="agentTestKey"><option value="">Choose a validated key</option>${eligible.map(k => `<option value="${esc(k.id)}" ${k.id === agentTestKey ? 'selected' : ''}>${esc(k.name)} · ${esc(k.provider)}</option>`).join('')}</select>${selected?.status?.message ? `<p class="small muted">${esc(selected.status.message)}</p>` : ''}<label for="agentTestModel" data-i18n="Model">Model</label><button type="button" class="btn sm" data-act="agentTestModels" ${!selected ? 'disabled' : ''}>${esc(tr('Choose model'))}</button><input id="agentTestModel" value="${esc(agentTestModel)}" placeholder="Enter a model for this provider"><button type="button" class="btn primary" data-act="agentTestPrompt" ${selected?.status?.state !== 'valid' || !agentTestModel.trim() || agentTestBusy ? 'disabled' : ''}>${esc(tr(agentTestBusy ? 'Testing…' : 'Send a test prompt'))}</button>${agentTestResult ? `<p role="status">${agentTestResult.reply !== undefined ? `Reply: ${esc(agentTestResult.reply)} · ${esc(agentTestResult.provider)} · ${esc(agentTestResult.model)} · ${esc(agentTestResult.latencyMs)} ms` : esc(tr(agentTestResult.message || 'The test could not run. Check the gateway and try again.'))}</p>` : ''}</section>
-    ${clientPicker('agentPick', r.agents)}
+    ${clientPicker('agentPick', r.agents.filter(a => a.id !== 'generic'))}
+    ${generic ? otherClientButton('agentPick', generic, 'For agents that support a custom OpenAI-compatible endpoint', 'agent-other-description') : ''}
     ${r.connections?.length ? `<details><summary>${esc(tr('Saved agent setups'))}</summary>${r.connections.map(c => `<div class="row"><span class="grow">${esc(c.client)} · ${esc(c.keyName)} · ${esc(c.model)}</span><button type="button" class="btn sm" data-act="agentDisconnect" data-session="${esc(c.id)}">${esc(tr('Disconnect setup'))}</button></div>`).join('')}</details>` : ''}
     ${r.baseUrls.length === 1 ? `<p class="small muted">${esc(tr('Connecting from another computer? Enable network access in Settings → Tailscale Settings first.'))}</p>` : ''}`;
 }

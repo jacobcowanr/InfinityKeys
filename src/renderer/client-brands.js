@@ -6,7 +6,7 @@ const MARKS = Object.freeze({
   cursor: 'cursor', cursorJson: 'cursor',
   hermes: 'hermes', hermesYaml: 'hermes', openclaw: 'openclaw',
   opencode: 'opencode', grokToml: 'grok', zcode: 'zcode',
-  aider: 'aider', continue: 'continue', cline: 'cline', antigravity: 'antigravity',
+  aider: 'aider', continue: 'continue', cline: 'cline', antigravity: 'antigravity', agy: 'antigravity',
 });
 
 export function clientBrand(id) {

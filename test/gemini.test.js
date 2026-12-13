@@ -279,3 +279,18 @@ test('configure gemini: only the sign-in choice, kept beside the user\'s setting
   fs.writeFileSync(file, '{ // comment\n}');
   assert.throws(() => configChange('gemini', { baseUrl: 'x', key: 'k', env }), /configure gemini --print/);
 });
+
+test('Antigravity CLI setup uses the Gemini gateway with the IK key', async () => {
+  const { agentSnippet, agentSnippets } = await import('../src/core/agents.js');
+  const options = { baseUrl: 'http://127.0.0.1:8790', key: 'ik-fixture-1234567890' };
+  const snippet = agentSnippet('agy', options);
+  assert.match(snippet.text, /GOOGLE_GEMINI_BASE_URL=.*8790\/gemini/);
+  assert.match(snippet.text, /GEMINI_API_KEY=.*ik-fixture/);
+  assert.match(snippet.text, /\bagy$/);
+  assert.match(snippet.note, /modelProvider/);
+  const card = agentSnippets(options).find(item => item.id === 'agy');
+  assert.equal(card.name, 'Antigravity CLI (agy)');
+  assert.ok(!card.text.includes(options.key));
+  assert.ok(!agentSnippets(options).some(item => item.id === 'aider'));
+  assert.match(agentSnippet('aider', options).text, /^aider /, 'existing Aider setup remains available');
+});
