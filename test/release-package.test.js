@@ -10,7 +10,7 @@ import { trustedDesktopSender } from '../src/main/policy.js';
 
 const require = createRequire(import.meta.url);
 const { forbiddenPackageEntry, verifyAppFiles } = require('../build/check-package.cjs');
-const releaseWorkflow = fs.readFileSync(new URL('../.github/workflows/release.yml', import.meta.url), 'utf8');
+const releaseWorkflow = fs.readFileSync(new URL('../.github/workflows/release.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 function releaseJob(name) {
   const match = releaseWorkflow.match(new RegExp(`^  ${name}:\\n([\\s\\S]*?)(?=^  [a-z][\\w-]*:|(?![\\s\\S]))`, 'm'));
   assert.ok(match, `missing ${name} job`);

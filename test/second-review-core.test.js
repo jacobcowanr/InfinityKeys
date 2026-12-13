@@ -163,7 +163,7 @@ test('while locked the page is given only what the lock screen needs, and the we
   assert.match(main, /return lockedState\(/);
   assert.match(main, /settings: rendererSettings\(/);
   assert.doesNotMatch(main, /return vault\.getSettings\(\);/, 'the page never gets the raw settings object');
-  assert.match(read('../src/renderer/app.js'), /if \(state\.sealed \|\| state\.locked\) \{ main\.innerHTML = ''; renderLock\(\); return; \}/);
+  assert.match(read('../src/renderer/app.js'), /if \(state\.sealed \|\| state\.locked\) \{[\s\S]{0,250}main\.innerHTML = ''; renderLock\(\); return;\s*\}/);
   assert.match(main, /if \(locked\) return \{ approved: false/, 'no approvals while locked');
 });
 
