@@ -66,7 +66,7 @@ Get the **[latest published desktop release](https://github.com/jacobcowanr/Infi
 
 ## How it works
 
-Agents talk to one local gateway (`127.0.0.1:8790`) using a single `ik-…` key. The gateway injects the real provider key from your encrypted vault (its data key is stored in the **macOS Keychain** or a **local key file** on Windows/Linux unless wrapped with a vault passphrase).
+Agents talk to one local gateway (`127.0.0.1:8790`) using a single `ik-…` key. The gateway injects the real provider key from your encrypted vault. The vault’s data key is stored in the **macOS Keychain**, protected by **Windows DPAPI** for your Windows account, or stored in an **owner-only key file on Linux**. An optional vault passphrase adds protection at rest.
 
 <p align="center">
   <img src="docs/diagrams/architecture.svg" alt="Architecture: agents connect to a local gateway, which reads the encrypted vault and forwards requests to AI providers" width="100%" />
@@ -469,8 +469,8 @@ node src/cli/infinitykeys.js configure opencode                 # Write a coding
 
 ## Security model
 
-- **Automated testing:** The project reported using [ARTEX](https://github.com/BaaRai/ARTEX) to test vault encryption, gateway isolation, and secret-access controls, in addition to its automated test suite. See the [test record and reporting limits](https://infinitykeys.app/security#artex); it is not an independent audit or a guarantee.
-- **Protected:** `vault.enc` is encrypted with `AES-256-GCM`; the data key is in the macOS Keychain or a local key file on Windows/Linux. Agent access to raw secrets is governed by the configured behavior and is not needed for normal routing. Vault writes by agents require a click in **ask** mode. Touch ID, Windows Hello, or your app passcode can protect sensitive app actions as supported by your platform. Windows Hello is an app lock, not encryption of the vault key.
+- **Automated testing:** This repository has automated tests for the desktop app. The [ARTEX record](https://infinitykeys.app/security#artex) covers a signed-out website check, not the desktop app or authenticated Web Vault. It is not an independent audit.
+- **Protected:** `vault.enc` is encrypted with `AES-256-GCM`; the data key is stored in the macOS Keychain, protected by Windows DPAPI, or stored in an owner-only file on Linux. Desktop MCP raw secret reads follow the profile’s Off, Ask, or On setting and are not needed for normal gateway routing. Vault writes by agents require a click in **ask** mode. Touch ID, Windows Hello, or your app passcode can protect sensitive app actions as supported by your platform. Windows Hello is an app lock, not encryption of the vault key.
 - **Honest boundary:** Without the optional **Vault passphrase** (`Settings → Security → Vault passphrase`), any process running under your OS user (including an AI agent with shell access) can read your keystore entry and decrypt `vault.enc`. Enabling the vault passphrase encrypts the stored data key with `scrypt` + `AES-256-GCM` at rest. Plain-LAN network mode uses unencrypted HTTP—prefer Tailscale.
 
 Full threat model: **[SECURITY.md](SECURITY.md)** · Release history: **[CHANGELOG.md](CHANGELOG.md)**
