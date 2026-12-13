@@ -21,7 +21,8 @@ function fixtureCore(app, env, code) {
   });
 }
 async function appSmoke(app, env) {
-  const port = env.INFINITYKEYS_GATEWAY_PORT = String(await unusedPort());
+  const port = Number(env.INFINITYKEYS_GATEWAY_PORT);
+  assert.ok(Number.isInteger(port) && port > 0 && port < 65536, 'Set the fixture port before the vault is created');
   const c = spawn(app, [], { cwd: path.dirname(app), env, windowsHide: true, stdio: 'ignore' });
   let launchError;
   c.on('error', err => { launchError = err; });
@@ -56,6 +57,8 @@ async function run(app) {
         INFINITYKEYS_NO_STARTUP_CHECK:'1'
       };
       for (const key of ['INFINITYKEYS_KEYSTORE','INFINITYKEYS_PROFILE','INFINITYKEYS_PASSPHRASE','INFINITYKEYS_SMOKE_DIR','ELECTRON_RUN_AS_NODE','NODE_OPTIONS']) delete env[key];
+      // Gateway port becomes a saved vault setting on init; the seeder and packaged app must share it.
+      env.INFINITYKEYS_GATEWAY_PORT = String(await unusedPort());
       if (mode === 'legacy') fixtureCore(app,{...env,INFINITYKEYS_KEYSTORE:'file'}, imports+`
         const v = new Vault().init();
         const {id}=v.addKey({name:'x64 upgrade fixture',provider:'custom',baseUrl:'http://127.0.0.1:9/v1',secret:'synthetic-only-not-a-live-key'});
