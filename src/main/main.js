@@ -18,7 +18,7 @@ import { loadProviders, loadStorage, detectProvider, updateProvidersFromFeed } f
 import { createGateway, readGatewayLog } from '../core/gateway.js';
 import { checkClientConnection } from '../core/connection-check.js';
 import { healthReport } from '../core/health.js';
-import { keystoreMode, resetKeyCache, keyProtection, keyAvailable, unlockWithPassphrase, enablePassphrase, disablePassphrase, changePassphrase, PASSPHRASE_REQUIRED, WRONG_PASSPHRASE, MIN_PASSPHRASE as MIN_VAULT_PASS } from '../core/crypto.js';
+import { keystoreMode, getDataKey, DPAPI_MIGRATION_REQUIRED, DPAPI_MIGRATION_MESSAGE, resetKeyCache, keyProtection, keyAvailable, unlockWithPassphrase, enablePassphrase, disablePassphrase, changePassphrase, PASSPHRASE_REQUIRED, WRONG_PASSPHRASE, MIN_PASSPHRASE as MIN_VAULT_PASS } from '../core/crypto.js';
 import { runMonitor, findHermes, mcpSnippets, writeMcpConfig, MONITOR_TOOLS, monitorOptions, normalizeMonitorChoice, monitorSnapshot } from '../agent/monitor.js';
 import { detectInterfaces, isTailscaleIp } from '../core/net.js';
 import { createRemoteUI, hashPasscode, verifyPasscode } from '../core/remoteui.js';
@@ -188,7 +188,7 @@ async function smokeShots() {
 }
 
 // ---- appearance: native light/dark, window background (no flash) and text size
-function appearance() { try { return normalizeAppearance({}, vault?.getSettings().appearance); } catch { return normalizeAppearance({}); } }
+function appearance() { if (dpapiRecovery) return normalizeAppearance({}); try { return normalizeAppearance({}, vault?.getSettings().appearance); } catch { return normalizeAppearance({}); } }
 function windowBg() { return WINDOW_BG[effectiveTheme(appearance(), nativeTheme.shouldUseDarkColors)] || '#04050b'; }
 function applyAppearanceNative() {
   const a = appearance();
@@ -324,6 +324,7 @@ function runReminders() {
 
 async function startGateway() {
   if (gateway?.running) await gateway.stop();
+  if (servicesSealed()) return;
   remoteUi = remoteUi || createRemoteUI({ vault, gatewayInfo: () => ({ port: gateway?.port, hosts: gateway?.hosts, stats: gateway?.stats }),
     onChange: (what) => send('state:changed', { what }), isLocked: () => locked });
   gateway = createGateway({ vault, ui: remoteUi, use: serverUse });
@@ -358,6 +359,7 @@ function alert(a) {
 }
 
 async function runChecks(reason = 'scheduled') {
+  if (dpapiRecovery) throw new Error(DPAPI_MIGRATION_MESSAGE);
   const before = new Map(vault.read().keys.map(k => [k.id, k.status?.state]));
   const results = await checkAllKeys(vault, { onResult: r => send('keys:checked', r) });
   const broke = results.filter(r => ['invalid', 'no_credits'].includes(r.state) && before.get(r.id) !== r.state);
@@ -488,7 +490,12 @@ function handle(channel, fn) {
 }
 
 /** Every IPC call goes through here: refused while locked (except a few reads), and security-lowering changes need a fresh check. */
+const DPAPI_RECOVERY_ALLOWED = new Set(['state:get', 'profiles:list', 'profiles:switch', 'providers:list', 'appearance:get']);
 async function authorize(channel, args) {
+  if (dpapiRecovery) {
+    if (!DPAPI_RECOVERY_ALLOWED.has(channel)) throw new Error(DPAPI_MIGRATION_MESSAGE);
+    return;
+  }
   if (locked && !LOCKED_ALLOWED.has(channel)) throw new Error('InfinityKeys is locked. Unlock it first.');
   if (sealed()) return;   // vault key not available yet; only LOCKED_ALLOWED channels get here and none lower security
   const why = securityLowering(channel, args, vault.getSettings());
@@ -497,6 +504,26 @@ async function authorize(channel, args) {
 
 /** A passphrase-protected profile whose data key isn't unlocked yet: the vault can't be read at all. */
 function sealed() { try { return !keyAvailable() && keyProtection() === 'passphrase'; } catch { return false; } }   // cheap check first: an unlocked key means not sealed
+
+let dpapiRecovery = false;
+function servicesSealed() { return dpapiRecovery || sealed(); }
+
+// Explicitly try legacy migration before reading settings or starting any key-consuming services.
+// If Windows refused the verified replacement, keep the app in recovery until a fresh profile open.
+function initializeVault() {
+  const next = new Vault();
+  dpapiRecovery = false;
+  try {
+    if (keystoreMode() === 'dpapi' && keyProtection() === 'file') {
+      getDataKey({ allowCreate: false });
+    }
+    return next.init();
+  } catch (e) {
+    if (e.code !== DPAPI_MIGRATION_REQUIRED) throw e;
+    dpapiRecovery = true;
+    return next;
+  }
+}
 
 /** Use the native authenticator for sensitive changes, otherwise the app passcode. */
 async function forceAuth(reason) {
@@ -552,6 +579,7 @@ function registerIpc() {
       profiles: listProfiles().profiles.map(p => ({ id: p.id, name: p.name, hasPasscode: !!p.hasPasscode, keyCount: p.keyCount })),
       touchIdAvailable: !!systemPreferences.canPromptTouchID?.(), windowsHelloIncluded: !!windowsHello, signedBuild: app.isPackaged ? isDeveloperIdSigned() : false
     });
+    if (dpapiRecovery) return { ...lockedState({ ...who(), keyProtection: 'file' }), dpapiRecovery: true };
     // A sealed (passphrase-wrapped, not-yet-unlocked) profile can't read the vault at all.
     if (sealed()) return { ...lockedState({ ...who(), unlockWith: 'passphrase', keyProtection: 'passphrase' }), sealed: true };
     // Locked: only what the lock screen needs. No key names, health, paths or settings.
@@ -942,30 +970,31 @@ app.whenReady().then(async () => {
   const idx = ensureIndex();
   const envProfile = process.env.INFINITYKEYS_PROFILE;
   setActiveProfile(envProfile && idx.profiles.some(p => p.id === envProfile) ? envProfile : idx.active);
-  vault = new Vault().init();
-  try { vault.ensureUniversals(); chainPruned = vault.pruneChain(); } catch { chainPruned = 0; }   // entries whose key was deleted are dropped and flagged once
-  noteFacts();
+  vault = initializeVault();
+  try { if (!dpapiRecovery) { vault.ensureUniversals(); chainPruned = vault.pruneChain(); } else chainPruned = 0; } catch { chainPruned = 0; }   // entries whose key was deleted are dropped and flagged once
+  if (!dpapiRecovery) noteFacts();
   // Start locked when there's more than one profile (the lock screen is the picker) or the data key is sealed.
   // Also whenever a lock is set up (passcode, Touch ID, auto-lock), so quit-and-reopen is not a way past it.
-  if (!SMOKE_DIR && lockAtLaunch({ profiles: idx.profiles.length, sealed: sealed(), security: sealed() ? {} : vault.getSettings().security })) locked = true;
+  if (dpapiRecovery || (!SMOKE_DIR && lockAtLaunch({ profiles: idx.profiles.length, sealed: servicesSealed(), security: servicesSealed() ? {} : vault.getSettings().security }))) locked = true;
   registerIpc();
-  if (!sealed()) await startGateway();
+  if (!servicesSealed()) await startGateway();
   createWindow();
   if (!SMOKE_DIR) { setupTray(); setupClipboardWatch(); lockOnSleep(); }
   if (SMOKE_DIR) { smokeShots().catch(e => { log(`[smoke] failed: ${e.message}`); app.exit(1); }); return; }
   // A sealed profile runs no timers/checks until the passphrase unlocks it (see vault:unlock → startServices).
-  if (!sealed()) startBackgroundWork();
+  if (!servicesSealed()) startBackgroundWork();
   app.on('activate', () => { if (!win) createWindow(); });
 });
 
 /** Timers and startup checks. Deferred for a sealed profile until the passphrase unlocks it. */
 function startBackgroundWork() {
+  if (servicesSealed()) return;
   schedule();
   // Dev only (scripts/make-screenshots.sh): a demo vault of fake keys must not be sent to real providers.
-  if (!process.env.INFINITYKEYS_NO_STARTUP_CHECK) setTimeout(() => runChecks('startup').catch(() => {}), 3000);
-  setTimeout(() => checkForAppUpdates().catch(() => {}), 10_000);
-  setTimeout(() => refreshProviders().catch(() => {}), 5000);
-  setTimeout(() => { try { runReminders(); } catch {} }, 8000);
+  if (!process.env.INFINITYKEYS_NO_STARTUP_CHECK) setTimeout(() => { if (!servicesSealed()) runChecks('startup').catch(() => {}); }, 3000);
+  setTimeout(() => { if (!servicesSealed()) checkForAppUpdates().catch(() => {}); }, 10_000);
+  setTimeout(() => { if (!servicesSealed()) refreshProviders().catch(() => {}); }, 5000);
+  setTimeout(() => { if (!servicesSealed()) { try { runReminders(); } catch {} } }, 8000);
 }
 
 /** After a passphrase unlock (the data key is now cached): prune the chain, start the gateway and background work. */
@@ -973,6 +1002,7 @@ async function startServices() {
   try { vault.ensureUniversals(); chainPruned = vault.pruneChain(); } catch { chainPruned = 0; }
   noteFacts();
   await startGateway();
+  setupClipboardWatch();
   startBackgroundWork();
 }
 
@@ -1069,14 +1099,16 @@ async function changeProfile(id) {
   scans.clear(); leakScans.clear(); clipPending = null;
   if (id === profileId()) { send('state:changed', { what: 'lock' }); updateTray(); return listProfiles(); }
   const prev = profileId();
+  for (const t of Object.values(timers)) clearInterval(t);
+  clearInterval(clipWatchTimer); clipWatchTimer = null;
   try { if (gateway?.running) await gateway.stop(); } catch {}
-  try { recordActiveProfile(id); resetKeyCache(); vault = new Vault().init(); }
-  catch (e) { recordActiveProfile(prev); resetKeyCache(); vault = new Vault().init(); remoteUi = null; await startGateway(); throw e; }
-  try { vault.ensureUniversals(); chainPruned = vault.pruneChain(); } catch { chainPruned = 0; }
+  try { recordActiveProfile(id); resetKeyCache(); vault = initializeVault(); }
+  catch (e) { recordActiveProfile(prev); resetKeyCache(); vault = initializeVault(); remoteUi = null; if (!servicesSealed()) { await startGateway(); if (!SMOKE_DIR) { schedule(); setupClipboardWatch(); } } throw e; }
+  try { if (!dpapiRecovery) { vault.ensureUniversals(); chainPruned = vault.pruneChain(); } else chainPruned = 0; } catch { chainPruned = 0; }
   remoteUi = null;   // dashboard sessions belong to the old profile
   // A passphrase-wrapped target opens sealed: no gateway/timers until its passphrase unlocks it.
-  if (!sealed()) { await startGateway(); if (!SMOKE_DIR) schedule(); }
-  noteFacts();
+  if (!servicesSealed()) { await startGateway(); if (!SMOKE_DIR) { schedule(); setupClipboardWatch(); } }
+  if (!dpapiRecovery) noteFacts();
   send('state:changed', { what: 'profile' });
   updateTray();
   return listProfiles();
@@ -1145,7 +1177,7 @@ function autoLockTick() {
 
 function lockOnSleep() {
   const lock = () => {
-    if (sealed()) return;
+    if (servicesSealed()) return;
     const sec = vault.getSettings().security || {};
     if (Number(sec.autoLockMin) > 0 || (process.platform === 'win32' && sec.windowsHello === true)) {
       const wasLocked = locked;
@@ -1155,7 +1187,7 @@ function lockOnSleep() {
   };
   try { powerMonitor.on('suspend', lock); powerMonitor.on('lock-screen', lock); } catch {}
   // Time asleep counts as idle, so look as soon as the computer wakes.
-  try { powerMonitor.on('resume', () => { if (!sealed()) servers().idleTick(); }); } catch {}
+  try { powerMonitor.on('resume', () => { if (!servicesSealed()) servers().idleTick(); }); } catch {}
 }
 
 function trayImage() {
@@ -1168,20 +1200,20 @@ function trayImage() {
 function updateTray() {
   if (!tray) return;
   let broken = 0;
-  try { broken = healthReport(vault).brokenKeys.length; } catch {}
+  try { if (!dpapiRecovery) broken = healthReport(vault).brokenKeys.length; } catch {}
   const on = !!gateway?.running;
   tray.setToolTip(`InfinityKeys: gateway ${on ? `on :${gateway.port}` : 'off'}${broken ? `, ${broken} broken key(s)` : ''}`);
   if (process.platform === 'darwin') tray.setTitle(broken ? ` ${broken}` : '');
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: on ? `Gateway on · port ${gateway.port}` : `Gateway off${gatewayError ? ` (${gatewayError})` : ''}`, enabled: false },
     ...(listProfiles().profiles.length > 1 ? [{ label: `Profile: ${getProfile(profileId())?.name || profileId()}`, enabled: false }] : []),
-    { label: broken ? `${broken} key(s) need swapping` : 'All keys OK', enabled: !!broken, click: () => openView('vault') },
+    { label: broken ? `${broken} key(s) need swapping` : dpapiRecovery ? 'Windows vault recovery required' : 'All keys OK', enabled: !!broken, click: () => openView('vault') },
     ...(gateway?.hosts?.length > 1 ? [{ label: `Network: ${gateway.hosts.filter(h => h !== '127.0.0.1').join(', ')}`, enabled: false }] : []),
     { type: 'separator' },
     { label: 'Copy universal key', enabled: !locked, click: async () => { try { await requireUnlock('copy the universal key'); copyThenClear(vault.getSettings().universalKey); notify('InfinityKeys', 'Universal key copied.'); } catch (e) { if (e.message === PASSCODE_REQUIRED) { notify('InfinityKeys', 'Open InfinityKeys to copy the universal key: it needs your passcode.'); openView('universal'); } } } },
     { label: locked ? 'Locked' : 'Lock now', enabled: !locked, click: () => { lockApp(); send('state:changed', { what: 'lock' }); updateTray(); } },
     { label: 'Open InfinityKeys', click: () => openView('vault') },
-    { label: 'Check all keys', click: () => runChecks('manual').catch(() => {}) },
+    { label: 'Check all keys', enabled: !dpapiRecovery, click: () => runChecks('manual').catch(() => {}) },
     { type: 'separator' },
     { label: 'Quit InfinityKeys', role: 'quit' }
   ]));
@@ -1199,7 +1231,7 @@ function setupTray() {
 /** Opt-in clipboard watcher: offers to save something that looks like a new API key. Never stores it unless you click Save. */
 function setupClipboardWatch() {
   clearInterval(clipWatchTimer); clipWatchTimer = null;
-  if (!vault.getSettings().clipboardWatch) return;
+  if (servicesSealed() || !vault.getSettings().clipboardWatch) return;
   clipLast = String(clipboard.readText() || '');
   clipWatchTimer = setInterval(() => {
     let t = '';

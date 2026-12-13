@@ -3132,6 +3132,13 @@ function renderLock() {
   if (!state?.locked) { if (el) el.remove(); return; }
   if (!el) { el = document.createElement('div'); el.id = 'lockVeil'; el.className = 'lock-veil'; document.body.appendChild(el); }
   const multi = (state.profiles || []).length > 1;
+  if (state.dpapiRecovery) {
+    el.innerHTML = `<div>${ikMark('ik-mark ik-mark-lg')}<h2 data-i18n="Windows vault recovery required">Windows vault recovery required</h2>
+      ${multi ? `<div class="lock-profile"><label class="small muted" for="lockProfileSel" data-i18n="Profile">Profile</label> <select id="lockProfileSel" class="profile-sel">${profileOptions(false)}</select></div>` : ''}
+      <p class="muted small" data-i18n="Windows could not protect this vault key. The vault is locked and the gateway is off.">Windows could not protect this vault key. The vault is locked and the gateway is off.</p>
+      <p class="muted small" data-i18n="Keep your vault files. Fully quit InfinityKeys and reopen it under the Windows account that created the vault to retry. If it still fails, contact support before deleting or replacing anything.">Keep your vault files. Fully quit InfinityKeys and reopen it under the Windows account that created the vault to retry. If it still fails, contact support before deleting or replacing anything.</p></div>`;
+    return;
+  }
   // A passphrase-protected vault stays sealed (the gateway isn't running either) until the passphrase is entered.
   if (state.sealed) {
     el.innerHTML = `<div>${ikMark('ik-mark ik-mark-lg')}<h2 data-i18n="Vault passphrase">Vault passphrase</h2>

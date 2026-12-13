@@ -227,9 +227,9 @@ test('app wiring: unlock endpoints, security gates, sealed state and launch beha
   assert.match(main, /throw new Error\('Wrong passphrase'\)/);
   // a sealed profile reports a state that never reads the vault, and starts nothing until unlocked
   assert.match(main, /if \(sealed\(\)\) return \{ \.\.\.lockedState\([\s\S]{0,160}sealed: true \};/);   // lockedState: no settings, keys or health
-  assert.match(main, /if \(!sealed\(\)\) await startGateway\(\);/);
-  assert.match(main, /if \(!sealed\(\)\) startBackgroundWork\(\);/);
-  assert.match(main, /if \(!sealed\(\)\) \{ await startGateway\(\); if \(!SMOKE_DIR\) schedule\(\); \}/, 'switching to a sealed profile starts nothing');
+  assert.match(main, /if \(!servicesSealed\(\)\) await startGateway\(\);/);
+  assert.match(main, /if \(!servicesSealed\(\)\) startBackgroundWork\(\);/);
+  assert.match(main, /if \(!servicesSealed\(\)\) \{ await startGateway\(\); if \(!SMOKE_DIR\) \{ schedule\(\); setupClipboardWatch\(\); \} \}/, 'switching to a sealed profile starts nothing');
   // the renderer shows a passphrase prompt (not the Touch ID button) and the Settings controls
   assert.match(app, /if \(state\.sealed\) \{[\s\S]{0,200}Vault passphrase/);
   assert.match(app, /data-act="vaultUnlock"/); assert.match(app, /data-act="vpOn"/); assert.match(app, /data-act="vpOff"/);

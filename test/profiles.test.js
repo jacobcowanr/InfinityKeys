@@ -224,10 +224,10 @@ test('app wiring: switching locks, drops secret-holding scans, restarts gateway 
   assert.match(main, /function lockApp\(\) \{ locked = true; authOkUntil = 0; lockRevision\+\+; \}/);
   assert.match(sw, /if \(switchingProfile\) throw[\s\S]*?finally \{ switchingProfile = false; \}/);
   assert.match(sw, /scans\.clear\(\); leakScans\.clear\(\);/);
-  assert.match(sw, /recordActiveProfile\(id\); resetKeyCache\(\); vault = new Vault\(\)\.init\(\);/);
+  assert.match(sw, /recordActiveProfile\(id\); resetKeyCache\(\); vault = initializeVault\(\);/);
   assert.match(sw, /remoteUi = null;/);
   assert.match(sw, /await startGateway\(\);/);
-  assert.match(main, /if \(!SMOKE_DIR && lockAtLaunch\(\{ profiles: idx\.profiles\.length, sealed: sealed\(\)/, 'several profiles, a sealed vault or any lock set up: launch locked (see second-review-core for the rule)');
+  assert.match(main, /lockAtLaunch\(\{ profiles: idx\.profiles\.length, sealed: servicesSealed\(\)/, 'several profiles, a sealed vault or any lock set up: launch locked (see second-review-core for the rule)');
   assert.match(main, /new Map\(\);   \/\/ profile id -> recent wrong-passcode times/, 'passcode attempts are not reset by switching');
   assert.match(main, /if \(String\(confirmName \?\? ''\) !== p\.name\)/, 'delete needs the typed name');
   assert.match(main, /verifyPasscode\(String\(targetPass \|\| ''\), ap\)/, 'delete needs that profile\'s passcode when it has one');

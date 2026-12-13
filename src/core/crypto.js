@@ -316,17 +316,19 @@ export function getDataKey({ allowCreate, passphrase } = {}) {
   return key;
 }
 
+export const DPAPI_MIGRATION_REQUIRED = 'DPAPI_MIGRATION_REQUIRED';
+export const DPAPI_MIGRATION_MESSAGE = 'Windows could not protect the vault key. The vault is locked and the gateway is off. Keep the existing vault files. Fully quit InfinityKeys, sign in to the original Windows account, and reopen to retry.';
+
 // Windows migration: a ≤ 0.3.12 vault holds a bare base64 key in master.key. Re-protect that
 // exact string into a DPAPI envelope (write → read back → decrypt → compare) before the legacy
-// file is retired; on any failure the legacy file stays in place and the vault keeps working exactly
-// as before. A wrapped (passphrase) vault needs no migration — its blob is already ciphertext —
-// so only a stored bare key gets migrated here.
+// file is retired. On any failure preserve the legacy file, but do not return or cache the key.
+// A wrapped (passphrase) vault needs no migration because its blob is already ciphertext.
 function maybeMigrateToDpapi(mode, account, stored, raw) {
   if (mode !== 'dpapi' || !stored || stored.dpapi || stored.wrapped) return;
   try {
     writeStoredVerified(mode, account, raw, raw);
-  } catch (e) {
-    console.warn('InfinityKeys: the vault key could not be moved to Windows-protected (DPAPI) storage; the previous storage was kept and the vault still works.', e?.message || e);
+  } catch {
+    throw Object.assign(new Error(DPAPI_MIGRATION_MESSAGE), { code: DPAPI_MIGRATION_REQUIRED });
   }
 }
 
