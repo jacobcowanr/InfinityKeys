@@ -70,7 +70,7 @@ test('each universal key has its own chain, name and secret', { timeout: 120000 
 
     await page.locator('#nav [data-view="agents"]').click();
     assert.equal(await page.locator('#guidedConnect [data-i="3"]').getAttribute('aria-pressed'), 'true');
-    await page.locator('#agentsPanel .agent-card').first().waitFor();
+    await page.locator('#agentsPanel [data-act="agentPick"]').first().waitFor();
     await page.locator('#mcpClientSelect').waitFor();
     await page.locator('[data-act="checkClient"]').click();
     await until(async () => /gateway accepted the key|gateway|chain/i.test(await page.locator('#connectResult').textContent()) && !/Checking/.test(await page.locator('#connectResult').textContent()), 'connection test');

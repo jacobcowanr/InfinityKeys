@@ -42,10 +42,13 @@ test('a clean desktop restores from the empty vault and reads its keys after res
     let page = await app.firstWindow();
     assert.equal(await page.evaluate(async () => (await navigator.permissions.query({ name: 'geolocation' })).state), 'denied');
     await page.locator('#nav [data-view="agents"]').click();
-    assert.equal(await page.locator('#connectUrl').textContent(), 'http://127.0.0.1:19287/v1');
-    assert.match(await page.locator('#connectClientHelp').textContent(), /hermes model/);
-    await page.locator('#connectClient').selectOption('opencode');
-    assert.match(await page.locator('#connectClientHelp').textContent(), /OpenCode configuration/);
+    await page.locator('#agentClientSelect').waitFor();
+    assert.equal(await page.locator('#agentsPanel .codebox, #guidedConnect code').count(), 0);
+    await page.locator('#agentClientSelect').selectOption('opencode');
+    const setup = page.getByRole('dialog', { name: 'OpenCode · Agent setup' });
+    assert.match(await setup.locator('.codebox').textContent(), /http:\/\/127\.0\.0\.1:19287\/v1/);
+    await setup.getByRole('button', { name: 'Close' }).click();
+    await setup.waitFor({ state: 'hidden' });
     await page.getByRole('button', { name: 'Test local connection' }).click();
     await page.locator('#connectResult').filter({ hasText: /no chat-capable keys/ }).waitFor();
     await page.locator('#nav [data-view="vault"]').click();

@@ -1,5 +1,4 @@
-// Real window, throwaway vault: Agents & MCP → Connect an agent offers a copy-ready
-// MCP snippet for each named client, in that client's own config format.
+// Real window, throwaway vault: model gateways and MCP both show code only in a client-specific dialog.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -12,7 +11,7 @@ const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 const require = createRequire(import.meta.url);
 const { _electron } = require('playwright-core');
 
-test('Connect an agent offers MCP snippets for Codex, OpenCode, Gemini, Grok Build, DSH, Antigravity and ZCode', { timeout: 120000 }, async () => {
+test('Agent setup and MCP show client-specific snippets only in dialogs', { timeout: 120000 }, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ik-ui-mcp-clients-'));
   const env = { ...process.env, INFINITYKEYS_HOME: path.join(dir, 'vault'), INFINITYKEYS_KEYSTORE: 'file',
     INFINITYKEYS_USER_DATA: path.join(dir, 'electron'), INFINITYKEYS_GATEWAY_PORT: '19296', INFINITYKEYS_NO_STARTUP_CHECK: '1' };
@@ -36,6 +35,24 @@ test('Connect an agent offers MCP snippets for Codex, OpenCode, Gemini, Grok Bui
     await page.locator('#nav [data-view="agents"]').click();
     await page.locator('#mcpClientSelect').waitFor();
     assert.equal(await page.locator('#mcpPanel .codebox').count(), 0, 'MCP code stays in the popup, not dumped on the page');
+    assert.equal(await page.locator('#agentsPanel .codebox, #guidedConnect code').count(), 0, 'gateway setup is absent until a selection');
+    assert.equal(await page.locator('#agentClientSelect').inputValue(), '');
+    assert.equal(await page.locator('#mcpClientSelect').inputValue(), '');
+    assert.equal(await page.locator('#modal .codebox').count(), 0);
+    await page.locator('#agentsPanel [data-act="agentPick"][data-client="hermes"]').click();
+    const hermes = page.getByRole('dialog', { name: 'Hermes Agent · Agent setup' });
+    assert.match(await hermes.locator('.codebox').textContent(), /hermes chat.+127\.0\.0\.1:19296\/v1/);
+    assert.match(await hermes.locator('.codebox').textContent(), /…/);
+    assert.equal(await hermes.getByRole('button', { name: 'Copy setup' }).count(), 1);
+    await hermes.getByRole('button', { name: 'Close' }).click();
+    await page.locator('#modal .codebox').waitFor({ state: 'detached' });
+    for (let i = 0; i < 2; i++) {
+      await page.selectOption('#agentClientSelect', 'opencode');
+      const oc = page.getByRole('dialog', { name: 'OpenCode · Agent setup' });
+      assert.match(await oc.locator('.codebox').textContent(), /"baseURL".+127\.0\.0\.1/);
+      await oc.getByRole('button', { name: 'Close' }).click();
+      await page.locator('#modal .codebox').waitFor({ state: 'detached' });
+    }
 
     for (const label of ['Codex CLI', 'OpenCode', 'Gemini CLI', 'Grok Build', 'DeepSeek Harness', 'Antigravity', 'ZCode']) {
       await page.locator('#mcpPanel .mcp-client-btn', { hasText: label }).first().waitFor();
@@ -44,7 +61,8 @@ test('Connect an agent offers MCP snippets for Codex, OpenCode, Gemini, Grok Bui
       await page.locator(`#mcpPanel [data-act="mcpPick"][data-client="${id}"]`).click();
       await page.locator('#modal .codebox').waitFor({ state: 'visible' });
       assert.match(await page.locator('#modal .codebox').textContent(), pattern);
-      await page.evaluate(() => document.querySelector('dialog[open]')?.close('cancel'));
+      await page.getByRole('button', { name: 'Close', exact: true }).click();
+      await page.locator('#modal .codebox').waitFor({ state: 'detached' });
     };
     // Codex and Grok Build share the TOML shape; OpenCode and ZCode carry their own keys.
     await checkPopup('codexToml', /\[mcp_servers\.infinitykeys\]/);

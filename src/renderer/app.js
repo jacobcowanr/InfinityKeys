@@ -12,11 +12,6 @@ const main = $('#main');
 const modal = $('#modal');
 const modalForm = $('#modalForm');
 // Platform words for user-facing copy. state.platform comes from the main process; until it loads, assume macOS.
-const connectClients = {
-  hermes: ['Hermes Agent', 'Run hermes model in Terminal and choose Custom endpoint. Enter the URL, Universal Key, and model below.'],
-  opencode: ['OpenCode', 'In your OpenCode configuration, use an OpenAI-compatible custom provider and enter these values. See Connect an agent below for an example.'],
-  other: ['Other OpenAI-compatible client', 'Choose an OpenAI-compatible custom provider with the Chat Completions protocol and enter these values.']
-};
 const connectionResults = {
   stopped: 'The gateway is stopped. Restart it, then try again.',
   port_in_use: 'The configured port is already in use. Change the gateway port in Settings → General, then retry with its updated URL.',
@@ -28,7 +23,6 @@ const connectionResults = {
   restarted: 'The gateway changed during the check. Try again with the current URL.',
   ready: 'The local gateway accepted this profile’s key and lists auto. At least one fallback key is marked healthy. Now send “Reply with OK” from your client to verify a real reply.'
 };
-let connectClient = 'hermes';
 let ukSlot = 1;   // which of the three universal keys the Universal Key page shows
 const ukNow = () => state?.universals?.find(u => u.slot === ukSlot) || state?.universals?.[0];
 const onMac = () => !state?.platform || state.platform === 'darwin';
@@ -697,27 +691,17 @@ const views = {
   },
 
   agents() {
-    const base = `http://127.0.0.1:${state.gateway.port}`;
     return `
-      <div class="head"><div><h1 data-i18n="Agents &amp; MCP">Agents &amp; MCP</h1><p class="sub" data-i18n="InfinityKeys ships an MCP server, so any MCP-capable agent (Claude Code, Claude Desktop, Cursor, Hermes…) can list keys, check health, add keys and get the universal endpoint. It reads the same encrypted vault and works even when this window is closed.">InfinityKeys ships an MCP server, so any MCP-capable agent (Claude Code, Claude Desktop, Cursor, Hermes…) can list keys, check health, add keys and get the universal endpoint. It reads the same encrypted vault and works even when this window is closed.</p></div></div>
+      <div class="head"><div><h1 data-i18n="Agents &amp; MCP">Agents &amp; MCP</h1><p class="sub">${esc(tr('Connect an agent to route model requests, or set up MCP to give your client tools.'))}</p></div></div>
+      <div class="panel" id="agentsPanel"><div class="muted small" data-i18n="Loading agent setup…">Loading agent setup…</div></div>
+      <div class="panel" id="mcpPanel"><div class="muted" data-i18n="Loading MCP config…">Loading MCP config…</div></div>
       <section class="panel" id="guidedConnect" aria-labelledby="guidedConnectTitle">
-        <h2 id="guidedConnectTitle" data-i18n="Connect your first client">Connect your first client</h2>
-        <p class="small muted" data-i18n="For a client on this computer. Choose your client, then use the three values below.">For a client on this computer. Choose your client, then use the three values below.</p>
+        <h2 id="guidedConnectTitle">${esc(tr('Test your connection'))}</h2>
+        <p class="small muted">${esc(tr('Choose a Universal Key to test on this computer.'))}</p>
         <div class="seg" role="group" aria-label="${esc(tr('Universal keys'))}">${state.universals.map(x => `<button type="button" data-act="ukSlot" data-i="${x.slot}" aria-pressed="${x.slot === ukNow().slot}">${esc(tr(x.name))}</button>`).join('')}</div>
-        <div class="row"><label for="connectClient" data-i18n="Client">Client</label><select id="connectClient" data-style="width:auto">
-          ${Object.entries(connectClients).map(([id, [name]]) => `<option value="${id}" ${id === connectClient ? 'selected' : ''}>${esc(tr(name))}</option>`).join('')}
-        </select></div>
-        <p class="small muted" id="connectClientHelp">${esc(tr(connectClients[connectClient][1]))}</p>
-        <div class="kv">
-          <span class="small muted" data-i18n="Base URL">Base URL</span><div class="row"><code id="connectUrl">${esc(base)}/v1</code><button class="btn sm" data-copy="${esc(base)}/v1" data-i18n="Copy URL">Copy URL</button></div>
-          <span class="small muted" data-i18n="API key">API key</span><div><button class="btn sm" data-act="ukCopy" data-i18n="Copy Universal Key">Copy Universal Key</button></div>
-          <span class="small muted" data-i18n="Model">Model</span><div class="row"><code>auto</code><button class="btn sm" data-copy="auto" data-i18n="Copy model">Copy model</button></div>
-        </div>
         <div class="row"><button class="btn primary" data-act="checkClient" data-i18n="Test local connection">Test local connection</button><span class="small muted" data-i18n="No prompt is sent to a provider.">No prompt is sent to a provider.</span></div>
         <p class="small" id="connectResult" role="status"></p>
       </section>
-      <div class="panel" id="agentsPanel"><div class="muted small" data-i18n="Loading agent setup…">Loading agent setup…</div></div>
-      <div class="panel" id="mcpPanel"><div class="muted" data-i18n="Loading MCP config…">Loading MCP config…</div></div>
       <div class="panel">
         <h2 data-i18n="Raw secret access">Raw secret access</h2>
         <label for="secretMode"><span data-i18n="When an agent calls">When an agent calls</span> <span class="mono">get_secret</span></label>
@@ -1064,7 +1048,12 @@ function render() {
   // A sealed (passphrase-protected, not yet unlocked) profile has no vault data to draw any view from.
   // Nothing is drawn behind the lock screen, and nothing else is loaded or asked for while locked.
   if (view !== 'localmodels' || state.sealed || state.locked) clearLocalModels();
-  if (state.sealed || state.locked) { main.innerHTML = ''; renderLock(); return; }
+  if (state.sealed || state.locked) {
+    agentSetupCache = null;
+    mcpInfoCache = null;
+    if (modal.open && modal.classList.contains('client-setup-dialog')) modal.close('cancel');
+    main.innerHTML = ''; renderLock(); return;
+  }
   const focusId = document.activeElement?.id; const pos = document.activeElement?.selectionStart;
   if (!views[view]) view = 'vault';
   document.documentElement.setAttribute('data-view', view);
@@ -1626,7 +1615,7 @@ async function loadLog() {
 }
 
 let mcpInfoCache = null;
-let mcpSelectedClient = 'claudeCode';
+let agentSetupCache = null;
 const MCP_CLIENTS = [
   { id: 'claudeCode', name: 'Claude Code', where: 'One command' },
   { id: 'codexToml', name: 'Codex CLI', where: '~/.codex/config.toml (merge in)' },
@@ -1641,46 +1630,74 @@ const MCP_CLIENTS = [
   { id: 'zcode', name: 'ZCode / Z.ai', where: '~/.zcode/cli/config.json (merge under mcp.servers)' }
 ];
 
-function mcpModal(clientId = mcpSelectedClient) {
-  if (!mcpInfoCache) return;
-  const c = MCP_CLIENTS.find(x => x.id === clientId) || MCP_CLIENTS[0];
-  mcpSelectedClient = c.id;
-  const sel = $('#mcpClientSelect');
-  if (sel) sel.value = c.id;
-  const snippet = mcpInfoCache.snippets?.[c.id] || '';
+// Both connection types use the same picker. Configuration is only mounted inside the dialog.
+function clientPicker(id, action, clients) {
+  return `<div class="row" data-style="margin-bottom:12px">
+    <label class="muted small" for="${id}" data-style="margin:0" data-i18n="Client">Client</label>
+    <select id="${id}" data-style="width:auto"><option value="">${esc(tr('Choose a client…'))}</option>
+    ${clients.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</select>
+  </div><div class="mcp-client-grid">
+    ${clients.map(c => `<button type="button" class="mcp-client-btn" data-act="${action}" data-client="${esc(c.id)}"><b>${esc(c.name)}</b></button>`).join('')}
+  </div>`;
+}
+
+function setupModal({ title, where, snippet, notes = [], copyButton }) {
+  if (state?.locked || state?.sealed || modal.open || !snippet) return;
   modal.classList.remove('wide');
+  modal.classList.add('client-setup-dialog');
+  modal.setAttribute('aria-labelledby', 'clientSetupTitle');
+  modal.returnValue = 'cancel';
+  modal.onclose = () => {
+    if (!modal.classList.contains('client-setup-dialog') || modal.open) return;
+    modalForm.replaceChildren();
+    modal.classList.remove('client-setup-dialog');
+    modal.removeAttribute('aria-labelledby');
+    modal.onclose = null;
+  };
   modalForm.innerHTML = `
-    <h2>${esc(c.name)} · MCP</h2>
-    <p class="small muted">${esc(tr(c.where))}</p>
-    <div class="codebox small-code">${esc(snippet)}<button type="button" class="btn sm" data-copy="${esc(snippet)}" data-i18n="Copy">${esc(tr('Copy'))}</button></div>
-    <p class="small muted" data-style="margin-top:12px"><span data-i18n="A ready-made config also lives at">${esc(tr('A ready-made config also lives at'))}</span> <span class="mono">${esc(mcpInfoCache.configPath)}</span>.</p>
-    <div class="foot"><button class="btn primary" value="cancel" formnovalidate data-i18n="Close">${esc(tr('Close'))}</button></div>`;
+    <h2 id="clientSetupTitle">${esc(title)}</h2>
+    <p class="small muted">${esc(tr(where))}</p>
+    <div class="codebox small-code">${esc(snippet)}</div>
+    ${notes.filter(Boolean).map(note => `<p class="small muted">${esc(tr(note))}</p>`).join('')}
+    <div class="foot"><button class="btn" value="cancel" formnovalidate>${esc(tr('Close'))}</button>${copyButton}</div>`;
   applyDataStyles(modalForm);
   modal.showModal();
 }
 
+function mcpModal(clientId) {
+  const c = MCP_CLIENTS.find(x => x.id === clientId);
+  if (!c || !mcpInfoCache) return;
+  const snippet = mcpInfoCache.snippets?.[c.id] || '';
+  setupModal({ title: `${c.name} · MCP`, where: c.where, snippet,
+    notes: [`${tr('A ready-made config also lives at')} ${mcpInfoCache.configPath}.`],
+    copyButton: `<button type="button" class="btn primary" data-copy="${esc(snippet)}">${esc(tr('Copy MCP config'))}</button>` });
+}
+
+function agentModal(clientId) {
+  const r = agentSetupCache;
+  const a = r?.agents.find(x => x.id === clientId);
+  if (!a) return;
+  const key = r.keyKind === 'universal key' ? tr('Universal key 1') : tr(r.keyKind);
+  setupModal({ title: `${a.name} · ${tr('Agent setup')}`, where: a.where, snippet: a.text,
+    notes: [`${tr('The key is masked here. Copy setup fills in the real key:')} ${key}.`, a.note],
+    copyButton: `<button type="button" class="btn primary" data-act="agentCopy" data-agent="${esc(a.id)}" data-base-url="${esc(r.baseUrl)}">${esc(tr('Copy setup'))}</button>` });
+}
+
 async function loadMcp() {
-  const info = await call('mcp:info');
-  mcpInfoCache = info;
   const el = $('#mcpPanel'); if (!el) return;
+  const info = await call('mcp:info');
+  if (!el.isConnected || state?.locked || state?.sealed) return;
+  mcpInfoCache = info;
   const zaiKeys = (state.keys || []).filter(k => k.provider === 'zhipu' && (k.lifecycle || 'active') === 'active');
   const zaiKeyId = state.settings?.zaiMcpKeyId || (zaiKeys.length === 1 ? zaiKeys[0].id : '');
   el.innerHTML = `
     <h2>MCP</h2>
-    <p class="small muted">Choose your agent or client to open its ready-to-paste MCP configuration.</p>
-    <div class="row" data-style="margin-bottom:12px">
-      <label class="muted small" for="mcpClientSelect" data-style="margin:0" data-i18n="Client">Client</label>
-      <select id="mcpClientSelect" data-style="width:auto">${MCP_CLIENTS.map(c => `<option value="${esc(c.id)}" ${c.id === mcpSelectedClient ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
-      <button type="button" class="btn primary" data-act="mcpOpen">Show MCP config</button>
-    </div>
-    <div class="mcp-client-grid">
-      ${MCP_CLIENTS.map(c => `<button type="button" class="mcp-client-btn" data-act="mcpPick" data-client="${esc(c.id)}"><b>${esc(c.name)}</b><span class="small muted">${esc(c.where)}</span></button>`).join('')}
-    </div>
+    <p class="small muted">${esc(tr('Connect tools such as vault and health checks. Choose a client to see its MCP configuration.'))}</p>
+    ${clientPicker('mcpClientSelect', 'mcpPick', MCP_CLIENTS)}
     <section class="panel" data-style="margin-top:16px"><h2>Z.ai MCP tools</h2><p class="small muted">Make Z.ai Web Search, Web Reader, and Vision tools available through the local InfinityKeys MCP server. Uses a selected Z.ai key already stored in this profile.</p>
       <label for="zaiMcpKeyId">Z.ai key</label><div class="row"><select id="zaiMcpKeyId" ${zaiKeys.length ? '' : 'disabled'}><option value="">${zaiKeys.length > 1 ? 'Choose a Z.ai key' : 'No Z.ai key selected'}</option>${zaiKeys.map(k => `<option value="${esc(k.id)}"${k.id === zaiKeyId ? ' selected' : ''}>${esc(k.name)} · ${esc(k.masked || '')}</option>`).join('')}</select>${!zaiKeys.length ? '<button class="btn sm" data-goto="providers">Add Z.ai key</button>' : ''}</div>
       <p class="small muted">Requires access to Z.ai’s MCP services. Restart your MCP client after selecting a key. Vision analyzes files the connected agent asks it to inspect.</p></section>
-    <p class="small muted">Other clients: Ollama, Obsidian, Grok, Grok Bot, OpenWhispr and OpenMouseBot have no InfinityKeys-specific snippet above. If yours accepts custom stdio MCP servers, open the Claude Desktop / Cursor / Windsurf snippet for the mcpServers JSON (Obsidian: through an MCP client plugin; bots that run through Hermes, including Grok Bot profiles: use the Hermes snippet). Apps without MCP client support (Ollama, Grok chat, OpenWhispr) reach InfinityKeys through the gateway instead — see Universal Key → Connect your first client. Grok chat's Connectors page and Grok Bot's Add a custom connector ask for a public HTTPS MCP URL, and Grok Bot's Command option runs on its own cloud computer, not this Mac: the InfinityKeys MCP server runs locally over stdio and serves nothing on the network, so there is no address or command to paste there. The supported Grok connection is Grok Build on this computer.</p>
-    <p class="small muted"><span data-i18n="A ready-made config also lives at">A ready-made config also lives at</span> <span class="mono">${esc(info.configPath)}</span>.</p>
+    <p class="small muted">Other clients: Ollama, Obsidian, Grok, Grok Bot, OpenWhispr and OpenMouseBot have no InfinityKeys-specific snippet above. If yours accepts custom stdio MCP servers, open the Claude Desktop / Cursor / Windsurf snippet for the mcpServers JSON (Obsidian: through an MCP client plugin; bots that run through Hermes, including Grok Bot profiles: use the Hermes snippet). Apps without MCP client support (Ollama, Grok chat, OpenWhispr) reach InfinityKeys through the gateway instead — see Connect an agent above. Grok chat's Connectors page and Grok Bot's Add a custom connector ask for a public HTTPS MCP URL, and Grok Bot's Command option runs on its own cloud computer, not this Mac: the InfinityKeys MCP server runs locally over stdio and serves nothing on the network, so there is no address or command to paste there. The supported Grok connection is Grok Build on this computer.</p>
     <details><summary data-i18n="Tools exposed">Tools exposed (36)</summary>
       <div class="row small" data-style="margin-top:8px">${['list_keys', 'get_universal_endpoint', 'get_secret', 'add_key', 'check_key', 'check_all_keys', 'get_fallback_chain', 'set_fallback_chain', 'list_free_providers', 'import_keys_from_text', 'health_report', 'gateway_activity', 'gateway_doctor',
         'usage_summary', 'list_scoped_keys', 'create_scoped_key', 'revoke_scoped_key', 'scan_for_leaks', 'import_leaked_key', 'key_reminders', 'set_key_rotation', 'get_model_routes', 'set_model_routes', 'list_combos', 'set_combo', 'delete_combo', 'cache_stats', 'configure_cache', 'configure_guardrails', 'search_audit', 'import_keys_from_file', 'list_cloud_credentials', 'get_cloud_credential', 'list_servers', 'server_start', 'server_stop']
@@ -2177,8 +2194,8 @@ document.addEventListener('click', async (e) => {
     case 'oauthCopyField': return safely(() => call('oauth:copyField', id, b.dataset.field), 'Copied');
     case 'cloudCopyField': return safely(() => call('cloud:copyField', id, b.dataset.field), 'Copied');
     case 'cloudCopySnippet': return safely(() => call('cloud:copySnippet', id, b.dataset.snippet), 'Copied with real values (clipboard clears in 60s)');
-    case 'agentCopy': return safely(() => call('agents:copy', { id: b.dataset.agent, baseUrl: agentBase }), 'Setup copied with the key filled in');
-    case 'mcpOpen': return mcpModal($('#mcpClientSelect')?.value || mcpSelectedClient);
+    case 'agentCopy': return safely(() => call('agents:copy', { id: b.dataset.agent, baseUrl: b.dataset.baseUrl }), 'Setup copied with the key filled in');
+    case 'agentPick': return agentModal(b.dataset.client);
     case 'mcpPick': return mcpModal(b.dataset.client);
     case 'localModelsRefresh': return loadLocalModels();
     case 'localCaption': return captionLocalModel(i);
@@ -2620,13 +2637,16 @@ document.addEventListener('change', async (e) => {
   if (t.id === 'leakFilter') { leak.filter = t.value; return render(); }
   if (t.dataset.leakSel !== undefined) { const n = Number(t.dataset.leakSel); if (t.checked) leak.selected.add(n); else leak.selected.delete(n); return render(); }
   if (['auEvent', 'auStatus'].includes(t.id)) { auditFilter[t.id === 'auEvent' ? 'event' : 'status'] = t.value; return loadAudit(); }
-  if (t.id === 'connectClient' && Object.hasOwn(connectClients, t.value)) {
-    connectClient = t.value;
-    $('#connectClientHelp').textContent = tr(connectClients[connectClient][1]);
-    return;
+  if (t.id === 'agentBase') {
+    agentBase = t.value;
+    agentSetupCache = null;
+    return loadAgents();
   }
-  if (t.id === 'agentBase') { agentBase = t.value; return loadAgents(); }
-  if (t.id === 'mcpClientSelect') { mcpSelectedClient = t.value; return mcpModal(t.value); }
+  if (t.id === 'agentClientSelect' || t.id === 'mcpClientSelect') {
+    const id = t.value;
+    t.value = ''; // Selecting the same option again reopens its setup.
+    return t.id === 'agentClientSelect' ? agentModal(id) : mcpModal(id);
+  }
   if (t.id === 'appEffects') return setAppearance({ effects: t.checked });
   if (t.id === 'oProv') { const h = $('#oHelp'); if (h) h.innerHTML = oauthHelpHtml(t.value); return; }
   if (['firstByteStreamSec', 'firstBytePlainSec', 'localFirstByteSec'].includes(t.id)) { const n = Math.round(Number(t.value)); if (!(n >= 1 && n <= 600)) return toast('Enter 1 to 600 seconds.'); await safely(() => call('settings:upgrade', { [t.id]: n }), 'First-byte wait saved'); return; }
@@ -2997,15 +3017,17 @@ async function oauthModal(id = null, preset = {}) {
 // ---- Connect an agent
 async function loadAgents() {
   const el = $('#agentsPanel'); if (!el) return;
-  const r = await call('agents:list', { baseUrl: agentBase });
-  if (!el.isConnected) return;
+  const requestedBase = agentBase;
+  const r = await call('agents:list', { baseUrl: requestedBase });
+  if (!el.isConnected || state?.locked || state?.sealed || agentBase !== requestedBase) return;
   agentBase = r.baseUrl;
+  agentSetupCache = r;
   el.innerHTML = `<div class="row" data-style="margin-bottom:10px"><h2 class="grow" data-style="margin:0" data-i18n="Connect an agent">Connect an agent</h2>
       <label class="small muted" for="agentBase" data-i18n="Reach the gateway at">Reach the gateway at</label>
       <select id="agentBase" data-style="width:auto">${r.baseUrls.map(u => `<option value="${esc(u.url)}" ${u.url === r.baseUrl ? 'selected' : ''}>${esc(u.label)} · ${esc(u.url)}</option>`).join('')}</select></div>
-    <p class="small muted">Copy puts the setup on your clipboard with the real ${esc(r.keyKind === 'universal key' ? tr('Universal key 1') : r.keyKind)} filled in; it is shown masked here.${r.baseUrls.length === 1 ? ' Turn on network access in Settings → Tailscale Settings to get LAN or Tailscale URLs for your VM.' : ''}</p>
-    <div class="agent-grid">${r.agents.map(a => `<div class="agent-card"><div class="row"><b class="grow">${esc(a.name)}</b><button class="btn sm primary" data-act="agentCopy" data-agent="${esc(a.id)}" data-i18n="Copy">Copy</button></div>
-      <div class="small muted">${esc(a.where)}</div><div class="codebox small-code">${esc(a.text)}</div>${a.note ? `<div class="small muted">${esc(a.note)}</div>` : ''}</div>`).join('')}</div>`;
+    <p class="small muted">${esc(tr('Send model requests through InfinityKeys. Choose a client to see its setup.'))}</p>
+    ${clientPicker('agentClientSelect', 'agentPick', r.agents)}
+    ${r.baseUrls.length === 1 ? `<p class="small muted">${esc(tr('Connecting from another computer? Enable network access in Settings → Tailscale Settings first.'))}</p>` : ''}`;
 }
 
 // ---- Network / Tailscale / remote dashboard
