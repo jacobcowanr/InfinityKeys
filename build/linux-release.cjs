@@ -37,7 +37,7 @@ function build() {
     verifyCanvas(path.join(cwd, 'node_modules'), target);
     // Keep the target-specific optional modules installed by npm above.
     run('npx', ['--no-install', 'electron-builder', '--linux', '--' + target.arch,
-      '--publish', 'never', '-c.npmRebuild=false']);
+      '--publish', 'never', '-c.nativeModules.npmRebuild=false']);
     verifyCanvas(path.join(cwd, 'dist', target.stage, 'resources', 'app', 'node_modules'), target);
     const assets = [productName + '-' + version + target.imageSuffix + '.AppImage',
       name + '_' + version + '_' + target.deb + '.deb'];
