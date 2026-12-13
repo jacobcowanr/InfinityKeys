@@ -12,7 +12,8 @@ export type NavCurrent =
   | "security"
   | "tailscale"
   | "partnerships"
-  | "quickstart";
+  | "quickstart"
+  | "compare";
 
 const LINKS: { href: string; label: string; id: NavCurrent }[] = [
   { href: "/quick-start", label: "Quick start", id: "quickstart" },

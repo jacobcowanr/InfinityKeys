@@ -10,7 +10,7 @@ export const shareImage = {
 export const publicPages = [
   "/", "/ai-api-gateway", "/api-key-vault", "/local-ai", "/features",
   "/how-it-works", "/quick-start", "/security", "/download", "/whats-new",
-  "/tailscale-setup", "/partnerships", "/about",
+  "/tailscale-setup", "/partnerships", "/about", "/vs/infisical",
 ] as const;
 
 type PagePath = (typeof publicPages)[number];

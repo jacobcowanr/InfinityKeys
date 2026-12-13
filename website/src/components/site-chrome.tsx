@@ -38,6 +38,8 @@ export function SiteFooter() {
           <span aria-hidden="true"> · </span>
           <Link href="/features">Features</Link>
           <span aria-hidden="true"> · </span>
+          <Link href="/vs/infisical">vs Infisical</Link>
+          <span aria-hidden="true"> · </span>
           <Link href="/ai-api-gateway">AI API gateway</Link>
           <span aria-hidden="true"> · </span>
           <Link href="/api-key-vault">API key vault</Link>
