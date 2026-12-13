@@ -85,14 +85,16 @@ test('"Monitor" is renamed to "Agent Monitor" in the UI', () => {
   assert.match(app, /\['monitor', 'Agent Monitor'\]/);
 });
 
-test('Leak Scan lives under Diagnostics', () => {
+test('Security & Diagnostics has a dedicated sidebar entry and shares both existing views', () => {
   const html = read('src/renderer/index.html'); const app = read('src/renderer/app.js');
-  assert.doesNotMatch(html, /data-view="leaks"/);
+  assert.match(html, /data-view="leaks".*Security &amp; Diagnostics/);
   assert.match(app, /data-goto="leaks"/);
-  assert.match(app, /\$\{diagnosticsTabs\('diagnostics'\)\}/);
-  assert.match(app, /\$\{diagnosticsTabs\('leaks'\)\}/);
-  assert.match(app, /\['leaks', 'Diagnostics › Leak Scan'\]/);
-  assert.match(app, /\['spend', 'leaks', 'audit', 'monitor', 'diagnostics'\]\.includes\(view\) \? 'activity' : view/);
+  assert.match(app, /diagnosticsTabs\('diagnostics'\)/);
+  assert.match(app, /diagnosticsTabs\('leaks'\)/);
+  assert.ok(app.includes("['leaks', 'Security & Diagnostics › Leak Scan']"));
+  assert.ok(app.includes("view === 'diagnostics' ? 'leaks'"));
+  const activity = app.slice(app.indexOf('const activityTabs'), app.indexOf('const views'));
+  assert.doesNotMatch(activity, /data-goto="diagnostics"/);
 });
 
 test('Settings has bold section headings, including "Tailscale Settings" and export', () => {

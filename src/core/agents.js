@@ -9,6 +9,7 @@ export const AGENTS = [
   { id: 'dsh', name: 'DeepSeek Harness', route: 'deepseek', where: 'Shell environment or $DSH_HOME/.env (~/.dsh/.env by default)' },
   { id: 'hermes', name: 'Hermes Agent', route: 'openai', where: '~/.hermes/config.yaml (or run `hermes model` and pick a custom endpoint)' },
   { id: 'opencode', name: 'OpenCode', route: 'openai', where: '~/.config/opencode/opencode.json' },
+  { id: 'openclaw', name: 'OpenClaw', route: 'openai', where: '~/.openclaw/openclaw.json (merge under models.providers)' },
   { id: 'aider', name: 'Aider', route: 'openai', where: 'Command line, or ~/.aider.conf.yml' },
   { id: 'continue', name: 'Continue', route: 'openai', where: '~/.continue/config.yaml' },
   { id: 'cline', name: 'Cline', route: 'openai', where: 'Cline → Settings → API Provider' },
@@ -43,6 +44,12 @@ export function agentSnippet(id, { baseUrl, key, model = 'auto', anthropicModel 
       text: JSON.stringify({ $schema: 'https://opencode.ai/config.json', provider: { infinitykeys: { npm: '@ai-sdk/openai-compatible', name: 'InfinityKeys',
         options: { baseURL: v1, apiKey: key }, models: { [model]: { name: `InfinityKeys ${model}` } } } }, model: `infinitykeys/${model}` }, null, 2),
       note: 'Merge into your existing opencode.json if you have one, or let InfinityKeys do it: infinitykeys configure opencode. For one launch: infinitykeys run opencode.' };
+    case 'openclaw': return {
+      text: JSON.stringify({ models: { providers: { infinitykeys: {
+        baseUrl: v1, api: 'openai-completions', apiKey: key,
+        models: [{ id: model, name: `InfinityKeys ${model}`, input: ['text'] }],
+      } } } }, null, 2),
+      note: `Add only the infinitykeys provider to your existing config; do not replace the file. Select infinitykeys/${model} in OpenClaw to use it. Keep the key out of shared files. Billing follows the providers your InfinityKeys chain actually uses.` };
     case 'aider': return {
       text: `aider --openai-api-base ${v1} --openai-api-key ${key} --model openai/${model}`,
       note: 'The openai/ prefix tells Aider (LiteLLM) to use the OpenAI-compatible endpoint.' };

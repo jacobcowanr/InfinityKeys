@@ -4,6 +4,7 @@ import { test, before, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { runInNewContext } from 'node:vm';
 import { tempHome } from './helpers.js';
 
 let C, Vault, home, keyFilePath;
@@ -226,21 +227,39 @@ test('app wiring: unlock endpoints, security gates, sealed state and launch beha
   assert.match(main, /throw new Error\('Wrong passphrase'\)/);
   // a sealed profile reports a state that never reads the vault, and starts nothing until unlocked
   assert.match(main, /if \(sealed\(\)\) return \{ \.\.\.lockedState\([\s\S]{0,160}sealed: true \};/);   // lockedState: no settings, keys or health
-  assert.match(main, /if \(!sealed\(\)\) await startGateway\(\);/);
-  assert.match(main, /if \(!sealed\(\)\) startBackgroundWork\(\);/);
-  assert.match(main, /if \(!sealed\(\)\) \{ await startGateway\(\); if \(!SMOKE_DIR\) schedule\(\); \}/, 'switching to a sealed profile starts nothing');
+  assert.match(main, /if \(!servicesSealed\(\)\) await startGateway\(\);/);
+  assert.match(main, /if \(!servicesSealed\(\)\) startBackgroundWork\(\);/);
+  assert.match(main, /if \(!servicesSealed\(\)\) \{ await startGateway\(\); if \(!SMOKE_DIR\) \{ schedule\(\); setupClipboardWatch\(\); \} \}/, 'switching to a sealed profile starts nothing');
   // the renderer shows a passphrase prompt (not the Touch ID button) and the Settings controls
   assert.match(app, /if \(state\.sealed\) \{[\s\S]{0,200}Vault passphrase/);
   assert.match(app, /data-act="vaultUnlock"/); assert.match(app, /data-act="vpOn"/); assert.match(app, /data-act="vpOff"/);
   assert.match(app, /Make a recovery backup first/);
 });
 
-test('renderer: a sealed profile never builds a view (the lock screen must draw even with no vault data)', () => {
+test('renderer: sealed and locked profiles clear the view without reading protected data', () => {
   const app = fs.readFileSync(path.join(ROOT, 'src/renderer/app.js'), 'utf8');
-  const render = app.slice(app.indexOf('function render()'), app.indexOf('function render()') + 1200);
-  const sealedGuard = render.indexOf("if (state.sealed || state.locked) { main.innerHTML = ''; renderLock(); return; }");
-  const viewBuild = render.indexOf('main.innerHTML = views[view]()');
-  assert.ok(sealedGuard > 0 && viewBuild > 0 && sealedGuard < viewBuild, 'the sealed guard runs before any view reads state.health / state.settings');
+  const render = /^function render\(\) \{[\s\S]*?^\}/m.exec(app)?.[0];
+  assert.ok(render, 'find the renderer entry point');
+  for (const mode of ['sealed', 'locked']) {
+    const fail = () => assert.fail(`rendered a protected view while ${mode}`);
+    const state = { [mode]: true };
+    for (const name of ['settings', 'health', 'keys']) Object.defineProperty(state, name, { get: fail });
+    const main = { innerHTML: 'old private view' };
+    const calls = [];
+    const context = {
+      state, main, view: 'vault', agentSetupCache: {}, mcpInfoCache: {},
+      document: { querySelectorAll: () => [], get activeElement() { fail(); } },
+      views: new Proxy({}, { get: fail }),
+      modal: { open: true, classList: { contains: () => true }, close: reason => calls.push(reason) },
+      clearRevealedSecrets() {}, renderSidebarUpdate() {}, clearLocalModels() {},
+      renderLock() { calls.push('lock screen'); },
+    };
+    runInNewContext(`${render}\nrender();`, context, { timeout: 1000 });
+    assert.equal(main.innerHTML, '');
+    assert.equal(context.agentSetupCache, null);
+    assert.equal(context.mcpInfoCache, null);
+    assert.deepEqual(calls, ['cancel', 'lock screen']);
+  }
 });
 
 test('key-changing writes update in place (-U) and are verified; a failed write restores the old key', () => {

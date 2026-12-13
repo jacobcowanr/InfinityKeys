@@ -64,7 +64,10 @@ test('a new vault stores the key DPAPI-protected, never as plaintext', () => {
 
 test('DPAPI-unavailable: creating a vault refuses instead of writing plaintext', () => {
   codec.broken = true;
-  assert.throws(() => C.getDataKey({ allowCreate: true }), /refuses to store the vault key unprotected/);
+  assert.throws(() => C.getDataKey({ allowCreate: true }), e =>
+    /refuses to store the vault key unprotected/.test(e.message)
+    && /reopen InfinityKeys to retry/.test(e.message)
+    && !/passphrase/i.test(e.message));
   assert.equal(fs.existsSync(keyFilePath), false, 'master.key must not be created');
 });
 
@@ -106,6 +109,15 @@ test('a ≤ 0.3.12 bare-key file migrates to a DPAPI envelope on open', () => {
   assert.deepEqual(C.getDataKey({ allowCreate: false }), legacyKey);
 });
 
+test('malformed legacy key is rejected before DPAPI protection and stays byte-for-byte unchanged', (t) => {
+  const malformed = Buffer.alloc(31, 0x42).toString('base64') + '\r\n';
+  fs.writeFileSync(keyFilePath, malformed);
+  const protect = t.mock.method(codec, 'protect');
+  assert.throws(() => C.getDataKey({ allowCreate: false }), { code: 'DPAPI_MIGRATION_REQUIRED' });
+  assert.equal(protect.mock.callCount(), 0);
+  assert.equal(fs.readFileSync(keyFilePath, 'utf8'), malformed);
+  assert.equal(C.keyAvailable(), false);
+});
 test('a passphrase-wrapped legacy vault is stored as-is (no envelope, no plaintext)', () => {
   const key = C.getDataKey({ allowCreate: true });
   const wrapped = C.wrapKey(key, PASS);
@@ -116,17 +128,45 @@ test('a passphrase-wrapped legacy vault is stored as-is (no envelope, no plainte
   assert.equal(fs.readFileSync(keyFilePath, 'utf8'), wrapped, 'wrapped blob must not be rewritten');
 });
 
-test('migration failure keeps the legacy file and the vault working', () => {
+test('migration failure preserves the exact legacy key and seals until verified retry', () => {
   const key = C.getDataKey({ allowCreate: true });
   const bare = key.toString('base64');
   fs.writeFileSync(keyFilePath, bare);
   C.resetKeyCache();
   codec.broken = true;
-  assert.doesNotThrow(() => C.getDataKey({ allowCreate: false }));
+  assert.throws(() => C.getDataKey({ allowCreate: false }), { code: 'DPAPI_MIGRATION_REQUIRED' });
+  assert.equal(C.keyAvailable(), false, 'no plaintext key may enter the cache');
   assert.equal(fs.readFileSync(keyFilePath, 'utf8'), bare, 'legacy file must be left in place');
   codec.broken = false;
   C.resetKeyCache();
   assert.deepEqual(C.getDataKey({ allowCreate: false }), key);    // and a later open migrates
+  assert.equal(envelopeOf().dpapi, true);
+});
+
+test('failed migration blocks vault reads and writes without touching encrypted data', async () => {
+  const { Vault } = await import('../src/core/vault.js');
+  const vaultPath = path.join(home, 'vault.enc');
+  try {
+    const vault = new Vault().init();
+    const key = C.getDataKey({ allowCreate: false });
+    const before = fs.readFileSync(vaultPath);
+    const settings = vault.getSettings();
+    const legacy = key.toString('base64') + '\r\n';
+    fs.writeFileSync(keyFilePath, legacy);
+    C.resetKeyCache();
+    codec.broken = true;
+    assert.throws(() => vault.getSettings(), { code: 'DPAPI_MIGRATION_REQUIRED' });
+    assert.throws(() => vault.updateSettings({ gatewayPort: 9876 }), { code: 'DPAPI_MIGRATION_REQUIRED' });
+    assert.deepEqual(fs.readFileSync(vaultPath), before);
+    assert.equal(fs.readFileSync(keyFilePath, 'utf8'), legacy);
+    codec.broken = false;
+    C.resetKeyCache();
+    assert.deepEqual(vault.getSettings(), settings);
+    assert.equal(envelopeOf().dpapi, true);
+    assert.deepEqual(fs.readFileSync(vaultPath), before);
+  } finally {
+    fs.rmSync(vaultPath, { force: true });
+  }
 });
 
 test('migration verifies the staged envelope before replacing the live key', (t) => {
@@ -140,7 +180,8 @@ test('migration verifies the staged envelope before replacing the live key', (t)
     return unprotect(b64);
   });
   t.mock.method(fs, 'renameSync', () => { throw new Error('simulated interruption before replacement'); });
-  assert.deepEqual(C.getDataKey({ allowCreate: false }), legacy);
+  assert.throws(() => C.getDataKey({ allowCreate: false }), { code: 'DPAPI_MIGRATION_REQUIRED' });
+  assert.equal(C.keyAvailable(), false);
   assert.deepEqual(observed, [bare]);
   assert.equal(fs.readFileSync(keyFilePath, 'utf8'), bare);
   assert.equal(fs.readdirSync(home).some(name => name.startsWith('master.key.')), false);
@@ -180,4 +221,17 @@ test('DPAPI-unavailable: disabling the passphrase refuses and the passphrase sta
   assert.equal(C.keyProtection(), 'passphrase');
   codec.broken = false;
   assert.doesNotThrow(() => C.unlockWithPassphrase(PASS));
+});
+
+test('desktop DPAPI recovery gates vault IPC and startup services before vault reads', () => {
+  const main = fs.readFileSync(new URL('../src/main/main.js', import.meta.url), 'utf8');
+  const app = fs.readFileSync(new URL('../src/renderer/app.js', import.meta.url), 'utf8');
+  const recoveryIPC = /const DPAPI_RECOVERY_ALLOWED = new Set\(\[([^\]]+)\]\)/.exec(main)?.[1];
+  assert.deepEqual(recoveryIPC?.match(/'[^']+'/g)?.map(s => s.slice(1, -1)).sort(),
+    ['state:get', 'profiles:list', 'profiles:switch', 'providers:list', 'appearance:get'].sort());
+  assert.match(main, /async function authorize\(channel, args\) \{\s+if \(dpapiRecovery\) \{[\s\S]{0,180}return;/);
+  assert.match(main, /function servicesSealed\(\) \{ return dpapiRecovery \|\| sealed\(\); \}/);
+  assert.match(main, /async function startGateway\(\) \{[\s\S]{0,120}if \(servicesSealed\(\)\) return;/);
+  assert.match(main, /if \(dpapiRecovery\) return \{ \.\.\.lockedState\([\s\S]{0,90}dpapiRecovery: true/);
+  assert.match(app, /if \(state\.dpapiRecovery\) \{[\s\S]{0,400}Windows vault recovery required/);
 });

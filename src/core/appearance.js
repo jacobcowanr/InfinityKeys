@@ -14,6 +14,7 @@ export const THEMES = [
   { id: 'blue-hour', name: 'Blue Hour', note: 'Midnight navy, white and warm yellow' },
   { id: 'daybreak', name: 'Daybreak', note: 'Cream with brick red and mint' },
   { id: 'graphite', name: 'Graphite', note: 'Woven carbon fiber and violet' },
+  { id: 'onyx', name: 'Onyx', note: 'Warm charcoal, ivory and brushed copper' },
   { id: 'california-coast', name: 'California Coast', note: 'Sunlit sandstone, Pacific teal and golden poppy' }
 ];
 export const THEME_IDS = THEMES.map(t => t.id);
@@ -42,4 +43,4 @@ export function normalizeAppearance(patch = {}, base = DEFAULT_APPEARANCE) {
 export const effectiveTheme = (a, systemDark) => ((a?.theme || 'system') === 'system' ? (systemDark ? 'dark' : 'light') : a.theme);
 
 /** Window background before the page paints (avoids a flash). */
-export const WINDOW_BG = { dark: '#04050b', light: '#f4f5fb', 'dark-red': '#000000', 'modern-galaxy': '#fffdf6', 'pro-terminal': '#1e1e1e', colorblind: '#05060a' , 'cotton-candy': '#fff8fc', 'lagoon': '#081c23', 'matcha': '#cbd7c1', 'blue-hour': '#f8f9fc', 'daybreak': '#fff6eb', 'graphite': '#111315', 'california-coast': '#faf6ee' };
+export const WINDOW_BG = { dark: '#04050b', light: '#f4f5fb', 'dark-red': '#000000', 'modern-galaxy': '#fffdf6', 'pro-terminal': '#1e1e1e', colorblind: '#05060a' , 'cotton-candy': '#fff8fc', 'lagoon': '#081c23', 'matcha': '#cbd7c1', 'blue-hour': '#f8f9fc', 'daybreak': '#fff6eb', 'graphite': '#111315', onyx: '#131110', 'california-coast': '#faf6ee' };

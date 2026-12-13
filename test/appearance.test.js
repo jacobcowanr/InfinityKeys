@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { tempHome } from './helpers.js';
-import { normalizeAppearance, THEME_IDS, DEFAULT_APPEARANCE, effectiveTheme } from '../src/core/appearance.js';
+import { normalizeAppearance, THEME_IDS, DEFAULT_APPEARANCE, effectiveTheme, WINDOW_BG } from '../src/core/appearance.js';
 
 const css = fs.readFileSync(path.join(import.meta.dirname, '..', 'src', 'renderer', 'themes.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 function block(id) {
@@ -63,13 +63,20 @@ test('appearance validation', () => {
   assert.equal(effectiveTheme({ theme: 'dark-red' }, false), 'dark-red');
 });
 
+test('Onyx is an accepted dark theme and has a matching first-paint background', () => {
+  const onyx = normalizeAppearance({ theme: 'onyx' });
+  assert.equal(onyx.theme, 'onyx');
+  assert.equal(effectiveTheme(onyx, false), 'onyx');
+  assert.equal(WINDOW_BG.onyx, block('onyx')['--void']);
+});
+
 test('appearance persists in the vault settings and old vaults get the default', async () => {
   tempHome();
   const { Vault } = await import('../src/core/vault.js');
   const v = new Vault().init();
   assert.deepEqual(v.getSettings().appearance, DEFAULT_APPEARANCE);
-  v.updateSettings({ appearance: normalizeAppearance({ theme: 'colorblind', radius: 'round' }, v.getSettings().appearance) });
-  assert.equal(new Vault().getSettings().appearance.theme, 'colorblind');
+  v.updateSettings({ appearance: normalizeAppearance({ theme: 'onyx', radius: 'round' }, v.getSettings().appearance) });
+  assert.equal(new Vault().getSettings().appearance.theme, 'onyx');
   assert.equal(new Vault().getSettings().appearance.radius, 'round');
 });
 
@@ -78,6 +85,9 @@ test('renderer loads the theme before first paint and previews every theme', () 
   const head = html.slice(0, html.indexOf('</head>'));
   assert.ok(head.includes('themes.css') && head.includes('<script src="theme-boot.js"></script>'), 'theme boot runs synchronously in <head>');
   const app = fs.readFileSync(path.join(import.meta.dirname, '..', 'src', 'renderer', 'app.js'), 'utf8');
+  const themes = app.slice(app.indexOf('const THEME_INFO = ['), app.indexOf('function themeShot'));
+  const cards = [...themes.matchAll(/\['([a-z-]+)',/g)].map(match => match[1]);
+  assert.deepEqual(cards, THEME_IDS, 'renderer cards and the main-process validator must agree');
   for (const id of THEME_IDS) assert.ok(app.includes(`['${id}',`), `preview card for ${id}`);
   assert.ok(app.includes('role="radiogroup"') && app.includes('aria-checked'), 'cards are an accessible radio group');
   const remote = fs.readFileSync(path.join(import.meta.dirname, '..', 'src', 'remote', 'index.html'), 'utf8');

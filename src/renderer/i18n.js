@@ -3,6 +3,9 @@ export const LOCALE_KEY = 'infinitykeys.desktop-language';
 export const LANGUAGES = Object.freeze({ en: 'English', es: 'Español' });
 
 const spanish = Object.freeze({
+  "Connect another MCP client": "Conectar otro cliente MCP",
+  "Windsurf and other clients that support local MCP servers": "Windsurf y otros clientes que admiten servidores MCP locales",
+  "Security & Diagnostics": "Seguridad y diagnóstico",
   "Link server": "Vincular servidor",
   "Edit link": "Editar vínculo",
   "Start": "Iniciar",
@@ -237,6 +240,17 @@ const spanish = Object.freeze({
   "Background effects": "Efectos de fondo",
   "Starfield, glows and blur (turn off for a calmer, faster look)": "Estrellas, brillos y desenfoque (desactívalos para simplificar la vista)",
   "Enter the app passcode for this profile.": "Introduce el código de la app para este perfil.",
+  "Connect an agent to route model requests, or set up MCP to give your client tools.": "Conecta un agente para dirigir solicitudes de modelos, o configura MCP para darle herramientas a tu cliente.",
+  "Choose a client…": "Elige un cliente…",
+  "Agent setup": "Configuración del agente",
+  "Copy setup": "Copiar configuración",
+  "Copy MCP config": "Copiar configuración de MCP",
+  "Test your connection": "Prueba tu conexión",
+  "Choose a Universal Key to test on this computer.": "Elige una clave universal para probarla en este equipo.",
+  "The key is masked here. Copy setup fills in the real key:": "La clave está oculta aquí. Copiar la configuración inserta la clave real:",
+  "Send model requests through InfinityKeys. Choose a client to see its setup.": "Envía solicitudes de modelos a través de InfinityKeys. Elige un cliente para ver su configuración.",
+  "Connect tools such as vault and health checks. Choose a client to see its MCP configuration.": "Conecta herramientas como la bóveda y las comprobaciones de estado. Elige un cliente para ver su configuración de MCP.",
+  "Connecting from another computer? Enable network access in Settings → Tailscale Settings first.": "¿Te conectas desde otro equipo? Activa primero el acceso de red en Ajustes → Ajustes de Tailscale.",
   "Continue": "Continuar",
   "That profile's passcode": "Código de ese perfil",
   "Show what you typed": "Mostrar lo que escribiste",

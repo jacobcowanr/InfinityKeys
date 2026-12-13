@@ -370,9 +370,10 @@ test('desktop language switches navigation, survives view changes and preserves 
     const mcpCopies = await page.locator('#modal [data-copy]').evaluateAll(els => els.map(el => el.getAttribute('data-copy')));
     assert.ok(mcpCopies.some(c => /mcpServers/.test(c)), 'the generic mcpServers snippet is offered');
     await page.evaluate(() => document.querySelector('dialog[open]')?.close('cancel'));
-    await page.getByRole('button', { name: 'Actividad', exact: true }).click();
-    await page.locator('.subtabs [data-goto="diagnostics"]').click();
+    await page.getByRole('button', { name: 'Seguridad y diagnóstico', exact: true }).click();
+    await page.locator('.diagnostics-tabs [data-goto="diagnostics"]').click();
     await page.getByRole('heading', { name: 'Eventos recientes de la pasarela', exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Actividad', exact: true }).click();
     await page.getByRole('tab', { name: 'Uso', exact: true }).click();
     await page.getByRole('heading', { name: 'Límites de uso', exact: true }).waitFor();
     assert.equal(await page.locator('#spendPeriod option[value="month"]').textContent(), 'Este mes');
@@ -430,6 +431,7 @@ test('Local Models shows capabilities and a copy-only command, and handles capti
       return { ok: true, data: ++captions === 1 ? null : { text: '<b id="caption-injected">Fixture caption</b>', model } };
     });
   });
+  await page.locator('.nav-bottom [data-view="settings"]').click();
   await page.getByRole('button', { name: 'Local Models', exact: true }).click();
   const models = page.locator('#localModelsResults');
   await models.getByRole('heading', { name: 'fixture/vision:latest', exact: true }).waitFor();

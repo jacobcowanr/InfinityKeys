@@ -55,11 +55,9 @@ test('vault category tabs filter and count keys by kind, and a tag can refile a 
     assert.deepEqual(tabLabels, ['Providers', 'Regular keys', 'Uncensored keys', 'Web scrapers', 'Tokens', 'Secrets', 'SSH']);
     assert.equal(await page.locator('.vault-tabs button svg').count(), 7);
     assert.equal(await page.locator('.subtabs .pill').count(), 6, 'each populated category tab carries a count');
-    await page.locator('#nav [data-view="activity"]').click();
-    await page.locator('.subtabs [data-goto="diagnostics"]').click();
-    await page.locator('.diagnostics-tabs [data-goto="leaks"]').waitFor();
-    await page.locator('.diagnostics-tabs [data-goto="leaks"]').click();
-    assert.equal(await page.locator('#nav [data-view="activity"]').getAttribute('aria-current'), 'page');
+    await page.locator('#nav [data-view="leaks"]').click();
+    await page.getByRole('heading', { name: 'Leak Scan', level: 1 }).waitFor();
+    assert.equal(await page.locator('#nav [data-view="leaks"]').getAttribute('aria-current'), 'page');
     await page.locator('.diagnostics-tabs [data-goto="diagnostics"]').click();
     await page.locator('.diagnostics-tabs [data-goto="diagnostics"]').waitFor();
     await page.locator('#nav [data-view="vault"]').click();

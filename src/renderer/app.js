@@ -1,7 +1,8 @@
+import { clientBrand, orderClientCards } from './client-brands.js';
 import { LANGUAGES, readLocale, translate, writeLocale } from './i18n.js';
 import { statusLine, providerBit, visibleTags, shortProviderName } from './status-line.js';
 import { serverCardParts } from './server-row.js';
-import { updateControls } from './update-row.js';
+import { sidebarUpdateMode, updateControls } from './update-row.js';
 import { isPodKey } from './pod-key.js';
 import { isUncensored, namedUncensored, tagUncensored } from './uncensored.js';
 import { VAULT_TABS, FILEABLE_CATEGORIES, vaultCategory, vaultCategoryCounts } from './vault-categories.js';
@@ -12,11 +13,6 @@ const main = $('#main');
 const modal = $('#modal');
 const modalForm = $('#modalForm');
 // Platform words for user-facing copy. state.platform comes from the main process; until it loads, assume macOS.
-const connectClients = {
-  hermes: ['Hermes Agent', 'Run hermes model in Terminal and choose Custom endpoint. Enter the URL, Universal Key, and model below.'],
-  opencode: ['OpenCode', 'In your OpenCode configuration, use an OpenAI-compatible custom provider and enter these values. See Connect an agent below for an example.'],
-  other: ['Other OpenAI-compatible client', 'Choose an OpenAI-compatible custom provider with the Chat Completions protocol and enter these values.']
-};
 const connectionResults = {
   stopped: 'The gateway is stopped. Restart it, then try again.',
   port_in_use: 'The configured port is already in use. Change the gateway port in Settings → General, then retry with its updated URL.',
@@ -28,7 +24,6 @@ const connectionResults = {
   restarted: 'The gateway changed during the check. Try again with the current URL.',
   ready: 'The local gateway accepted this profile’s key and lists auto. At least one fallback key is marked healthy. Now send “Reply with OK” from your client to verify a real reply.'
 };
-let connectClient = 'hermes';
 let ukSlot = 1;   // which of the three universal keys the Universal Key page shows
 const ukNow = () => state?.universals?.find(u => u.slot === ukSlot) || state?.universals?.[0];
 const onMac = () => !state?.platform || state.platform === 'darwin';
@@ -143,7 +138,8 @@ let state = null;
 let providers = { providers: [] };
 let storageList = { storage: [] };
 let view = 'vault';
-let lastActivity = 'audit';   // the Activity view's remembered subtab (Keys Audit / Agent Monitor / Diagnostics)
+const ACTIVITY_VIEWS = ['spend', 'audit', 'monitor'];
+let lastActivity = 'audit';   // Remember Usage, Keys Audit or Agent Monitor.
 let provFilter = { q: '', cat: 'all', freeOnly: true, sort: 'recommended' };
 const provModels = new Map();
 let freeModelCatalog = { loaded: false, loading: false, error: '', fetchedAt: null, models: [] };
@@ -280,9 +276,9 @@ const vaultTabs = (cur) => {
   };
   return `<div class="subtabs vault-tabs" role="tablist" data-i18n-label="Vault sections" aria-label="Vault sections">${VAULT_TABS.map(tab).join('')}</div>`;
 };
-const diagnosticsTabs = (cur) => `<div class="subtabs diagnostics-tabs" role="tablist" data-i18n-label="Diagnostics sections" aria-label="Diagnostics sections">
-  <button type="button" role="tab" data-goto="diagnostics" aria-selected="${cur === 'diagnostics'}"><span data-i18n="Diagnostics">Diagnostics</span></button>
-  <button type="button" role="tab" data-goto="leaks" aria-selected="${cur === 'leaks'}"><span data-i18n="Leak Scan">Leak Scan</span></button></div>`;
+const diagnosticsTabs = (cur) => `<div class="subtabs diagnostics-tabs" role="tablist" data-i18n-label="Security &amp; Diagnostics" aria-label="Security &amp; Diagnostics">
+  <button type="button" role="tab" data-goto="leaks" aria-selected="${cur === 'leaks'}"><span data-i18n="Leak Scan">Leak Scan</span></button>
+  <button type="button" role="tab" data-goto="diagnostics" aria-selected="${cur === 'diagnostics'}"><span data-i18n="Diagnostics">Diagnostics</span></button></div>`;
 // Bold, consistent section headings in Settings.
 const SEC_IC = {
   profiles: '<circle cx="9" cy="8" r="3.2"/><path d="M3 19c.8-3.2 3.2-5 6-5s5.2 1.8 6 5"/><circle cx="17" cy="9" r="2.4"/><path d="M16 14.2c2.4.2 4.2 1.8 5 4.8"/>',
@@ -302,6 +298,7 @@ let leak = { roots: null, includeGit: false, running: false, result: null, selec
 let honeyMinted = null;   // plaintext of a just-created honey token, shown once
 let auditFilter = { q: '', agent: '', provider: '', status: '', event: '' };
 let additionalGatewayKeysOpen = false;
+let localModelsOpen = false;
 let mintedKey = null;   // plaintext of a just-minted scoped key, shown once
 const money = (n) => (n == null ? '—' : n === 0 ? '$0.00' : n < 0.01 ? `$${n.toFixed(4)}` : `$${n.toFixed(2)}`);
 const fmtInt = (n) => Number(n || 0).toLocaleString(locale);
@@ -453,13 +450,11 @@ function vaultKeyGroup(id, keys, heading, q = '') {
 }
 
 // ---------------------------------------------------------------- views
-// One Activity section in the sidebar, four subtabs on the page: Usage, Keys Audit,
-// Agent Monitor, Diagnostics. The sidebar stays short and every screen keeps its own heading and loaders.
+// Activity contains Usage, Keys Audit and Agent Monitor. Security & Diagnostics has its own sidebar entry.
 const activityTabs = (cur) => `<div class="subtabs" role="tablist" data-i18n-label="Activity sections" aria-label="Activity sections">
   <button type="button" role="tab" data-goto="spend" aria-selected="${cur === 'spend'}"><span data-i18n="Usage">Usage</span></button>
   <button type="button" role="tab" data-goto="audit" aria-selected="${cur === 'audit'}"><span data-i18n="Keys Audit">Keys Audit</span></button>
-  <button type="button" role="tab" data-goto="monitor" aria-selected="${cur === 'monitor'}"><span data-i18n="Agent Monitor">Agent Monitor</span></button>
-  <button type="button" role="tab" data-goto="diagnostics" aria-selected="${cur === 'diagnostics'}"><span data-i18n="Diagnostics">Diagnostics</span></button></div>`;
+  <button type="button" role="tab" data-goto="monitor" aria-selected="${cur === 'monitor'}"><span data-i18n="Agent Monitor">Agent Monitor</span></button></div>`;
 const views = {
   vault() {
     const c = state.health.counts;
@@ -568,6 +563,16 @@ const views = {
               <button class="btn sm danger" data-act="chainRemove" data-id="${esc(c.keyId)}" data-i18n="Remove">Remove</button></div>
           </div>`).join('') : `<div class="empty"><span data-i18n="The chain is empty.">The chain is empty.</span> <button class="btn sm primary" data-act="chainPick" data-i18n="Add from saved keys">Add from saved keys</button></div>`}
       </div>
+      <details class="panel" id="localModelsPanel" ${localModelsOpen ? 'open' : ''}>
+        <summary><strong data-i18n="Local Models">Local Models</strong> <span class="small muted">· Ollama</span></summary>
+        <div class="row" data-style="margin:10px 0">
+          <p class="grow small muted" data-i18n="Use models already installed in your trusted local Ollama. This screen does not download models.">Use models already installed in your trusted local Ollama. This screen does not download models.</p>
+          <button type="button" class="btn sm" id="localModelsRefresh" data-act="localModelsRefresh" data-i18n="Refresh">Refresh</button>
+        </div>
+        <p class="small muted">${esc(tr('To route through a local model, select it on your local server’s fallback row. Browsing does not change the chain.'))}</p>
+        <div id="localModelsResults" aria-live="polite"></div>
+        <section class="panel" id="localCaptionPanel" aria-live="polite" hidden></section>
+      </details>
       <div class="panel" id="guardrailsPanel">
         <h2 data-i18n="Guardrails">Guardrails</h2>
         <p class="small muted" data-i18n="Check outgoing request text before it reaches an AI provider. Log only counts matches; it does not change or stop requests. Redact replaces matched text, including in tool results. Block stops the whole request. These checks can miss sensitive content or flag harmless text.">Check outgoing request text before it reaches an AI provider. Log only counts matches; it does not change or stop requests. Redact replaces matched text, including in tool results. Block stops the whole request. These checks can miss sensitive content or flag harmless text.</p>
@@ -697,27 +702,17 @@ const views = {
   },
 
   agents() {
-    const base = `http://127.0.0.1:${state.gateway.port}`;
     return `
-      <div class="head"><div><h1 data-i18n="Agents &amp; MCP">Agents &amp; MCP</h1><p class="sub" data-i18n="InfinityKeys ships an MCP server, so any MCP-capable agent (Claude Code, Claude Desktop, Cursor, Hermes…) can list keys, check health, add keys and get the universal endpoint. It reads the same encrypted vault and works even when this window is closed.">InfinityKeys ships an MCP server, so any MCP-capable agent (Claude Code, Claude Desktop, Cursor, Hermes…) can list keys, check health, add keys and get the universal endpoint. It reads the same encrypted vault and works even when this window is closed.</p></div></div>
+      <div class="head"><div><h1 data-i18n="Agents &amp; MCP">Agents &amp; MCP</h1><p class="sub">${esc(tr('Connect an agent to route model requests, or set up MCP to give your client tools.'))}</p></div></div>
+      <div class="panel" id="agentsPanel"><div class="muted small" data-i18n="Loading agent setup…">Loading agent setup…</div></div>
+      <div class="panel" id="mcpPanel"><div class="muted" data-i18n="Loading MCP config…">Loading MCP config…</div></div>
       <section class="panel" id="guidedConnect" aria-labelledby="guidedConnectTitle">
-        <h2 id="guidedConnectTitle" data-i18n="Connect your first client">Connect your first client</h2>
-        <p class="small muted" data-i18n="For a client on this computer. Choose your client, then use the three values below.">For a client on this computer. Choose your client, then use the three values below.</p>
+        <h2 id="guidedConnectTitle">${esc(tr('Test your connection'))}</h2>
+        <p class="small muted">${esc(tr('Choose a Universal Key to test on this computer.'))}</p>
         <div class="seg" role="group" aria-label="${esc(tr('Universal keys'))}">${state.universals.map(x => `<button type="button" data-act="ukSlot" data-i="${x.slot}" aria-pressed="${x.slot === ukNow().slot}">${esc(tr(x.name))}</button>`).join('')}</div>
-        <div class="row"><label for="connectClient" data-i18n="Client">Client</label><select id="connectClient" data-style="width:auto">
-          ${Object.entries(connectClients).map(([id, [name]]) => `<option value="${id}" ${id === connectClient ? 'selected' : ''}>${esc(tr(name))}</option>`).join('')}
-        </select></div>
-        <p class="small muted" id="connectClientHelp">${esc(tr(connectClients[connectClient][1]))}</p>
-        <div class="kv">
-          <span class="small muted" data-i18n="Base URL">Base URL</span><div class="row"><code id="connectUrl">${esc(base)}/v1</code><button class="btn sm" data-copy="${esc(base)}/v1" data-i18n="Copy URL">Copy URL</button></div>
-          <span class="small muted" data-i18n="API key">API key</span><div><button class="btn sm" data-act="ukCopy" data-i18n="Copy Universal Key">Copy Universal Key</button></div>
-          <span class="small muted" data-i18n="Model">Model</span><div class="row"><code>auto</code><button class="btn sm" data-copy="auto" data-i18n="Copy model">Copy model</button></div>
-        </div>
         <div class="row"><button class="btn primary" data-act="checkClient" data-i18n="Test local connection">Test local connection</button><span class="small muted" data-i18n="No prompt is sent to a provider.">No prompt is sent to a provider.</span></div>
         <p class="small" id="connectResult" role="status"></p>
       </section>
-      <div class="panel" id="agentsPanel"><div class="muted small" data-i18n="Loading agent setup…">Loading agent setup…</div></div>
-      <div class="panel" id="mcpPanel"><div class="muted" data-i18n="Loading MCP config…">Loading MCP config…</div></div>
       <div class="panel">
         <h2 data-i18n="Raw secret access">Raw secret access</h2>
         <label for="secretMode"><span data-i18n="When an agent calls">When an agent calls</span> <span class="mono">get_secret</span></label>
@@ -905,18 +900,8 @@ const views = {
       <div class="panel" id="auditList"><div class="muted" data-i18n="Loading…">Loading…</div></div>`;
   },
 
-  localmodels() {
-    return `
-      <div class="head"><div><h1 data-i18n="Local Models">Local Models</h1>
-        <p class="sub" data-i18n="Use models already installed in your trusted local Ollama. This screen does not download models.">Use models already installed in your trusted local Ollama. This screen does not download models.</p></div>
-        <button type="button" class="btn" id="localModelsRefresh" data-act="localModelsRefresh" data-i18n="Refresh">Refresh</button></div>
-      <div class="panel" id="localModelsResults" aria-live="polite"></div>
-      <section class="panel" id="localCaptionPanel" aria-live="polite" hidden></section>`;
-  },
-
   diagnostics() {
     return `
-      ${activityTabs('diagnostics')}
       <div class="head"><div><h1 data-i18n="Diagnostics">Diagnostics</h1><p class="sub" data-i18n="Local health only. Gateway log lines never include secrets.">Local health only. Gateway log lines never include secrets.</p></div>
         <button class="btn" data-act="diagRefresh" data-i18n="Refresh">Refresh</button></div>
       ${diagnosticsTabs('diagnostics')}
@@ -927,7 +912,8 @@ const views = {
     const s = state.settings;
     const updates = updateControls(state, esc, tr);
     return `
-      <div class="head"><div><h1 data-i18n="Settings">Settings</h1><p class="sub">InfinityKeys ${esc(state.version)} · data in <span class="mono">${esc(state.home)}</span></p></div></div>
+      <div class="head"><div><h1 data-i18n="Settings">Settings</h1><p class="sub">InfinityKeys ${esc(state.version)} · data in <span class="mono">${esc(state.home)}</span></p></div>
+        <button type="button" class="btn" data-goto="localmodels" data-i18n="Local Models">Local Models</button></div>
       <section class="panel settings-sec" id="languagePanel">
         <label for="desktopLanguage" data-i18n="Language">Language</label>
         <select id="desktopLanguage" data-style="width:auto" aria-describedby="languageCoverage">
@@ -1025,10 +1011,28 @@ function tokenStrayPanel(strays, compact = false) {
 
 // "Version X is out" above every view, until the person downloads it or picks Not now for that version.
 const UPDATE_DISMISSED = 'ik-update-dismissed';
+function sidebarMode() {
+  let dismissedVersion = null;
+  try { dismissedVersion = languageStorage()?.getItem(UPDATE_DISMISSED); } catch {}
+  return sidebarUpdateMode(state, dismissedVersion);
+}
+function renderSidebarUpdate(mode = sidebarMode()) {
+  const gear = document.querySelector('.nav-bottom [data-view="settings"]');
+  const button = $('#navUpdateBtn');
+  gear?.classList.toggle('upd-glow', mode === 'download');
+  if (!button) return;
+  button.classList.toggle('upd-avail', mode === 'download' || mode === 'install');
+  button.disabled = mode === 'locked';
+  const tip = mode === 'install' ? tr('Restart & install')
+    : mode === 'download' ? `${tr('Download')} (${state.update.version})`
+    : mode === 'store' ? tr('Open Microsoft Store')
+    : tr('Check for updates');
+  button.title = tip;
+  button.setAttribute('aria-label', tip);
+}
 function updateBanner() {
-  const u = state.update || {};
-  if (u.status !== 'available' || !u.version) return '';
-  try { if (languageStorage()?.getItem(UPDATE_DISMISSED) === u.version) return ''; } catch {}
+  if (sidebarMode() !== 'download') return '';
+  const u = state.update;
   return `<div class="update-banner" role="status"><span class="grow"><b>${esc(tr('A new version of InfinityKeys is out:'))} ${esc(u.version)}</b> <span class="muted">${esc(tr('You have'))} ${esc(state.version || '')}.</span></span>
     <button class="btn sm primary" data-act="updDownloads" data-i18n="Download">Download</button><button class="btn sm" data-act="updDismiss" data-i18n="Not now">Not now</button></div>`;
 }
@@ -1036,16 +1040,26 @@ function updateBanner() {
 function render() {
   if (!state) return;
   clearRevealedSecrets();
+  const jumpToLocalModels = view === 'localmodels';
+  if (jumpToLocalModels) { view = 'universal'; localModelsOpen = true; }
   // The Settings gear lives in .nav-bottom (outside #nav), so it is matched by data-view as well.
   for (const b of document.querySelectorAll('#nav button, .nav-bottom button[data-view]')) {
-    const on = b.dataset.view === (view === 'tokens' ? 'vault' : ['spend', 'leaks', 'audit', 'monitor', 'diagnostics'].includes(view) ? 'activity' : view);
+    const parent = view === 'tokens' ? 'vault'
+      : view === 'diagnostics' ? 'leaks' : ACTIVITY_VIEWS.includes(view) ? 'activity' : view;
+    const on = b.dataset.view === parent;
     b.classList.toggle('active', on);
     if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   }
+  renderSidebarUpdate();
   // A sealed (passphrase-protected, not yet unlocked) profile has no vault data to draw any view from.
   // Nothing is drawn behind the lock screen, and nothing else is loaded or asked for while locked.
-  if (view !== 'localmodels' || state.sealed || state.locked) clearLocalModels();
-  if (state.sealed || state.locked) { main.innerHTML = ''; renderLock(); return; }
+  if (view !== 'universal' || state.sealed || state.locked) { localModelsOpen = false; clearLocalModels(); }
+  if (state.sealed || state.locked) {
+    agentSetupCache = null;
+    mcpInfoCache = null;
+    if (modal.open && modal.classList.contains('client-setup-dialog')) modal.close('cancel');
+    main.innerHTML = ''; renderLock(); return;
+  }
   const focusId = document.activeElement?.id; const pos = document.activeElement?.selectionStart;
   if (!views[view]) view = 'vault';
   document.documentElement.setAttribute('data-view', view);
@@ -1053,32 +1067,25 @@ function render() {
   const extraKeys = $('#additionalGatewayKeys');
   extraKeys?.addEventListener('toggle', () => { if (extraKeys.isConnected) additionalGatewayKeysOpen = extraKeys.open; });
   main.insertAdjacentHTML('afterbegin', updateBanner());
-  // The settings gear & update button indicate when an update is waiting (same dismissal as the banner).
-  const gear = document.querySelector('.nav-bottom [data-view="settings"]');
-  const updBtn = $('#navUpdateBtn');
-  if (gear || updBtn) {
-    const u = state.update || {};
-    let dismissed = false;
-    try { dismissed = u.version && languageStorage()?.getItem(UPDATE_DISMISSED) === u.version; } catch {}
-    const waiting = u.status === 'available' && !dismissed;
-    gear?.classList.toggle('upd-glow', waiting);
-    if (updBtn) {
-      updBtn.classList.toggle('upd-avail', waiting || u.status === 'ready');
-      const tip = u.status === 'ready' ? tr('Restart & install')
-        : waiting ? `${tr('Download')} (${u.version})`
-        : state.updateFrom === 'store' ? tr('Open Microsoft Store')
-        : tr('Check for updates');
-      updBtn.title = tip;
-      updBtn.setAttribute('aria-label', tip);
-    }
-  }
   if (focusId && $('#' + focusId)) { const el = $('#' + focusId); el.focus(); if (pos != null && el.setSelectionRange) el.setSelectionRange(pos, pos); }
   if (view === 'universal') loadLog();
   if (view === 'vault') loadCloud();
   if (view === 'tokens') loadOAuth();
-  if (view === 'localmodels') {
+  const localPanel = $('#localModelsPanel');
+  localPanel?.addEventListener('toggle', () => {
+    if (!localPanel.isConnected || state.locked || state.sealed) return;
+    localModelsOpen = localPanel.open;
+    if (!localPanel.open) { clearLocalModels(); drawLocalModels(); }
+    else if (!localModels.listing) loadLocalModels();
+  });
+  if (localPanel?.open) {
     if (!localModels.listing) loadLocalModels();
     else drawLocalModels();
+    if (jumpToLocalModels) queueMicrotask(() => {
+      if (!localPanel.isConnected) return;
+      localPanel.scrollIntoView({ block: 'start' });
+      localPanel.querySelector('summary')?.focus({ preventScroll: true });
+    });
   }
   if (view === 'settings') { decoratePreviews(); loadNetwork(); }
   renderLock();
@@ -1144,7 +1151,7 @@ function drawLocalModels() {
     <div class="codebox">${esc(result.text)}</div>`;
 }
 async function loadLocalModels() {
-  if (localModels.loading || view !== 'localmodels' || state.locked || state.sealed) return;
+  if (localModels.loading || view !== 'universal' || !$('#localModelsPanel')?.open || state.locked || state.sealed) return;
   const request = ++localModels.listId;
   Object.assign(localModels, { listing: true, loading: true, listError: false });
   drawLocalModels();
@@ -1161,7 +1168,7 @@ async function loadLocalModels() {
   }
 }
 async function captionLocalModel(index) {
-  if (view !== 'localmodels' || state.locked || state.sealed || localModels.caption?.pending) return;
+  if (view !== 'universal' || !$('#localModelsPanel')?.open || state.locked || state.sealed || localModels.caption?.pending) return;
   const m = localModels.models[index];
   if (!Array.isArray(m?.capabilities) || !m.capabilities.includes('vision')) return;
   const request = ++localModels.captionId;
@@ -1205,9 +1212,9 @@ const PALETTE = [
     id === 'tokens' || id === 'providers' ? id : `vault:${id}`,
     `Vault › ${label}`
   ]),
-  ['leaks', 'Diagnostics › Leak Scan'], ['universal', 'Universal Key'], ['spend', 'Activity › Usage'], ['agentkeys', 'Unique Keys'], ['team', 'Team Members'],
+  ['leaks', 'Security & Diagnostics › Leak Scan'], ['universal', 'Universal Key'], ['spend', 'Activity › Usage'], ['agentkeys', 'Unique Keys'], ['team', 'Team Members'],
   ['audit', 'Keys Audit'], ['providers', 'Free Providers'], ['agents', 'Agents & MCP'],
-  ['monitor', 'Agent Monitor'], ['localmodels', 'Local Models'], ['diagnostics', 'Diagnostics'], ['settings', 'Settings'],
+  ['monitor', 'Agent Monitor'], ['localmodels', 'Universal Key › Local Models'], ['diagnostics', 'Security & Diagnostics › Diagnostics'], ['settings', 'Settings'],
   ['settings#networkPanel', 'Settings › Tailscale Settings'], ['settings#exportPanel', 'Settings › Export & Import Keys'], ['settings#appearancePanel', 'Settings › Appearance']
 ];
 function openPalette() {
@@ -1626,9 +1633,10 @@ async function loadLog() {
 }
 
 let mcpInfoCache = null;
-let mcpSelectedClient = 'claudeCode';
+let agentSetupCache = null;
 const MCP_CLIENTS = [
   { id: 'claudeCode', name: 'Claude Code', where: 'One command' },
+  { id: 'json', name: 'Claude Desktop', where: 'mcpServers JSON' },
   { id: 'codexToml', name: 'Codex CLI', where: '~/.codex/config.toml (merge in)' },
   { id: 'opencode', name: 'OpenCode', where: 'opencode.json (merge under mcp)' },
   { id: 'gemini', name: 'Gemini CLI', where: '~/.gemini/settings.json (merge under mcpServers)' },
@@ -1636,51 +1644,89 @@ const MCP_CLIENTS = [
   { id: 'hermesYaml', name: 'Hermes Agent', where: "~/.hermes/config.yaml (copy it in yourself; InfinityKeys never edits Hermes's config)" },
   { id: 'openclaw', name: 'OpenClaw', where: '~/.openclaw/openclaw.json (merge under mcp.servers)' },
   { id: 'dshYaml', name: 'DeepSeek Harness / DSH', where: 'Add as an MCP-client plugin entry' },
-  { id: 'json', name: 'Claude Desktop, Cursor, Windsurf, Hermes', where: 'mcpServers JSON' },
+  { id: 'cursorJson', name: 'Cursor', snippetId: 'json', where: 'mcpServers JSON' },
   { id: 'antigravity', name: 'Antigravity', where: '~/.gemini/config/mcp_config.json' },
   { id: 'zcode', name: 'ZCode / Z.ai', where: '~/.zcode/cli/config.json (merge under mcp.servers)' }
 ];
 
-function mcpModal(clientId = mcpSelectedClient) {
-  if (!mcpInfoCache) return;
-  const c = MCP_CLIENTS.find(x => x.id === clientId) || MCP_CLIENTS[0];
-  mcpSelectedClient = c.id;
-  const sel = $('#mcpClientSelect');
-  if (sel) sel.value = c.id;
-  const snippet = mcpInfoCache.snippets?.[c.id] || '';
+const MCP_OTHER = { id: 'otherMcp', name: 'Connect another MCP client', snippetId: 'json',
+  where: 'Merge into your client’s mcpServers configuration.',
+  note: 'For Windsurf and other apps that run custom MCP servers locally over stdio. This is not a public HTTPS connector.' };
+
+function clientMark(id) {
+  const mark = clientBrand(id);
+  return mark.src
+    ? `<img class="client-mark" src="${mark.src}" width="28" height="28" alt="" aria-hidden="true">`
+    : `<span class="client-mark client-mark-fallback" aria-hidden="true">${mark.text}</span>`;
+}
+
+// One keyboard-accessible grid per panel. Configuration is only mounted inside the dialog.
+function clientPicker(action, clients) {
+  return `<div class="mcp-client-grid">
+    ${orderClientCards(clients, locale).map(c => `<button type="button" class="mcp-client-btn" data-act="${action}" data-client="${esc(c.id)}">${clientMark(c.id)}<b>${esc(c.name)}</b></button>`).join('')}
+  </div>`;
+}
+
+function setupModal({ title, clientId, where, snippet, notes = [], copyButton }) {
+  if (state?.locked || state?.sealed || modal.open || !snippet) return;
   modal.classList.remove('wide');
+  modal.classList.add('client-setup-dialog');
+  modal.setAttribute('aria-labelledby', 'clientSetupTitle');
+  modal.returnValue = 'cancel';
+  modal.onclose = () => {
+    if (!modal.classList.contains('client-setup-dialog') || modal.open) return;
+    modalForm.replaceChildren();
+    modal.classList.remove('client-setup-dialog');
+    modal.removeAttribute('aria-labelledby');
+    modal.onclose = null;
+  };
   modalForm.innerHTML = `
-    <h2>${esc(c.name)} · MCP</h2>
-    <p class="small muted">${esc(tr(c.where))}</p>
-    <div class="codebox small-code">${esc(snippet)}<button type="button" class="btn sm" data-copy="${esc(snippet)}" data-i18n="Copy">${esc(tr('Copy'))}</button></div>
-    <p class="small muted" data-style="margin-top:12px"><span data-i18n="A ready-made config also lives at">${esc(tr('A ready-made config also lives at'))}</span> <span class="mono">${esc(mcpInfoCache.configPath)}</span>.</p>
-    <div class="foot"><button class="btn primary" value="cancel" formnovalidate data-i18n="Close">${esc(tr('Close'))}</button></div>`;
+    <h2 id="clientSetupTitle" class="client-setup-title">${clientMark(clientId)}<span>${esc(title)}</span></h2>
+    <p class="small muted">${esc(tr(where))}</p>
+    <div class="codebox small-code">${esc(snippet)}</div>
+    ${notes.filter(Boolean).map(note => `<p class="small muted">${esc(tr(note))}</p>`).join('')}
+    <div class="foot"><button class="btn" value="cancel" formnovalidate>${esc(tr('Close'))}</button>${copyButton}</div>`;
   applyDataStyles(modalForm);
   modal.showModal();
 }
 
+function mcpModal(clientId) {
+  const c = clientId === MCP_OTHER.id ? MCP_OTHER : MCP_CLIENTS.find(x => x.id === clientId);
+  if (!c || !mcpInfoCache) return;
+  const snippet = mcpInfoCache.snippets?.[c.snippetId || c.id] || '';
+  setupModal({ title: `${tr(c.name)} · MCP`, clientId: c.id, where: c.where, snippet,
+    notes: [c.note, `${tr('A ready-made config also lives at')} ${mcpInfoCache.configPath}.`],
+    copyButton: `<button type="button" class="btn primary" data-copy="${esc(snippet)}">${esc(tr('Copy MCP config'))}</button>` });
+}
+
+function agentModal(clientId) {
+  const r = agentSetupCache;
+  const a = r?.agents.find(x => x.id === clientId);
+  if (!a) return;
+  const key = r.keyKind === 'universal key' ? tr('Universal key 1') : tr(r.keyKind);
+  setupModal({ title: `${a.name} · ${tr('Agent setup')}`, clientId: a.id, where: a.where, snippet: a.text,
+    notes: [`${tr('The key is masked here. Copy setup fills in the real key:')} ${key}.`, a.note],
+    copyButton: `<button type="button" class="btn primary" data-act="agentCopy" data-agent="${esc(a.id)}" data-base-url="${esc(r.baseUrl)}">${esc(tr('Copy setup'))}</button>` });
+}
+
 async function loadMcp() {
-  const info = await call('mcp:info');
-  mcpInfoCache = info;
   const el = $('#mcpPanel'); if (!el) return;
+  const info = await call('mcp:info');
+  if (!el.isConnected || state?.locked || state?.sealed) return;
+  mcpInfoCache = info;
   const zaiKeys = (state.keys || []).filter(k => k.provider === 'zhipu' && (k.lifecycle || 'active') === 'active');
   const zaiKeyId = state.settings?.zaiMcpKeyId || (zaiKeys.length === 1 ? zaiKeys[0].id : '');
   el.innerHTML = `
     <h2>MCP</h2>
-    <p class="small muted">Choose your agent or client to open its ready-to-paste MCP configuration.</p>
-    <div class="row" data-style="margin-bottom:12px">
-      <label class="muted small" for="mcpClientSelect" data-style="margin:0" data-i18n="Client">Client</label>
-      <select id="mcpClientSelect" data-style="width:auto">${MCP_CLIENTS.map(c => `<option value="${esc(c.id)}" ${c.id === mcpSelectedClient ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
-      <button type="button" class="btn primary" data-act="mcpOpen">Show MCP config</button>
-    </div>
-    <div class="mcp-client-grid">
-      ${MCP_CLIENTS.map(c => `<button type="button" class="mcp-client-btn" data-act="mcpPick" data-client="${esc(c.id)}"><b>${esc(c.name)}</b><span class="small muted">${esc(c.where)}</span></button>`).join('')}
-    </div>
+    <p class="small muted">${esc(tr('Connect tools such as vault and health checks. Choose a client to see its MCP configuration.'))}</p>
+    ${clientPicker('mcpPick', MCP_CLIENTS)}
+    <button type="button" class="mcp-client-btn mcp-other-btn" data-act="mcpPick" data-client="otherMcp" aria-label="${esc(tr(MCP_OTHER.name))}" aria-describedby="mcp-other-description">
+      ${clientMark(MCP_OTHER.id)}<span><b>${esc(tr(MCP_OTHER.name))}</b> <span id="mcp-other-description" class="small muted mcp-other-description">${esc(tr('Windsurf and other clients that support local MCP servers'))}</span></span>
+    </button>
     <section class="panel" data-style="margin-top:16px"><h2>Z.ai MCP tools</h2><p class="small muted">Make Z.ai Web Search, Web Reader, and Vision tools available through the local InfinityKeys MCP server. Uses a selected Z.ai key already stored in this profile.</p>
       <label for="zaiMcpKeyId">Z.ai key</label><div class="row"><select id="zaiMcpKeyId" ${zaiKeys.length ? '' : 'disabled'}><option value="">${zaiKeys.length > 1 ? 'Choose a Z.ai key' : 'No Z.ai key selected'}</option>${zaiKeys.map(k => `<option value="${esc(k.id)}"${k.id === zaiKeyId ? ' selected' : ''}>${esc(k.name)} · ${esc(k.masked || '')}</option>`).join('')}</select>${!zaiKeys.length ? '<button class="btn sm" data-goto="providers">Add Z.ai key</button>' : ''}</div>
       <p class="small muted">Requires access to Z.ai’s MCP services. Restart your MCP client after selecting a key. Vision analyzes files the connected agent asks it to inspect.</p></section>
-    <p class="small muted">Other clients: Ollama, Obsidian, Grok, Grok Bot, OpenWhispr and OpenMouseBot have no InfinityKeys-specific snippet above. If yours accepts custom stdio MCP servers, open the Claude Desktop / Cursor / Windsurf snippet for the mcpServers JSON (Obsidian: through an MCP client plugin; bots that run through Hermes, including Grok Bot profiles: use the Hermes snippet). Apps without MCP client support (Ollama, Grok chat, OpenWhispr) reach InfinityKeys through the gateway instead — see Universal Key → Connect your first client. Grok chat's Connectors page and Grok Bot's Add a custom connector ask for a public HTTPS MCP URL, and Grok Bot's Command option runs on its own cloud computer, not this Mac: the InfinityKeys MCP server runs locally over stdio and serves nothing on the network, so there is no address or command to paste there. The supported Grok connection is Grok Build on this computer.</p>
-    <p class="small muted"><span data-i18n="A ready-made config also lives at">A ready-made config also lives at</span> <span class="mono">${esc(info.configPath)}</span>.</p>
+    <p class="small muted">Other clients: Ollama, Obsidian, Grok, Grok Bot, OpenWhispr and OpenMouseBot have no InfinityKeys-specific snippet above. If yours accepts custom stdio MCP servers, use Connect another MCP client for the mcpServers JSON (Obsidian: through an MCP client plugin; bots that run through Hermes, including Grok Bot profiles: use the Hermes snippet). Apps without MCP client support (Ollama, Grok chat, OpenWhispr) reach InfinityKeys through the gateway instead — see Connect an agent above. Grok chat's Connectors page and Grok Bot's Add a custom connector ask for a public HTTPS MCP URL, and Grok Bot's Command option runs on its own cloud computer, not this Mac: the InfinityKeys MCP server runs locally over stdio and serves nothing on the network, so there is no address or command to paste there. The supported Grok connection is Grok Build on this computer.</p>
     <details><summary data-i18n="Tools exposed">Tools exposed (36)</summary>
       <div class="row small" data-style="margin-top:8px">${['list_keys', 'get_universal_endpoint', 'get_secret', 'add_key', 'check_key', 'check_all_keys', 'get_fallback_chain', 'set_fallback_chain', 'list_free_providers', 'import_keys_from_text', 'health_report', 'gateway_activity', 'gateway_doctor',
         'usage_summary', 'list_scoped_keys', 'create_scoped_key', 'revoke_scoped_key', 'scan_for_leaks', 'import_leaked_key', 'key_reminders', 'set_key_rotation', 'get_model_routes', 'set_model_routes', 'list_combos', 'set_combo', 'delete_combo', 'cache_stats', 'configure_cache', 'configure_guardrails', 'search_audit', 'import_keys_from_file', 'list_cloud_credentials', 'get_cloud_credential', 'list_servers', 'server_start', 'server_stop']
@@ -2101,8 +2147,15 @@ function renderImport() {
 // ---------------------------------------------------------------- events
 document.addEventListener('click', async (e) => {
   const navBtn = e.target.closest('#nav button, .nav-bottom button[data-view]');
-  if (navBtn) { view = navBtn.dataset.view === 'activity' ? lastActivity : navBtn.dataset.view; if (['spend', 'audit', 'monitor', 'diagnostics'].includes(view)) lastActivity = view; render(); return; }
-  const go = e.target.closest('[data-goto]'); if (go) { view = go.dataset.goto; if (['spend', 'audit', 'monitor', 'diagnostics'].includes(view)) lastActivity = view; render(); return; }
+  if (navBtn) {
+    view = navBtn.dataset.view === 'activity' ? lastActivity : navBtn.dataset.view;
+    if (ACTIVITY_VIEWS.includes(view)) lastActivity = view;
+    render();
+    // Reset the content scroller only on an explicit sidebar navigation, not on refresh.
+    main.scrollTop = 0;
+    return;
+  }
+  const go = e.target.closest('[data-goto]'); if (go) { view = go.dataset.goto; if (ACTIVITY_VIEWS.includes(view)) lastActivity = view; render(); return; }
   const open = e.target.closest('[data-open]'); if (open) { e.preventDefault(); safely(() => call('open:external', open.dataset.open)); return; }
   const cp = e.target.closest('[data-copy]'); if (cp) { e.preventDefault(); await safely(() => call('clipboard:write', cp.dataset.copy), 'Copied'); return; }
   const b = e.target.closest('[data-act]'); if (!b) return;
@@ -2177,8 +2230,8 @@ document.addEventListener('click', async (e) => {
     case 'oauthCopyField': return safely(() => call('oauth:copyField', id, b.dataset.field), 'Copied');
     case 'cloudCopyField': return safely(() => call('cloud:copyField', id, b.dataset.field), 'Copied');
     case 'cloudCopySnippet': return safely(() => call('cloud:copySnippet', id, b.dataset.snippet), 'Copied with real values (clipboard clears in 60s)');
-    case 'agentCopy': return safely(() => call('agents:copy', { id: b.dataset.agent, baseUrl: agentBase }), 'Setup copied with the key filled in');
-    case 'mcpOpen': return mcpModal($('#mcpClientSelect')?.value || mcpSelectedClient);
+    case 'agentCopy': return safely(() => call('agents:copy', { id: b.dataset.agent, baseUrl: b.dataset.baseUrl }), 'Setup copied with the key filled in');
+    case 'agentPick': return agentModal(b.dataset.client);
     case 'mcpPick': return mcpModal(b.dataset.client);
     case 'localModelsRefresh': return loadLocalModels();
     case 'localCaption': return captionLocalModel(i);
@@ -2530,9 +2583,10 @@ document.addEventListener('click', async (e) => {
     case 'auditRefresh': return loadAudit();
     case 'diagRefresh': return loadDiagnostics();
     case 'updAction': {
-      if (state?.locked || state?.sealed) return;
-      if (state.update?.status === 'ready') return call('update:install');
-      if (state.update?.status === 'available' || state.updateFrom === 'store') return safely(() => call('update:downloads'));
+      const mode = sidebarMode();
+      if (mode === 'locked') return;
+      if (mode === 'install') return safely(() => call('update:install'));
+      if (mode === 'download' || mode === 'store') return safely(() => call('update:downloads'));
       b.disabled = true;
       try {
         const u = await safely(() => call('update:check'));
@@ -2540,10 +2594,11 @@ document.addEventListener('click', async (e) => {
           state.update = u;
           const msg = $('#updMsg'); if (msg) msg.textContent = u.message;
           const downloads = $('#updDownloads'); if (downloads) downloads.hidden = u.status !== 'available';
-          if (u.status === 'available' || u.status === 'ready') render();
+          renderSidebarUpdate();
+          if (sidebarMode() === 'download' || sidebarMode() === 'install') render();
           else if (u.message) toast(u.message);
         }
-      } finally { b.disabled = false; }
+      } finally { b.disabled = sidebarMode() === 'locked'; }
       return;
     }
     case 'updCheck': {
@@ -2551,6 +2606,7 @@ document.addEventListener('click', async (e) => {
       try {
         const u = await call('update:check');
         state.update = u;
+        renderSidebarUpdate();
         const msg = $('#updMsg'); if (msg) msg.textContent = u.message;
         const downloads = $('#updDownloads'); if (downloads) downloads.hidden = u.status !== 'available';
       } finally { b.disabled = false; }
@@ -2560,6 +2616,7 @@ document.addEventListener('click', async (e) => {
     case 'updDismiss': {
       try { if (state.update?.version) languageStorage()?.setItem(UPDATE_DISMISSED, state.update.version); } catch {}
       document.querySelector('.update-banner')?.remove();
+      renderSidebarUpdate();
       return;
     }
     case 'updInstall': return call('update:install');
@@ -2616,13 +2673,11 @@ document.addEventListener('change', async (e) => {
   if (t.id === 'leakFilter') { leak.filter = t.value; return render(); }
   if (t.dataset.leakSel !== undefined) { const n = Number(t.dataset.leakSel); if (t.checked) leak.selected.add(n); else leak.selected.delete(n); return render(); }
   if (['auEvent', 'auStatus'].includes(t.id)) { auditFilter[t.id === 'auEvent' ? 'event' : 'status'] = t.value; return loadAudit(); }
-  if (t.id === 'connectClient' && Object.hasOwn(connectClients, t.value)) {
-    connectClient = t.value;
-    $('#connectClientHelp').textContent = tr(connectClients[connectClient][1]);
-    return;
+  if (t.id === 'agentBase') {
+    agentBase = t.value;
+    agentSetupCache = null;
+    return loadAgents();
   }
-  if (t.id === 'agentBase') { agentBase = t.value; return loadAgents(); }
-  if (t.id === 'mcpClientSelect') { mcpSelectedClient = t.value; return mcpModal(t.value); }
   if (t.id === 'appEffects') return setAppearance({ effects: t.checked });
   if (t.id === 'oProv') { const h = $('#oHelp'); if (h) h.innerHTML = oauthHelpHtml(t.value); return; }
   if (['firstByteStreamSec', 'firstBytePlainSec', 'localFirstByteSec'].includes(t.id)) { const n = Math.round(Number(t.value)); if (!(n >= 1 && n <= 600)) return toast('Enter 1 to 600 seconds.'); await safely(() => call('settings:upgrade', { [t.id]: n }), 'First-byte wait saved'); return; }
@@ -2993,15 +3048,17 @@ async function oauthModal(id = null, preset = {}) {
 // ---- Connect an agent
 async function loadAgents() {
   const el = $('#agentsPanel'); if (!el) return;
-  const r = await call('agents:list', { baseUrl: agentBase });
-  if (!el.isConnected) return;
+  const requestedBase = agentBase;
+  const r = await call('agents:list', { baseUrl: requestedBase });
+  if (!el.isConnected || state?.locked || state?.sealed || agentBase !== requestedBase) return;
   agentBase = r.baseUrl;
+  agentSetupCache = r;
   el.innerHTML = `<div class="row" data-style="margin-bottom:10px"><h2 class="grow" data-style="margin:0" data-i18n="Connect an agent">Connect an agent</h2>
-      <label class="small muted" for="agentBase" data-i18n="Reach the gateway at">Reach the gateway at</label>
-      <select id="agentBase" data-style="width:auto">${r.baseUrls.map(u => `<option value="${esc(u.url)}" ${u.url === r.baseUrl ? 'selected' : ''}>${esc(u.label)} · ${esc(u.url)}</option>`).join('')}</select></div>
-    <p class="small muted">Copy puts the setup on your clipboard with the real ${esc(r.keyKind === 'universal key' ? tr('Universal key 1') : r.keyKind)} filled in; it is shown masked here.${r.baseUrls.length === 1 ? ' Turn on network access in Settings → Tailscale Settings to get LAN or Tailscale URLs for your VM.' : ''}</p>
-    <div class="agent-grid">${r.agents.map(a => `<div class="agent-card"><div class="row"><b class="grow">${esc(a.name)}</b><button class="btn sm primary" data-act="agentCopy" data-agent="${esc(a.id)}" data-i18n="Copy">Copy</button></div>
-      <div class="small muted">${esc(a.where)}</div><div class="codebox small-code">${esc(a.text)}</div>${a.note ? `<div class="small muted">${esc(a.note)}</div>` : ''}</div>`).join('')}</div>`;
+      ${r.baseUrls.length > 1 ? `<label class="small muted" for="agentBase" data-i18n="Reach the gateway at">Reach the gateway at</label>
+      <select id="agentBase" data-style="width:auto">${r.baseUrls.map(u => `<option value="${esc(u.url)}" ${u.url === r.baseUrl ? 'selected' : ''}>${esc(u.label)} · ${esc(u.url)}</option>`).join('')}</select>` : ''}</div>
+    <p class="small muted">${esc(tr('Send model requests through InfinityKeys. Choose a client to see its setup.'))}</p>
+    ${clientPicker('agentPick', r.agents)}
+    ${r.baseUrls.length === 1 ? `<p class="small muted">${esc(tr('Connecting from another computer? Enable network access in Settings → Tailscale Settings first.'))}</p>` : ''}`;
 }
 
 // ---- Network / Tailscale / remote dashboard
@@ -3106,6 +3163,13 @@ function renderLock() {
   if (!state?.locked) { if (el) el.remove(); return; }
   if (!el) { el = document.createElement('div'); el.id = 'lockVeil'; el.className = 'lock-veil'; document.body.appendChild(el); }
   const multi = (state.profiles || []).length > 1;
+  if (state.dpapiRecovery) {
+    el.innerHTML = `<div>${ikMark('ik-mark ik-mark-lg')}<h2 data-i18n="Windows vault recovery required">Windows vault recovery required</h2>
+      ${multi ? `<div class="lock-profile"><label class="small muted" for="lockProfileSel" data-i18n="Profile">Profile</label> <select id="lockProfileSel" class="profile-sel">${profileOptions(false)}</select></div>` : ''}
+      <p class="muted small" data-i18n="Windows could not protect this vault key. The vault is locked and the gateway is off.">Windows could not protect this vault key. The vault is locked and the gateway is off.</p>
+      <p class="muted small" data-i18n="Keep your vault files. Fully quit InfinityKeys and reopen it under the Windows account that created the vault to retry. If it still fails, contact support before deleting or replacing anything.">Keep your vault files. Fully quit InfinityKeys and reopen it under the Windows account that created the vault to retry. If it still fails, contact support before deleting or replacing anything.</p></div>`;
+    return;
+  }
   // A passphrase-protected vault stays sealed (the gateway isn't running either) until the passphrase is entered.
   if (state.sealed) {
     el.innerHTML = `<div>${ikMark('ik-mark ik-mark-lg')}<h2 data-i18n="Vault passphrase">Vault passphrase</h2>

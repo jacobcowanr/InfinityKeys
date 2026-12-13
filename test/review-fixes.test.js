@@ -364,8 +364,8 @@ test('the sign-in ball is replaced by the InfinityKeys logo mark (theme-followin
   for (const [name, s] of [['app.js', app], ['index.html', html], ['styles.css', css]]) {
     assert.ok(!s.includes('drop-orb'), `${name} still references .drop-orb`);
   }
-  // Lock screens (both sealed and locked), the Import drop zone and the drag veil render the mark.
-  assert.equal((app.match(/ikMark\('ik-mark/g) || []).length, 3, 'app.js renders the mark on both lock variants and the drop zone');
+  // Lock screens (DPAPI recovery, sealed and locked), the Import drop zone and the drag veil render the mark.
+  assert.equal((app.match(/ikMark\('ik-mark/g) || []).length, 4, 'app.js renders the mark on all lock variants and the drop zone');
   assert.match(app, /const ikMark = \(cls\) => `<svg viewBox="70 40 260 160"/, 'the mark reuses the sidebar logo geometry');
   assert.match(app, /stroke="url\(#ikg\)"/, 'the mark strokes use the shared theme-following gradient');
   assert.match(html, /class="ik-mark ik-mark-lg"/, 'the drag veil renders the mark');

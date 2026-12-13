@@ -2,6 +2,13 @@
 
 User-facing changes, newest first.
 
+### 3.13.3 (local candidate)
+
+- **Navigation:** The sidebar has a dedicated **Security & Diagnostics** entry above Activity. It opens Leak Scan without starting a scan. Sidebar selections reset to the top of the page.
+- **Agent and MCP setup:** One A–Z picker per panel, with product logos where available. OpenClaw gets a gateway config, Claude Code and Claude Desktop sit together, and a separate generic row covers compatible local MCP clients.
+- **Local Models:** Expand the Ollama inventory inside **Universal Key**. Browsing it does not change your fallback order.
+- **Onyx:** The theme now saves and survives relaunch.
+
 ### 0.3.13 (2026-12-12)
 
 - **Your vault key is protected by Windows itself.** On Windows the vault's data key is now stored DPAPI-protected (scoped to your Windows user account) inside the vault folder instead of as a plain file, so it can no longer be read straight off the disk and a copied or synced vault file is useless on another machine. Vaults created before this release are upgraded automatically the next time the vault opens — the new storage is verified before the old one is replaced, and if the upgrade can't finish your vault keeps working exactly as before and the app retries later. Windows key protection cannot stop malware running as your user; the vault passphrase remains the strongest at-rest protection, and turning it on, off or changing it works exactly as before.
