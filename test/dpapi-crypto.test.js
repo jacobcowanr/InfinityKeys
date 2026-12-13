@@ -64,7 +64,10 @@ test('a new vault stores the key DPAPI-protected, never as plaintext', () => {
 
 test('DPAPI-unavailable: creating a vault refuses instead of writing plaintext', () => {
   codec.broken = true;
-  assert.throws(() => C.getDataKey({ allowCreate: true }), /refuses to store the vault key unprotected/);
+  assert.throws(() => C.getDataKey({ allowCreate: true }), e =>
+    /refuses to store the vault key unprotected/.test(e.message)
+    && /reopen InfinityKeys to retry/.test(e.message)
+    && !/passphrase/i.test(e.message));
   assert.equal(fs.existsSync(keyFilePath), false, 'master.key must not be created');
 });
 
@@ -106,6 +109,15 @@ test('a ≤ 0.3.12 bare-key file migrates to a DPAPI envelope on open', () => {
   assert.deepEqual(C.getDataKey({ allowCreate: false }), legacyKey);
 });
 
+test('malformed legacy key is rejected before DPAPI protection and stays byte-for-byte unchanged', (t) => {
+  const malformed = Buffer.alloc(31, 0x42).toString('base64') + '\r\n';
+  fs.writeFileSync(keyFilePath, malformed);
+  const protect = t.mock.method(codec, 'protect');
+  assert.throws(() => C.getDataKey({ allowCreate: false }), { code: 'DPAPI_MIGRATION_REQUIRED' });
+  assert.equal(protect.mock.callCount(), 0);
+  assert.equal(fs.readFileSync(keyFilePath, 'utf8'), malformed);
+  assert.equal(C.keyAvailable(), false);
+});
 test('a passphrase-wrapped legacy vault is stored as-is (no envelope, no plaintext)', () => {
   const key = C.getDataKey({ allowCreate: true });
   const wrapped = C.wrapKey(key, PASS);

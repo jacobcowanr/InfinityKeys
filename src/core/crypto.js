@@ -102,7 +102,7 @@ function dpapiCall(op, b64) {
 
 /** User-facing message for a DPAPI failure: storing refuses (never plaintext), reading explains. */
 const dpapiUnavailable = (op) => op === 'protect'
-  ? 'Windows key protection (DPAPI) is unavailable, so InfinityKeys refuses to store the vault key unprotected. Turn on a vault passphrase instead (a passphrase-protected vault needs no DPAPI), or repair Windows (powershell.exe with .NET System.Security).'
+  ? 'Windows key protection (DPAPI) is unavailable, so InfinityKeys refuses to store the vault key unprotected. Sign in with your normal Windows account and reopen InfinityKeys to retry. If it still fails, repair Windows key protection (PowerShell and .NET System.Security) or contact support.'
   : 'The vault key is protected with Windows DPAPI but could not be decrypted on this Windows profile. If this vault was moved or copied from another machine or user, put it back there — to move keys between machines, use an encrypted export instead.';
 
 // ---- stored item shapes ----------------------------------------------------------------
@@ -326,6 +326,7 @@ export const DPAPI_MIGRATION_MESSAGE = 'Windows could not protect the vault key.
 function maybeMigrateToDpapi(mode, account, stored, raw) {
   if (mode !== 'dpapi' || !stored || stored.dpapi || stored.wrapped) return;
   try {
+    if (stored.key.length !== 32) throw new Error('Vault data key has the wrong length');
     writeStoredVerified(mode, account, raw, raw);
   } catch {
     throw Object.assign(new Error(DPAPI_MIGRATION_MESSAGE), { code: DPAPI_MIGRATION_REQUIRED });
