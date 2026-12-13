@@ -1,3 +1,17 @@
+// An idle control can still check for updates. Only a confirmed newer build gets a highlight.
+const stableParts = input => /^v?(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})$/.exec(String(input ?? ''))?.slice(1).map(Number);
+export function sidebarUpdateMode({ version, update = {}, updateFrom, locked = false, sealed = false } = {}, dismissedVersion = null) {
+  if (locked || sealed) return 'locked';
+  if (updateFrom === 'store') return 'store';
+  const latest = stableParts(update.version), installed = stableParts(version);
+  const difference = latest && installed ? latest.map((n, i) => n - installed[i]).find(n => n !== 0) : 0;
+  if (difference > 0) {
+    if (update.status === 'ready') return 'install';
+    if (update.status === 'available' && update.version !== dismissedVersion) return 'download';
+  }
+  return 'check';
+}
+
 // Settings → General: how this install gets its updates. Pure, so it is tested.
 // A Microsoft Store install is updated by the Store, so it never offers GitHub's downloads.
 export function updateControls({ updateFrom, update = {}, platform, signedBuild, settings = {} }, esc, tr) {

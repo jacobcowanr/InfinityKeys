@@ -415,10 +415,10 @@ async function getUpdater() {
   const au = mod.autoUpdater;
   au.autoDownload = true;
   // Register listeners once; adding them on every check leaked a set per call.
-  au.on('update-available', i => Object.assign(updateState, { status: 'downloading', message: `Downloading ${i.version}` }));
-  au.on('update-not-available', () => Object.assign(updateState, { status: 'current', message: 'You are on the latest version.' }));
-  au.on('update-downloaded', i => { Object.assign(updateState, { status: 'ready', message: `Version ${i.version} installs on restart.` }); send('state:changed', { what: 'update' }); });
-  au.on('error', e => Object.assign(updateState, { status: 'error', message: String(e?.message || e).split('\n')[0] }));
+  au.on('update-available', i => Object.assign(updateState, { status: 'downloading', version: i.version, message: `Downloading ${i.version}` }));
+  au.on('update-not-available', () => { Object.assign(updateState, { status: 'current', version: undefined, message: 'You are on the latest version.' }); send('state:changed', { what: 'update' }); });
+  au.on('update-downloaded', i => { Object.assign(updateState, { status: 'ready', version: i.version, message: `Version ${i.version} installs on restart.` }); send('state:changed', { what: 'update' }); });
+  au.on('error', e => { Object.assign(updateState, { status: 'error', version: undefined, message: String(e?.message || e).split('\n')[0] }); send('state:changed', { what: 'update' }); });
   updater = au;
   return au;
 }
@@ -452,7 +452,7 @@ async function checkReleaseNotice(manual) {
     if (manual) Object.assign(updateState, { status: 'error', message: 'Unable to check for updates. Try again later.' });
     else Object.assign(updateState, before);
   }
-  if (updateState.status === 'available') send('state:changed', { what: 'update' });   // redraws, so the banner shows
+  if (updateState.status !== before.status || updateState.version !== before.version) send('state:changed', { what: 'update' });
   return updateState;
 }
 

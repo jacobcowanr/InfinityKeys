@@ -1,7 +1,7 @@
 import { LANGUAGES, readLocale, translate, writeLocale } from './i18n.js';
 import { statusLine, providerBit, visibleTags, shortProviderName } from './status-line.js';
 import { serverCardParts } from './server-row.js';
-import { updateControls } from './update-row.js';
+import { sidebarUpdateMode, updateControls } from './update-row.js';
 import { isPodKey } from './pod-key.js';
 import { isUncensored, namedUncensored, tagUncensored } from './uncensored.js';
 import { VAULT_TABS, FILEABLE_CATEGORIES, vaultCategory, vaultCategoryCounts } from './vault-categories.js';
@@ -1025,10 +1025,28 @@ function tokenStrayPanel(strays, compact = false) {
 
 // "Version X is out" above every view, until the person downloads it or picks Not now for that version.
 const UPDATE_DISMISSED = 'ik-update-dismissed';
+function sidebarMode() {
+  let dismissedVersion = null;
+  try { dismissedVersion = languageStorage()?.getItem(UPDATE_DISMISSED); } catch {}
+  return sidebarUpdateMode(state, dismissedVersion);
+}
+function renderSidebarUpdate(mode = sidebarMode()) {
+  const gear = document.querySelector('.nav-bottom [data-view="settings"]');
+  const button = $('#navUpdateBtn');
+  gear?.classList.toggle('upd-glow', mode === 'download');
+  if (!button) return;
+  button.classList.toggle('upd-avail', mode === 'download' || mode === 'install');
+  button.disabled = mode === 'locked';
+  const tip = mode === 'install' ? tr('Restart & install')
+    : mode === 'download' ? `${tr('Download')} (${state.update.version})`
+    : mode === 'store' ? tr('Open Microsoft Store')
+    : tr('Check for updates');
+  button.title = tip;
+  button.setAttribute('aria-label', tip);
+}
 function updateBanner() {
-  const u = state.update || {};
-  if (u.status !== 'available' || !u.version) return '';
-  try { if (languageStorage()?.getItem(UPDATE_DISMISSED) === u.version) return ''; } catch {}
+  if (sidebarMode() !== 'download') return '';
+  const u = state.update;
   return `<div class="update-banner" role="status"><span class="grow"><b>${esc(tr('A new version of InfinityKeys is out:'))} ${esc(u.version)}</b> <span class="muted">${esc(tr('You have'))} ${esc(state.version || '')}.</span></span>
     <button class="btn sm primary" data-act="updDownloads" data-i18n="Download">Download</button><button class="btn sm" data-act="updDismiss" data-i18n="Not now">Not now</button></div>`;
 }
@@ -1042,6 +1060,7 @@ function render() {
     b.classList.toggle('active', on);
     if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   }
+  renderSidebarUpdate();
   // A sealed (passphrase-protected, not yet unlocked) profile has no vault data to draw any view from.
   // Nothing is drawn behind the lock screen, and nothing else is loaded or asked for while locked.
   if (view !== 'localmodels' || state.sealed || state.locked) clearLocalModels();
@@ -1053,25 +1072,6 @@ function render() {
   const extraKeys = $('#additionalGatewayKeys');
   extraKeys?.addEventListener('toggle', () => { if (extraKeys.isConnected) additionalGatewayKeysOpen = extraKeys.open; });
   main.insertAdjacentHTML('afterbegin', updateBanner());
-  // The settings gear & update button indicate when an update is waiting (same dismissal as the banner).
-  const gear = document.querySelector('.nav-bottom [data-view="settings"]');
-  const updBtn = $('#navUpdateBtn');
-  if (gear || updBtn) {
-    const u = state.update || {};
-    let dismissed = false;
-    try { dismissed = u.version && languageStorage()?.getItem(UPDATE_DISMISSED) === u.version; } catch {}
-    const waiting = u.status === 'available' && !dismissed;
-    gear?.classList.toggle('upd-glow', waiting);
-    if (updBtn) {
-      updBtn.classList.toggle('upd-avail', waiting || u.status === 'ready');
-      const tip = u.status === 'ready' ? tr('Restart & install')
-        : waiting ? `${tr('Download')} (${u.version})`
-        : state.updateFrom === 'store' ? tr('Open Microsoft Store')
-        : tr('Check for updates');
-      updBtn.title = tip;
-      updBtn.setAttribute('aria-label', tip);
-    }
-  }
   if (focusId && $('#' + focusId)) { const el = $('#' + focusId); el.focus(); if (pos != null && el.setSelectionRange) el.setSelectionRange(pos, pos); }
   if (view === 'universal') loadLog();
   if (view === 'vault') loadCloud();
@@ -2530,9 +2530,10 @@ document.addEventListener('click', async (e) => {
     case 'auditRefresh': return loadAudit();
     case 'diagRefresh': return loadDiagnostics();
     case 'updAction': {
-      if (state?.locked || state?.sealed) return;
-      if (state.update?.status === 'ready') return call('update:install');
-      if (state.update?.status === 'available' || state.updateFrom === 'store') return safely(() => call('update:downloads'));
+      const mode = sidebarMode();
+      if (mode === 'locked') return;
+      if (mode === 'install') return safely(() => call('update:install'));
+      if (mode === 'download' || mode === 'store') return safely(() => call('update:downloads'));
       b.disabled = true;
       try {
         const u = await safely(() => call('update:check'));
@@ -2540,10 +2541,11 @@ document.addEventListener('click', async (e) => {
           state.update = u;
           const msg = $('#updMsg'); if (msg) msg.textContent = u.message;
           const downloads = $('#updDownloads'); if (downloads) downloads.hidden = u.status !== 'available';
-          if (u.status === 'available' || u.status === 'ready') render();
+          renderSidebarUpdate();
+          if (sidebarMode() === 'download' || sidebarMode() === 'install') render();
           else if (u.message) toast(u.message);
         }
-      } finally { b.disabled = false; }
+      } finally { b.disabled = sidebarMode() === 'locked'; }
       return;
     }
     case 'updCheck': {
@@ -2551,6 +2553,7 @@ document.addEventListener('click', async (e) => {
       try {
         const u = await call('update:check');
         state.update = u;
+        renderSidebarUpdate();
         const msg = $('#updMsg'); if (msg) msg.textContent = u.message;
         const downloads = $('#updDownloads'); if (downloads) downloads.hidden = u.status !== 'available';
       } finally { b.disabled = false; }
@@ -2560,6 +2563,7 @@ document.addEventListener('click', async (e) => {
     case 'updDismiss': {
       try { if (state.update?.version) languageStorage()?.setItem(UPDATE_DISMISSED, state.update.version); } catch {}
       document.querySelector('.update-banner')?.remove();
+      renderSidebarUpdate();
       return;
     }
     case 'updInstall': return call('update:install');

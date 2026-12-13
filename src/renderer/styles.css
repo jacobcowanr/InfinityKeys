@@ -659,8 +659,9 @@ button.upd-glow { background: linear-gradient(180deg, #2f7fd6, #1d5fa8); color: 
 .nav-bottom .nav-icon-btn.upd-glow::after { content: ''; position: absolute; top: 0; right: 0; width: 10px; height: 10px; border-radius: 50%; background: #4da3ff; box-shadow: 0 0 8px #4da3ff; }
 .nav-bottom .nav-upd-btn { all: unset; box-sizing: border-box; position: relative; flex: none; cursor: pointer;
   width: 30px; height: 30px; border-radius: calc(8px * var(--rf, 1)); display: inline-grid; place-items: center;
-  border: 1px solid #5db2ff; background: linear-gradient(180deg, #2f7fd6, #1d5fa8); color: #fff; transition: filter .15s, transform .15s; }
-.nav-bottom .nav-upd-btn:hover { filter: brightness(1.14); }
+  border: 1px solid var(--line); background: transparent; color: var(--muted); transition: filter .15s, transform .15s; }
+.nav-bottom .nav-upd-btn.upd-avail { border-color: #5db2ff; background: linear-gradient(180deg, #2f7fd6, #1d5fa8); color: #fff; animation: updPulse 1.8s ease-in-out infinite; }
+.nav-bottom .nav-upd-btn:hover:not(:disabled) { filter: brightness(1.14); }
 .nav-bottom .nav-upd-btn:disabled { opacity: .55; cursor: default; }
 .nav-bottom .nav-upd-btn:focus-visible { outline: 2px solid #5db2ff; outline-offset: 2px; }
 .nav-bottom .nav-upd-btn.upd-avail::after { content: ''; position: absolute; top: -2px; right: -2px; width: 9px; height: 9px;

@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { sidebarUpdateMode } from '../src/renderer/update-row.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -23,7 +24,29 @@ test('every data-view button in the sidebar maps to a real view', () => {
   assert.match(js, /lastActivity/, 'the Activity nav item opens the remembered subtab');
 });
 
-test('the glowing blue update button sits next to Settings in .nav-bottom', () => {
-  assert.match(html, /data-view="settings"[\s\S]*?<button[^>]*id="navUpdateBtn"[^>]*class="[^"]*upd-glow[^"]*"[^>]*data-act="updAction"/);
+test('sidebar update button starts neutral, next to Settings', () => {
+  assert.match(html, /data-view="settings"[\s\S]*?<button[^>]*id="navUpdateBtn"[^>]*class="nav-upd-btn"[^>]*data-act="updAction"/);
+  assert.match(js, /classList\.toggle\('upd-avail', mode === 'download' \|\| mode === 'install'\)/);
   assert.match(js, /case 'updAction':/);
+});
+
+const updateMode = (status, latest, overrides = {}, dismissedVersion) =>
+  sidebarUpdateMode({ version: '0.3.13', updateFrom: 'notice', update: { status, version: latest }, ...overrides }, dismissedVersion);
+
+test('only confirmed newer downloads or installs get the update indicator', () => {
+  for (const status of ['idle', 'checking', 'downloading', 'current', 'error', 'dev'])
+    assert.equal(updateMode(status, '0.3.14'), 'check', status);
+  for (const latest of ['0.3.12', '0.3.13', undefined, 'unknown', '0.3.14-alpha.1'])
+    for (const status of ['available', 'ready']) assert.equal(updateMode(status, latest), 'check');
+  assert.equal(updateMode('available', '0.3.14'), 'download');
+  assert.equal(updateMode('ready', '0.3.14'), 'install');
+  assert.equal(updateMode('available', '0.3.9'), 'check', 'compare version parts numerically');
+});
+
+test('dismissed, locked and Store states cannot leave a stale blue indicator', () => {
+  assert.equal(updateMode('available', '0.3.14', {}, '0.3.14'), 'check');
+  assert.equal(updateMode('available', '0.3.15', {}, '0.3.14'), 'download');
+  assert.equal(updateMode('ready', '0.3.14', { locked: true }), 'locked');
+  assert.equal(updateMode('ready', '0.3.14', { sealed: true }), 'locked');
+  assert.equal(updateMode('available', '0.3.14', { updateFrom: 'store' }), 'store');
 });
