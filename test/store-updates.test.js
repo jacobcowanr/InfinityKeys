@@ -1,9 +1,10 @@
 // A Microsoft Store install is updated by the Store: it never reads GitHub releases and never sends anyone to another installer.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { downloadsPage, storeUpdatesPage, updatePage, updateSource } from '../src/main/update-check.js';
+import { downloadsPage, installerName, storeUpdatesPage, updatePage, updateSource } from '../src/main/update-check.js';
 import { updateControls } from '../src/renderer/update-row.js';
 import { translate } from '../src/renderer/i18n.js';
+import pkg from '../package.json' with { type: 'json' };
 
 const source = (over) => updateSource({ packaged: true, platform: 'win32', windowsStore: false, signed: () => false, ...over });
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -58,4 +59,12 @@ test('Settings elsewhere keeps the check button, the daily-notice box and the do
 
 test('the Store wording is translated', () => {
   for (const s of ['App updates', 'Open Microsoft Store', 'The Microsoft Store keeps InfinityKeys up to date.']) assert.notEqual(translate('es', s), s, s);
+});
+
+
+test('Windows NSIS release asset names stay compatible with the update checker', () => {
+  const values = { productName: pkg.build.productName, version: '9.8.7', ext: 'exe' };
+  const artifact = pkg.build.nsis.artifactName.replace(/\$\{(\w+)\}/g, (_, id) => values[id] ?? id);
+  assert.equal(artifact, installerName(values.version, { platform: 'win32', arch: 'x64' }));
+  assert.equal(artifact, installerName(values.version, { platform: 'win32', arch: 'arm64' }));
 });
