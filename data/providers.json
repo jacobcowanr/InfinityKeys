@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-10",
+  "version": "2026-12-11",
   "note": "Free tiers change often. Verify terms on each provider site before relying on them.",
   "providers": [
     {
@@ -7,7 +7,7 @@
       "name": "Google AI Studio (Gemini)",
       "category": "llm",
       "free": true,
-      "freeTier": "Free tier with per-model rate limits",
+      "freeTier": "Free API quota varies by model and project. Google may use unpaid-tier prompts and responses to improve products; do not send sensitive, confidential or personal information.",
       "signupUrl": "https://aistudio.google.com/apikey",
       "docsUrl": "https://ai.google.dev/gemini-api/docs",
       "openaiBaseUrl": "https://generativelanguage.googleapis.com/v1beta/openai",
@@ -61,13 +61,30 @@
       }
     },
     {
+      "id": "sambanova",
+      "name": "SambaNova Cloud",
+      "category": "llm",
+      "free": true,
+      "freeTier": "Free Tier applies when no payment method is linked. For currently listed gpt-oss-120b and gemma-4-31B-it, official limits are 20 requests/minute, 20 requests/day and 200,000 tokens/day per model. Preview models for evaluation; availability may change.",
+      "signupUrl": "https://cloud.sambanova.ai/apis",
+      "docsUrl": "https://docs.sambanova.ai/docs/en/get-started/api-keys-urls",
+      "openaiBaseUrl": "https://api.sambanova.ai/v1",
+      "defaultModel": "gpt-oss-120b",
+      "keyPrefixes": [],
+      "check": {
+        "method": "GET",
+        "url": "https://api.sambanova.ai/v1/models",
+        "auth": "bearer"
+      }
+    },
+    {
       "id": "mistral",
       "name": "Mistral",
       "category": "llm",
-      "free": true,
-      "freeTier": "Free Experiment plan (rate-limited)",
+      "free": false,
+      "freeTier": "Mistral Free mode has no API usage; chat-completion requests return HTTP 402 until API billing is enabled.",
       "signupUrl": "https://console.mistral.ai/api-keys/",
-      "docsUrl": "https://docs.mistral.ai",
+      "docsUrl": "https://docs.mistral.ai/admin/billing-usage/usage-limits",
       "openaiBaseUrl": "https://api.mistral.ai/v1",
       "defaultModel": "mistral-small-latest",
       "keyPrefixes": [],
@@ -209,10 +226,10 @@
     },
     {
       "id": "github",
-      "name": "GitHub (Models + API)",
+      "name": "GitHub Models (retired)",
       "category": "llm",
-      "free": true,
-      "freeTier": "GitHub Models free, rate-limited by account tier",
+      "free": false,
+      "freeTier": "GitHub retired the Models playground, catalog, inference API and BYOK on July 30, 2026.",
       "signupUrl": "https://github.com/settings/personal-access-tokens",
       "docsUrl": "https://docs.github.com/en/github-models",
       "openaiBaseUrl": "https://models.github.ai/inference",

@@ -12,9 +12,12 @@ import JSZip from 'jszip';
 export const MAX_UPLOAD = 25 * 1024 * 1024;
 const MAX_TEXT = 5 * 1024 * 1024;
 const MAX_ZIP_ENTRIES = 200;
+const MAX_ZIP_BYTES = 25 * 1024 * 1024;
+const MAX_XLSX_COLUMNS = 16384;
 const OCR_SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'ocr-vision.jxa.js');
 
 export class UnsupportedFile extends Error {}
+class ZipLimit extends UnsupportedFile {}
 
 const KIND_LABEL = { text: 'Text', pdf: 'PDF', 'pdf-ocr': 'Scanned PDF (OCR)', image: 'Image (OCR)', docx: 'Word', xlsx: 'Excel',
   pptx: 'PowerPoint', odf: 'OpenDocument', rtf: 'RTF', zip: 'Zip archive', csv: 'CSV' };
@@ -51,6 +54,7 @@ const cellText = s => s.replace(/[\t\r\n]+/g, ' ').trim();
 
 /** Word/PowerPoint/OpenDocument XML → text. Table rows become tab-separated lines. */
 export function officeXmlToText(xml) {
+  if (xml.length > MAX_TEXT) throw new UnsupportedFile('Office XML text is larger than 5 MB');
   return decodeXml(xml
     // a table cell (which may hold several paragraphs) collapses to one tab-terminated value
     .replace(/<(w:tc|table:table-cell|a:tc)\b[\s\S]*?<\/\1>/g, m =>
@@ -85,21 +89,54 @@ const rowsToTsv = rows => rows.map(r => r.map(cellText).join('\t').replace(/\t+$
 
 function colIndex(ref) {
   const letters = (ref.match(/^[A-Z]+/i) || ['A'])[0].toUpperCase();
+  if (letters.length > 3) return -1;
   let n = 0; for (const ch of letters) n = n * 26 + (ch.charCodeAt(0) - 64);
   return n - 1;
 }
 
-async function xlsxToText(zip) {
+function zipBudget(zip) {
+  if (Object.keys(zip.files).length > MAX_ZIP_ENTRIES) throw new ZipLimit('Zip archive has more than 200 entries');
+  let bytesLeft = MAX_ZIP_BYTES; let textLeft = MAX_TEXT;
+  const declaredSize = f => {
+    const size = Number(f?._data?.uncompressedSize);
+    if (!Number.isSafeInteger(size) || size < 0) throw new ZipLimit('Zip entry has no reliable decompressed size');
+    return size;
+  };
+  const takeBytes = async (f, asText) => {
+    if (declaredSize(f) > bytesLeft) throw new ZipLimit('Zip contents exceed the 25 MB decompressed limit');
+    const out = await f.async(asText ? 'string' : 'uint8array');
+    const size = asText ? Buffer.byteLength(out) : out.length;
+    if (size > bytesLeft) throw new ZipLimit('Zip contents exceed the 25 MB decompressed limit');
+    bytesLeft -= size;
+    if (asText) {
+      if (out.length > textLeft) throw new ZipLimit('Zip text exceeds the 5 MB limit');
+      textLeft -= out.length;
+    }
+    return out;
+  };
+  return {
+    bytes: f => takeBytes(f, false),
+    text: f => takeBytes(f, true),
+    takeText(text) {
+      if (text.length > textLeft) throw new ZipLimit('Zip text exceeds the 5 MB limit');
+      textLeft -= text.length;
+    }
+  };
+}
+
+async function xlsxToText(zip, budget) {
   const shared = [];
-  const ss = await zip.file('xl/sharedStrings.xml')?.async('string');
+  const ssFile = zip.file('xl/sharedStrings.xml');
+  const ss = ssFile ? await budget.text(ssFile) : '';
   if (ss) for (const si of ss.match(/<si\b[\s\S]*?<\/si>/g) || []) shared.push(decodeXml((si.match(/<t\b[^>]*>[\s\S]*?<\/t>/g) || []).map(t => t.replace(/<[^>]+>/g, '')).join('')));
-  const wb = await zip.file('xl/workbook.xml')?.async('string') || '';
+  const wbFile = zip.file('xl/workbook.xml');
+  const wb = wbFile ? await budget.text(wbFile) : '';
   const names = [...wb.matchAll(/<sheet\b[^>]*name="([^"]*)"/g)].map(m => decodeXml(m[1]));
   const sheets = Object.keys(zip.files).filter(f => /^xl\/worksheets\/sheet\d+\.xml$/.test(f))
     .sort((a, b) => Number(a.match(/(\d+)\.xml$/)[1]) - Number(b.match(/(\d+)\.xml$/)[1]));
-  const parts = [];
+  const parts = []; let outputSize = 0;
   for (const [si, f] of sheets.entries()) {
-    const xml = await zip.file(f).async('string');
+    const xml = await budget.text(zip.file(f));
     const rows = [];
     for (const r of xml.match(/<row\b[\s\S]*?<\/row>/g) || []) {
       const cells = [];
@@ -112,46 +149,54 @@ async function xlsxToText(zip) {
           const raw = (c.match(/<v>([\s\S]*?)<\/v>/) || [, ''])[1];
           v = type === 's' ? (shared[Number(raw)] ?? '') : decodeXml(raw);
         }
-        cells[colIndex(ref)] = v;
+        const column = colIndex(ref);
+        if (column >= 0 && column < MAX_XLSX_COLUMNS) cells[column] = v;
       }
-      rows.push(Array.from(cells, x => x ?? ''));
+      const line = rowsToTsv([Array.from(cells, x => x ?? '')]);
+      outputSize += line.length + 1;
+      if (outputSize > MAX_TEXT) throw new UnsupportedFile('Spreadsheet text exceeds the 5 MB limit');
+      rows.push(line);
     }
-    parts.push(`## Sheet: ${names[si] || `Sheet${si + 1}`}\n${rowsToTsv(rows)}`);
+    parts.push(`## Sheet: ${names[si] || `Sheet${si + 1}`}\n${rows.join('\n')}`);
   }
   return parts.join('\n\n');
 }
 
 async function zipToText(buf, name, depth) {
   const zip = await JSZip.loadAsync(buf);
+  const budget = zipBudget(zip);
   const has = f => !!zip.file(f);
   if (has('word/document.xml')) {
     const files = Object.keys(zip.files).filter(f => /^word\/(document|header\d*|footer\d*|footnotes|endnotes|comments)\.xml$/.test(f));
-    const xml = await Promise.all(files.map(f => zip.file(f).async('string')));
+    const xml = [];
+    for (const f of files) xml.push(await budget.text(zip.file(f)));
     return { kind: 'docx', text: xml.map(officeXmlToText).join('\n') };
   }
-  if (has('xl/workbook.xml')) return { kind: 'xlsx', text: await xlsxToText(zip) };
+  if (has('xl/workbook.xml')) return { kind: 'xlsx', text: await xlsxToText(zip, budget) };
   if (has('ppt/presentation.xml')) {
     const slides = Object.keys(zip.files).filter(f => /^ppt\/(slides\/slide|notesSlides\/notesSlide)\d+\.xml$/.test(f))
       .sort((a, b) => Number(a.match(/(\d+)\.xml$/)[1]) - Number(b.match(/(\d+)\.xml$/)[1]));
-    const xml = await Promise.all(slides.map(f => zip.file(f).async('string')));
+    const xml = [];
+    for (const f of slides) xml.push(await budget.text(zip.file(f)));
     return { kind: 'pptx', text: xml.map(officeXmlToText).join('\n') };
   }
-  if (has('content.xml') && /opendocument/.test(await zip.file('mimetype')?.async('string') || '')) {
-    return { kind: 'odf', text: officeXmlToText(await zip.file('content.xml').async('string')) };
+  if (has('content.xml')) {
+    const mime = zip.file('mimetype');
+    if (mime && /opendocument/.test(await budget.text(mime))) return { kind: 'odf', text: officeXmlToText(await budget.text(zip.file('content.xml'))) };
   }
   if (has('Index/Document.iwa') || Object.keys(zip.files).some(f => /^Index\/.*\.iwa$/.test(f))) {
     throw new UnsupportedFile('Apple Pages/Numbers/Keynote files can’t be read directly. Use File → Export To → PDF, Word or Excel, then drop that file.');
   }
   if (depth > 0) throw new UnsupportedFile('Nested zip archives are not scanned');
   // A plain zip: scan every readable file inside it.
-  const parts = []; let n = 0;
+  const parts = [];
   for (const [entry, f] of Object.entries(zip.files)) {
     if (f.dir || /(^|\/)(__MACOSX|\.DS_Store)/.test(entry)) continue;
-    if (++n > MAX_ZIP_ENTRIES) break;
     try {
-      const inner = await extractDocument(Buffer.from(await f.async('uint8array')), entry, { depth: depth + 1 });
+      const inner = await extractDocument(Buffer.from(await budget.bytes(f)), entry, { depth: depth + 1 });
+      budget.takeText(inner.text);
       if (inner.text.trim()) parts.push(`## ${entry}\n${inner.text}`);
-    } catch { /* skip entries we can't read */ }
+    } catch (error) { if (error instanceof ZipLimit) throw error; /* skip entries we can't read */ }
   }
   return { kind: 'zip', text: parts.join('\n\n') };
 }

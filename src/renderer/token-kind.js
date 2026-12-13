@@ -39,6 +39,7 @@ export const oauthTokenField = (name = '', value = '') =>
 /** Which token provider (see OAUTH_PROVIDERS) a token's name points to. */
 export function tokenProviderFor(name = '', fallback = 'custom') {
   const n = String(name).toUpperCase();
+  if (/CLOUDFLARE|(^|_)CF_/.test(n)) return 'cloudflare';
   if (/DISCORD/.test(n)) return 'discord';
   if (/OPENCLAW/.test(n)) return 'openclaw';
   if (/ANTHROPIC|CLAUDE/.test(n)) return 'anthropic';

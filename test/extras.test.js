@@ -19,7 +19,7 @@ before(async () => {
   ({ createGateway } = await import('../src/core/gateway.js'));
 });
 
-const FAST = { kdf: { N: 2 ** 12, r: 8, p: 1, maxmem: 64 * 1024 * 1024 } };
+const FAST = { kdf: { N: 2 ** 14, r: 8, p: 1, maxmem: 64 * 1024 * 1024 } };
 
 test('backup round-trips with the passphrase and fails without it', () => {
   const v = new Vault().init();

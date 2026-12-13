@@ -705,6 +705,7 @@ const spanish = Object.freeze({
   'The Microsoft Store keeps InfinityKeys up to date.': 'Microsoft Store mantiene InfinityKeys al día.',
   'Open data folder': 'Abrir carpeta de datos',
   'Command palette': 'Paleta de comandos',
+  'Search': 'Buscar',
   'Jump to…': 'Ir a…',
   'No matches': 'No hay coincidencias',
   'New unique key': 'Nueva clave única',

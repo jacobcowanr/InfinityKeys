@@ -11,6 +11,48 @@ import { disarmServer } from './server-link.js';
 export const BACKUP_FORMAT = 'infinitykeys-backup';
 const KDF = { N: 2 ** 17, r: 8, p: 1, maxmem: 256 * 1024 * 1024 };
 export const MIN_PASSPHRASE = 10;
+const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const isRecord = value => !!value && typeof value === 'object' && !Array.isArray(value);
+
+function assertSafeJson(root) {
+  const stack = [root]; const seen = new WeakSet();
+  while (stack.length) {
+    const value = stack.pop();
+    if (!value || typeof value !== 'object') continue;
+    if (seen.has(value)) throw new Error('Backup contains unsafe fields');
+    seen.add(value);
+    if (!Array.isArray(value)) for (const key of Object.keys(value)) if (UNSAFE_KEYS.has(key)) throw new Error('Backup contains unsafe fields');
+    for (const child of Object.values(value)) stack.push(child);
+  }
+}
+
+function backupKdf(input) {
+  const { N, r, p } = input || {};
+  if (!Number.isInteger(N) || N < 2 ** 14 || N > 2 ** 20 || (N & (N - 1)) !== 0 ||
+      !Number.isInteger(r) || r < 1 || r > 16 || !Number.isInteger(p) || p < 1 || p > 4 || 128 * N * r > KDF.maxmem)
+    throw new Error('Unsupported backup encryption settings');
+  return { N, r, p, maxmem: KDF.maxmem };
+}
+
+function backupBytes(value, bytes, label) {
+  if (typeof value !== 'string' || !value || value.length % 4 || !/^[A-Za-z0-9+/]+={0,2}$/.test(value)) throw new Error(`Invalid backup ${label}`);
+  const out = Buffer.from(value, 'base64');
+  if (!out.length || (bytes !== null && out.length !== bytes) || out.toString('base64') !== value) throw new Error(`Invalid backup ${label}`);
+  return out;
+}
+
+function cleanVaultPayload(data) {
+  const records = list => Array.isArray(list) && list.every(isRecord);
+  if (!isRecord(data) || data.version !== 1 || !records(data.keys)) throw new Error('This backup does not contain a supported vault.');
+  for (const field of ['chain', 'credentials', 'oauthTokens', 'scopedKeys', 'universals']) {
+    if (data[field] !== undefined && !records(data[field])) throw new Error('This backup does not contain a supported vault.');
+  }
+  if (data.settings !== undefined && !isRecord(data.settings)) throw new Error('This backup does not contain a supported vault.');
+  for (const key of data.keys) if (typeof key.id !== 'string' || typeof key.secret !== 'string' || !key.secret) throw new Error('This backup does not contain a supported vault.');
+  for (const entry of data.chain || []) if (typeof entry.keyId !== 'string') throw new Error('This backup does not contain a supported vault.');
+  for (const u of data.universals || []) if (u.chain !== undefined && !records(u.chain)) throw new Error('This backup does not contain a supported vault.');
+  return data;
+}
 
 /** Suggested folder: iCloud Drive/InfinityKeys Backups when iCloud Drive exists, else ~/Documents. */
 export function defaultBackupDir() {
@@ -34,14 +76,23 @@ export function encryptBackup(data, passphrase, { kdf = KDF, createdAt = new Dat
 
 export function decryptBackup(blob, passphrase) {
   let b; try { b = JSON.parse(blob); } catch { throw new Error('That is not an InfinityKeys backup file'); }
-  if (b.format !== BACKUP_FORMAT || b.v !== 1) throw new Error('That is not an InfinityKeys backup file');
-  const kdf = { N: b.kdf.N, r: b.kdf.r, p: b.kdf.p, maxmem: KDF.maxmem };
-  const key = derive(passphrase, Buffer.from(b.salt, 'base64'), kdf);
-  const d = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(b.iv, 'base64'));
+  if (!isRecord(b) || b.format !== BACKUP_FORMAT || b.v !== 1) throw new Error('That is not an InfinityKeys backup file');
+  assertSafeJson(b);
+  if (b.kdf?.name !== 'scrypt') throw new Error('Unsupported backup encryption settings');
+  const kdf = backupKdf(b.kdf);
+  const salt = backupBytes(b.salt, 16, 'salt');
+  const iv = backupBytes(b.iv, 12, 'IV');
+  const tag = backupBytes(b.tag, 16, 'authentication tag');
+  const body = backupBytes(b.data, null, 'data');
+  const key = derive(passphrase, salt, kdf);
+  const d = crypto.createDecipheriv('aes-256-gcm', key, iv);
   d.setAAD(Buffer.from(JSON.stringify({ format: b.format, v: b.v, kdf: b.kdf })));
-  d.setAuthTag(Buffer.from(b.tag, 'base64'));
-  try { return JSON.parse(Buffer.concat([d.update(Buffer.from(b.data, 'base64')), d.final()]).toString('utf8')); }
+  d.setAuthTag(tag);
+  let data;
+  try { data = JSON.parse(Buffer.concat([d.update(body), d.final()]).toString('utf8')); }
   catch { throw new Error('Wrong passphrase, or the backup file is damaged'); }
+  assertSafeJson(data);
+  return data;
 }
 
 export function writeBackup(vault, file, passphrase, opts) {
@@ -57,7 +108,7 @@ export function writeBackup(vault, file, passphrase, opts) {
  * 'recover' moves vault contents to an empty profile without bringing over device settings or access keys.
  */
 export function restoreBackup(vault, blob, passphrase, { mode = 'merge' } = {}) {
-  const data = decryptBackup(blob, passphrase);
+  const data = cleanVaultPayload(decryptBackup(blob, passphrase));
   if (mode === 'recover') {
     const fields = ['keys', 'chain', 'credentials', 'oauthTokens'];
     const records = list => Array.isArray(list) && list.every(item => item && typeof item === 'object' && !Array.isArray(item));

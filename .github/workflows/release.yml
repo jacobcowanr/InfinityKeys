@@ -13,6 +13,8 @@ permissions:
 
 jobs:
   build:
+    permissions:
+      contents: read
     strategy:
       fail-fast: false
       matrix:
@@ -75,9 +77,11 @@ jobs:
         with:
           name: InfinityKeys-${{ matrix.name }}
           path: ${{ matrix.files }}
-          if-no-files-found: warn
+          if-no-files-found: error
 
   store:
+    permissions:
+      contents: read
     # Microsoft Store packages (.appx). AppX/MSIX packaging must run on Windows;
     # the Store re-signs the uploaded package, so no signing certificate is used here.
     # Runs on manual dispatch and on release tags. Artifacts only — the Partner
@@ -132,11 +136,85 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      - name: Download macOS packages
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          pattern: InfinityKeys-*
+          name: InfinityKeys-macOS
           path: release
-          merge-multiple: true
+
+      - name: Download Windows packages
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: InfinityKeys-Windows
+          path: release
+
+      - name: Download Linux packages
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: InfinityKeys-Linux
+          path: release
+
+      - name: Verify installers and generate release integrity manifests
+        # No checkout and no project code: only Node's standard library on the runner.
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          const path = require('node:path');
+          const crypto = require('node:crypto');
+
+          const root = path.resolve('release');
+          const manifestName = 'release-manifest.json';
+          const sumsName = 'SHA256SUMS.txt';
+          const entries = fs.readdirSync(root, { withFileTypes: true });
+          if (entries.some(e => e.isDirectory())) throw new Error('Unexpected directory in release artifacts.');
+          const names = entries.filter(e => e.isFile() && ![manifestName, sumsName].includes(e.name)).map(e => e.name).sort();
+          if (!names.length) throw new Error('No desktop release artifacts were downloaded.');
+
+          const platformFor = name => {
+            const base = name.replace(/\.blockmap$/i, '');
+            if (/\.dmg$/i.test(base) || /-mac\.zip$/i.test(base)) return 'macOS';
+            if (/\.exe$/i.test(base) || /-win\.zip$/i.test(base)) return 'Windows';
+            if (/\.AppImage$/i.test(base) || /\.deb$/i.test(base)) return 'Linux';
+            throw new Error(`Unexpected release asset: ${name}`);
+          };
+          const archFor = (name, platform) => {
+            const base = name.replace(/\.blockmap$/i, '');
+            if (/arm64/i.test(base)) return 'arm64';
+            if (/(?:x64|amd64)/i.test(base)) return 'x64';
+            if (platform === 'Windows' && /\.exe$/i.test(base)) return 'x64+arm64';
+            return platform === 'macOS' ? 'arm64' : 'x64';
+          };
+          const sha256 = file => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+          const assets = names.map(filename => {
+            const file = path.join(root, filename);
+            return { filename, size: fs.statSync(file).size, sha256: sha256(file), platform: platformFor(filename) };
+          });
+          const required = [
+            { platform: 'macOS', label: 'DMG', re: /\.dmg$/i },
+            { platform: 'macOS', label: 'ZIP', re: /-mac\.zip$/i },
+            { platform: 'Windows', label: 'EXE', re: /\.exe$/i },
+            { platform: 'Windows', label: 'ZIP', re: /-win\.zip$/i },
+            { platform: 'Linux', label: 'AppImage', re: /\.AppImage$/i },
+            { platform: 'Linux', label: 'deb', re: /\.deb$/i }
+          ];
+          for (const type of required) {
+            if (!assets.some(a => a.platform === type.platform && type.re.test(a.filename) && a.size > 0))
+              throw new Error(`Missing or empty required ${type.platform} ${type.label} installer.`);
+          }
+
+          const version = String(process.env.GITHUB_REF_NAME || '').replace(/^v/, '');
+          if (!version) throw new Error('GITHUB_REF_NAME does not contain a release version.');
+          const manifest = {
+            version,
+            assets: assets.map(a => ({ ...a, arch: archFor(a.filename, a.platform) }))
+          };
+          fs.writeFileSync(path.join(root, manifestName), JSON.stringify(manifest, null, 2) + '\n');
+          const sums = [...assets.map(a => ({ filename: a.filename, sha256: a.sha256 })),
+            { filename: manifestName, sha256: sha256(path.join(root, manifestName)) }]
+            .map(a => `${a.sha256}  ${a.filename}`).join('\n') + '\n';
+          fs.writeFileSync(path.join(root, sumsName), sums);
+          console.log(`Verified ${assets.length} desktop assets and generated ${sumsName} and ${manifestName}.`);
+          NODE
 
       - name: Upload to the GitHub Release (draft)
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2

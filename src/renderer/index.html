@@ -30,19 +30,20 @@
       <nav id="nav" data-i18n-label="Sections" aria-label="Sections">
         <button data-view="vault" class="active" aria-current="page"><span class="ico" aria-hidden="true">◈</span><span data-i18n="Vault">Vault</span></button>
         <button data-view="universal"><span class="ico" aria-hidden="true">∞</span><span data-i18n="Universal Key">Universal Key</span></button>
-        <button data-view="spend"><span class="ico" aria-hidden="true">◔</span><span data-i18n="Usage">Usage</span></button>
+        <button data-view="agents"><span class="ico" aria-hidden="true">⌬</span><span data-i18n="Agents &amp; MCP">Agents &amp; MCP</span></button>
         <button data-view="agentkeys"><span class="ico" aria-hidden="true">⚷</span><span data-i18n="Unique Keys">Unique Keys</span></button>
         <button data-view="team"><span class="ico" aria-hidden="true">⚇</span><span data-i18n="Team Members">Team Members</span></button>
-        <button data-view="activity"><span class="ico" aria-hidden="true">☰</span><span data-i18n="Activity">Activity</span></button>
         <button data-view="providers"><span class="ico" aria-hidden="true">✦</span><span data-i18n="Free Providers">Free Providers</span></button>
-        <button data-view="agents"><span class="ico" aria-hidden="true">⌬</span><span data-i18n="Agents &amp; MCP">Agents &amp; MCP</span></button>
+        <button data-view="activity"><span class="ico" aria-hidden="true">☰</span><span data-i18n="Activity">Activity</span></button>
         <button data-view="localmodels"><span class="ico" aria-hidden="true">▣</span><span data-i18n="Local Models">Local Models</span></button>
       </nav>
       <!-- Settings gear, pinned to the bottom left of the sidebar. The profile switcher lives in Settings → Profiles; gateway status in Settings → General. -->
       <div class="nav-bottom">
         <button data-view="settings" class="nav-icon-btn" aria-label="Settings" title="Settings"><img src="assets/settings-gear.png" class="gear-ic" alt="" aria-hidden="true"></button>
         <button type="button" id="navProfilePill" class="nav-profile-pill" hidden title="Active profile — click to manage"></button>
-        <button type="button" id="navPalBtn" class="nav-pal-btn" title="Jump to… (⌘K)" aria-label="Command palette (⌘K)">⌘K</button>
+        <button type="button" id="navPalBtn" class="nav-pal-btn" title="Search" aria-label="Search" aria-controls="palette" aria-expanded="false">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/></svg>
+        </button>
       </div>
     </aside>
     <main id="main" tabindex="-1"></main>
@@ -52,7 +53,7 @@
   <dialog id="modal"><form method="dialog" id="modalForm"></form></dialog>
   <div id="toast" role="status" aria-live="polite"></div>
   <div id="palette" hidden>
-    <input type="search" id="palQ" data-i18n-label="Command palette" data-i18n-placeholder="Jump to…" placeholder="Jump to…" autocomplete="off" aria-label="Command palette">
+    <input type="search" id="palQ" data-i18n-label="Search" data-i18n-placeholder="Jump to…" placeholder="Jump to…" autocomplete="off" aria-label="Search" aria-controls="palList">
     <div id="palList"></div>
   </div>
   <script src="app.js" type="module"></script>

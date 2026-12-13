@@ -57,13 +57,114 @@ test('each universal key has its own chain, name and secret', { timeout: 120000 
     masks.push(await page.locator('#ukey').textContent());
     await add('Gamma');
     assert.deepEqual(await rows(), ['Gamma']);
+    assert.equal(await page.locator('#guidedConnect, #agentsPanel').count(), 0);
+
+    // Search filters immediately and opens individual vault tabs with Enter.
+    const search = page.getByRole('button', { name: 'Search', exact: true });
+    assert.equal(await search.locator('svg').count(), 1);
+    await search.click();
+    await page.locator('#palQ').pressSequentially('web scrap');
+    assert.deepEqual(await page.locator('#palList button').allTextContents(), ['Vault › Web scrapers']);
+    await page.locator('#palQ').press('Enter');
+    assert.equal(await page.locator('[data-vault-cat="scrapers"]').getAttribute('aria-selected'), 'true');
+
+    await page.locator('#nav [data-view="agents"]').click();
+    assert.equal(await page.locator('#guidedConnect [data-i="3"]').getAttribute('aria-pressed'), 'true');
+    await page.locator('#agentsPanel .agent-card').first().waitFor();
+    await page.locator('#mcpClientSelect').waitFor();
     await page.locator('[data-act="checkClient"]').click();
     await until(async () => /gateway accepted the key|gateway|chain/i.test(await page.locator('#connectResult').textContent()) && !/Checking/.test(await page.locator('#connectResult').textContent()), 'connection test');
     assert.doesNotMatch(await page.locator('#connectResult').textContent(), /no chat-capable|rejected/i);
 
+    await page.locator('#nav [data-view="universal"]').click();
     await pick(2).click(); assert.deepEqual(await rows(), ['Gamma', 'Beta']);
     await pick(1).click(); assert.deepEqual(await rows(), ['Alpha']);
     assert.equal(new Set(masks).size, 3);
     if (process.env.IK_UI_SHOT) { await pick(2).click(); await page.screenshot({ path: process.env.IK_UI_SHOT }); }
+  } finally { try { await app?.close(); } catch {} fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('model picker keyboard selection replaces and persists a filled chain model', { timeout: 120000 }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ik-ui-model-picker-'));
+  const env = { ...process.env, INFINITYKEYS_HOME: path.join(dir, 'vault'), INFINITYKEYS_KEYSTORE: 'file',
+    INFINITYKEYS_USER_DATA: path.join(dir, 'electron'), INFINITYKEYS_GATEWAY_PORT: '19297', INFINITYKEYS_NO_STARTUP_CHECK: '1' };
+  delete env.INFINITYKEYS_PROFILE; delete env.INFINITYKEYS_SMOKE_DIR;
+  const oldModel = 'fixture-old-model';
+  const replacementA = 'fixture-replacement-a';
+  const replacementB = 'fixture-replacement-b';
+  let app;
+  try {
+    execFileSync(process.execPath, ['--input-type=module', '-e', `
+      import { Vault } from './src/core/vault.js';
+      const v = new Vault().init();
+      const id = v.addKey({ provider: 'custom', name: 'Alpha', secret: 'fixture-key-only-model-picker', baseUrl: 'http://127.0.0.1:9/v1' }).id;
+      v.setChain([{ keyId: id, model: '${oldModel}' }]);
+    `], { env, cwd: root });
+    app = await _electron.launch({ executablePath: require('electron'), args: [process.env.IK_UI_APP_ROOT || root], env });
+    const page = await app.firstWindow();
+    page.setDefaultTimeout(10000);
+    await app.evaluate(({ ipcMain }) => {
+      ipcMain.removeHandler('models:list');
+      ipcMain.handle('models:list', async () => ({
+        ok: true,
+        data: [
+          { id: 'fixture-old-model', priceClass: 'unknown', moderation: 'unknown' },
+          { id: 'fixture-replacement-a', priceClass: 'unknown', moderation: 'unknown' },
+          { id: 'fixture-replacement-b', priceClass: 'unknown', moderation: 'unknown' },
+          { id: 'fixture-unrelated-model', priceClass: 'unknown', moderation: 'unknown' }
+        ]
+      }));
+    });
+    const chainModel = page.locator('.chain-item [data-model]').first();
+    const openPicker = async () => {
+      await page.locator('[data-act="models"]').first().click();
+      await page.locator('#chainModelChoice').waitFor();
+    };
+
+    await page.locator('#nav [data-view="universal"]').click();
+    await chainModel.waitFor();
+    assert.equal(await chainModel.inputValue(), oldModel);
+    await openPicker();
+    assert.equal(await page.inputValue('#chainModelChoice'), oldModel);
+
+    // Filtering away the current model selects the first visible match; arrows then move only through matches.
+    await page.locator('#chainModelSearch').fill('fixture-replacement');
+    assert.equal(await page.inputValue('#chainModelChoice'), replacementA);
+    await page.locator('#chainModelSearch').press('ArrowDown');
+    assert.equal(await page.inputValue('#chainModelChoice'), replacementB);
+    await page.locator('#chainModelSearch').press('Enter');
+    await page.locator('#modal').waitFor({ state: 'hidden' });
+    await page.waitForFunction(expected => document.querySelector('.chain-item [data-model]')?.value === expected, replacementB);
+
+    await page.locator('#nav [data-view="vault"]').click();
+    await page.locator('#nav [data-view="universal"]').click();
+    await chainModel.waitFor();
+    assert.equal(await chainModel.inputValue(), replacementB, 'model survives a tab switch');
+    await page.reload();
+    await page.locator('#nav [data-view="universal"]').click();
+    await chainModel.waitFor();
+    assert.equal(await chainModel.inputValue(), replacementB, 'model persists in the vault across reload');
+
+    // A still-visible selection is kept, and the select itself supports ArrowUp + Enter.
+    await openPicker();
+    await page.locator('#chainModelSearch').fill('fixture-replacement');
+    assert.equal(await page.inputValue('#chainModelChoice'), replacementB);
+    await page.locator('#chainModelChoice').focus();
+    await page.locator('#chainModelChoice').press('ArrowUp');
+    assert.equal(await page.inputValue('#chainModelChoice'), replacementA);
+    await page.locator('#chainModelChoice').press('Enter');
+    await page.locator('#modal').waitFor({ state: 'hidden' });
+    await page.waitForFunction(expected => document.querySelector('.chain-item [data-model]')?.value === expected, replacementA);
+
+    // The existing click paths still work, including clearing back to the provider default.
+    await openPicker();
+    await page.locator(`#chainModelChoice option[value="${replacementB}"]`).dblclick();
+    await page.locator('#modal').waitFor({ state: 'hidden' });
+    await page.waitForFunction(expected => document.querySelector('.chain-item [data-model]')?.value === expected, replacementB);
+    await openPicker();
+    await page.selectOption('#chainModelChoice', '');
+    await page.locator('[data-act="chainModelSave"]').click();
+    await page.locator('#modal').waitFor({ state: 'hidden' });
+    await page.waitForFunction(() => document.querySelector('.chain-item [data-model]')?.value === '');
   } finally { try { await app?.close(); } catch {} fs.rmSync(dir, { recursive: true, force: true }); }
 });

@@ -3,8 +3,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 function forbiddenPackageEntry(name) {
-  return /^(?:\.env(?:\..*)?|\.infinitykeys|master\.key|vault\.enc|gateway-log\.jsonl|audit\.jsonl|providers-cache\.json|profiles\.json)$/i.test(name)
-    || /(?:\.map|\.ikbackup|\.ikexport\.json|-plaintext\.json)$/i.test(name);
+  return /^(?:\.env(?:\..*)?|\.infinitykeys|\.npmrc|\.pypirc|\.netrc|master\.key|vault\.enc|gateway-log\.jsonl|audit\.jsonl|providers-cache\.json|profiles\.json|id_(?:rsa|ed25519).*|composio.*)$/i.test(name)
+    || /(?:\.map|\.ikbackup|\.ikexport\.json|-plaintext\.json|\.pem|\.p12|\.pfx)$/i.test(name);
 }
 
 function verifyAppFiles(resources) {

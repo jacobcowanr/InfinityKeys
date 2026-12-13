@@ -99,6 +99,7 @@ function defaults() {
       gateway: { spreadLoad: false },                         // order healthy keys by rate-limit room left; optional first-byte waits (s): firstByteStreamSec, firstBytePlainSec, localFirstByteSec
       appearance: { theme: 'system', fontSize: 'm', effects: true, radius: 'normal' },
       monitor: { agent: 'universal', model: '' },     // monitor agent: universal / key:<id> / cli:<claude|codex|hermes|grok>
+      zaiMcpKeyId: '',                                  // Z.ai provider key used by the local Z.ai MCP bridge
       network: { enabled: false, hosts: [], accessKey: '' },  // opt-in LAN / Tailscale access
       security: { autoLockMin: 0, touchId: false, clipboardClearSec: 30 }, // idle lock, Touch ID, secret clipboard TTL
       clipboardWatch: false,                                  // opt-in: offer to save copied API keys

@@ -148,10 +148,13 @@ test('the app opens locked whenever a lock is set up, and a passcode guards reve
 test('while locked the page is given only what the lock screen needs, and the webhook is never sent whole', async () => {
   const { lockedState, rendererSettings } = await import('../src/main/policy.js');
   const full = { universalKey: 'ik-FAKEuniversal0000000000000000', alerts: { webhookUrl: 'https://discord.com/api/webhooks/1/FAKEsecretpart' },
+    composioApiKey: 'synthetic-retired-project-token', composioSessionId: 'synthetic-retired-session',
     network: { accessKey: 'ik-FAKEnet', uiPass: { hash: 'h' } }, security: { appPass: { hash: 'h', salt: 's' }, touchId: false } };
   const s = rendererSettings(full);
   const text = JSON.stringify(s);
-  for (const secret of ['FAKEsecretpart', 'FAKEuniversal0000000000', 'FAKEnet', '"salt"']) assert.ok(!text.includes(secret), secret);
+  for (const secret of ['FAKEsecretpart', 'FAKEuniversal0000000000', 'FAKEnet', '"salt"', 'synthetic-retired-project-token', 'synthetic-retired-session']) assert.ok(!text.includes(secret), secret);
+  assert.equal(Object.hasOwn(s, 'composioApiKey'), false);
+  assert.equal(Object.hasOwn(s, 'composioSessionId'), false);
   assert.equal(s.alerts.webhookUrl, ''); assert.equal(s.alerts.webhookHost, 'discord.com');
   const locked = lockedState({ unlockWith: 'passcode', version: '1', profile: { id: 'default', name: 'D' }, profiles: [], gateway: { running: true, port: 8790 } });
   assert.equal(locked.locked, true); assert.deepEqual(locked.keys, []); assert.equal(locked.settings, null); assert.equal(locked.health, null);

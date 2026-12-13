@@ -103,3 +103,33 @@ export async function listHostedFreeCandidates(provider, { fetchImpl = globalThi
     reason: provider === 'nous' ? 'account-credit-safety-unverified' : 'billing-and-byok-safety-unverified'
   };
 }
+
+// Read-only model discovery for the Free Models view. Only entries whose
+// complete advertised pricing is explicitly zero are returned.
+export async function listOpenRouterFreeModels({ fetchImpl = globalThis.fetch } = {}) {
+  const catalog = await catalogJson(fetchImpl);
+  const seen = new Set();
+  const models = [];
+  for (const e of catalog) {
+    if (!object(e) || !exactFreeModelId(e.id) || seen.has(e.id) || !zeroPricing(e.pricing)) continue;
+    const input = e.architecture?.input_modalities;
+    const output = e.architecture?.output_modalities;
+    if (!Array.isArray(input) || !input.includes('text') || !Array.isArray(output) || !output.includes('text')) continue;
+    seen.add(e.id);
+    models.push({
+      id: e.id,
+      name: typeof e.name === 'string' ? e.name.slice(0, 180) : e.id,
+      description: typeof e.description === 'string' ? e.description.slice(0, 900) : '',
+      contextLength: Number.isSafeInteger(e.context_length) ? e.context_length : null,
+      created: Number.isSafeInteger(e.created) ? e.created : null,
+      inputModalities: input.filter(x => typeof x === 'string').slice(0, 12),
+      outputModalities: output.filter(x => typeof x === 'string').slice(0, 12),
+      provider: typeof e.top_provider?.name === 'string' ? e.top_provider.name.slice(0, 100) : '',
+      maxCompletionTokens: Number.isSafeInteger(e.top_provider?.max_completion_tokens) ? e.top_provider.max_completion_tokens : null,
+      moderated: typeof e.top_provider?.is_moderated === 'boolean' ? e.top_provider.is_moderated : null,
+      supportedParameters: Array.isArray(e.supported_parameters) ? e.supported_parameters.filter(x => typeof x === 'string').slice(0, 40) : [],
+      url: typeof e.url === 'string' && /^https:\/\/openrouter\.ai\/models\//.test(e.url) ? e.url : ''
+    });
+  }
+  return models.slice(0, 1000);
+}

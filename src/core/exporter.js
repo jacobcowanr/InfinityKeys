@@ -11,6 +11,75 @@ export const EXPORT_FORMAT = 'infinitykeys-export';
 export const EXPORT_VERSION = 1;
 export const MIN_EXPORT_PASSWORD = 10;
 const KDF = { N: 2 ** 17, r: 8, p: 1, maxmem: 256 * 1024 * 1024 };
+const MAX_IMPORT_RECORDS = 5000;
+const MAX_SECRET_LENGTH = 16 * 1024;
+const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const isRecord = value => !!value && typeof value === 'object' && !Array.isArray(value);
+
+function assertSafeJson(root) {
+  const stack = [root]; const seen = new WeakSet();
+  while (stack.length) {
+    const value = stack.pop();
+    if (!value || typeof value !== 'object') continue;
+    if (seen.has(value)) throw new Error('Export contains unsafe fields');
+    seen.add(value);
+    if (!Array.isArray(value)) for (const key of Object.keys(value)) if (UNSAFE_KEYS.has(key)) throw new Error('Export contains unsafe fields');
+    for (const child of Object.values(value)) stack.push(child);
+  }
+}
+
+function exportKdf(input) {
+  const { N, r, p } = input || {};
+  if (!Number.isInteger(N) || N < 2 ** 14 || N > 2 ** 20 || (N & (N - 1)) !== 0 ||
+      !Number.isInteger(r) || r < 1 || r > 16 || !Number.isInteger(p) || p < 1 || p > 4 || 128 * N * r > KDF.maxmem)
+    throw new Error('Unsupported export encryption settings');
+  return { N, r, p, maxmem: KDF.maxmem };
+}
+
+function exportBytes(value, bytes, label) {
+  if (typeof value !== 'string' || !value || value.length % 4 || !/^[A-Za-z0-9+/]+={0,2}$/.test(value)) throw new Error(`Invalid export ${label}`);
+  const out = Buffer.from(value, 'base64');
+  if (!out.length || (bytes !== null && out.length !== bytes) || out.toString('base64') !== value) throw new Error(`Invalid export ${label}`);
+  return out;
+}
+
+function exportLists(payload) {
+  if (!isRecord(payload)) throw new Error('This export does not contain supported records');
+  const out = {};
+  for (const field of ['keys', 'credentials', 'oauthTokens']) {
+    const value = payload[field];
+    if (value !== undefined && value !== null && (!Array.isArray(value) || value.length > MAX_IMPORT_RECORDS))
+      throw new Error(`Export ${field} is not a supported list or has too many entries`);
+    out[field] = value || [];
+  }
+  return out;
+}
+
+const text = (value, max) => typeof value === 'string' || typeof value === 'number' ? String(value).slice(0, max) : '';
+function secretText(value) {
+  if (typeof value !== 'string') return null;
+  const out = value.trim();
+  return out && out.length <= MAX_SECRET_LENGTH ? out : null;
+}
+function cleanFields(input, limits) {
+  if (!isRecord(input)) return {};
+  const out = {};
+  for (const [field, max] of Object.entries(limits)) {
+    const raw = input[field];
+    if (raw === undefined) continue;
+    if (raw !== null && typeof raw !== 'string' && typeof raw !== 'number') return null;
+    const value = raw === null ? '' : String(raw).trim();
+    if (value.length > max) return null;
+    out[field] = value;
+  }
+  return out;
+}
+const cleanCredentialFields = input => cleanFields(input, {
+  accessKeyId: 512, secretAccessKey: MAX_SECRET_LENGTH, endpoint: 2048, bucket: 1024, region: 256, accountId: 256, apiToken: MAX_SECRET_LENGTH
+});
+const cleanTokenFields = input => cleanFields(input, {
+  accessToken: MAX_SECRET_LENGTH, refreshToken: MAX_SECRET_LENGTH, clientId: 2048, clientSecret: MAX_SECRET_LENGTH, scopes: 500, expiresAt: 100
+});
 
 /** NAME_API_KEY style variable for a key (unique within one export). */
 export function envVarFor(k, taken = new Set()) {
@@ -73,19 +142,24 @@ export function encryptExport(payload, password, { kdf = KDF } = {}) {
 /** Read an export file (encrypted or plain). Returns the payload with secrets. */
 export function readExport(text, password) {
   let b; try { b = JSON.parse(text); } catch { throw new Error('That is not an InfinityKeys export file'); }
-  if (b?.format !== EXPORT_FORMAT || b.version !== EXPORT_VERSION) throw new Error('That is not an InfinityKeys export file');
-  if (!b.encrypted) return { ...b, keys: b.keys || [], credentials: b.credentials || [], oauthTokens: b.oauthTokens || [] };
+  if (!isRecord(b) || b.format !== EXPORT_FORMAT || b.version !== EXPORT_VERSION) throw new Error('That is not an InfinityKeys export file');
+  assertSafeJson(b);
+  if (!b.encrypted) return { ...b, ...exportLists(b) };
   if (b.kdf?.name !== 'scrypt' || b.cipher?.name !== 'aes-256-gcm') throw new Error('Unsupported export encryption');
-  const N = Number(b.kdf.N); const r = Number(b.kdf.r); const p = Number(b.kdf.p);
-  if (!(N >= 2 ** 14 && N <= 2 ** 20 && r >= 1 && r <= 16 && p >= 1 && p <= 4)) throw new Error('Unsupported export encryption settings');
-  const key = derive(password || '', Buffer.from(b.kdf.salt, 'base64'), { N, r, p, maxmem: KDF.maxmem });
-  const d = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(b.cipher.iv, 'base64'));
+  const kdf = exportKdf(b.kdf);
+  const salt = exportBytes(b.kdf.salt, 16, 'KDF salt');
+  const iv = exportBytes(b.cipher.iv, 12, 'cipher IV');
+  const tag = exportBytes(b.cipher.tag, 16, 'cipher authentication tag');
+  const body = exportBytes(b.data, null, 'data');
+  const key = derive(password || '', salt, kdf);
+  const d = crypto.createDecipheriv('aes-256-gcm', key, iv);
   d.setAAD(aadFor(b));
-  d.setAuthTag(Buffer.from(b.cipher.tag || '', 'base64'));
+  d.setAuthTag(tag);
   let inner;
-  try { inner = JSON.parse(Buffer.concat([d.update(Buffer.from(b.data, 'base64')), d.final()]).toString('utf8')); }
+  try { inner = JSON.parse(Buffer.concat([d.update(body), d.final()]).toString('utf8')); }
   catch { throw new Error('Wrong export password, or the file is damaged'); }
-  return { format: b.format, version: b.version, encrypted: true, exportedAt: b.exportedAt, app: b.app, keys: inner.keys || [], credentials: inner.credentials || [], oauthTokens: inner.oauthTokens || [] };
+  assertSafeJson(inner);
+  return { format: b.format, version: b.version, encrypted: true, exportedAt: b.exportedAt, app: b.app, ...exportLists(inner) };
 }
 
 // Quote so that a shell sourcing the file runs nothing: inside single quotes every character is literal.
@@ -104,32 +178,51 @@ export function toDotEnv(payload) {
 
 /** Add exported keys/credentials that aren't already stored (matched by secret value). */
 export function importExport(vault, payload) {
+  assertSafeJson(payload);
+  const lists = exportLists(payload);
   const have = new Set(vault.read().keys.map(k => k.secret));
   let added = 0; let skipped = 0;
-  for (const k of payload.keys || []) {
-    const value = String(k.value || '');
+  for (const k of lists.keys) {
+    if (!isRecord(k)) { skipped++; continue; }
+    const value = secretText(k.value);
     if (!value || have.has(value)) { skipped++; continue; }
-    vault.addKey({ name: k.name || k.label || k.provider || 'key', provider: k.provider || 'custom', secret: value,
-      tags: Array.isArray(k.tags) ? k.tags.map(String).slice(0, 20) : [], notes: k.note || '', baseUrl: k.baseUrl || '',
-      expiresAt: k.expiresAt || null, rotateEveryDays: Number(k.rotateEveryDays) || 0,
-      purpose: k.purpose || '', environment: k.environment || '', keyPageUrl: k.keyPageUrl || '',
-      issuedAt: /^\d{4}-\d{2}-\d{2}$/.test(String(k.issuedAt || '')) ? k.issuedAt : null,
-      lifecycle: ['active', 'superseded', 'revoked'].includes(k.lifecycle) ? k.lifecycle : 'active' });
-    have.add(value); added++;
+    const rawDays = Number(k.rotateEveryDays);
+    const rotateEveryDays = Number.isFinite(rawDays) ? Math.max(0, Math.min(3650, Math.floor(rawDays))) : 0;
+    const provider = text(k.provider, 100) || 'custom';
+    try {
+      vault.addKey({ name: text(k.name, 200) || text(k.label, 200) || provider, provider, secret: value,
+        tags: Array.isArray(k.tags) ? k.tags.slice(0, 20).map(tag => text(tag, 100)).filter(Boolean) : [], notes: text(k.note, 2000), baseUrl: text(k.baseUrl, 2048),
+        expiresAt: text(k.expiresAt, 100) || null, rotateEveryDays,
+        purpose: text(k.purpose, 200), environment: text(k.environment, 40), keyPageUrl: text(k.keyPageUrl, 2048),
+        issuedAt: /^\d{4}-\d{2}-\d{2}$/.test(text(k.issuedAt, 10)) ? k.issuedAt : null,
+        lifecycle: ['active', 'superseded', 'revoked'].includes(k.lifecycle) ? k.lifecycle : 'active' });
+      have.add(value); added++;
+    } catch { skipped++; }
   }
   let creds = 0;
-  if (payload.credentials?.length && typeof vault.addCredential === 'function') {
-    const existing = JSON.stringify(vault.read().credentials || []);
-    for (const c of payload.credentials) {
-      const sig = c.fields?.secretAccessKey || c.fields?.apiToken;
-      if (sig && existing.includes(JSON.stringify(sig))) continue;
-      try { vault.addCredential({ provider: c.provider, name: c.name, fields: c.fields || {}, notes: c.note || '' }); creds++; } catch { /* unknown provider */ }
+  if (lists.credentials.length && typeof vault.addCredential === 'function') {
+    const existing = new Set((vault.read().credentials || []).map(c => c.fields?.secretAccessKey || c.fields?.apiToken).filter(Boolean));
+    for (const c of lists.credentials) {
+      if (!isRecord(c)) continue;
+      const fields = cleanCredentialFields(c.fields);
+      if (!fields) continue;
+      const sig = fields.secretAccessKey || fields.apiToken;
+      if (sig && existing.has(sig)) continue;
+      try {
+        vault.addCredential({ provider: text(c.provider, 100) || 's3-compatible', name: text(c.name, 100), fields, notes: text(c.note, 2000) });
+        if (sig) existing.add(sig);
+        creds++;
+      } catch { /* unknown provider or invalid credential */ }
     }
   }
   let tokens = 0;
-  if (payload.oauthTokens?.length && typeof vault.addOAuthToken === 'function') {
-    for (const t of payload.oauthTokens) {
-      try { vault.addOAuthToken({ provider: t.provider, name: t.name, fields: t.fields || {}, notes: t.note || '' }); tokens++; } catch { /* already stored, or not a usable token */ }
+  if (lists.oauthTokens.length && typeof vault.addOAuthToken === 'function') {
+    for (const t of lists.oauthTokens) {
+      if (!isRecord(t)) continue;
+      const fields = cleanTokenFields(t.fields);
+      if (!fields) continue;
+      try { vault.addOAuthToken({ provider: text(t.provider, 100) || 'custom', name: text(t.name, 100), fields, notes: text(t.note, 2000) }); tokens++; }
+      catch { /* already stored, or not a usable token */ }
     }
   }
   return { added, skipped, credentials: creds, oauthTokens: tokens };

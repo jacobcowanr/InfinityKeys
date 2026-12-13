@@ -19,7 +19,7 @@ const ik = (channel, ...args) => page.evaluate(([c, a]) => window.ik.call(c, ...
 before(async () => {
   home = fs.mkdtempSync(path.join(os.tmpdir(), 'ik-ui-home-'));
   userData = fs.mkdtempSync(path.join(os.tmpdir(), 'ik-ui-ud-'));
-  const env = { ...process.env, INFINITYKEYS_HOME: home, INFINITYKEYS_KEYSTORE: 'file' };
+  const env = { ...process.env, INFINITYKEYS_HOME: home, INFINITYKEYS_KEYSTORE: 'file', INFINITYKEYS_NO_STARTUP_CHECK: '1' };
   workId = JSON.parse(execFileSync('node', [path.join(root, 'test/ui/seed.mjs')], { env, encoding: 'utf8' }).trim().split('\n').pop()).workId;
   app = await _electron.launch({ executablePath: electronPath, args: [process.env.IK_UI_APP_ROOT || root, `--user-data-dir=${userData}`], env, timeout: 60000 });
   page = await app.firstWindow();
@@ -153,6 +153,7 @@ test('OpenWhispr appears in the provider catalog and its keys can be saved witho
   assert.equal(await page.locator('#fSave').textContent(), 'Add to vault');
   await page.click('#fSave');
   await page.locator('#toast').filter({ hasText: 'OpenWhispr key saved' }).waitFor({ state: 'visible' });
+  await page.waitForTimeout(450);   // let the post-add check refresh finish before the next test clicks providers
   await page.locator('[data-view="universal"]').click();
   await page.waitForSelector('#guardrailsPanel');
 });
@@ -187,6 +188,8 @@ test('Add Key lists used providers first, then the unused rest, each alphabetica
   try {
     await page.uncheck('#provFree');
     await page.fill('#provQ', '');
+    await page.selectOption('#provSort', 'az');
+    await page.locator('.card.prov .name').first().filter({ hasText: 'Agnes AI' }).waitFor();
     const sections = await page.evaluate(() => {
       const out = {};
       let cur = null;
@@ -199,6 +202,7 @@ test('Add Key lists used providers first, then the unused rest, each alphabetica
     assertSorted(sections['Model providers']);
     assertSorted(sections['API providers']);
   } finally {
+    await page.selectOption('#provSort', 'recommended');
     await page.check('#provFree');
     await page.locator('[data-view="universal"]').click();
   }
@@ -361,12 +365,15 @@ test('desktop language switches navigation, survives view changes and preserves 
     await page.getByRole('heading', { name: 'Acceso a secretos sin ocultar', exact: true }).waitFor();
     assert.equal(await page.locator('#secretMode option[value="off"]').textContent(), 'Denegar siempre');
     await page.getByRole('heading', { name: 'Conectar un agente', exact: true }).waitFor();
-    const mcpCopies = await page.locator('#mcpPanel [data-copy]').evaluateAll(els => els.map(el => el.getAttribute('data-copy')));
+    await page.locator('#mcpPanel [data-act="mcpPick"][data-client="json"]').click();
+    await page.locator('#modal .codebox').waitFor({ state: 'visible' });
+    const mcpCopies = await page.locator('#modal [data-copy]').evaluateAll(els => els.map(el => el.getAttribute('data-copy')));
     assert.ok(mcpCopies.some(c => /mcpServers/.test(c)), 'the generic mcpServers snippet is offered');
+    await page.evaluate(() => document.querySelector('dialog[open]')?.close('cancel'));
     await page.getByRole('button', { name: 'Actividad', exact: true }).click();
     await page.locator('.subtabs [data-goto="diagnostics"]').click();
     await page.getByRole('heading', { name: 'Eventos recientes de la pasarela', exact: true }).waitFor();
-    await page.getByRole('button', { name: 'Uso', exact: true }).click();
+    await page.getByRole('tab', { name: 'Uso', exact: true }).click();
     await page.getByRole('heading', { name: 'Límites de uso', exact: true }).waitFor();
     assert.equal(await page.locator('#spendPeriod option[value="month"]').textContent(), 'Este mes');
     assert.equal(await page.locator('#capAction option[value="block"]').textContent(), 'Bloquear solicitudes');

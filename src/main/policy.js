@@ -91,9 +91,11 @@ export const revealNeedsAuth = (sec = {}) => !!sec.touchId || sec.windowsHello =
 /** Settings as the page may see them: no universal or network key, no passcode hashes, never the whole webhook URL. */
 export function rendererSettings(s = {}) {
   const u = String(s.universalKey || '');
+  // Older vaults can still contain these retired integration fields. Keep them outside the renderer.
+  const { composioApiKey, composioSessionId, ...safeSettings } = s;
   let webhookHost = ''; try { webhookHost = s.alerts?.webhookUrl ? new URL(s.alerts.webhookUrl).host : ''; } catch {}
   return {
-    ...s,
+    ...safeSettings,
     universalKey: u ? `${u.slice(0, 7)}…${u.slice(-4)}` : '',
     network: { ...(s.network || {}), accessKey: s.network?.accessKey ? 'set' : '', uiPass: s.network?.uiPass?.hash ? 'set' : '' },
     security: { ...(s.security || {}), appPass: s.security?.appPass?.hash ? 'set' : '' },

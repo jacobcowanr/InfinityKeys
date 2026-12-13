@@ -143,7 +143,7 @@ async function smokeShots() {
     win.setContentSize(w || 1440, h || 900); await wait(800);
     const runs = [['system-light', 'system', 'light'], ['system-dark', 'system', 'dark'], ['dark', 'dark'], ['light', 'light'], ['dark-red', 'dark-red'],
       ['modern-galaxy', 'modern-galaxy'], ['pro-terminal', 'pro-terminal'], ['colorblind', 'colorblind'],
-      ['cotton-candy', 'cotton-candy'], ['lagoon', 'lagoon'], ['matcha', 'matcha'], ['blue-hour', 'blue-hour'], ['daybreak', 'daybreak'], ['graphite', 'graphite']];
+      ['cotton-candy', 'cotton-candy'], ['lagoon', 'lagoon'], ['matcha', 'matcha'], ['blue-hour', 'blue-hour'], ['daybreak', 'daybreak'], ['graphite', 'graphite'], ['california-coast', 'california-coast']];
     for (const [name, theme, os] of runs) {
       nativeTheme.themeSource = os || (LIGHT_THEMES.includes(theme) ? 'light' : 'dark');
       await js(`window.IKTheme.apply(${JSON.stringify({ theme })})`);
@@ -689,6 +689,10 @@ function registerIpc() {
     const { listHostedFreeCandidates } = await import('../core/hosted-workflow.js');
     return Promise.all(['nous', 'openrouter'].map(provider => listHostedFreeCandidates(provider)));
   });
+  handle('models:openrouterFree', async () => {
+    const { listOpenRouterFreeModels } = await import('../core/hosted-workflow.js');
+    return listOpenRouterFreeModels();
+  });
   // `slot` is the universal key (1, 2 or 3) whose fallback chain is meant; 1 when left out.
   handle('chain:options', slot => vault.chainOptions(slot ?? 1));
   handle('chain:add', ({ keyIds, model, slot } = {}) => { const n = vault.addToChain(Array.isArray(keyIds) ? keyIds.map(String) : [], model, slot ?? 1); updateTray(); return n; });
@@ -698,8 +702,15 @@ function registerIpc() {
   handle('chain:dismissPruned', () => { chainPruned = 0; return true; });
   handle('settings:update', async patch => {
     const prev = vault.getSettings();
-    const allowed = ['gatewayPort', 'checkIntervalMin', 'monitorIntervalMin', 'providersFeedUrl', 'autoUpdate', 'updateNotices', 'secretAccess', 'reminderLeadDays', 'pricingOverrides', 'agentServerControl'];
+    const allowed = ['gatewayPort', 'checkIntervalMin', 'monitorIntervalMin', 'providersFeedUrl', 'autoUpdate', 'updateNotices', 'secretAccess', 'reminderLeadDays', 'pricingOverrides', 'agentServerControl', 'zaiMcpKeyId'];
     const clean = Object.fromEntries(Object.entries(patch).filter(([k]) => allowed.includes(k)));
+    if (clean.zaiMcpKeyId !== undefined) {
+      const id = String(clean.zaiMcpKeyId || '');
+      if (id && !vault.read().keys.some(k => k.id === id && k.provider === 'zhipu' && (k.lifecycle || 'active') === 'active'))
+        throw new Error('Choose an active Z.ai (Zhipu) key from the vault.');
+      await requireUnlock('configure the Z.ai MCP key');
+      clean.zaiMcpKeyId = id;
+    }
     if (clean.secretAccess !== undefined && !SECRET_ACCESS_MODES.includes(clean.secretAccess)) throw new Error('Unknown secret access mode');
     if (clean.updateNotices !== undefined) clean.updateNotices = clean.updateNotices === true;
     if (clean.reminderLeadDays !== undefined) clean.reminderLeadDays = Math.max(0, Math.min(365, Number(clean.reminderLeadDays) || 0));
@@ -1585,5 +1596,6 @@ function registerUpgradeIpc() {
     setupClipboardWatch();
     return rendererSettings(vault.getSettings());
   });
+
 }
 

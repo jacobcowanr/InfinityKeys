@@ -32,6 +32,13 @@ test('a bare Anthropic oat/ort token is recognised by its prefix even without a 
   assert.ok(got.some(c => c.oauthField === 'refreshToken'), 'the ort token is a refresh token');
 });
 
+test('Cloudflare API token names import as token records under Cloudflare', () => {
+  const found = I.extractFromText('CLOUDFLARE_API_TOKEN=fakeCloudflareApiToken000000000000001', 'cloudflare.env');
+  assert.equal(found.length, 1);
+  assert.equal(found[0].oauth, true);
+  assert.equal(found[0].tokenProvider, 'cloudflare');
+});
+
 test('scanFiles turns them into oauth candidates: no chain, selected unless already stored, no secret in the public view', () => {
   const vault = new V.Vault().init();
   const cands = I.scanFiles([{ name: 'x.env', text: ENV }], vault);

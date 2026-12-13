@@ -27,22 +27,50 @@ test('Connect an agent offers MCP snippets for Codex, OpenCode, Gemini, Grok Bui
     app = await _electron.launch({ executablePath: require('electron'), args: [process.env.IK_UI_APP_ROOT || root], env });
     const page = await app.firstWindow();
     page.setDefaultTimeout(10000);
+    // Sidebar places Agents & MCP right under Universal Key and merges Usage + Activity towards the bottom.
+    const navOrder = await page.locator('#nav button[data-view]').evaluateAll(els => els.map(e => e.dataset.view));
+    assert.equal(navOrder.indexOf('agents'), navOrder.indexOf('universal') + 1);
+    assert.ok(!navOrder.includes('spend'), 'Usage is merged into Activity, not a separate sidebar item');
+    assert.ok(navOrder.indexOf('activity') > navOrder.indexOf('providers'));
+
     await page.locator('#nav [data-view="agents"]').click();
-    await page.locator('#mcpPanel .codebox').first().waitFor();
+    await page.locator('#mcpClientSelect').waitFor();
+    assert.equal(await page.locator('#mcpPanel .codebox').count(), 0, 'MCP code stays in the popup, not dumped on the page');
 
     for (const label of ['Codex CLI', 'OpenCode', 'Gemini CLI', 'Grok Build', 'DeepSeek Harness', 'Antigravity', 'ZCode']) {
-      await page.locator('#mcpPanel label', { hasText: label }).first().waitFor();
+      await page.locator('#mcpPanel .mcp-client-btn', { hasText: label }).first().waitFor();
     }
+    const checkPopup = async (id, pattern) => {
+      await page.locator(`#mcpPanel [data-act="mcpPick"][data-client="${id}"]`).click();
+      await page.locator('#modal .codebox').waitFor({ state: 'visible' });
+      assert.match(await page.locator('#modal .codebox').textContent(), pattern);
+      await page.evaluate(() => document.querySelector('dialog[open]')?.close('cancel'));
+    };
     // Codex and Grok Build share the TOML shape; OpenCode and ZCode carry their own keys.
-    assert.ok(await page.locator('#mcpPanel .codebox', { hasText: '[mcp_servers.infinitykeys]' }).count() >= 2);
-    assert.ok(await page.locator('#mcpPanel .codebox', { hasText: '"type": "local"' }).count() >= 1);
-    assert.ok(await page.locator('#mcpPanel .codebox', { hasText: '"servers"' }).count() >= 1);
+    await checkPopup('codexToml', /\[mcp_servers\.infinitykeys\]/);
+    await checkPopup('grokToml', /\[mcp_servers\.infinitykeys\]/);
+    await checkPopup('opencode', /"type": "local"/);
+    await checkPopup('zcode', /"servers"/);
+    // Selecting from the dropdown also opens the MCP popup.
+    await page.selectOption('#mcpClientSelect', 'json');
+    await page.locator('#modal .codebox').waitFor({ state: 'visible' });
+    assert.match(await page.locator('#modal .codebox').textContent(), /mcpServers/);
+    await page.evaluate(() => document.querySelector('dialog[open]')?.close('cancel'));
     // Clients without a native snippet are named honestly, with the gateway fallback.
     await page.locator('#mcpPanel', { hasText: 'OpenMouseBot' }).waitFor();
     await page.locator('#mcpPanel', { hasText: 'OpenWhispr' }).waitFor();
     // Grok chat / Grok Bot connector forms need a public HTTPS MCP URL; the panel says so instead
     // of implying the local stdio server could be pasted there.
     await page.locator('#mcpPanel', { hasText: 'public HTTPS MCP URL' }).waitFor();
+
+    // Activity houses Usage, Keys Audit, Agent Monitor and Diagnostics under one sidebar tab.
+    await page.locator('#nav [data-view="activity"]').click();
+    for (const tab of ['spend', 'audit', 'monitor', 'diagnostics']) {
+      await page.locator(`.subtabs [data-goto="${tab}"]`).waitFor();
+    }
+    await page.locator('.subtabs [data-goto="spend"]').click();
+    await page.getByRole('heading', { name: 'Usage', exact: true }).waitFor();
+    assert.equal(await page.locator('#nav [data-view="activity"]').getAttribute('aria-current'), 'page');
   } finally {
     try { await app?.close(); } catch {}
     fs.rmSync(dir, { recursive: true, force: true });

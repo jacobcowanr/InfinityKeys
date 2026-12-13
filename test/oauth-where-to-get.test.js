@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { OAUTH_PROVIDERS } from '../src/core/oauth.js';
+import { tokenProviderFor } from '../src/renderer/token-kind.js';
 
 const app = fs.readFileSync(new URL('../src/renderer/app.js', import.meta.url), 'utf8');
 const main = fs.readFileSync(new URL('../src/main/main.js', import.meta.url), 'utf8');
@@ -18,6 +19,18 @@ test('every provider link is https, and every provider has an explanation or a l
     assert.ok(p.get && (p.get.note || p.get.url || p.get.command), `${p.id} says where to get it`);
     if (p.get.url) assert.match(p.get.url, /^https:\/\//, p.id);
   }
+});
+
+test('Cloudflare is selectable as an API token provider and both provider pickers are searchable', () => {
+  const cloudflare = OAUTH_PROVIDERS.find(p => p.id === 'cloudflare');
+  assert.equal(cloudflare?.name, 'Cloudflare API token');
+  assert.equal(cloudflare?.get.url, 'https://dash.cloudflare.com/profile/api-tokens');
+  assert.equal(tokenProviderFor('CLOUDFLARE_API_TOKEN'), 'cloudflare');
+  assert.match(app, /providerSearchPicker\('fProvider'\)/);
+  assert.match(app, /providerSearchPicker\('oProv'\)/);
+  assert.match(app, /data-provider-search-menu/);
+  assert.match(app, /drawProviderSearch\('fProvider'/);
+  assert.match(app, /drawProviderSearch\('oProv'/);
 });
 
 test('wiring: OAuth-named keys get "Where to get it" instead of the API key page, in rows, the key table, Swap and the main process', () => {

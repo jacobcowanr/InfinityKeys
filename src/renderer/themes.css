@@ -203,3 +203,18 @@
   --idle-rgb: 164, 155, 143; --total-rgb: 244, 239, 231; --bad-deep-rgb: 127, 29, 29;
   --stars: 0; --line-a: .17; --line-strong-a: .34; --glow-a: .3; --rf: 1;
 }
+
+/* California Coast: sunlit sandstone, Pacific teal, Monterey cypress & golden poppy */
+[data-theme="california-coast"] {
+  color-scheme: light;
+  --void: #faf6ee; --bg-base: linear-gradient(155deg, #fbf8f1 0%, #f5efe4 55%, #eef4f5 100%);
+  --panel: #fffdf8; --panel-solid: #fffdf8; --panel-2: #fffdf8;
+  --text: #132a32; --muted: #3d5861; --dim: #45606a; --hi: #0c2229;
+  --accent-text: #0a5a6e; --accent-text-2: #9a4a06; --code-text: #0a5a6e; --bad-text: #7f1d1d; --on-accent: #ffffff;
+  --a1: 11, 93, 110; --a2: 180, 83, 9; --a3: 15, 118, 110; --a4: 217, 119, 6;
+  --btn1: 11, 93, 110; --btn2: 13, 108, 124; --btn3: 15, 118, 133;
+  --s0: 255, 253, 248; --s1: 255, 253, 248; --s2: 250, 246, 238; --veil-rgb: 250, 246, 238; --hl-rgb: 255, 255, 255; --shadow-rgb: 14, 52, 64;
+  --ok-rgb: 4, 108, 78; --bad-rgb: 168, 30, 34; --bad-fill-rgb: 185, 28, 28; --warn-rgb: 138, 72, 4; --nc-rgb: 138, 72, 4; --info-rgb: 14, 92, 132;
+  --idle-rgb: 74, 94, 102; --total-rgb: 19, 42, 50; --bad-deep-rgb: 254, 202, 202;
+  --stars: 0; --line-a: .22; --line-strong-a: .42; --glow-a: 0; --rf: 1;
+}

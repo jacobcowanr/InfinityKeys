@@ -6,7 +6,7 @@ import { tempHome } from './helpers.js';
 
 let Vault, backup, link;
 let vault, custom, thunderAccount, runpodAccount, ctx;
-const KDF = { N: 2 ** 10, r: 8, p: 1 };
+const KDF = { N: 2 ** 14, r: 8, p: 1 };
 const PASS = 'a long test passphrase';
 
 const thunderInput = () => ({ host: 'thunder', accountKeyId: thunderAccount.id, snapshotName: 'qwen', gpuType: 'A6000', numGpus: 1, cpuCores: 6, diskGb: 100 });

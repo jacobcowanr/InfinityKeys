@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
+import { ZAI_MCP_SERVICES, connectZaiService, jsonSchemaToZod, resolveZaiKey, zaiToolName } from '../core/zai.js';
 import { Vault, universalNames, secretAccessMode, regLabel } from '../core/vault.js';
 import { buildRegister } from '../core/register.js';
 import { checkOne, checkAllKeys } from '../core/checker.js';
@@ -619,4 +620,39 @@ server.registerTool('server_stop', {
   return ok({ ...publicServer(vault.getKey(k.id)), note: 'Stopping in the background. Poll list_servers until the state is stopped (or failed, with the reason).' });
 });
 
+async function registerZaiTools() {
+  if (unlockState === 'needs-passphrase' || unlockState === 'wrong') return;
+  const data = vault.read();
+  const selected = resolveZaiKey(data.keys, vault.getSettings().zaiMcpKeyId);
+  if (!selected) return;
+  for (const service of ZAI_MCP_SERVICES) {
+    let client;
+    let transport;
+    try {
+      ({ client, transport } = connectZaiService(service, selected.secret, MCP_VERSION));
+      await client.connect(transport);
+      const { tools = [] } = await client.listTools();
+      for (const [index, remote] of tools.entries()) {
+        if (typeof remote.name !== 'string' || !remote.name) continue;
+        let localName = zaiToolName(service.id, remote.name);
+        if (index) localName = `${localName}_${index}`.slice(0, 120);
+        server.registerTool(localName, {
+          title: `Z.ai ${service.label}: ${remote.title || remote.name}`,
+          description: `${remote.description || `Z.ai ${service.label} tool.`} Uses the Z.ai key selected in InfinityKeys.`,
+          inputSchema: jsonSchemaToZod(remote.inputSchema || { type: 'object', properties: {} }),
+          ...(remote.annotations ? { annotations: remote.annotations } : {})
+        }, async args => {
+          try { return await client.callTool({ name: remote.name, arguments: args }); }
+          catch { return fail(`The Z.ai ${service.label} request failed. Check the selected key and service access, then restart this MCP connection.`); }
+        });
+      }
+      if (!tools.length) await client.close();
+    } catch {
+      try { await client?.close(); } catch { /* ignore */ }
+      process.stderr.write(`infinitykeys mcp: Z.ai ${service.label} tools could not load. Check the selected Z.ai key and service access.\n`);
+    }
+  }
+}
+
+await registerZaiTools();
 await server.connect(new StdioServerTransport());

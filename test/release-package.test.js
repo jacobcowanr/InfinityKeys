@@ -3,11 +3,19 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { trustedDesktopSender } from '../src/main/policy.js';
 
 const require = createRequire(import.meta.url);
 const { forbiddenPackageEntry, verifyAppFiles } = require('../build/check-package.cjs');
+const releaseWorkflow = fs.readFileSync(new URL('../.github/workflows/release.yml', import.meta.url), 'utf8');
+function releaseJob(name) {
+  const match = releaseWorkflow.match(new RegExp(`^  ${name}:\\n([\\s\\S]*?)(?=^  [a-z][\\w-]*:|(?![\\s\\S]))`, 'm'));
+  assert.ok(match, `missing ${name} job`);
+  return match[0];
+}
 
 test('release package check excludes local vault artifacts and debugging maps, not runtime files', t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ik-package-test-'));
@@ -40,4 +48,121 @@ test('privileged desktop IPC is limited to the current top-level application pag
   assert.equal(trustedDesktopSender({ ...event, senderFrame: { url } }, contents, url), false);
   assert.equal(trustedDesktopSender({ ...event, senderFrame: null }, contents, url), false);
   assert.equal(trustedDesktopSender(event, contents, 'file:///synthetic/other.html'), false);
+});
+
+test('release package check rejects credential, private-key and retired integration filenames', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ik-package-credentials-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const app = path.join(dir, 'app');
+  const nested = path.join(app, 'nested');
+  fs.mkdirSync(nested, { recursive: true });
+  fs.writeFileSync(path.join(app, 'package.json'), '{}');
+  const forbidden = [
+    '.npmrc', '.pypirc', '.netrc',
+    'id_rsa', 'id_rsa.pub', 'id_ed25519', 'id_ed25519.pub',
+    'rootCA.PEM', 'signing.p12', 'signing.pfx',
+    'composio', 'composio.json', 'Composio.config'
+  ];
+  for (const name of forbidden) {
+    assert.equal(forbiddenPackageEntry(name), true, name);
+    const file = path.join(nested, name);
+    fs.writeFileSync(file, '');
+    assert.throws(() => verifyAppFiles(dir), new RegExp(`Unexpected staged package file.*${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`), name);
+    fs.unlinkSync(file);
+  }
+  for (const name of ['pdf.worker.mjs', 'composer.json']) {
+    assert.equal(forbiddenPackageEntry(name), false, name);
+    fs.writeFileSync(path.join(nested, name), '');
+  }
+  assert.doesNotThrow(() => verifyAppFiles(dir));
+});
+
+test('release build jobs are read-only and every action is pinned to a full commit SHA', () => {
+  for (const name of ['build', 'store']) {
+    const job = releaseJob(name);
+    assert.match(job, /^    permissions:\n      contents: read$/m, `${name} permissions`);
+  }
+  const actionLines = releaseWorkflow.split('\n').filter(line => /^\s*-?\s*uses:/.test(line));
+  assert.ok(actionLines.length >= 8);
+  for (const line of actionLines) assert.match(line, /@[0-9a-f]{40}(?:\s*#.*)?$/, line);
+  assert.match(releaseJob('build'), /if-no-files-found: error/);
+  assert.doesNotMatch(releaseWorkflow, /if-no-files-found: warn/);
+});
+
+test('publish downloads only desktop artifacts and requires every installer type', () => {
+  const publish = releaseJob('publish');
+  for (const name of ['macOS', 'Windows', 'Linux']) {
+    assert.match(publish, new RegExp(`name: InfinityKeys-${name}$`, 'm'), `${name} artifact download`);
+  }
+  assert.doesNotMatch(publish, /InfinityKeys-MicrosoftStore/);
+  assert.doesNotMatch(publish, /pattern:\s*InfinityKeys-/);
+  for (const extension of ['.dmg', '.zip', '.exe', '.AppImage', '.deb']) assert.ok(publish.includes(extension), extension);
+  assert.match(publish, /a\.size > 0/);
+  assert.match(publish, /Missing or empty required/);
+});
+
+test('publish generates integrity manifests without checkout or project code', () => {
+  const publish = releaseJob('publish');
+  const withoutComments = publish.replace(/#.*$/gm, '');
+  assert.doesNotMatch(withoutComments, /actions\/checkout/);
+  assert.doesNotMatch(withoutComments, /\bnpm\s+(?:ci|install|run|test)\b/);
+  assert.doesNotMatch(withoutComments, /node\s+(?:build|scripts|src)\//);
+  for (const token of ['SHA256SUMS.txt', 'release-manifest.json', 'version', 'filename', 'size', 'sha256', 'platform', 'arch']) {
+    assert.ok(publish.includes(token), token);
+  }
+  assert.match(publish, /node <<'NODE'/);
+  assert.match(publish, /draft: true/);
+});
+
+test('publish manifest script verifies installers and hashes every release asset', t => {
+  const match = releaseWorkflow.match(/node <<'NODE'\n([\s\S]*?)\n\s*NODE/);
+  assert.ok(match, 'inline publish script');
+  const script = match[1].split('\n').map(line => line.replace(/^ {10}/, '')).join('\n');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ik-release-manifest-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const release = path.join(dir, 'release');
+  fs.mkdirSync(release);
+  const scriptFile = path.join(dir, 'publish.cjs');
+  fs.writeFileSync(scriptFile, script);
+  const fixtures = [
+    'InfinityKeys-1.2.3-arm64.dmg', 'InfinityKeys-1.2.3-arm64.dmg.blockmap',
+    'InfinityKeys-1.2.3-arm64-mac.zip', 'InfinityKeys-1.2.3-arm64-mac.zip.blockmap',
+    'InfinityKeys.Setup.1.2.3.exe', 'InfinityKeys.Setup.1.2.3.exe.blockmap',
+    'InfinityKeys-1.2.3-win.zip', 'InfinityKeys-1.2.3-arm64-win.zip',
+    'InfinityKeys-1.2.3.AppImage', 'InfinityKeys-1.2.3-arm64.AppImage',
+    'infinitykeys_1.2.3_amd64.deb', 'infinitykeys_1.2.3_arm64.deb'
+  ];
+  for (const name of fixtures) fs.writeFileSync(path.join(release, name), `fixture:${name}`);
+  const run = () => spawnSync(process.execPath, [scriptFile], {
+    cwd: dir, env: { ...process.env, GITHUB_REF_NAME: 'v1.2.3' }, encoding: 'utf8'
+  });
+  let result = run();
+  assert.equal(result.status, 0, result.stderr);
+  const manifest = JSON.parse(fs.readFileSync(path.join(release, 'release-manifest.json'), 'utf8'));
+  assert.equal(manifest.version, '1.2.3');
+  assert.equal(manifest.assets.length, fixtures.length);
+  assert.deepEqual(new Set(manifest.assets.map(a => a.platform)), new Set(['macOS', 'Windows', 'Linux']));
+  assert.equal(manifest.assets.find(a => a.filename === 'InfinityKeys.Setup.1.2.3.exe').arch, 'x64+arm64');
+  const digest = name => createHash('sha256').update(fs.readFileSync(path.join(release, name))).digest('hex');
+  for (const asset of manifest.assets) {
+    assert.equal(asset.size, fs.statSync(path.join(release, asset.filename)).size);
+    assert.equal(asset.sha256, digest(asset.filename));
+    assert.ok(asset.arch);
+  }
+  const sums = fs.readFileSync(path.join(release, 'SHA256SUMS.txt'), 'utf8').trim().split('\n');
+  assert.equal(sums.length, fixtures.length + 1, 'packages plus release-manifest.json are checksummed');
+  for (const line of sums) {
+    const [hash, name] = line.split(/ {2}/);
+    assert.equal(hash, digest(name), name);
+  }
+
+  const debs = fixtures.filter(name => name.endsWith('.deb')).map(name => path.join(release, name));
+  for (const file of debs) fs.unlinkSync(file);
+  result = run();
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /Missing or empty required Linux deb installer/);
+  for (const file of debs) fs.writeFileSync(file, '');
+  result = run();
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /Missing or empty required Linux deb installer/);
 });

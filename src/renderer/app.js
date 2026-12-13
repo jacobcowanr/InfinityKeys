@@ -37,6 +37,26 @@ const ThisMachine = () => thisMachine().replace(/^t/, 'T');
 const fileManager = () => (onMac() ? 'Finder' : state.platform === 'win32' ? 'File Explorer' : 'the file manager');
 const paletteKey = () => (onMac() ? '⌘K' : 'Ctrl K');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function providerSearchPicker(selectId) {
+  return `<div class="provider-search-picker"><button type="button" class="btn sm provider-search-trigger" data-provider-search-toggle="${esc(selectId)}" aria-expanded="false">⌕ Search list</button><div class="provider-search-menu" data-provider-search-menu="${esc(selectId)}" hidden><input type="search" id="${esc(selectId)}Search" placeholder="Search providers" autocomplete="off" aria-label="Search providers"><div class="provider-search-results" id="${esc(selectId)}Results" role="listbox" aria-label="Matching providers"></div></div></div>`;
+}
+function drawProviderSearch(selectId, query = '') {
+  const select = $('#' + selectId), results = $('#' + selectId + 'Results');
+  if (!select || !results) return;
+  const q = String(query || '').trim().toLowerCase();
+  if (!q) { results.innerHTML = '<div class="provider-search-hint">Type a provider name to search the list.</div>'; return; }
+  const groups = [...select.querySelectorAll('optgroup')].map(g => ({ label: g.label, options: [...g.querySelectorAll('option')] }));
+  const ungrouped = [...select.options].filter(o => !o.parentElement.matches('optgroup'));
+  if (ungrouped.length) groups.push({ label: '', options: ungrouped });
+  let count = 0;
+  results.innerHTML = groups.map(group => {
+    const matches = group.options.filter(o => `${o.textContent} ${o.value}`.toLowerCase().includes(q));
+    if (!matches.length) return '';
+    count += matches.length;
+    return `${group.label ? `<div class="provider-search-group">${esc(tr(group.label))}</div>` : ''}${matches.slice(0, 50).map(o => `<button type="button" role="option" aria-selected="${o.value === select.value}" class="provider-search-option${o.value === select.value ? ' selected' : ''}" data-provider-search-option="${esc(selectId)}" data-provider-value="${esc(o.value)}">${esc(o.textContent)}</button>`).join('')}`;
+  }).join('') || '<div class="provider-search-hint">No providers match that search.</div>';
+  if (count > 50) results.insertAdjacentHTML('beforeend', '<div class="provider-search-hint">Showing the first 50 matches.</div>');
+}
 // Calls that need the app passcode (Macs without Touch ID) fail with PASSCODE_REQUIRED: ask for it once, then retry.
 const call = async (...a) => {
   try { return await window.ik.call(...a); } catch (e) {
@@ -124,7 +144,10 @@ let providers = { providers: [] };
 let storageList = { storage: [] };
 let view = 'vault';
 let lastActivity = 'audit';   // the Activity view's remembered subtab (Keys Audit / Agent Monitor / Diagnostics)
-let provFilter = { q: '', cat: 'all', freeOnly: true };
+let provFilter = { q: '', cat: 'all', freeOnly: true, sort: 'recommended' };
+const provModels = new Map();
+let freeModelCatalog = { loaded: false, loading: false, error: '', fetchedAt: null, models: [] };
+let freeModelFilter = { q: '', modality: 'all', sort: 'name' };
 let monitorLive = '';
 let spendPeriod = 'today';
 let vaultQuery = '';
@@ -343,7 +366,7 @@ async function safely(fn, okMsg) {
 
 async function refresh() {
   const next = await call('state:get');
-  if (next.locked || next.sealed || next.profile?.id !== state?.profile?.id) mintedKey = null;
+  if (next.locked || next.sealed || next.profile?.id !== state?.profile?.id) { mintedKey = null; provModels.clear(); }
   state = next;
   checking = new Set(state.checking || []);
   renderProfileSwitch();
@@ -352,11 +375,12 @@ async function refresh() {
   render();
 }
 
-// The sidebar's command-palette hint: ⌘K on macOS, Ctrl K elsewhere (the keydown handler takes either).
+// Keep the keyboard shortcut in the search button's tooltip.
 function renderPaletteHint() {
   const b = $('#navPalBtn'); if (!b) return;
-  const k = paletteKey();
-  b.textContent = k; b.title = `${tr('Jump to…')} (${k})`; b.setAttribute('aria-label', `${tr('Command palette')} (${k})`);
+  b.title = `${tr('Search')} (${paletteKey()})`;
+  b.setAttribute('aria-label', tr('Search'));
+  b.setAttribute('aria-keyshortcuts', onMac() ? 'Meta+K' : 'Control+K');
 }
 
 // Gateway status (dot + text), shown in Settings → General; the sidebar no longer carries it.
@@ -429,9 +453,10 @@ function vaultKeyGroup(id, keys, heading, q = '') {
 }
 
 // ---------------------------------------------------------------- views
-// One Activity section in the sidebar, three subtabs on the page: Keys Audit, Agent Monitor,
-// Diagnostics. The sidebar stays short and every screen keeps its own heading and loaders.
+// One Activity section in the sidebar, four subtabs on the page: Usage, Keys Audit,
+// Agent Monitor, Diagnostics. The sidebar stays short and every screen keeps its own heading and loaders.
 const activityTabs = (cur) => `<div class="subtabs" role="tablist" data-i18n-label="Activity sections" aria-label="Activity sections">
+  <button type="button" role="tab" data-goto="spend" aria-selected="${cur === 'spend'}"><span data-i18n="Usage">Usage</span></button>
   <button type="button" role="tab" data-goto="audit" aria-selected="${cur === 'audit'}"><span data-i18n="Keys Audit">Keys Audit</span></button>
   <button type="button" role="tab" data-goto="monitor" aria-selected="${cur === 'monitor'}"><span data-i18n="Agent Monitor">Agent Monitor</span></button>
   <button type="button" role="tab" data-goto="diagnostics" aria-selected="${cur === 'diagnostics'}"><span data-i18n="Diagnostics">Diagnostics</span></button></div>`;
@@ -506,21 +531,7 @@ const views = {
       <div class="row uk-pick"><div class="seg" role="group" aria-label="${esc(tr('Universal keys'))}">${state.universals.map(x => `<button type="button" data-act="ukSlot" data-i="${x.slot}" aria-pressed="${x.slot === u.slot}">${esc(tr(x.name))}</button>`).join('')}</div>
         <label class="muted small" for="ukName" data-i18n="Name">Name</label><input type="text" id="ukName" maxlength="40" value="${esc(u.name === `Universal key ${u.slot}` ? '' : u.name)}" placeholder="${esc(tr(`Universal key ${u.slot}`))}" autocomplete="off" data-style="width:190px" aria-label="${esc(tr('Universal key name'))}" title="${esc(tr('Name this universal key'))}" data-i18n-title="Name this universal key">
         <span class="small muted" data-i18n="Three keys, each with its own fallback chain. Unique keys, team members and network access use key 1's chain.">Three keys, each with its own fallback chain. Unique keys, team members and network access use key 1's chain.</span></div>
-      <section class="panel" id="guidedConnect" aria-labelledby="guidedConnectTitle">
-        <h2 id="guidedConnectTitle" data-i18n="Connect your first client">Connect your first client</h2>
-        <p class="small muted" data-i18n="For a client on this computer. Choose your client, then use the three values below.">For a client on this computer. Choose your client, then use the three values below.</p>
-        <div class="row"><label for="connectClient" data-i18n="Client">Client</label><select id="connectClient" data-style="width:auto">
-          ${Object.entries(connectClients).map(([id, [name]]) => `<option value="${id}" ${id === connectClient ? 'selected' : ''}>${esc(tr(name))}</option>`).join('')}
-        </select></div>
-        <p class="small muted" id="connectClientHelp">${esc(tr(connectClients[connectClient][1]))}</p>
-        <div class="kv">
-          <span class="small muted" data-i18n="Base URL">Base URL</span><div class="row"><code id="connectUrl">${esc(base)}/v1</code><button class="btn sm" data-copy="${esc(base)}/v1" data-i18n="Copy URL">Copy URL</button></div>
-          <span class="small muted" data-i18n="API key">API key</span><div><button class="btn sm" data-act="ukCopy" data-i18n="Copy Universal Key">Copy Universal Key</button></div>
-          <span class="small muted" data-i18n="Model">Model</span><div class="row"><code>auto</code><button class="btn sm" data-copy="auto" data-i18n="Copy model">Copy model</button></div>
-        </div>
-        <div class="row"><button class="btn primary" data-act="checkClient" data-i18n="Test local connection">Test local connection</button><span class="small muted" data-i18n="No prompt is sent to a provider.">No prompt is sent to a provider.</span></div>
-        <p class="small" id="connectResult" role="status"></p>
-      </section>
+      <div class="panel row"><span class="grow" data-i18n="Connect an agent">Connect an agent</span><button class="btn" data-goto="agents" data-i18n="Agents &amp; MCP">Agents &amp; MCP</button></div>
       <div class="panel">
         <div class="kv">
           <div class="muted small" data-i18n="Universal key">Universal key</div>
@@ -576,7 +587,6 @@ const views = {
       </details>
       <div class="panel" id="routesPanel"><h2 data-i18n="Smart routing">Smart routing</h2><div class="muted small" data-i18n="Loading…">Loading…</div></div>
       <div class="panel" id="combosPanel"><h2 data-i18n="Combos">Combos</h2><div class="muted small" data-i18n="Loading…">Loading…</div></div>
-      <div class="panel" id="agentsPanel"><div class="muted small" data-i18n="Loading agent setup…">Loading agent setup…</div></div>
       <div class="panel row"><span class="grow small muted">LAN and Tailscale access for other machines (and the phone dashboard) are under <b>Settings → Tailscale Settings</b>.</span><button class="btn sm" data-goto="settings" data-i18n="Open Tailscale Settings">Open Tailscale Settings</button></div>
       <div class="panel"><h2 data-i18n="Live activity">Live activity</h2><div class="log" id="gwLog"><div class="muted" data-i18n="Loading…">Loading…</div></div></div>`;
   },
@@ -594,46 +604,120 @@ const views = {
     if (storageOnly && !sPool.length) provFilter.cat = 'all';
     if (provFilter.cat !== 'all' && !storageOnly && !catCount[provFilter.cat]) provFilter.cat = 'all';
     const q = provFilter.q.toLowerCase();
-    const list = providersAZ().filter(p => p.id !== 'custom'
+    const baseList = provFilter.sort === 'az' ? providersAZ() : providers.providers;
+    const list = baseList.filter(p => p.id !== 'custom'
       && (!provFilter.freeOnly || p.free)
       && (storageOnly || provFilter.cat === 'all' || p.category === provFilter.cat)
       && (!q || `${p.name} ${p.freeTier} ${p.id}`.toLowerCase().includes(q)));
     const sList = sPool.filter(s => sMatch(s, q));
     const shown = storageOnly ? sList.length : list.length;
     const have = new Set(state.keys.map(k => k.provider));
-    const provCard = (p) => `
-        <div class="card prov">
-          <div class="row"><span class="name grow">${esc(p.name)}</span>${have.has(p.id) ? '<span class="pill" data-i18n="in vault">in vault</span>' : ''}</div>
-          <div class="row small"><span class="tag">${esc(p.category)}</span>${p.openaiBaseUrl ? '<span class="tag" data-i18n="chain-ready">chain-ready</span>' : ''}${p.check ? '<span class="tag" data-i18n="health check">health check</span>' : ''}${p.keyless ? '<span class="tag" data-i18n="no key needed">no key needed</span>' : ''}${p.source === 'freellmapi' ? '<span class="tag warn" title="Listed from the community freellmapi list and not reviewed by InfinityKeys. Your prompts and key go to this company." data-i18n-title="Listed from the community freellmapi list and not reviewed by InfinityKeys. Your prompts and key go to this company." data-i18n="unverified third party">unverified third party</span>' : ''}</div>
-          <div class="small muted">${esc(p.freeTier || '')}</div>
-          <div class="actions">${p.signupUrl ? `<button class="btn sm" data-open="${esc(p.signupUrl)}" data-i18n="Get key ↗">Get key ↗</button>` : ''}
-            <button class="btn sm primary" data-act="insert" data-provider="${esc(p.id)}" data-i18n="Insert">Insert</button></div>
+    const activeChatKeyFor = (p) => p.id === 'typesafe' ? null : state.keys
+      .filter(k => k.provider === p.id && (k.lifecycle || 'active') === 'active' && (k.baseUrl || p.openaiBaseUrl))
+      .sort((a, b) => (b.state === 'valid') - (a.state === 'valid'))[0] || null;
+    const freeAlternativeDetails = {
+      google: { note: 'Gemini API: per-model quotas. Google may review and use unpaid-tier prompts and responses to improve products; do not send sensitive, confidential or personal information.', docs: 'https://ai.google.dev/gemini-api/docs/pricing' },
+      groq: { note: 'OpenAI-compatible API with a free plan. Request and token caps vary by model; exact limits are shown in your Groq account.', docs: 'https://console.groq.com/docs/rate-limits' },
+      cloudflare: { note: 'Workers AI includes 10,000 Neurons per day at no charge. Most text models support OpenAI Chat Completions; some models require paid billing, and use beyond the free allocation requires Workers Paid.', docs: 'https://developers.cloudflare.com/workers-ai/platform/pricing/', compatibility: 'https://developers.cloudflare.com/workers-ai/configuration/open-ai-compatibility/' },
+      sambanova: { note: 'Free Tier applies without a payment method. Current free models are capped at 20 requests/minute, 20 requests/day and 200,000 tokens/day per model. Preview models are for evaluation and may change.', docs: 'https://docs.sambanova.ai/docs/en/models/rate-limits', compatibility: 'https://docs.sambanova.ai/docs/en/features/openai-compatibility' }
+    };
+    const provCard = (p) => {
+      const detail = freeAlternativeDetails[p.id];
+      const docsUrl = detail?.docs || p.docsUrl;
+      const note = detail?.note || p.freeTier || (p.free ? 'Free-tier availability and limits can change; verify terms on the provider site.' : '');
+      const statusPill = have.has(p.id)
+        ? '<span class="pill" data-i18n="in vault">in vault</span>'
+        : (p.free ? '<span class="pill" data-i18n="Free API">Free API</span>' : '');
+      const chatKey = activeChatKeyFor(p);
+      const pm = chatKey ? provModels.get(p.id) : null;
+      const pmQuery = (pm?.filter || '').trim().toLowerCase();
+      const pmList = (pm?.models || []).filter(m => !pmQuery || m.id.toLowerCase().includes(pmQuery));
+      const pmShown = pmList.slice(0, 60);
+      const pmDrawer = chatKey && pm?.expanded ? `<div class="prov-models-drawer" data-prov-models="${esc(p.id)}">
+        <div class="row prov-models-bar">
+          <input type="search" class="search" id="provModelQ-${esc(p.id)}" data-prov-model-q="${esc(p.id)}" value="${esc(pm.filter || '')}" placeholder="Filter live models" aria-label="Filter live models for ${esc(p.name)}">
+          <button type="button" class="btn sm" data-act="provModelsRefresh" data-provider="${esc(p.id)}" data-key-id="${esc(chatKey.id)}" ${pm.loading ? 'disabled' : ''}>${pm.loading ? 'Refreshing…' : 'Refresh'}</button>
         </div>
+        ${pm.error ? `<div class="small warnline" role="status">${esc(pm.error)}</div>` : pm.loading && !pm.models.length ? '<div class="small muted">Loading live models…</div>'
+          : pmShown.length ? `<div class="small muted">${pmList.length} of ${pm.models.length} model${pm.models.length === 1 ? '' : 's'}${pmList.length > 60 ? ' (showing first 60)' : ''}</div>
+            <div class="prov-models-list">${pmShown.map(m => `<div class="prov-model-row"><span class="mono grow">${esc(m.id)}</span><span class="tag">${esc(m.free ? '$0 listed' : tr(GROUP_LABELS[m.priceClass] || 'Price unknown'))}</span><button type="button" class="btn sm" data-copy="${esc(m.id)}" data-i18n="Copy">Copy</button></div>`).join('')}</div>`
+          : `<div class="small muted">${pm.models.length ? 'No models match that filter.' : 'No models reported by this provider.'}</div>`}
+      </div>` : '';
+      return `
+        <article class="card prov free-model-card" data-provider-card="${esc(p.id)}">
+          <div class="row"><span class="name grow">${esc(p.name)}</span>${statusPill}</div>
+          ${p.defaultModel ? `<div class="small muted mono">${esc(p.defaultModel)}</div>` : ''}
+          <p class="small">${esc(note)}</p>
+          <div class="row small"><span class="tag">${esc(p.category)}</span>${p.openaiBaseUrl ? '<span class="tag" data-i18n="chain-ready">chain-ready</span>' : ''}${p.check ? '<span class="tag" data-i18n="health check">health check</span>' : ''}${p.keyless ? '<span class="tag" data-i18n="no key needed">no key needed</span>' : ''}${!p.free ? '<span class="tag" data-i18n="paid">paid</span>' : ''}${p.source === 'freellmapi' ? '<span class="tag warn" title="Listed from the community freellmapi list and not reviewed by InfinityKeys. Your prompts and key go to this company." data-i18n-title="Listed from the community freellmapi list and not reviewed by InfinityKeys. Your prompts and key go to this company." data-i18n="unverified third party">unverified third party</span>' : ''}</div>
+          <div class="actions">${p.defaultModel ? `<button class="btn sm" data-copy="${esc(p.defaultModel)}" data-i18n="Copy model ID">Copy model ID</button>` : ''}${docsUrl ? `<button class="btn sm" data-open="${esc(docsUrl)}">${detail ? 'Limits &amp; terms ↗' : 'Docs ↗'}</button>` : ''}${detail?.compatibility ? `<button class="btn sm" data-open="${esc(detail.compatibility)}">API compatibility ↗</button>` : ''}${p.id === 'openrouter' ? `<button class="btn sm" data-act="loadFreeModels" data-jump="openrouterCatalog" ${freeModelCatalog.loading ? 'disabled' : ''}>${freeModelCatalog.loaded ? 'Refresh $0 models' : 'Browse $0 models'}</button>` : ''}${chatKey ? `<button class="btn sm" data-act="provModels" data-provider="${esc(p.id)}" data-key-id="${esc(chatKey.id)}" aria-expanded="${!!pm?.expanded}" ${pm?.loading ? 'disabled' : ''}>${pm?.loading ? 'Loading models…' : pm?.expanded ? 'Hide models' : 'Browse models'}</button>` : ''}${p.signupUrl ? `<button class="btn sm" data-open="${esc(p.signupUrl)}" data-i18n="Get key ↗">Get key ↗</button>` : ''}
+            <button class="btn sm primary" data-act="insert" data-provider="${esc(p.id)}" data-i18n="Insert">Insert</button></div>
+          ${pmDrawer}
+        </article>
 `;
+    };
+    const modalitySet = [...new Set(freeModelCatalog.models.flatMap(m => m.inputModalities || []))].sort();
+    const modelQuery = freeModelFilter.q.trim().toLowerCase();
+    const freeModels = freeModelCatalog.models.filter(m => (!modelQuery || `${m.name} ${m.id} ${m.description} ${m.provider}`.toLowerCase().includes(modelQuery))
+      && (freeModelFilter.modality === 'all' || (m.inputModalities || []).includes(freeModelFilter.modality)));
+    if (freeModelFilter.sort === 'context') freeModels.sort((a, b) => (b.contextLength || 0) - (a.contextLength || 0));
+    else if (freeModelFilter.sort === 'newest') freeModels.sort((a, b) => (b.created || 0) - (a.created || 0));
+    else freeModels.sort((a, b) => a.id.localeCompare(b.id));
+    const modelCards = freeModels.map(m => `<article class="card free-model-card">
+      <div class="row"><span class="name grow">${esc(m.name)}</span><span class="pill">$0 listed</span></div>
+      <div class="small muted mono">${esc(m.id)}</div>
+      <p class="small">${esc(m.description || 'No model description provided.')}</p>
+      <div class="row small">${m.contextLength ? `<span class="tag">${Number(m.contextLength).toLocaleString()} context</span>` : ''}${m.provider ? `<span class="tag">Hosted by ${esc(m.provider)}</span>` : ''}${(m.inputModalities || []).map(x => `<span class="tag">in: ${esc(x)}</span>`).join('')}${(m.outputModalities || []).map(x => `<span class="tag">out: ${esc(x)}</span>`).join('')}</div>
+      <div class="actions"><button class="btn sm" data-copy="${esc(m.id)}" data-i18n="Copy model ID">Copy model ID</button>${m.url ? `<button class="btn sm" data-open="${esc(m.url)}" data-i18n="Open on OpenRouter ↗">Open on OpenRouter ↗</button>` : ''}</div>
+    </article>`).join('');
+    const openrouterCatalogSection = `<section class="free-alternatives" id="openrouterCatalog" aria-label="OpenRouter live $0 model catalog"><div class="panel free-model-intro"><div class="row"><div class="grow"><h2>OpenRouter live $0 model catalog</h2><p class="small muted">Browse models OpenRouter currently lists at zero prompt and completion price. Only OpenRouter exposes a public no-key catalog with per-model pricing here; prices and free-tier availability can change. InfinityKeys reads the public catalog only—no key or prompt is sent.</p></div><button class="btn" data-open="https://openrouter.ai/models">Browse all models ↗</button><button class="btn" data-act="insert" data-provider="openrouter">Add OpenRouter key</button><button class="btn primary" data-act="loadFreeModels" ${freeModelCatalog.loading ? 'disabled' : ''}>${freeModelCatalog.loaded ? 'Refresh catalog' : 'Load free models'}</button></div></div>
+      ${freeModelCatalog.error ? `<div class="empty" role="status">${esc(freeModelCatalog.error)}</div>` : ''}
+      ${freeModelCatalog.loaded ? `<div class="row free-model-tools"><input class="search" id="freeModelQ" type="search" placeholder="Search OpenRouter models" value="${esc(freeModelFilter.q)}" aria-label="Search OpenRouter models"><select id="freeModelModality" aria-label="Input modality"><option value="all">All input types</option>${modalitySet.map(x => `<option value="${esc(x)}" ${x === freeModelFilter.modality ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select><select id="freeModelSort" aria-label="Sort models"><option value="name" ${freeModelFilter.sort === 'name' ? 'selected' : ''}>Model name</option><option value="newest" ${freeModelFilter.sort === 'newest' ? 'selected' : ''}>Newest</option><option value="context" ${freeModelFilter.sort === 'context' ? 'selected' : ''}>Largest context</option></select><span class="muted small">${freeModels.length} of ${freeModelCatalog.models.length} verified free listings${freeModelCatalog.fetchedAt ? ` · refreshed ${esc(new Date(freeModelCatalog.fetchedAt).toLocaleTimeString())}` : ''}</span></div>
+      ${freeModels.length ? `<div class="grid free-model-grid">${modelCards}</div>` : `<div class="empty">No models match those filters.</div>`}` : '<div class="empty">Load the live catalog to browse OpenRouter models currently listed at $0.</div>'}</section>`;
     const modelList = list.filter(p => p.category === 'llm');
     const apiList = list.filter(p => p.category !== 'llm');
     return `
-      <div class="head"><div><h1 data-i18n="Free Providers">Free Providers</h1><p class="sub">${providers.providers.filter(p => p.free).length} providers with free API keys. Click <b>Get key</b> to open the signup page, then <b data-i18n="Insert">Insert</b> to store it. Free tiers change, so confirm terms on each site. Providers marked <b data-i18n="unverified third party">unverified third party</b> come from a community list and were not reviewed: some are small resellers or proxies, and your prompts and key pass through them. List version ${esc(providers.version)} (${esc(providers.origin)}).</p></div>
+      <div class="head"><div><h1 data-i18n="Free Providers">Free Providers</h1><p class="sub">${providers.providers.filter(p => p.free).length} providers with free API keys. Click <b>Get key</b> to open the signup page, then <b data-i18n="Insert">Insert</b> to store it. Free tiers and availability change, so confirm terms on each site. Providers marked <b data-i18n="unverified third party">unverified third party</b> come from a community list and were not reviewed: some are small resellers or proxies, and your prompts and key pass through them. List version ${esc(providers.version)} (${esc(providers.origin)}).</p></div>
         <button class="btn" data-act="provUpdate" data-i18n="Update list">Update list</button></div>
       ${vaultTabs('providers')}
       ${vaultKeyGroup('providers', savedProviderKeys(), 'Saved provider keys')}
       <div class="row" data-style="margin-bottom:14px">
         <input type="text" class="search" id="provQ" placeholder="Search providers" data-i18n-placeholder="Search providers" value="${esc(provFilter.q)}">
         <select id="provCat" data-style="width:auto"><option value="all">${esc(tr('All categories'))} (${pool.length + (sPool.length || 0)})</option>${cats.map(c => `<option value="${esc(c)}" ${c === provFilter.cat ? 'selected' : ''}>${esc(c)} (${catCount[c]})</option>`).join('')}${sPool.length ? `<option value="storage" ${storageOnly ? 'selected' : ''}>${esc(tr('cloud storage'))} (${sPool.length})</option>` : ''}</select>
+        <select id="provSort" aria-label="${esc(tr('Sort providers'))}" data-style="width:auto"><option value="recommended" ${provFilter.sort === 'recommended' ? 'selected' : ''}>${esc(tr('Recommended'))}</option><option value="az" ${provFilter.sort === 'az' ? 'selected' : ''}>${esc(tr('A–Z'))}</option></select>
         <label class="check" data-style="margin:0"><input type="checkbox" id="provFree" ${provFilter.freeOnly ? 'checked' : ''}> <span data-i18n="Free only">Free only</span></label>
         <span class="muted small">${shown} <span data-i18n="shown">shown</span></span>
       </div>
       ${storageOnly || list.length ? '' : `<div class="empty"><span data-i18n="No providers match">No providers match</span>${provFilter.freeOnly ? ' with <b data-i18n="Free only">Free only</b> on. Untick it to include paid providers' : ''}.</div>`}
       ${storageOnly ? '' : provFilter.cat === 'all' ? `
-        ${modelList.length ? `<h2 class="vault-group-h" data-i18n="Model providers">Model providers</h2><div class="grid">${modelList.map(provCard).join('')}</div>` : ''}
-        ${apiList.length ? `<h2 class="vault-group-h" data-i18n="API providers">API providers</h2><div class="grid">${apiList.map(provCard).join('')}</div>` : ''}`
-      : `<div class="grid">${list.map(provCard).join('')}</div>`}
-      ${storageOnly || provFilter.cat === 'all' ? storageSection(q, sList) : ''}`;
+        ${modelList.length ? `<h2 class="vault-group-h" data-i18n="Model providers">Model providers</h2><div class="grid free-model-grid">${modelList.map(provCard).join('')}</div>` : ''}
+        ${apiList.length ? `<h2 class="vault-group-h" data-i18n="API providers">API providers</h2><div class="grid free-model-grid">${apiList.map(provCard).join('')}</div>` : ''}`
+      : `<div class="grid free-model-grid">${list.map(provCard).join('')}</div>`}
+      ${storageOnly || provFilter.cat === 'all' ? storageSection(q, sList) : ''}
+      ${openrouterCatalogSection}`;
   },
 
   agents() {
+    const base = `http://127.0.0.1:${state.gateway.port}`;
     return `
       <div class="head"><div><h1 data-i18n="Agents &amp; MCP">Agents &amp; MCP</h1><p class="sub" data-i18n="InfinityKeys ships an MCP server, so any MCP-capable agent (Claude Code, Claude Desktop, Cursor, Hermes…) can list keys, check health, add keys and get the universal endpoint. It reads the same encrypted vault and works even when this window is closed.">InfinityKeys ships an MCP server, so any MCP-capable agent (Claude Code, Claude Desktop, Cursor, Hermes…) can list keys, check health, add keys and get the universal endpoint. It reads the same encrypted vault and works even when this window is closed.</p></div></div>
+      <section class="panel" id="guidedConnect" aria-labelledby="guidedConnectTitle">
+        <h2 id="guidedConnectTitle" data-i18n="Connect your first client">Connect your first client</h2>
+        <p class="small muted" data-i18n="For a client on this computer. Choose your client, then use the three values below.">For a client on this computer. Choose your client, then use the three values below.</p>
+        <div class="seg" role="group" aria-label="${esc(tr('Universal keys'))}">${state.universals.map(x => `<button type="button" data-act="ukSlot" data-i="${x.slot}" aria-pressed="${x.slot === ukNow().slot}">${esc(tr(x.name))}</button>`).join('')}</div>
+        <div class="row"><label for="connectClient" data-i18n="Client">Client</label><select id="connectClient" data-style="width:auto">
+          ${Object.entries(connectClients).map(([id, [name]]) => `<option value="${id}" ${id === connectClient ? 'selected' : ''}>${esc(tr(name))}</option>`).join('')}
+        </select></div>
+        <p class="small muted" id="connectClientHelp">${esc(tr(connectClients[connectClient][1]))}</p>
+        <div class="kv">
+          <span class="small muted" data-i18n="Base URL">Base URL</span><div class="row"><code id="connectUrl">${esc(base)}/v1</code><button class="btn sm" data-copy="${esc(base)}/v1" data-i18n="Copy URL">Copy URL</button></div>
+          <span class="small muted" data-i18n="API key">API key</span><div><button class="btn sm" data-act="ukCopy" data-i18n="Copy Universal Key">Copy Universal Key</button></div>
+          <span class="small muted" data-i18n="Model">Model</span><div class="row"><code>auto</code><button class="btn sm" data-copy="auto" data-i18n="Copy model">Copy model</button></div>
+        </div>
+        <div class="row"><button class="btn primary" data-act="checkClient" data-i18n="Test local connection">Test local connection</button><span class="small muted" data-i18n="No prompt is sent to a provider.">No prompt is sent to a provider.</span></div>
+        <p class="small" id="connectResult" role="status"></p>
+      </section>
+      <div class="panel" id="agentsPanel"><div class="muted small" data-i18n="Loading agent setup…">Loading agent setup…</div></div>
+      <div class="panel" id="mcpPanel"><div class="muted" data-i18n="Loading MCP config…">Loading MCP config…</div></div>
       <div class="panel">
         <h2 data-i18n="Raw secret access">Raw secret access</h2>
         <label for="secretMode"><span data-i18n="When an agent calls">When an agent calls</span> <span class="mono">get_secret</span></label>
@@ -645,8 +729,7 @@ const views = {
         <h2 data-i18n="Linked servers from agents">Linked servers from agents</h2>
         <label class="check" data-style="margin-top:8px"><input type="checkbox" id="agentServerControl" ${state.settings.agentServerControl === true ? 'checked' : ''}> <span data-i18n="Let agents start and stop linked servers (MCP server_start / server_stop)">Let agents start and stop linked servers (MCP <span class="mono">server_start</span> / <span class="mono">server_stop</span>)</span></label>
         <p class="small muted">${locale === 'es' ? `Apagado por defecto: <b>Stop</b> en Thunder Compute elimina la instancia, así que ningún agente debería poder hacerlo sin tu permiso. Encendido, cualquier agente MCP en este perfil puede iniciar y detener los servidores vinculados; cada llamada queda en la auditoría. Listar servidores siempre está permitido. El agente no puede cambiar el auto-stop por inactividad ni guardar instantáneas.` : `Off by default: <b>Stop</b> on Thunder Compute deletes the instance, so no agent should be able to do that uninvited. On, any MCP agent on this profile can start and stop the linked servers, and every call lands in the audit trail. Listing servers is always allowed. The agent cannot change the idle auto-stop or save snapshots.`}</p>
-      </div>
-      <div class="panel" id="mcpPanel"><div class="muted" data-i18n="Loading MCP config…">Loading MCP config…</div></div>`;
+      </div>`;
   },
 
   monitor() {
@@ -677,6 +760,7 @@ const views = {
 
   spend() {
     return `
+      ${activityTabs('spend')}
       <div class="head"><div><h1 data-i18n="Usage">Usage</h1><p class="sub" data-i18n="Tokens and estimated cost from every request that goes through the gateway, by provider, model, key and agent. Costs use approximate list prices (free-tier providers count as $0), so treat them as estimates, not a bill.">Tokens and estimated cost from every request that goes through the gateway, by provider, model, key and agent. Costs use approximate list prices (free-tier providers count as $0), so treat them as estimates, not a bill.</p></div>
         <div class="row"><select id="spendPeriod" data-style="width:auto">${[['today', 'Today'], ['month', 'This month'], ['all', 'All time']].map(([v, l]) => `<option value="${v}" ${spendPeriod === v ? 'selected' : ''} data-i18n="${esc(l)}">${esc(l)}</option>`).join('')}</select></div></div>
       <div id="spendBody"><div class="panel muted" data-i18n="Loading…">Loading…</div></div>`;
@@ -954,7 +1038,7 @@ function render() {
   clearRevealedSecrets();
   // The Settings gear lives in .nav-bottom (outside #nav), so it is matched by data-view as well.
   for (const b of document.querySelectorAll('#nav button, .nav-bottom button[data-view]')) {
-    const on = b.dataset.view === (view === 'tokens' ? 'vault' : ['leaks', 'audit', 'monitor', 'diagnostics'].includes(view) ? 'activity' : view);
+    const on = b.dataset.view === (view === 'tokens' ? 'vault' : ['spend', 'leaks', 'audit', 'monitor', 'diagnostics'].includes(view) ? 'activity' : view);
     b.classList.toggle('active', on);
     if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   }
@@ -978,7 +1062,7 @@ function render() {
     gear.classList.toggle('upd-glow', u.status === 'available' && !dismissed);
   }
   if (focusId && $('#' + focusId)) { const el = $('#' + focusId); el.focus(); if (pos != null && el.setSelectionRange) el.setSelectionRange(pos, pos); }
-  if (view === 'universal') { loadLog(); loadAgents(); }
+  if (view === 'universal') loadLog();
   if (view === 'vault') loadCloud();
   if (view === 'tokens') loadOAuth();
   if (view === 'localmodels') {
@@ -987,7 +1071,7 @@ function render() {
   }
   if (view === 'settings') { decoratePreviews(); loadNetwork(); }
   renderLock();
-  if (view === 'agents') loadMcp();
+  if (view === 'agents') { loadAgents(); loadMcp(); }
   if (view === 'monitor') loadReports();
   if (view === 'universal') { loadRoutes(); loadCombos(); loadResilience(); }
   if (view === 'spend') loadSpend();
@@ -1105,24 +1189,66 @@ async function loadDiagnostics() {
 }
 
 const PALETTE = [
-  ['vault', 'Vault'], ['tokens', 'Vault › Tokens'], ['leaks', 'Diagnostics › Leak Scan'], ['universal', 'Universal Key'], ['spend', 'Spend'], ['agentkeys', 'Unique Keys'], ['team', 'Team Members'],
+  ['vault', 'Vault'],
+  ...VAULT_TABS.map(({ id, label }) => [
+    id === 'tokens' || id === 'providers' ? id : `vault:${id}`,
+    `Vault › ${label}`
+  ]),
+  ['leaks', 'Diagnostics › Leak Scan'], ['universal', 'Universal Key'], ['spend', 'Activity › Usage'], ['agentkeys', 'Unique Keys'], ['team', 'Team Members'],
   ['audit', 'Keys Audit'], ['providers', 'Free Providers'], ['agents', 'Agents & MCP'],
   ['monitor', 'Agent Monitor'], ['localmodels', 'Local Models'], ['diagnostics', 'Diagnostics'], ['settings', 'Settings'],
   ['settings#networkPanel', 'Settings › Tailscale Settings'], ['settings#exportPanel', 'Settings › Export & Import Keys'], ['settings#appearancePanel', 'Settings › Appearance']
 ];
 function openPalette() {
+  if (!state || state.locked || state.sealed || modal.open) return;
   const box = $('#palette'); if (!box) return;
-  box.hidden = false; palIdx = 0; fillPalette(''); $('#palQ').value = ''; $('#palQ').focus();
+  box.hidden = false;
+  $('#navPalBtn')?.setAttribute('aria-expanded', 'true');
+  const input = $('#palQ');
+  input.value = '';
+  fillPalette('');
+  input.focus();
 }
-function closePalette() { const box = $('#palette'); if (box) box.hidden = true; }
+function closePalette({ restoreFocus = false } = {}) {
+  const box = $('#palette');
+  if (!box || box.hidden) return;
+  box.hidden = true;
+  const button = $('#navPalBtn');
+  button?.setAttribute('aria-expanded', 'false');
+  if (restoreFocus) button?.focus();
+}
 function fillPalette(q) {
   const list = $('#palList'); if (!list) return;
-  const n = q.trim().toLowerCase();
-  const hits = PALETTE.map(([id, label]) => [id, label.split(' › ').map(tr).join(' › ')]).filter(([, l]) => !n || l.toLowerCase().includes(n) || n.split('').every(ch => l.toLowerCase().includes(ch)));
+  const terms = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const hits = PALETTE.map(([id, label]) => [id, label.split(' › ').map(tr).join(' › ')])
+    .filter(([, label]) => terms.every(term => label.toLowerCase().includes(term)));
   palIdx = 0;
-  list.innerHTML = hits.map(([id, l], i) => `<button type="button" class="pal-item${i === 0 ? ' active' : ''}" data-pal="${esc(id)}" ${i === 0 ? 'data-pal-first' : ''}>${esc(l)}</button>`).join('') || '<div class="small muted" data-i18n="No matches">No matches</div>';
+  list.innerHTML = hits.map(([id, l], i) => `<button type="button" class="pal-item${i === 0 ? ' active' : ''}" data-pal="${esc(id)}" ${i === 0 ? 'data-pal-first' : ''}>${esc(l)}</button>`).join('') || `<div class="small muted" role="status">${esc(tr('No matches'))}</div>`;
 }
 document.addEventListener('click', e => {
+  const searchToggle = e.target.closest?.('[data-provider-search-toggle]');
+  if (searchToggle) {
+    const id = searchToggle.dataset.providerSearchToggle;
+    const menu = document.querySelector(`[data-provider-search-menu="${CSS.escape(id)}"]`);
+    if (menu) {
+      menu.hidden = !menu.hidden; searchToggle.setAttribute('aria-expanded', String(!menu.hidden));
+      if (!menu.hidden) { drawProviderSearch(id, $('#' + id + 'Search')?.value || ''); $('#' + id + 'Search')?.focus(); }
+    }
+    return;
+  }
+  const searchOption = e.target.closest?.('[data-provider-search-option]');
+  if (searchOption) {
+    const id = searchOption.dataset.providerSearchOption, select = $('#' + id);
+    if (select) { select.value = searchOption.dataset.providerValue; select.dispatchEvent(new Event('change', { bubbles: true })); }
+    const menu = document.querySelector(`[data-provider-search-menu="${CSS.escape(id)}"]`);
+    if (menu) menu.hidden = true;
+    document.querySelector(`[data-provider-search-toggle="${CSS.escape(id)}"]`)?.setAttribute('aria-expanded', 'false');
+    return;
+  }
+  if (!e.target.closest?.('.provider-search-picker')) {
+    document.querySelectorAll('.provider-search-menu:not([hidden])').forEach(menu => menu.hidden = true);
+    document.querySelectorAll('.provider-search-trigger[aria-expanded="true"]').forEach(button => button.setAttribute('aria-expanded', 'false'));
+  }
   if (e.target.closest?.('#navPalBtn')) { openPalette(); return; }
   if (e.target.closest?.('#navProfilePill')) { view = 'settings'; render(); $('#profilesPanel')?.scrollIntoView({ block: 'start' }); return; }
   const vf = e.target.closest?.('[data-vault-filter]');
@@ -1131,7 +1257,10 @@ document.addEventListener('click', e => {
   if (vc) { vaultCategoryFilter = vc.dataset.vaultCat; view = 'vault'; render(); return; }
   const item = e.target.closest?.('[data-pal]');
   if (item) {
-    const [v, anchor] = item.dataset.pal.split('#'); view = v; closePalette(); render();
+    const [destination, anchor] = item.dataset.pal.split('#');
+    const [page, category] = destination.split(':');
+    if (page === 'vault') vaultCategoryFilter = category || 'regular';
+    view = page; closePalette(); render(); main.focus();
     if (anchor) setTimeout(() => document.getElementById(anchor)?.scrollIntoView({ block: 'start' }), 60);
   }
 });
@@ -1485,39 +1614,67 @@ async function loadLog() {
     : '<div class="muted" data-i18n="No requests yet. Point an agent at the base URL above.">No requests yet. Point an agent at the base URL above.</div>';
 }
 
+let mcpInfoCache = null;
+let mcpSelectedClient = 'claudeCode';
+const MCP_CLIENTS = [
+  { id: 'claudeCode', name: 'Claude Code', where: 'One command' },
+  { id: 'codexToml', name: 'Codex CLI', where: '~/.codex/config.toml (merge in)' },
+  { id: 'opencode', name: 'OpenCode', where: 'opencode.json (merge under mcp)' },
+  { id: 'gemini', name: 'Gemini CLI', where: '~/.gemini/settings.json (merge under mcpServers)' },
+  { id: 'grokToml', name: 'Grok Build', where: '~/.grok/config.toml (merge in)' },
+  { id: 'hermesYaml', name: 'Hermes Agent', where: "~/.hermes/config.yaml (copy it in yourself; InfinityKeys never edits Hermes's config)" },
+  { id: 'openclaw', name: 'OpenClaw', where: '~/.openclaw/openclaw.json (merge under mcp.servers)' },
+  { id: 'dshYaml', name: 'DeepSeek Harness / DSH', where: 'Add as an MCP-client plugin entry' },
+  { id: 'json', name: 'Claude Desktop, Cursor, Windsurf, Hermes', where: 'mcpServers JSON' },
+  { id: 'antigravity', name: 'Antigravity', where: '~/.gemini/config/mcp_config.json' },
+  { id: 'zcode', name: 'ZCode / Z.ai', where: '~/.zcode/cli/config.json (merge under mcp.servers)' }
+];
+
+function mcpModal(clientId = mcpSelectedClient) {
+  if (!mcpInfoCache) return;
+  const c = MCP_CLIENTS.find(x => x.id === clientId) || MCP_CLIENTS[0];
+  mcpSelectedClient = c.id;
+  const sel = $('#mcpClientSelect');
+  if (sel) sel.value = c.id;
+  const snippet = mcpInfoCache.snippets?.[c.id] || '';
+  modal.classList.remove('wide');
+  modalForm.innerHTML = `
+    <h2>${esc(c.name)} · MCP</h2>
+    <p class="small muted">${esc(tr(c.where))}</p>
+    <div class="codebox small-code">${esc(snippet)}<button type="button" class="btn sm" data-copy="${esc(snippet)}" data-i18n="Copy">${esc(tr('Copy'))}</button></div>
+    <p class="small muted" data-style="margin-top:12px"><span data-i18n="A ready-made config also lives at">${esc(tr('A ready-made config also lives at'))}</span> <span class="mono">${esc(mcpInfoCache.configPath)}</span>.</p>
+    <div class="foot"><button class="btn primary" value="cancel" formnovalidate data-i18n="Close">${esc(tr('Close'))}</button></div>`;
+  applyDataStyles(modalForm);
+  modal.showModal();
+}
+
 async function loadMcp() {
   const info = await call('mcp:info');
+  mcpInfoCache = info;
   const el = $('#mcpPanel'); if (!el) return;
+  const zaiKeys = (state.keys || []).filter(k => k.provider === 'zhipu' && (k.lifecycle || 'active') === 'active');
+  const zaiKeyId = state.settings?.zaiMcpKeyId || (zaiKeys.length === 1 ? zaiKeys[0].id : '');
   el.innerHTML = `
-    <h2 data-i18n="Connect an agent">Connect an agent</h2>
-    <label data-i18n="Hermes Agent (~/.hermes/config.yaml; copy it in yourself, InfinityKeys never edits Hermes's config)">Hermes Agent (~/.hermes/config.yaml; copy it in yourself, InfinityKeys never edits Hermes's config)</label>
-    <div class="codebox">${esc(info.snippets.hermesYaml)}<button class="btn sm" data-copy="${esc(info.snippets.hermesYaml)}" data-i18n="Copy">Copy</button></div>
-    <label data-i18n="Claude Code (one command)">Claude Code (one command)</label>
-    <div class="codebox">${esc(info.snippets.claudeCode)}<button class="btn sm" data-copy="${esc(info.snippets.claudeCode)}" data-i18n="Copy">Copy</button></div>
-    <label>Codex CLI (~/.codex/config.toml; merge in)</label>
-    <div class="codebox">${esc(info.snippets.codexToml)}<button class="btn sm" data-copy="${esc(info.snippets.codexToml)}" data-i18n="Copy">Copy</button></div>
-    <label>OpenClaw (~/.openclaw/openclaw.json; merge under mcp.servers)</label>
-    <div class="codebox">${esc(info.snippets.openclaw)}<button class="btn sm" data-copy="${esc(info.snippets.openclaw)}" data-i18n="Copy">Copy</button></div>
-    <label>OpenCode (opencode.json; merge under mcp)</label>
-    <div class="codebox">${esc(info.snippets.opencode)}<button class="btn sm" data-copy="${esc(info.snippets.opencode)}" data-i18n="Copy">Copy</button></div>
-    <label>Gemini CLI (~/.gemini/settings.json; merge under mcpServers)</label>
-    <div class="codebox">${esc(info.snippets.gemini)}<button class="btn sm" data-copy="${esc(info.snippets.gemini)}" data-i18n="Copy">Copy</button></div>
-    <label>Grok Build (~/.grok/config.toml; merge in)</label>
-    <div class="codebox">${esc(info.snippets.grokToml)}<button class="btn sm" data-copy="${esc(info.snippets.grokToml)}" data-i18n="Copy">Copy</button></div>
-    <label>DeepSeek Harness / DSH (add as an MCP-client plugin entry)</label>
-    <div class="codebox">${esc(info.snippets.dshYaml)}<button class="btn sm" data-copy="${esc(info.snippets.dshYaml)}" data-i18n="Copy">Copy</button></div>
-    <label>Claude Desktop, Cursor, Windsurf, Hermes (mcpServers JSON)</label>
-    <div class="codebox">${esc(info.snippets.json)}<button class="btn sm" data-copy="${esc(info.snippets.json)}" data-i18n="Copy">Copy</button></div>
-    <label>Antigravity (~/.gemini/config/mcp_config.json)</label>
-    <div class="codebox">${esc(info.snippets.antigravity)}<button class="btn sm" data-copy="${esc(info.snippets.antigravity)}" data-i18n="Copy">Copy</button></div>
-    <label>ZCode / Z.ai (~/.zcode/cli/config.json; merge under mcp.servers)</label>
-    <div class="codebox">${esc(info.snippets.zcode)}<button class="btn sm" data-copy="${esc(info.snippets.zcode)}" data-i18n="Copy">Copy</button></div>
-    <p class="small muted">Other clients: Ollama, Obsidian, Grok, Grok Bot, OpenWhispr and OpenMouseBot have no InfinityKeys-specific snippet above. If yours accepts custom stdio MCP servers, paste the mcpServers JSON (Obsidian: through an MCP client plugin; bots that run through Hermes, including Grok Bot profiles: use the Hermes snippet). Apps without MCP client support (Ollama, Grok chat, OpenWhispr) reach InfinityKeys through the gateway instead — see Universal Key → Connect your first client. Grok chat's Connectors page and Grok Bot's Add a custom connector ask for a public HTTPS MCP URL, and Grok Bot's Command option runs on its own cloud computer, not this Mac: the InfinityKeys MCP server runs locally over stdio and serves nothing on the network, so there is no address or command to paste there. The supported Grok connection is Grok Build on this computer.</p>
+    <h2>MCP</h2>
+    <p class="small muted">Choose your agent or client to open its ready-to-paste MCP configuration.</p>
+    <div class="row" data-style="margin-bottom:12px">
+      <label class="muted small" for="mcpClientSelect" data-style="margin:0" data-i18n="Client">Client</label>
+      <select id="mcpClientSelect" data-style="width:auto">${MCP_CLIENTS.map(c => `<option value="${esc(c.id)}" ${c.id === mcpSelectedClient ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
+      <button type="button" class="btn primary" data-act="mcpOpen">Show MCP config</button>
+    </div>
+    <div class="mcp-client-grid">
+      ${MCP_CLIENTS.map(c => `<button type="button" class="mcp-client-btn" data-act="mcpPick" data-client="${esc(c.id)}"><b>${esc(c.name)}</b><span class="small muted">${esc(c.where)}</span></button>`).join('')}
+    </div>
+    <section class="panel" data-style="margin-top:16px"><h2>Z.ai MCP tools</h2><p class="small muted">Make Z.ai Web Search, Web Reader, and Vision tools available through the local InfinityKeys MCP server. Uses a selected Z.ai key already stored in this profile.</p>
+      <label for="zaiMcpKeyId">Z.ai key</label><div class="row"><select id="zaiMcpKeyId" ${zaiKeys.length ? '' : 'disabled'}><option value="">${zaiKeys.length > 1 ? 'Choose a Z.ai key' : 'No Z.ai key selected'}</option>${zaiKeys.map(k => `<option value="${esc(k.id)}"${k.id === zaiKeyId ? ' selected' : ''}>${esc(k.name)} · ${esc(k.masked || '')}</option>`).join('')}</select>${!zaiKeys.length ? '<button class="btn sm" data-goto="providers">Add Z.ai key</button>' : ''}</div>
+      <p class="small muted">Requires access to Z.ai’s MCP services. Restart your MCP client after selecting a key. Vision analyzes files the connected agent asks it to inspect.</p></section>
+    <p class="small muted">Other clients: Ollama, Obsidian, Grok, Grok Bot, OpenWhispr and OpenMouseBot have no InfinityKeys-specific snippet above. If yours accepts custom stdio MCP servers, open the Claude Desktop / Cursor / Windsurf snippet for the mcpServers JSON (Obsidian: through an MCP client plugin; bots that run through Hermes, including Grok Bot profiles: use the Hermes snippet). Apps without MCP client support (Ollama, Grok chat, OpenWhispr) reach InfinityKeys through the gateway instead — see Universal Key → Connect your first client. Grok chat's Connectors page and Grok Bot's Add a custom connector ask for a public HTTPS MCP URL, and Grok Bot's Command option runs on its own cloud computer, not this Mac: the InfinityKeys MCP server runs locally over stdio and serves nothing on the network, so there is no address or command to paste there. The supported Grok connection is Grok Build on this computer.</p>
     <p class="small muted"><span data-i18n="A ready-made config also lives at">A ready-made config also lives at</span> <span class="mono">${esc(info.configPath)}</span>.</p>
-    <label data-i18n="Tools exposed">Tools exposed</label>
-    <div class="row small">${['list_keys', 'get_universal_endpoint', 'get_secret', 'add_key', 'check_key', 'check_all_keys', 'get_fallback_chain', 'set_fallback_chain', 'list_free_providers', 'import_keys_from_text', 'health_report', 'gateway_activity', 'gateway_doctor',
-      'usage_summary', 'list_scoped_keys', 'create_scoped_key', 'revoke_scoped_key', 'scan_for_leaks', 'import_leaked_key', 'key_reminders', 'set_key_rotation', 'get_model_routes', 'set_model_routes', 'list_combos', 'set_combo', 'delete_combo', 'cache_stats', 'configure_cache', 'configure_guardrails', 'search_audit', 'import_keys_from_file', 'list_cloud_credentials', 'get_cloud_credential', 'list_servers', 'server_start', 'server_stop']
-      .map(t => `<span class="tag mono">${t}</span>`).join(' ')}</div>`;
+    <details><summary data-i18n="Tools exposed">Tools exposed (36)</summary>
+      <div class="row small" data-style="margin-top:8px">${['list_keys', 'get_universal_endpoint', 'get_secret', 'add_key', 'check_key', 'check_all_keys', 'get_fallback_chain', 'set_fallback_chain', 'list_free_providers', 'import_keys_from_text', 'health_report', 'gateway_activity', 'gateway_doctor',
+        'usage_summary', 'list_scoped_keys', 'create_scoped_key', 'revoke_scoped_key', 'scan_for_leaks', 'import_leaked_key', 'key_reminders', 'set_key_rotation', 'get_model_routes', 'set_model_routes', 'list_combos', 'set_combo', 'delete_combo', 'cache_stats', 'configure_cache', 'configure_guardrails', 'search_audit', 'import_keys_from_file', 'list_cloud_credentials', 'get_cloud_credential', 'list_servers', 'server_start', 'server_stop']
+        .map(t => `<span class="tag mono">${t}</span>`).join(' ')}</div>
+    </details>`;
 }
 
 async function loadReports() {
@@ -1570,7 +1727,7 @@ function keyModal({ key = null, provider = '' } = {}) {
     <input type="password" id="fSecret" autocomplete="off" spellcheck="false" ${key ? '' : 'required'} placeholder="Paste the key; formatting is fixed and provider detected automatically" data-i18n-placeholder="Paste the key; formatting is fixed and provider detected automatically">
     ${key ? `<div class="row" data-style="margin-top:6px"><button type="button" class="btn sm" id="fLoadSecret" data-i18n="Show current key to fix a typo">Show current key to fix a typo</button></div>` : ''}
     <div id="fFix" class="small"></div>
-    <label for="fProvider" data-i18n="Provider">Provider</label><select id="fProvider">${opts}</select>
+    <label for="fProvider" data-i18n="Provider">Provider</label><div class="provider-pick-wrap"><select id="fProvider">${opts}</select>${providerSearchPicker('fProvider')}</div>
     <div class="small muted" data-style="margin-top:4px">Not listed? Pick <b>Custom API key</b> under API providers.</div>
     <div id="fAcctWrap" ${prov?.accountBaseUrl ? '' : 'hidden'}>
       <label for="fAcct" data-i18n="Account ID">Account ID</label><input type="text" id="fAcct" autocomplete="off" spellcheck="false" value="${esc(accountOf(prov, key?.baseUrl))}" placeholder="32 letters and digits" data-i18n-placeholder="32 letters and digits">
@@ -1933,13 +2090,53 @@ function renderImport() {
 // ---------------------------------------------------------------- events
 document.addEventListener('click', async (e) => {
   const navBtn = e.target.closest('#nav button, .nav-bottom button[data-view]');
-  if (navBtn) { view = navBtn.dataset.view === 'activity' ? lastActivity : navBtn.dataset.view; if (['audit', 'monitor', 'diagnostics'].includes(view)) lastActivity = view; render(); return; }
-  const go = e.target.closest('[data-goto]'); if (go) { view = go.dataset.goto; if (['audit', 'monitor', 'diagnostics'].includes(view)) lastActivity = view; render(); return; }
+  if (navBtn) { view = navBtn.dataset.view === 'activity' ? lastActivity : navBtn.dataset.view; if (['spend', 'audit', 'monitor', 'diagnostics'].includes(view)) lastActivity = view; render(); return; }
+  const go = e.target.closest('[data-goto]'); if (go) { view = go.dataset.goto; if (['spend', 'audit', 'monitor', 'diagnostics'].includes(view)) lastActivity = view; render(); return; }
   const open = e.target.closest('[data-open]'); if (open) { e.preventDefault(); safely(() => call('open:external', open.dataset.open)); return; }
   const cp = e.target.closest('[data-copy]'); if (cp) { e.preventDefault(); await safely(() => call('clipboard:write', cp.dataset.copy), 'Copied'); return; }
   const b = e.target.closest('[data-act]'); if (!b) return;
   const id = b.dataset.id; const i = Number(b.dataset.i);
   switch (b.dataset.act) {
+    case 'provModels':
+    case 'provModelsRefresh': {
+      const provId = b.dataset.provider, keyId = b.dataset.keyId;
+      if (!provId || !keyId) return;
+      const refreshNow = b.dataset.act === 'provModelsRefresh';
+      const cur = provModels.get(provId) || { keyId, loading: false, expanded: false, error: '', models: [], filter: '', fetchedAt: 0 };
+      if (!refreshNow && cur.expanded) { cur.expanded = false; provModels.set(provId, cur); render(); return; }
+      cur.expanded = true;
+      cur.keyId = keyId;
+      if (!refreshNow && cur.models.length && !cur.error) { provModels.set(provId, cur); render(); return; }
+      if (cur.loading) return;
+      cur.loading = true; cur.error = '';
+      provModels.set(provId, cur); render();
+      try {
+        cur.models = await call('models:list', keyId, true);
+        cur.fetchedAt = Date.now();
+      } catch (err) {
+        cur.error = err?.message || 'Could not load models from this provider.';
+      } finally {
+        cur.loading = false;
+        provModels.set(provId, cur);
+        if (view === 'providers') render();
+      }
+      return;
+    }
+    case 'loadFreeModels': {
+      const jump = b.dataset.jump;
+      if (freeModelCatalog.loading) return;
+      freeModelCatalog.loading = true; freeModelCatalog.error = ''; render();
+      try { freeModelCatalog.models = await call('models:openrouterFree'); freeModelCatalog.loaded = true; freeModelCatalog.fetchedAt = Date.now(); }
+      catch { freeModelCatalog.error = 'Could not load or verify OpenRouter’s public model catalog. Try again later.'; }
+      finally {
+        freeModelCatalog.loading = false;
+        if (view === 'providers') {
+          render();
+          if (jump) document.getElementById(jump)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      }
+      return;
+    }
     case 'add': return keyModal();
     case 'import': return importModal();
     case 'paste': return pasteModal();
@@ -1970,6 +2167,8 @@ document.addEventListener('click', async (e) => {
     case 'cloudCopyField': return safely(() => call('cloud:copyField', id, b.dataset.field), 'Copied');
     case 'cloudCopySnippet': return safely(() => call('cloud:copySnippet', id, b.dataset.snippet), 'Copied with real values (clipboard clears in 60s)');
     case 'agentCopy': return safely(() => call('agents:copy', { id: b.dataset.agent, baseUrl: agentBase }), 'Setup copied with the key filled in');
+    case 'mcpOpen': return mcpModal($('#mcpClientSelect')?.value || mcpSelectedClient);
+    case 'mcpPick': return mcpModal(b.dataset.client);
     case 'localModelsRefresh': return loadLocalModels();
     case 'localCaption': return captionLocalModel(i);
     case 'localCaptionClear': localModels.caption = null; drawLocalModels(); return;
@@ -2384,6 +2583,7 @@ document.addEventListener('change', async (e) => {
   if (t.dataset.pickProv !== undefined) return updatePickCount();
   if (t.id === 'secretMode') { await safely(() => call('settings:update', { secretAccess: t.value }), tr({ ask: 'Agents must ask first', off: 'Raw secret access off', on: 'Agents can read raw secrets' }[t.value])); return refresh(); }
   if (t.id === 'agentServerControl') { await safely(() => call('settings:update', { agentServerControl: t.checked }), t.checked ? tr('Agents can start and stop linked servers') : tr('Server control from agents is off')); return refresh(); }
+  if (t.id === 'zaiMcpKeyId') { await safely(() => call('settings:update', { zaiMcpKeyId: t.value }), 'Z.ai MCP key saved. Restart your MCP client to load its tools.'); return refresh(); }
   if (t.id === 'spendPeriod') { spendPeriod = t.value; return loadSpend(); }
   if (t.id === 'leakFilter') { leak.filter = t.value; return render(); }
   if (t.dataset.leakSel !== undefined) { const n = Number(t.dataset.leakSel); if (t.checked) leak.selected.add(n); else leak.selected.delete(n); return render(); }
@@ -2394,6 +2594,7 @@ document.addEventListener('change', async (e) => {
     return;
   }
   if (t.id === 'agentBase') { agentBase = t.value; return loadAgents(); }
+  if (t.id === 'mcpClientSelect') { mcpSelectedClient = t.value; return mcpModal(t.value); }
   if (t.id === 'appEffects') return setAppearance({ effects: t.checked });
   if (t.id === 'oProv') { const h = $('#oHelp'); if (h) h.innerHTML = oauthHelpHtml(t.value); return; }
   if (['firstByteStreamSec', 'firstBytePlainSec', 'localFirstByteSec'].includes(t.id)) { const n = Math.round(Number(t.value)); if (!(n >= 1 && n <= 600)) return toast('Enter 1 to 600 seconds.'); await safely(() => call('settings:upgrade', { [t.id]: n }), 'First-byte wait saved'); return; }
@@ -2402,9 +2603,14 @@ document.addEventListener('change', async (e) => {
   if (t.id === 'monModel') { await safely(() => call('monitor:set', { agent: monOpts.choice.agent, model: t.value.trim() }), 'Model saved'); return loadReports(); }
   if (t.id === 'monInterval') { await safely(() => call('settings:update', { monitorIntervalMin: Number(t.value) }), 'Monitor schedule saved'); return refresh(); }
   if (t.id === 'provCat') { provFilter.cat = t.value; render(); }
+  if (t.id === 'provSort') { provFilter.sort = t.value === 'az' ? 'az' : 'recommended'; render(); }
   if (t.id === 'provFree') { provFilter.freeOnly = t.checked; render(); }
+  if (t.id === 'freeModelModality') { freeModelFilter.modality = t.value; render(); }
+  if (t.id === 'freeModelSort') { freeModelFilter.sort = t.value; render(); }
 });
 document.addEventListener('input', (e) => {
+  if (e.target.id === 'fProviderSearch') { drawProviderSearch('fProvider', e.target.value); return; }
+  if (e.target.id === 'oProvSearch') { drawProviderSearch('oProv', e.target.value); return; }
   if (e.target.matches('[data-route-model]')) {
     e.target.closest('.route-editor').querySelector('[data-route-picker]').value = '';
     return;
@@ -2412,6 +2618,11 @@ document.addEventListener('input', (e) => {
   const auMap = { auQ: 'q', auAgent: 'agent', auProvider: 'provider' };
   if (auMap[e.target.id]) { auditFilter[auMap[e.target.id]] = e.target.value; clearTimeout(loadAudit.t); loadAudit.t = setTimeout(loadAudit, 250); return; }
   if (e.target.id === 'provQ') { provFilter.q = e.target.value; render(); }
+  if (e.target.dataset.provModelQ !== undefined) {
+    const pm = provModels.get(e.target.dataset.provModelQ);
+    if (pm) { pm.filter = e.target.value; render(); }
+  }
+  if (e.target.id === 'freeModelQ') { freeModelFilter.q = e.target.value; render(); }
   if (e.target.id === 'vaultQ') {
     vaultQuery = e.target.value;
     const q = vaultQuery.trim().toLowerCase();
@@ -2637,16 +2848,16 @@ async function loadCloud() {
 function storageSection(q) {
   const list = (storageList.storage || []).filter(s => !q || `${s.name} ${s.free} ${s.kind === 'drive' ? 'file sync drive' : 'object storage s3'}`.toLowerCase().includes(q));
   const card = (s) => `
-    <div class="card prov">
-      <div class="row"><span class="name grow">${esc(s.name)}</span></div>
+    <article class="card prov free-model-card" data-provider-card="${esc(s.id)}">
+      <div class="row"><span class="name grow">${esc(s.name)}</span><span class="pill" data-i18n="Free tier">Free tier</span></div>
+      <p class="small">${esc(s.free)}</p>
       <div class="row small"><span class="tag">${s.kind === 'drive' ? 'file sync · no API keys' : 'object storage'}</span>${s.s3 ? '<span class="tag">S3-compatible</span>' : ''}</div>
-      <div class="small muted">${esc(s.free)}</div>
       <div class="actions">${s.signupUrl ? `<button class="btn sm" data-open="${esc(s.signupUrl)}">Sign up ↗</button>` : ''}
         ${s.keysUrl ? `<button class="btn sm" data-open="${esc(s.keysUrl)}">Get access keys ↗</button>` : ''}
         ${s.cloudId ? `<button class="btn sm primary" data-act="cloudAddFor" data-cloud="${esc(s.cloudId)}">Add credential</button>` : ''}</div>
-    </div>`;
+    </article>`;
   return `<div class="head" data-style="margin-top:34px"><div><h2 data-style="margin:0">Free cloud storage</h2><p class="sub">Free space you can use for backups and assets. <b>Object storage</b> gives you access keys (an access key ID and secret) that you can save under Cloud &amp; storage credentials in the Vault; <b>file sync</b> services are for personal files and don't issue keys. Free amounts change, so confirm on each site.</p></div></div>
-    ${list.length ? `<div class="grid">${list.map(card).join('')}</div>` : '<div class="empty">No storage providers match the search.</div>'}`;
+    ${list.length ? `<div class="grid free-model-grid">${list.map(card).join('')}</div>` : '<div class="empty">No storage providers match the search.</div>'}`;
 }
 
 async function cloudModal(id = null, preset = '') {
@@ -2731,7 +2942,7 @@ async function oauthModal(id = null, preset = {}) {
   modalForm.innerHTML = `
     <h2>${t ? 'Edit' : 'Add'} token</h2>
     <p class="small muted">Stored encrypted in your vault. Never used by the fallback chain and never sent anywhere.</p>
-    <label for="oProv">Provider</label><select id="oProv">${oauthMeta.providers.map(p => `<option value="${esc(p.id)}" ${p.id === (t?.provider || preset.provider || 'anthropic') ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>
+    <label for="oProv">Provider</label><div class="provider-pick-wrap"><select id="oProv">${oauthMeta.providers.map(p => `<option value="${esc(p.id)}" ${p.id === (t?.provider || preset.provider || 'anthropic') ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>${providerSearchPicker('oProv')}</div>
     <div id="oHelp" class="oauth-help">${oauthHelpHtml(t?.provider || preset.provider || 'anthropic')}</div>
     <label for="oName">Name</label><input type="text" id="oName" value="${esc(t?.name || preset.name || '')}" placeholder="e.g. Claude Code login">
     <div class="formgrid">${oauthMeta.fields.map(f => `<div><label for="of_${f.id}">${esc(f.label)}${f.secret && t?.has[f.id] ? ' (blank = keep)' : ''}</label>
@@ -2755,12 +2966,12 @@ async function oauthModal(id = null, preset = {}) {
 async function loadAgents() {
   const el = $('#agentsPanel'); if (!el) return;
   const r = await call('agents:list', { baseUrl: agentBase });
-  if (!$('#agentsPanel')) return;
+  if (!el.isConnected) return;
   agentBase = r.baseUrl;
   el.innerHTML = `<div class="row" data-style="margin-bottom:10px"><h2 class="grow" data-style="margin:0" data-i18n="Connect an agent">Connect an agent</h2>
       <label class="small muted" for="agentBase" data-i18n="Reach the gateway at">Reach the gateway at</label>
       <select id="agentBase" data-style="width:auto">${r.baseUrls.map(u => `<option value="${esc(u.url)}" ${u.url === r.baseUrl ? 'selected' : ''}>${esc(u.label)} · ${esc(u.url)}</option>`).join('')}</select></div>
-    <p class="small muted">Copy puts the setup on your clipboard with the real ${esc(r.keyKind)} filled in; it is shown masked here.${r.baseUrls.length === 1 ? ' Turn on network access in Settings → Tailscale Settings to get LAN or Tailscale URLs for your VM.' : ''}</p>
+    <p class="small muted">Copy puts the setup on your clipboard with the real ${esc(r.keyKind === 'universal key' ? tr('Universal key 1') : r.keyKind)} filled in; it is shown masked here.${r.baseUrls.length === 1 ? ' Turn on network access in Settings → Tailscale Settings to get LAN or Tailscale URLs for your VM.' : ''}</p>
     <div class="agent-grid">${r.agents.map(a => `<div class="agent-card"><div class="row"><b class="grow">${esc(a.name)}</b><button class="btn sm primary" data-act="agentCopy" data-agent="${esc(a.id)}" data-i18n="Copy">Copy</button></div>
       <div class="small muted">${esc(a.where)}</div><div class="codebox small-code">${esc(a.text)}</div>${a.note ? `<div class="small muted">${esc(a.note)}</div>` : ''}</div>`).join('')}</div>`;
 }
@@ -2822,21 +3033,47 @@ async function pickModels(i, keyId, btn) {
     modal.showModal();
     const search = modalForm.querySelector('#chainModelSearch');
     const choice = modalForm.querySelector('#chainModelChoice');
-    search?.addEventListener('input', () => {
+    const visibleOptions = () => [...choice.options].filter(o => !o.hidden && !o.disabled && !o.parentElement.hidden);
+    const save = () => modalForm.querySelector('[data-act="chainModelSave"]')?.click();
+    search.addEventListener('input', () => {
       const q = search.value.trim().toLowerCase();
       for (const group of choice.querySelectorAll('optgroup')) {
         let visible = 0;
-        for (const option of group.options) { option.hidden = !!q && !option.textContent.toLowerCase().includes(q); if (!option.hidden) visible++; }
+        for (const option of group.querySelectorAll('option')) { option.hidden = !!q && !option.textContent.toLowerCase().includes(q); if (!option.hidden) visible++; }
         group.hidden = visible === 0;
       }
+      const selected = choice.selectedOptions[0];
+      if (!selected || !visibleOptions().includes(selected)) {
+        const first = visibleOptions().find(o => o.value) || visibleOptions()[0];
+        choice.selectedIndex = first ? first.index : -1;
+      }
     });
-    search?.focus();
+    const onKeydown = e => {
+      if (e.isComposing) return;
+      if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); save(); return; }
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      e.preventDefault(); e.stopPropagation();
+      const options = visibleOptions(); if (!options.length) return;
+      const current = options.indexOf(choice.selectedOptions[0]);
+      const next = current < 0 ? options[e.key === 'ArrowDown' ? 0 : options.length - 1]
+        : options[Math.max(0, Math.min(options.length - 1, current + (e.key === 'ArrowDown' ? 1 : -1)))];
+      choice.selectedIndex = next.index;
+    };
+    search.addEventListener('keydown', onKeydown);
+    choice.addEventListener('keydown', onKeydown);
+    choice.addEventListener('dblclick', e => {
+      const option = e.target.closest?.('option');
+      if (!option || !visibleOptions().includes(option)) return;
+      e.preventDefault(); choice.selectedIndex = option.index; save();
+    });
+    search.focus();
     toast(tr('{n} model(s), newest first').replace('{n}', models.length));
   } catch (e) { toast(e.message); } finally { btn.disabled = false; btn.textContent = tr('Change model'); }
 }
 
 // ---- lock screen
 function renderLock() {
+  closePalette();
   let el = $('#lockVeil');
   if (!state?.locked) { if (el) el.remove(); return; }
   if (!el) { el = document.createElement('div'); el.id = 'lockVeil'; el.className = 'lock-veil'; document.body.appendChild(el); }
@@ -2965,7 +3202,8 @@ const THEME_INFO = [
   ['blue-hour', 'Blue Hour', 'Midnight navy, white and warm yellow'],
   ['daybreak', 'Daybreak', 'Cream with brick red and mint'],
   ['graphite', 'Graphite', 'Woven carbon fiber and violet'],
-  ['onyx', 'Onyx', 'Warm charcoal, ivory and brushed copper']];
+  ['onyx', 'Onyx', 'Warm charcoal, ivory and brushed copper'],
+  ['california-coast', 'California Coast', 'Sunlit sandstone, Pacific teal and golden poppy']];
 // Previews are real full-window screenshots of each theme (fake demo keys), bundled in assets/themes/.
 function themeShot(id) {
   if (id === 'system') return `<div class="tp-shot tp-shot-split"><img src="assets/themes/system-light.jpg" alt="" decoding="async"><img src="assets/themes/system-dark.jpg" alt="" decoding="async"></div>`;
@@ -3011,10 +3249,10 @@ document.addEventListener('keydown', e => {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
     e.preventDefault();
     const box = $('#palette');
-    if (box && !box.hidden) closePalette(); else openPalette();
+    if (box && !box.hidden) closePalette({ restoreFocus: true }); else openPalette();
     return;
   }
-  if (e.key === 'Escape') closePalette();
+  if (e.key === 'Escape') closePalette({ restoreFocus: true });
   const palBox = $('#palette');
   if (palBox && !palBox.hidden && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
     const items = [...document.querySelectorAll('#palList .pal-item')];
