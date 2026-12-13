@@ -3,7 +3,8 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+const { spawnSync, execFileSync } = require('node:child_process');
+const { verifyWindowsCanvas } = require('../windows-native-canvas.cjs');
 
 const payloads = fs.readdirSync('dist').map(dir => path.join('dist', dir))
   .filter(dir => fs.existsSync(path.join(dir, 'resources', 'app', 'data')));
@@ -18,6 +19,7 @@ for (const dir of payloads) {
   assert.equal(image.readUInt32LE(pe), 0x4550);
   const machine = image.readUInt16LE(pe + 4);
   assert.ok(machine === 0x8664 || machine === 0xaa64);
+  verifyWindowsCanvas(path.join(resources, 'app', 'node_modules'), machine === 0x8664 ? 'x64' : 'arm64');
   const exe = path.resolve(dir, 'InfinityKeys.exe');
   const electron = fs.readFileSync(exe);
   assert.equal(machine, electron.readUInt16LE(electron.readUInt32LE(0x3c) + 4), 'addon matches executable architecture');
@@ -30,3 +32,6 @@ const js = `(async()=>{if (await require(${JSON.stringify(addon)}).verify(1n) !=
 const check = spawnSync(exe, ['-e', js], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, timeout: 15_000, stdio: 'inherit', windowsHide: true });
 assert.equal(check.status, 0, 'packaged addon loads and rejects an invalid app window');
 console.log('Both Windows Hello architectures verified; x64 loaded in packaged Electron.');
+if (process.env.GITHUB_ACTIONS === 'true') {
+  execFileSync(process.execPath, [path.join(__dirname, 'smoke-x64.cjs'), exe], { timeout: 150_000, stdio: 'inherit', windowsHide: true });
+}

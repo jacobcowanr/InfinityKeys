@@ -6,6 +6,7 @@ const os = require('node:os');
 const { createHash } = require('node:crypto');
 const { verifyAppFiles } = require('./check-package.cjs');
 const { assertNoLeaks } = require('./leak-gate.cjs');
+const { ensureWindowsCanvas } = require('./windows-native-canvas.cjs');
 
 async function fetchElectronBuildInput(base, name, digests) {
   const response = await fetch(base + name, { redirect: 'error', signal: AbortSignal.timeout(60_000) });
@@ -53,7 +54,13 @@ module.exports = async function packNative(context) {
     ? path.join(context.appOutDir, context.packager.appInfo.productFilename + '.app', 'Contents', 'Resources')
     : path.join(context.appOutDir, 'resources');
   verifyAppFiles(resources);
-  if (platform === 'win32') await packWindowsHello(context);
+  if (platform === 'win32') {
+    const arch = require('builder-util').Arch[context.arch];
+    const lock = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package-lock.json'), 'utf8'));
+    const staged = await ensureWindowsCanvas(resources, arch, lock);
+    console.log(`  • Windows ${arch} PDF canvas binding ${staged}`);
+    await packWindowsHello(context);
+  }
   if (platform === 'darwin') execFileSync('/usr/bin/xcrun', ['--sdk', 'macosx', 'clang', '-O2', '-fobjc-arc', '-arch', 'arm64', '-arch', 'x86_64',
     '-mmacosx-version-min=12.0', '-framework', 'Foundation', '-framework', 'CoreGraphics',
     '-framework', 'ImageIO', '-framework', 'Vision', '-framework', 'CoreML', path.join(__dirname, 'image-text.m'),
