@@ -14,7 +14,7 @@ InfinityKeys is an **open-source AI gateway and encrypted API key vault** for ma
 [![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux-2563eb?style=flat-square)](https://infinitykeys.app/download)
 [![License](https://img.shields.io/badge/license-MIT-16a34a?style=flat-square)](LICENSE)
 
-[AI gateway](https://infinitykeys.app/ai-api-gateway) · [API key vault](https://infinitykeys.app/api-key-vault) · [Local AI](https://infinitykeys.app/local-ai) · [What’s new](https://infinitykeys.app/whats-new) · [Security](https://infinitykeys.app/security) · [Try the browser vault demo](https://infinitykeys.app/vault?demo=1)
+[AI gateway](https://infinitykeys.app/ai-api-gateway) · [API key vault](https://infinitykeys.app/api-key-vault) · [Local AI](https://infinitykeys.app/local-ai) · [What’s new](https://infinitykeys.app/whats-new) · [Security](https://infinitykeys.app/security)
 
 </div>
 
@@ -27,7 +27,7 @@ InfinityKeys is an **open-source AI gateway and encrypted API key vault** for ma
 | **Find out what’s breaking or costing money** | Check key health, see which provider answered, inspect latency and estimated spend, cap usage, and use named model combos or context-fit routing. |
 | **Use your own hardware** | Find installed Ollama models, caption images with a local vision model, and explicitly run local text pipelines or fusion. Preview public free-model listings without enabling a route. |
 | **Keep keys in order** | Import keys, find providers A–Z, store vault-only credentials, track rotation, scan for leaks, split work into profiles, and make encrypted backups. |
-| **Reach your keys away from your desk** | Use your running desktop gateway’s **Tailscale phone dashboard**, or use the **separate**, browser-encrypted [Web Vault](https://infinitykeys.app/vault). It does not automatically sync with the desktop vault. |
+| **Reach your keys away from your desk** | Use your running desktop gateway’s **Tailscale phone dashboard**. The vault stays on your computer. |
 
 ### Watch the overview (1:53)
 
@@ -95,39 +95,6 @@ Real screenshots from a throwaway demo vault using fake keys (`scripts/make-scre
 | <img src="docs/screenshots/vault.png" alt="Vault"><br>**Vault** — health at a glance, keys to swap, import, paste, lock | <img src="docs/screenshots/universal-key.png" alt="Universal key"><br>**Universal Key** — gateway endpoints and fallback chain |
 | <img src="docs/screenshots/connect-agent.png" alt="Agents and MCP"><br>**Agents & MCP** — approval mode and ready-made snippets | <img src="docs/screenshots/free-providers.png" alt="Free providers"><br>**Free Providers** — free-tier signup links and one-click insert |
 | <img src="docs/screenshots/agent-review.png" alt="Agent Monitor"><br>**Agent Monitor** — secret-free snapshot reviewed by your chosen agent | <img src="docs/screenshots/appearance.png" alt="Appearance"><br>**Appearance** — 13 themes including Colorblind, Pro Terminal, and Graphite |
-
-<details>
-<summary><b>Web Vault screenshots</b> — browser-encrypted vault at infinitykeys.app/vault</summary>
-
-<br />
-
-The separate web vault at **[infinitykeys.app/vault](https://infinitykeys.app/vault)** ([demo](https://infinitykeys.app/vault?demo=1)) encrypts your data in-browser with `PBKDF2-SHA-256` (600,000 iterations) + `AES-256-GCM`. Your passphrase is never sent to the server.
-
-| | |
-|---|---|
-| <img src="docs/screenshots/web/web-sign-in.png" alt="Web vault sign-in"><br>**Sign in** — email/password or 6-digit email code | <img src="docs/screenshots/web/web-keys.png" alt="Web vault keys"><br>**Keys** — status, reveal, copy, edit, import `.ikexport.json` |
-| <img src="docs/screenshots/web/web-keys-audit.png" alt="Web vault keys audit"><br>**Keys Audit** — check keys directly from your browser | <img src="docs/screenshots/web/web-free-providers.png" alt="Web vault free providers"><br>**Free Providers** — free-tier listings, search & insert |
-| <img src="docs/screenshots/web/web-universal-key.png" alt="Web vault universal key"><br>**Universal Key** — key, base URLs, and fallback chain | <img src="docs/screenshots/web/web-embed-agent.png" alt="Web vault embed an agent"><br>**Embed an Agent** — snippets and `get_secret` setting |
-| <img src="docs/screenshots/web/web-usage.png" alt="Web vault usage"><br>**Usage** — tokens, estimated cost, and caps | <img src="docs/screenshots/web/web-agent-review.png" alt="Web vault agent monitor"><br>**Agent Monitor** — secret-free snapshot and reports |
-
-</details>
-
-<details>
-<summary><b>Website screenshots</b> — infinitykeys.app on desktop and mobile</summary>
-
-<br />
-
-| | |
-|---|---|
-| <a href="https://infinitykeys.app"><img src="docs/screenshots/site/site-home.png" alt="infinitykeys.app home page"></a><br>**[Home](https://infinitykeys.app)** | <a href="https://infinitykeys.app/how-it-works"><img src="docs/screenshots/site/site-how-it-works.png" alt="How it works page"></a><br>**[How it works](https://infinitykeys.app/how-it-works)** |
-| <a href="https://infinitykeys.app/features"><img src="docs/screenshots/site/site-features.png" alt="Features page"></a><br>**[Features](https://infinitykeys.app/features)** | <a href="https://infinitykeys.app/tailscale-setup"><img src="docs/screenshots/site/site-tailscale-setup.png" alt="Tailscale setup page"></a><br>**[Tailscale setup](https://infinitykeys.app/tailscale-setup)** |
-| <a href="https://infinitykeys.app/security"><img src="docs/screenshots/site/site-security.png" alt="Security page"></a><br>**[Security](https://infinitykeys.app/security)** | |
-
-| | | |
-|---|---|---|
-| <img src="docs/screenshots/site/phone-home.png" alt="Home on mobile" width="220"><br>**Home** | <img src="docs/screenshots/site/phone-features-diagram.png" alt="Diagrams on mobile" width="220"><br>**Diagrams** | <img src="docs/screenshots/site/phone-menu.png" alt="Menu on mobile" width="220"><br>**Menu** |
-
-</details>
 
 ---
 
@@ -408,7 +375,7 @@ If one of your keys points at a model you host on a rented GPU, InfinityKeys can
 - **Leak Scanner & Pre-Commit Hook:** Scans `~/Projects`, added folders, optional Obsidian vaults, and git history (last 300 commits) for known key formats or SHA-256 matches against your vault. Install a git pre-commit hook from **Settings → Git pre-commit hook** (`infinitykeys precommit`).
 - **Key Register:** Assigns stable `K-001` numbers, purpose, environment, issue date, lifecycle (`active` / `superseded` / `revoked`), and `replacedBy`. Exports a **metadata-only** Markdown register (mode `600`).
 - **Encrypted Backups & Exports:** Recovery backups (`scrypt` + `AES-256-GCM`) and portable `.ikexport.json` exports (`scrypt N=2^17` + `AES-256-GCM` with header AAD).
-  For a device change, open **Settings → Recovery Backup** and choose **Restore on a new device** in an empty profile. This needs the saved `.ikbackup` file and its backup passphrase, not your old device or Web Vault login. Your keys, stored credentials and fallback order come over. Device unlock, gateway access keys and other settings do not. Set up unlock again and review routing and spend limits before reconnecting your clients with the new Universal Key.
+  For a device change, open **Settings → Recovery Backup** and choose **Restore on a new device** in an empty profile. This needs the saved `.ikbackup` file and its backup passphrase, not your old device. Your keys, stored credentials and fallback order come over. Device unlock, gateway access keys and other settings do not. Set up unlock again and review routing and spend limits before reconnecting your clients with the new Universal Key.
 - **Profiles:** Multiple isolated vaults under `~/.infinitykeys/profiles/<id>/`, each with its own keystore entry, theme, gateway state, and lock.
 - **Audit Trail:** Append-only `~/.infinitykeys/audit.jsonl` (mode `600`, rotates at 5 MB) with secret redaction.
 
@@ -469,7 +436,7 @@ node src/cli/infinitykeys.js configure opencode                 # Write a coding
 
 ## Security model
 
-- **Automated testing:** This repository has automated tests for the desktop app. The [ARTEX record](https://infinitykeys.app/security#artex) covers a signed-out website check, not the desktop app or authenticated Web Vault. It is not an independent audit.
+- **Automated testing:** This repository has automated tests for the desktop app. The [ARTEX record](https://infinitykeys.app/security#artex) covers a signed-out website check, not the desktop app. It is not an independent audit.
 - **Protected:** `vault.enc` is encrypted with `AES-256-GCM`; the data key is stored in the macOS Keychain, protected by Windows DPAPI, or stored in an owner-only file on Linux. Desktop MCP raw secret reads follow the profile’s Off, Ask, or On setting and are not needed for normal gateway routing. Vault writes by agents require a click in **ask** mode. Touch ID, Windows Hello, or your app passcode can protect sensitive app actions as supported by your platform. Windows Hello is an app lock, not encryption of the vault key.
 - **Honest boundary:** Without the optional **Vault passphrase** (`Settings → Security → Vault passphrase`), any process running under your OS user (including an AI agent with shell access) can read your keystore entry and decrypt `vault.enc`. Enabling the vault passphrase encrypts the stored data key with `scrypt` + `AES-256-GCM` at rest. Plain-LAN network mode uses unencrypted HTTP—prefer Tailscale.
 
