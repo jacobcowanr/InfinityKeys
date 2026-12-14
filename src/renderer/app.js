@@ -363,7 +363,7 @@ async function safely(fn, okMsg) {
 
 async function refresh() {
   const next = await call('state:get');
-  if (next.locked || next.sealed || next.profile?.id !== state?.profile?.id) { mintedKey = null; provModels.clear(); }
+  if (next.locked || next.sealed || next.profile?.id !== state?.profile?.id) { mintedKey = null; provModels.clear(); agentTestKey = ''; agentTestModel = ''; agentTestResult = null; }
   state = next;
   checking = new Set(state.checking || []);
   renderProfileSwitch();
@@ -1621,7 +1621,9 @@ async function loadLog() {
   const log = await call('gateway:log', 60);
   const el = $('#gwLog'); if (!el) return;
   el.innerHTML = log.length ? log.map(e => `<div><span class="muted">${esc(new Date(e.at).toLocaleTimeString())}</span> ${
-    e.type === 'served' ? `<span class="s-valid">served</span> by <b>${esc(e.key)}</b>`
+    e.type === 'test_prompt' ? `<span class="s-valid">test prompt</span> by <b>${esc(e.key)}</b>`
+    : e.type === 'test_prompt_failed' ? `<span class="s-invalid">test prompt failed</span>`
+    : e.type === 'served' ? `<span class="s-valid">served</span> by <b>${esc(e.key)}</b>`
     : e.type === 'failover_served' ? `<span class="s-rate_limited">failover</span> → <b>${esc(e.key)}</b> after ${e.attempts.map(a => `${esc(a.key)} (${esc(a.status ?? a.error)})`).join(', ')}`
     : e.type === 'all_failed' && e.probe ? `<span class="muted">not served</span> (not a model request, no alert): ${(e.attempts || []).map(a => `${esc(a.key)} (${esc(a.status ?? a.error)})`).join(', ')}`
     : ['guardrail', 'infinitykeys_guardrail'].includes(e.type) ? `<span class="${e.type === 'infinitykeys_guardrail' ? 's-invalid' : 'muted'}">guardrails: ${e.type === 'infinitykeys_guardrail' ? 'blocked' : esc(e.action)}</span> · ${Number(e.secrets) || 0} secrets, ${Number(e.pii) || 0} personal info, ${Number(e.injection) || 0} prompt injection`
@@ -1634,6 +1636,10 @@ async function loadLog() {
 
 let mcpInfoCache = null;
 let agentSetupCache = null;
+let agentTestKey = '';
+let agentTestModel = '';
+let agentTestResult = null;
+let agentTestBusy = false;
 const MCP_CLIENTS = [
   { id: 'claudeCode', name: 'Claude Code', where: 'One command' },
   { id: 'json', name: 'Claude Desktop', where: 'mcpServers JSON' },
@@ -1699,13 +1705,27 @@ function mcpModal(clientId) {
     copyButton: `<button type="button" class="btn primary" data-copy="${esc(snippet)}">${esc(tr('Copy MCP config'))}</button>` });
 }
 
-function agentModal(clientId) {
+async function agentModal(clientId) {
   const r = agentSetupCache;
   const a = r?.agents.find(x => x.id === clientId);
   if (!a) return;
+  if (['opencode', 'hermes'].includes(clientId) && agentTestResult?.reply !== undefined) {
+    const prepared = await call('agents:prepare', { client: clientId, keyId: agentTestKey, model: agentTestModel });
+    setupModal({ title: `${a.name} · ${tr('Agent setup')}`, clientId: a.id, where: a.where, snippet: prepared.text,
+      notes: ['Send this prompt in your agent: Reply with the single word: ready', 'This setup address stays on the selected provider and is saved with this IK profile.'],
+      copyButton: `<button type="button" class="btn primary" data-act="agentCopyPrepared" data-session="${esc(prepared.id)}">${esc(tr('Copy setup'))}</button><button type="button" class="btn" data-act="agentDisconnect" data-session="${esc(prepared.id)}">${esc(tr('Disconnect setup'))}</button><p id="agentConnected" role="status">${esc(tr('Waiting for your agent’s first reply…'))}</p>` });
+    const poll = setInterval(async () => {
+      if (!modal.open || !document.getElementById('agentConnected') || state?.locked || state?.sealed) { clearInterval(poll); return; }
+      try {
+        const result = await call('agents:connectionStatus', prepared.id);
+        if (result.connected || result.expired) { document.getElementById('agentConnected').textContent = tr(result.connected ? 'Connected' : 'Setup expired. Connect this agent again.'); clearInterval(poll); }
+      } catch { clearInterval(poll); }
+    }, 1000);
+    return;
+  }
   const key = r.keyKind === 'universal key' ? tr('Universal key 1') : tr(r.keyKind);
   setupModal({ title: `${a.name} · ${tr('Agent setup')}`, clientId: a.id, where: a.where, snippet: a.text,
-    notes: [`${tr('The key is masked here. Copy setup fills in the real key:')} ${key}.`, a.note],
+    notes: [`${tr('The key is masked here. Copy setup fills in the real key:')} ${key}.`, a.note, 'After setup, send this prompt in your agent: Reply with the single word: ready'],
     copyButton: `<button type="button" class="btn primary" data-act="agentCopy" data-agent="${esc(a.id)}" data-base-url="${esc(r.baseUrl)}">${esc(tr('Copy setup'))}</button>` });
 }
 
@@ -1967,6 +1987,7 @@ function keyModal({ key = null, provider = '' } = {}) {
       if (recheck) await safely(() => call('keys:check', key.id));
     } else {
       const r = await safely(() => call('keys:add', { ...payload, secret, asKey, addToChain: $('#fChain').checked, model: $('#fModel').value.trim() }));
+      if (r && !r.savedAsToken) { agentTestKey = r.id; agentTestModel = $('#fModel').value.trim(); agentTestResult = null; }
       toast(r?.savedAsToken ? `Saved under Tokens: ${r.name}` : r?.provider === 'nous' ? tr('Nous Portal key added (it spends Nous credits when used)') : r?.provider === 'openwhispr' ? tr('OpenWhispr key saved to vault') : 'Key added — checking…');
     }
     refresh();
@@ -2232,6 +2253,22 @@ document.addEventListener('click', async (e) => {
     case 'cloudCopySnippet': return safely(() => call('cloud:copySnippet', id, b.dataset.snippet), 'Copied with real values (clipboard clears in 60s)');
     case 'agentCopy': return safely(() => call('agents:copy', { id: b.dataset.agent, baseUrl: b.dataset.baseUrl }), 'Setup copied with the key filled in');
     case 'agentPick': return agentModal(b.dataset.client);
+    case 'agentDisconnect': await call('agents:disconnect', b.dataset.session); modal.close(); return;
+    case 'agentCopyPrepared': return safely(() => call('agents:copyPrepared', b.dataset.session), tr('Setup copied'));
+    case 'agentTestModels': {
+      const models = await call('models:list', agentTestKey, true);
+      modalForm.innerHTML = `<h2>${esc(tr('Choose model'))}</h2><select id="agentTestModelPick">${groupModels(models).map(g => `<optgroup label="${esc(tr(g.label))}">${g.models.map(m => `<option value="${esc(m.id)}">${esc(m.id)}</option>`).join('')}</optgroup>`).join('')}</select><div class="foot"><button class="btn" value="cancel">${esc(tr('Cancel'))}</button><button class="btn primary" value="save">${esc(tr('Save'))}</button></div>`;
+      modal.showModal(); modal.onclose = () => { if (modal.returnValue === 'save') { agentTestModel = $('#agentTestModelPick').value; agentTestResult = null; loadAgents(); } };
+      return;
+    }
+    case 'agentTestPrompt': {
+      if (agentTestBusy) return;
+      agentTestBusy = true; agentTestResult = null; await loadAgents();
+      try { agentTestResult = await call('agents:testPrompt', { keyId: agentTestKey, model: agentTestModel }); }
+      catch (error) { agentTestResult = { message: state?.locked || state?.sealed || /locked|sealed|passphrase/i.test(error.message || '') ? 'Unlock the vault and try again.' : 'The test could not run. Check the gateway and try again.' }; }
+      finally { agentTestBusy = false; await loadAgents(); }
+      return;
+    }
     case 'mcpPick': return mcpModal(b.dataset.client);
     case 'localModelsRefresh': return loadLocalModels();
     case 'localCaption': return captionLocalModel(i);
@@ -2668,6 +2705,7 @@ document.addEventListener('change', async (e) => {
   if (t.dataset.pickProv !== undefined) return updatePickCount();
   if (t.id === 'secretMode') { await safely(() => call('settings:update', { secretAccess: t.value }), tr({ ask: 'Agents must ask first', off: 'Raw secret access off', on: 'Agents can read raw secrets' }[t.value])); return refresh(); }
   if (t.id === 'agentServerControl') { await safely(() => call('settings:update', { agentServerControl: t.checked }), t.checked ? tr('Agents can start and stop linked servers') : tr('Server control from agents is off')); return refresh(); }
+  if (t.id === 'agentTestKey') { agentTestKey = t.value; agentTestModel = ''; agentTestResult = null; return loadAgents(); }
   if (t.id === 'zaiMcpKeyId') { await safely(() => call('settings:update', { zaiMcpKeyId: t.value }), 'Z.ai MCP key saved. Restart your MCP client to load its tools.'); return refresh(); }
   if (t.id === 'spendPeriod') { spendPeriod = t.value; return loadSpend(); }
   if (t.id === 'leakFilter') { leak.filter = t.value; return render(); }
@@ -2692,6 +2730,7 @@ document.addEventListener('change', async (e) => {
   if (t.id === 'freeModelSort') { freeModelFilter.sort = t.value; render(); }
 });
 document.addEventListener('input', (e) => {
+  if (e.target.id === 'agentTestModel') { agentTestModel = e.target.value; agentTestResult = null; const b = document.querySelector('[data-act="agentTestPrompt"]'); if (b) b.disabled = !state.keys.some(k => k.id === agentTestKey && k.status?.state === 'valid') || !agentTestModel.trim() || agentTestBusy; return; }
   if (e.target.id === 'fProviderSearch') { drawProviderSearch('fProvider', e.target.value); return; }
   if (e.target.id === 'oProvSearch') { drawProviderSearch('oProv', e.target.value); return; }
   if (e.target.matches('[data-route-model]')) {
@@ -3053,10 +3092,14 @@ async function loadAgents() {
   if (!el.isConnected || state?.locked || state?.sealed || agentBase !== requestedBase) return;
   agentBase = r.baseUrl;
   agentSetupCache = r;
+  const eligible = (state.keys || []).filter(k => !k.token && (k.lifecycle || 'active') === 'active');
+  const selected = eligible.find(k => k.id === agentTestKey);
+  if (selected && !agentTestModel) agentTestModel = state.chain?.find(c => c.keyId === selected.id)?.model || '';
   el.innerHTML = `<div class="row" data-style="margin-bottom:10px"><h2 class="grow" data-style="margin:0" data-i18n="Connect an agent">Connect an agent</h2>
       ${r.baseUrls.length > 1 ? `<label class="small muted" for="agentBase" data-i18n="Reach the gateway at">Reach the gateway at</label>
       <select id="agentBase" data-style="width:auto">${r.baseUrls.map(u => `<option value="${esc(u.url)}" ${u.url === r.baseUrl ? 'selected' : ''}>${esc(u.label)} · ${esc(u.url)}</option>`).join('')}</select>` : ''}</div>
     <p class="small muted">${esc(tr('Send model requests through InfinityKeys. Choose a client to see its setup.'))}</p>
+    <section class="panel"><h3 data-i18n="Test your provider">Test your provider</h3><label for="agentTestKey" data-i18n="Validated provider key">Validated provider key</label><select id="agentTestKey"><option value="">Choose a validated key</option>${eligible.map(k => `<option value="${esc(k.id)}" ${k.id === agentTestKey ? 'selected' : ''}>${esc(k.name)} · ${esc(k.provider)}</option>`).join('')}</select>${selected?.status?.message ? `<p class="small muted">${esc(selected.status.message)}</p>` : ''}<label for="agentTestModel" data-i18n="Model">Model</label><button type="button" class="btn sm" data-act="agentTestModels" ${!selected ? 'disabled' : ''}>${esc(tr('Choose model'))}</button><input id="agentTestModel" value="${esc(agentTestModel)}" placeholder="Enter a model for this provider"><button type="button" class="btn primary" data-act="agentTestPrompt" ${selected?.status?.state !== 'valid' || !agentTestModel.trim() || agentTestBusy ? 'disabled' : ''}>${esc(tr(agentTestBusy ? 'Testing…' : 'Send a test prompt'))}</button>${agentTestResult ? `<p role="status">${agentTestResult.reply !== undefined ? `Reply: ${esc(agentTestResult.reply)} · ${esc(agentTestResult.provider)} · ${esc(agentTestResult.model)} · ${esc(agentTestResult.latencyMs)} ms` : esc(tr(agentTestResult.message || 'The test could not run. Check the gateway and try again.'))}</p>` : ''}</section>
     ${clientPicker('agentPick', r.agents)}
     ${r.baseUrls.length === 1 ? `<p class="small muted">${esc(tr('Connecting from another computer? Enable network access in Settings → Tailscale Settings first.'))}</p>` : ''}`;
 }

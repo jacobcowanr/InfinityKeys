@@ -2,6 +2,12 @@
 
 User-facing changes, newest first.
 
+### 3.13.4 (local candidate)
+
+- **Test a provider:** Send an explicit tiny test prompt from Connect an Agent after a key passes validation. See the reply, provider, model and latency. The test uses only the selected key and bypasses cached replies.
+- **Confirm agent setup:** OpenCode and Hermes can use a dedicated setup address; IK marks the client Connected after its first successful completion. Setup addresses remain on the selected provider and are saved in the encrypted profile.
+- **Hermes credentials:** The launch plan supplies the key through the environment instead of a command-line argument.
+
 ### 3.13.3 (local candidate)
 
 - **Navigation:** The sidebar has a dedicated **Security & Diagnostics** entry above Activity. It opens Leak Scan without starting a scan. Sidebar selections reset to the top of the page.

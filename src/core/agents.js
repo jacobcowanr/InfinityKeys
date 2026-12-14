@@ -37,8 +37,9 @@ export function agentSnippet(id, { baseUrl, key, model = 'auto', anthropicModel 
     case 'dsh': return {
       text: `export DEEPSEEK_BASE_URL=${baseUrl}/deepseek\nexport DEEPSEEK_API_KEY=${key}\ndsh`,
       note: 'Set the InfinityKeys key, not a raw provider API key. Prefer infinitykeys run dsh to avoid pasting a key into shell history. DSH chooses its own model. For a saved CLI configuration: infinitykeys configure dsh.' };
+    // Hermes 1.0 resolver and config keys: https://github.com/NousResearch/hermes-agent/blob/v1.0.0/hermes_cli/runtime_provider.py
     case 'hermes': return {
-      text: `# one-off run (nothing saved):\nhermes chat --provider custom --base-url ${v1} --api-key ${key} -m ${model}\n\n# or permanently, ~/.hermes/config.yaml (or run \`hermes model\` → custom endpoint):\nmodel:\n  provider: "custom"\n  base_url: "${v1}"\n  api_key: "${key}"\n  default: "${model}"`,
+      text: `# ~/.hermes/.env (save privately; do not paste these lines into a shell):\nOPENAI_BASE_URL=${v1}\nOPENAI_API_KEY=${key}\n\n# Launch after saving the files:\nhermes chat --provider custom --base-url ${v1} -m ${model}\n\n# ~/.hermes/config.yaml:\nmodel:\n  provider: "custom"\n  base_url: "${v1}"\n  api_key: "\${OPENAI_API_KEY}"\n  default: "${model}"`,
       note: 'Or let InfinityKeys add it with Hermes\'s own commands: infinitykeys configure hermes (--default makes it the main model). For Hermes on another machine (e.g. a Linux VM or server), turn on network access below and pick the LAN or Tailscale URL; the network access key is filled in for you.' };
     case 'opencode': return {
       text: JSON.stringify({ $schema: 'https://opencode.ai/config.json', provider: { infinitykeys: { npm: '@ai-sdk/openai-compatible', name: 'InfinityKeys',

@@ -180,8 +180,8 @@ test('gateway: OpenAI keys still get /v1/responses as-is, and stored-response re
 
 // ---- run ----
 
-test('run plans: the key travels in the environment, never on the command line (except Hermes)', () => {
-  for (const tool of ['claude', 'codex', 'opencode', 'aider', 'qwen', 'goose']) {
+test('run plans: the key travels in the environment, never on the command line (including Hermes)', () => {
+  for (const tool of ['claude', 'codex', 'opencode', 'aider', 'qwen', 'goose', 'hermes']) {
     const p = launchPlan(tool, { baseUrl: BASE, key: KEY });
     assert.ok(!p.args.join(' ').includes(KEY), `${tool}: key not in args`);
     assert.equal(p.env.set[KEY_ENV], KEY);
@@ -198,7 +198,8 @@ test('run plans: the key travels in the environment, never on the command line (
   assert.deepEqual(launchPlan('opencode', { baseUrl: BASE, key: KEY, args: ['run', 'hi'] }).args, ['run', '--standalone', 'hi']);
   const oc = JSON.parse(launchPlan('opencode', { baseUrl: BASE, key: KEY }).env.set.OPENCODE_CONFIG_CONTENT);
   assert.equal(oc.provider.infinitykeys.options.apiKey, `{env:${KEY_ENV}}`); assert.equal(oc.model, 'infinitykeys/auto');
-  assert.ok(launchPlan('hermes', { baseUrl: BASE, key: KEY }).args.includes('--api-key'));
+  assert.ok(!launchPlan('hermes', { baseUrl: BASE, key: KEY }).args.includes('--api-key'));
+  assert.equal(launchPlan('hermes', { baseUrl: BASE, key: KEY }).env.set.OPENAI_API_KEY, KEY);
   assert.equal(launchPlan('goose', { baseUrl: BASE, key: KEY }).env.set.OPENAI_HOST, BASE);
   const any = launchPlan('other', { baseUrl: BASE, key: KEY, args: ['python', 'app.py'] });
   assert.deepEqual([any.bin, any.args], ['python', ['app.py']]); assert.equal(any.env.set.OPENAI_BASE_URL, `${BASE}/v1`);
@@ -298,8 +299,9 @@ test('configure hermes: an infinitykeys provider through hermes config set; --de
     ['config', 'set', 'providers.infinitykeys.name', 'InfinityKeys'],
     ['config', 'set', 'providers.infinitykeys.base_url', `${BASE}/v1`],
     ['config', 'set', 'providers.infinitykeys.model', 'ik:fast'],
-    ['config', 'set', 'providers.infinitykeys.api_key', KEY]]);
-  assert.match(add.use, /hermes chat --provider infinitykeys -m ik:fast/);
+    ['config', 'set', 'providers.infinitykeys.api_key', '${HERMES_PROVIDER_INFINITYKEYS_IK_API_KEY}'],
+    ['config', 'set', 'model.provider', 'infinitykeys'], ['config', 'set', 'model.default', 'ik:fast']]);
+  assert.match(add.use, /Hermes's main model/);
   const def = configChange('hermes', { baseUrl: BASE, key: KEY, setDefault: true, env });
   assert.deepEqual(def.steps.slice(4), [['config', 'set', 'model.provider', 'infinitykeys'], ['config', 'set', 'model.default', 'auto']]);
   // Already Hermes's main model: a new --model follows it there too, without --default.
@@ -332,7 +334,8 @@ test('configure hermes runs: backs up config.yaml, stops at the first failure, r
   const ran = [];
   const ok = (args) => { ran.push(args); return { status: 0, stdout: `✓ Set ${args[2]}\n`, stderr: '' }; };
   const r = applyHermesSteps(configChange('hermes', { baseUrl: BASE, key: KEY, env }), { gitWorkTreeOf: () => null, run: ok });
-  assert.equal(ran.length, 4); assert.equal(r.output.length, 4);
+  assert.equal(ran.length, 6); assert.equal(r.output.length, 6);
+  assert.deepEqual(ran.at(-1), ['config', 'set', 'model.default', 'auto']);
   assert.equal(fs.readFileSync(r.backup, 'utf8'), 'agent:\n  max_turns: 9\n'); assertMode(r.backup, 0o600);
   ran.length = 0;
   const fail = (args) => (args[2].endsWith('base_url') ? (ran.push(args), { status: 1, stdout: '', stderr: '✗ nope' }) : ok(args));
@@ -351,7 +354,7 @@ test('CLI: configure hermes --print lists the hermes commands with the key maske
   const env = { ...process.env, HOME: dir, HERMES_HOME: path.join(dir, 'hermes'), INFINITYKEYS_HOME: path.join(dir, 'ik'), INFINITYKEYS_KEYSTORE: 'file' };
   const r = spawnSync(process.execPath, [cli, 'configure', 'hermes', '--default', '--print'], { encoding: 'utf8', env });
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /^hermes config set providers\.infinitykeys\.api_key ik.{0,6}…/m);
+  assert.match(r.stdout, /^hermes config set providers\.infinitykeys\.api_key \$\{HERMES_PROVIDER_INFINITYKEYS_IK_API_KEY\}/m);
   assert.match(r.stdout, /^hermes config set model\.provider infinitykeys$/m);
   assert.ok(!/ik-[A-Za-z0-9_-]{20,}/.test(r.stdout), 'the key is never printed whole');
   assert.ok(!fs.existsSync(path.join(dir, 'hermes')), '--print changes nothing');

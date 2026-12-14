@@ -3,6 +3,13 @@ export const LOCALE_KEY = 'infinitykeys.desktop-language';
 export const LANGUAGES = Object.freeze({ en: 'English', es: 'Español' });
 
 const spanish = Object.freeze({
+  "Test your provider": "Probar tu proveedor",
+  "Validated provider key": "Clave de proveedor validada",
+  "Send a test prompt": "Enviar una solicitud de prueba",
+  "Testing…": "Probando…",
+  "Waiting for your agent’s first reply…": "Esperando la primera respuesta del agente…",
+  "Connected": "Conectado",
+  "Setup expired. Connect this agent again.": "La configuración ha caducado. Conecta este agente de nuevo.",
   "Connect another MCP client": "Conectar otro cliente MCP",
   "Windsurf and other clients that support local MCP servers": "Windsurf y otros clientes que admiten servidores MCP locales",
   "Security & Diagnostics": "Seguridad y diagnóstico",

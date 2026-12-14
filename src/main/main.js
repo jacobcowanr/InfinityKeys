@@ -17,6 +17,7 @@ import { checkAllKeys, checkOne, checkingIds, onCheckingChange } from '../core/c
 import { loadProviders, loadStorage, detectProvider, updateProvidersFromFeed } from '../core/providers.js';
 import { createGateway, readGatewayLog } from '../core/gateway.js';
 import { checkClientConnection } from '../core/connection-check.js';
+import { testPromptFailure } from '../core/test-prompt-result.js';
 import { healthReport } from '../core/health.js';
 import { keystoreMode, getDataKey, DPAPI_MIGRATION_REQUIRED, DPAPI_MIGRATION_MESSAGE, resetKeyCache, keyProtection, keyAvailable, unlockWithPassphrase, enablePassphrase, disablePassphrase, changePassphrase, PASSPHRASE_REQUIRED, WRONG_PASSPHRASE, MIN_PASSPHRASE as MIN_VAULT_PASS } from '../core/crypto.js';
 import { runMonitor, findHermes, mcpSnippets, writeMcpConfig, MONITOR_TOOLS, monitorOptions, normalizeMonitorChoice, monitorSnapshot } from '../agent/monitor.js';
@@ -210,7 +211,7 @@ function applyAppearanceNative() {
 
 function createWindow() {
   win = new BrowserWindow({
-    show: !SMOKE_DIR,
+    show: !SMOKE_DIR && !(process.env.IK_UI_BACKGROUND === '1' && !app.isPackaged),
     width: 1280, height: 840, minWidth: 400, minHeight: 560, title: 'InfinityKeys',
     icon: path.join(here, '..', '..', 'build', process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
     backgroundColor: windowBg(),
@@ -935,6 +936,20 @@ function registerIpc() {
     if (gateway !== current) return { status: 'restarted' };
     return result;
   });
+  handle('agents:testPrompt', async ({ keyId, model } = {}) => {
+    const owner = win, id = profileId(), revision = lockRevision, current = gateway;
+    assertSameUnlockedContext(owner, id, revision);
+    if (!current?.running) return testPromptFailure({ gatewayStatus: gatewayPortBusy ? 'port_in_use' : 'stopped' });
+    const result = await current.testPrompt(String(keyId || ''), String(model || ''));
+    assertSameUnlockedContext(owner, id, revision);
+    if (gateway !== current) return testPromptFailure({ gatewayStatus: 'unreachable' });
+    if (result.reply !== undefined) return result;
+    if (result.reason === 'infinitykeys_auth') return { code: 'gateway_auth', message: 'The gateway key changed. Send the test again.' };
+    if (result.reason === 'infinitykeys_test_expired') return { code: 'expired', message: 'The test request expired. Send the test again.' };
+    if (result.reason === 'infinitykeys_cap') return { code: 'cap', message: 'The usage cap prevents this test. Review your Usage limits before trying again.' };
+    if (result.notValidated) return { code: 'not_valid', message: 'Check this key and wait for a valid result before testing.' };
+    return testPromptFailure({ ...result, modelUnavailable: result.modelUnavailable || result.reason === 'model_unavailable', status: result.reason === 'out_of_credits' ? 402 : result.status });
+  });
   handle('gateway:restart', () => startGateway());
   handle('mcp:info', () => ({ snippets: mcpSnippets(), configPath: writeMcpConfig(), hermes: findHermes(), tools: MONITOR_TOOLS }));
   handle('monitor:run', () => doMonitor());
@@ -963,6 +978,7 @@ app.on('second-instance', () => {
 });
 
 app.whenReady().then(async () => {
+  if (process.env.IK_UI_BACKGROUND === '1' && !app.isPackaged) app.dock?.hide();
   // Packaged builds get the icon from the bundle; when running from source, show it in the Dock too.
   const devIcon = path.join(here, '..', '..', 'build', 'icon.png');
   if (!app.isPackaged && app.dock && fs.existsSync(devIcon)) { try { app.dock.setIcon(devIcon); } catch {} }
@@ -1420,6 +1436,31 @@ function registerUpgradeIpc() {
   });
 
   // ---- agents: copy-ready setup with the real key filled in only on the clipboard
+  const preparedClients = new Map();
+  handle('agents:prepare', ({ client, keyId, model }) => {
+    if (!gateway?.running) throw new Error('Start the gateway first.');
+    const session = gateway.prepareClient(client, keyId, model);
+    for (const [id, saved] of preparedClients) if (saved.gateway !== gateway || saved.profile !== profileId() || gateway.clientStatus(id).expired) preparedClients.delete(id);
+    preparedClients.set(session.id, { ...session, client, model, gateway, profile: profileId() });
+    return { id: session.id, ...agentSnippet(client, { baseUrl: session.baseUrl, key: 'ik-••••••••', model }) };
+  });
+  handle('agents:disconnect', sessionId => {
+    const saved = preparedClients.get(sessionId);
+    if (saved && saved.gateway === gateway && saved.profile === profileId()) { gateway.revokeClient(sessionId); preparedClients.delete(sessionId); }
+    return true;
+  });
+  handle('agents:connectionStatus', sessionId => {
+    const saved = preparedClients.get(sessionId);
+    return saved && saved.gateway === gateway && saved.profile === profileId() ? gateway.clientStatus(sessionId) : { expired: true, connected: false };
+  });
+  handle('agents:copyPrepared', async sessionId => {
+    const saved = preparedClients.get(sessionId);
+    if (!saved || saved.gateway !== gateway || saved.profile !== profileId() || gateway.clientStatus(sessionId).expired) throw new Error('Prepare this client again.');
+    await requireUnlock('copy agent setup');
+    if (saved.gateway !== gateway || saved.profile !== profileId()) throw new Error('The profile changed.');
+    copyThenClear(agentSnippet(saved.client, { baseUrl: saved.baseUrl, key: vault.getSettings().universalKey, model: saved.model }).text);
+    return true;
+  });
   handle('agents:list', ({ baseUrl } = {}) => {
     const urls = baseUrls();
     const base = urls.find(u => u.url === baseUrl) || urls[0];

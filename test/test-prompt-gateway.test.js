@@ -1,0 +1,80 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { tempHome, mockServer } from './helpers.js';
+
+test('the explicit gateway test only tries the selected validated key, even on failure', async () => {
+  tempHome();
+  const { Vault } = await import('../src/core/vault.js');
+  const { createGateway, readGatewayLog } = await import('../src/core/gateway.js');
+  let failureStatus = 429, failureMessage = 'rate limited';
+  const bad = await mockServer(() => ({ status: failureStatus, headers: { 'retry-after': '30' }, body: { error: { message: failureMessage } } }));
+  const good = await mockServer((_req, body) => JSON.parse(body || '{}').stream ? {
+    headers: { 'content-type': 'text/event-stream' }, stream: ['data: {"model":"mock-model","choices":[{"delta":{"content":"ready"},"finish_reason":null}]}\n\n', 'data: [DONE]\n\n']
+  } : { body: { model: 'mock-model', choices: [{ message: { content: 'ready' } }] } });
+  const vault = new Vault().init();
+  const a = vault.addKey({ name: 'first', provider: 'custom', secret: 'fixture-first-key', baseUrl: bad.url });
+  const b = vault.addKey({ name: 'second', provider: 'custom', secret: 'fixture-second-key', baseUrl: good.url });
+  vault.setStatus(a.id, { state: 'valid' }); vault.setStatus(b.id, { state: 'valid' });
+  vault.setChain([{ keyId: a.id }, { keyId: b.id }]);
+  const gateway = createGateway({ vault });
+  try {
+    await gateway.start(0);
+    const forged = await fetch(`http://127.0.0.1:${gateway.port}/infinitykeys/test-prompt`, {
+      method: 'POST', headers: { Authorization: `Bearer ${vault.getSettings().universalKey}`, 'Content-Type': 'application/json', 'x-infinitykeys-test-ticket': 'invalid' }, body: '{}'
+    });
+    assert.equal(forged.status, 403);
+    assert.equal(bad.seen.length, 0); assert.equal(good.seen.length, 0);
+    const result = await gateway.testPrompt(a.id, 'mock-model');
+    assert.equal(result.status, 429); assert.equal(result.retryAfter, '30');
+    assert.equal(bad.seen.length, 1); assert.equal(good.seen.length, 0);
+    assert.ok(readGatewayLog(10).some(e => e.type === 'test_prompt_failed'));
+    assert.ok(!JSON.stringify(readGatewayLog(10)).includes('Reply with the single word'));
+    vault.updateSettings({ cache: { enabled: true, ttlSeconds: 3600, maxMb: 10 } });
+    const success = await gateway.testPrompt(b.id, 'mock-model');
+    assert.equal(success.reply, 'ready'); assert.equal(success.attempts, 1);
+    const beforeCache = good.seen.length;
+    await gateway.testPrompt(b.id, 'mock-model');
+    assert.equal(good.seen.length, beforeCache + 1, 'even repeated tests bypass an enabled cache');
+    assert.ok(readGatewayLog(10).some(e => e.type === 'test_prompt'));
+    const session = gateway.prepareClient('opencode', b.id, 'mock-model');
+    assert.equal(gateway.clientStatus(session.id).connected, false);
+    const response = await fetch(session.baseUrl + '/v1/chat/completions', { method: 'POST',
+      headers: { Authorization: `Bearer ${vault.getSettings().universalKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: 'auto', messages: [{ role: 'user', content: 'fixture' }] }) });
+    assert.equal(response.status, 200);
+    await response.text();
+    assert.equal(gateway.clientStatus(session.id).connected, true);
+    assert.equal(gateway.clientStatus('unknown').connected, false);
+    const streaming = gateway.prepareClient('hermes', b.id, 'mock-model');
+    const streamed = await fetch(streaming.baseUrl + '/v1/chat/completions', { method: 'POST', headers: { Authorization: `Bearer ${vault.getSettings().universalKey}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ model: 'mock-model', stream: true, messages: [] }) });
+    const reader = streamed.body.getReader(); await reader.read(); await reader.cancel();
+    assert.equal(gateway.clientStatus(streaming.id).connected, true, 'streaming output confirms a client even if it closes after its reply');
+
+    assert.equal(bad.seen.length, 1);
+    const beforeInvalid = bad.seen.length;
+    assert.equal((await gateway.testPrompt(a.id, 'ik:free')).modelUnavailable, true);
+    assert.equal(bad.seen.length, beforeInvalid);
+    for (const status of [401, 403, 402, 404]) {
+      failureStatus = status; failureMessage = status === 404 ? 'model not found' : 'fixture';
+      const failed = await gateway.testPrompt(a.id, 'mock-model');
+      assert.equal(failed.status, status);
+    }
+    const { recordUsage } = await import('../src/core/usage.js');
+    recordUsage({ keyId: a.id, provider: 'custom', cost: 2, ok: true, tokensIn: 1, tokensOut: 1 });
+    vault.updateSettings({ caps: { dailyUsd: 1, monthlyUsd: 0, warnAtPct: 80, action: 'block', perKey: {} } });
+    const beforeCap = bad.seen.length;
+    assert.equal((await gateway.testPrompt(a.id, 'mock-model')).reason, 'infinitykeys_cap');
+    assert.equal(bad.seen.length, beforeCap);
+    vault.updateSettings({ caps: { dailyUsd: 0, monthlyUsd: 0, action: 'block', perKey: {} } });
+    await gateway.stop();
+    const restarted = createGateway({ vault });
+    try {
+      await restarted.start(0);
+      const restoredUrl = new URL(session.baseUrl); restoredUrl.port = String(restarted.port);
+      const restored = await fetch(restoredUrl.href + '/v1/chat/completions', { method: 'POST', headers: { Authorization: `Bearer ${vault.getSettings().universalKey}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ model: 'auto', messages: [] }) });
+      assert.equal(restored.status, 200, 'saved client connection survives a gateway restart');
+      await restored.text();
+    } finally { await restarted.stop(); }
+
+  } finally { await gateway.stop(); await bad.close(); await good.close(); }
+});

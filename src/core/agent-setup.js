@@ -2,11 +2,12 @@
 // run starts the tool with the gateway settings for that one launch (environment variables or launch flags);
 // nothing is saved. configure writes the tool's own config file, after backing up the old one.
 import fs from 'node:fs';
+import crypto from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import { parseEnv } from 'node:util';
 
-// Each format was checked against the released tool: Claude Code 2.1, Codex CLI 0.174, OpenCode 2.3, Hermes Agent 0.23,
+// Each format was checked against the released tool: Claude Code 2.1, Codex CLI 0.174, OpenCode 2.3, Hermes Agent 1.0,
 // Gemini CLI 0.72.
 // Aider, Qwen Code, Goose and Gemini CLI use the environment variables their documentation lists.
 export const TOOLS = {
@@ -66,9 +67,11 @@ export function launchPlan(tool, { baseUrl, key, model = 'auto', args = [] }) {
         note: `OpenCode with the infinitykeys/${m} model, on a private server for this launch.` };
     }
     case 'hermes':
-      // Hermes takes a custom endpoint's key only as a flag (it treats a local address as keyless otherwise).
-      return { bin: 'hermes', env: { set, unset }, args: ['chat', '--provider', 'custom', '--base-url', v1, '--api-key', key, '-m', m, ...args],
-        note: 'Hermes needs the key as a launch flag, so it is visible in the process list to other accounts on this computer while Hermes runs.' };
+      // Hermes 1.0 binds OPENAI_API_KEY to the matching OPENAI_BASE_URL.
+      // https://github.com/NousResearch/hermes-agent/blob/v1.0.0/hermes_cli/runtime_provider.py
+      set.OPENAI_BASE_URL = v1; set.OPENAI_API_KEY = key;
+      return { bin: 'hermes', env: { set, unset }, args: ['chat', '--provider', 'custom', '--base-url', v1, '-m', m, ...args],
+        note: 'Hermes receives the matching endpoint and API key through its launch environment.' };
     case 'dsh':
       set.DEEPSEEK_BASE_URL = `${baseUrl}/deepseek`; set.DEEPSEEK_API_KEY = key;
       return { bin: 'dsh', args, env: { set, unset },
@@ -270,15 +273,17 @@ function hermesChange(file, { v1, key, m, remove, setDefault }) {
     return { file, steps,
       use: ours ? 'Hermes has no main model now: pick one with: hermes model' : 'Removed the InfinityKeys provider from Hermes.' };
   }
+  // Hermes 1.0's first-run guard requires a model block, even for a named provider.
+  if (!/^model:/m.test(text)) setDefault = true;
   const steps = [
     ['config', 'set', `providers.${HERMES_PROVIDER}.name`, 'InfinityKeys'],
     ['config', 'set', `providers.${HERMES_PROVIDER}.base_url`, v1],
     ['config', 'set', `providers.${HERMES_PROVIDER}.model`, m],
-    ['config', 'set', `providers.${HERMES_PROVIDER}.api_key`, key]];
+    ['config', 'set', `providers.${HERMES_PROVIDER}.api_key`, '${HERMES_PROVIDER_INFINITYKEYS_IK_API_KEY}']];
   // --default makes InfinityKeys Hermes's main model; when it already is, the model follows --model.
   if (setDefault) steps.push(['config', 'set', 'model.provider', HERMES_PROVIDER]);
   if (setDefault || ours) steps.push(['config', 'set', 'model.default', m]);
-  return { file, steps,
+  return { file, steps, privateEnv: { name: 'HERMES_PROVIDER_INFINITYKEYS_IK_API_KEY', value: key },
     use: setDefault || ours ? `hermes  (InfinityKeys is Hermes's main model, ${m}. Undo: infinitykeys configure hermes --remove)`
       : `hermes chat --provider ${HERMES_PROVIDER} -m ${m}  (or add --default to make it Hermes's main model)` };
 }
@@ -300,13 +305,41 @@ export function applyHermesSteps(change, { gitWorkTreeOf, run, now = new Date() 
     fs.copyFileSync(file, backup);
     try { fs.chmodSync(backup, 0o600); } catch {}
   }
+  let restoreEnv = null;
+  if (change.privateEnv) {
+    const envFile = path.join(path.dirname(file), '.env');
+    if (fs.existsSync(envFile) && fs.lstatSync(envFile).isSymbolicLink()) throw new Error('Refusing to write through a symlinked Hermes credential file.');
+    fs.mkdirSync(path.dirname(envFile), { recursive: true, mode: 0o700 });
+    const existed = fs.existsSync(envFile);
+    const previous = existed ? fs.readFileSync(envFile, 'utf8') : '';
+    if (previous) { const saved = `${envFile}.infinitykeys-backup-${now.toISOString().replace(/[:.]/g, '-')}`; fs.copyFileSync(envFile, saved); fs.chmodSync(saved, 0o600); }
+    const name = change.privateEnv.name;
+    if (!/^[A-Z0-9_]+$/.test(name) || /[\r\n]/.test(change.privateEnv.value)) throw new Error('Invalid Hermes credential.');
+    const eol = previous.includes('\r\n') ? '\r\n' : '\n';
+    const matcher = new RegExp('^\\s*(?:export\\s+)?' + name + '\\s*=');
+    const rest = previous.split(/\r?\n/).filter(line => !matcher.test(line)).join(eol);
+    const temp = envFile + '.ik-' + crypto.randomBytes(8).toString('hex');
+    fs.writeFileSync(temp, rest + (rest.endsWith(eol) || !rest ? '' : eol) + name + '=' + change.privateEnv.value + eol, { mode: 0o600, flag: 'wx' });
+    fs.renameSync(temp, envFile);
+    restoreEnv = () => {
+      const failed = envFile + '.failed-' + crypto.randomBytes(8).toString('hex');
+      fs.renameSync(envFile, failed);
+      if (existed) fs.writeFileSync(envFile, previous, { mode: 0o600, flag: 'wx' });
+    };
+  }
   const output = [];
-  for (const args of steps) {
+  try { for (const args of steps) {
     const r = run(args);
     if (r.error) throw new Error(r.error.code === 'ENOENT' ? 'Hermes Agent isn\'t installed, or "hermes" isn\'t on your PATH.' : `Couldn't start hermes: ${r.error.message}`);
     const text = `${r.stdout || ''}${r.stderr || ''}`.trim();
     if (text) output.push(text);
     if (r.status !== 0) throw Object.assign(new Error(`"hermes ${args.slice(0, 3).join(' ')}" failed${r.status == null ? '' : ` (exit ${r.status})`}; the steps after it were not run.${backup ? ` config.yaml before the change: ${backup}` : ''}`), { output });
+  }
+  } catch (error) {
+    restoreEnv?.();
+    if (backup) fs.copyFileSync(backup, file);
+    else if (change.privateEnv && fs.existsSync(file)) fs.renameSync(file, file + '.failed-' + crypto.randomBytes(8).toString('hex'));
+    throw error;
   }
   return { file, backup, output, unchanged: false };
 }

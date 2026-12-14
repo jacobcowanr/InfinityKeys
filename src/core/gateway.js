@@ -311,6 +311,9 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
   const AUTH_COOLDOWN_MS = 60_000;
   const stats = { started: new Date().toISOString(), requests: 0, served: 0, failovers: 0, failed: 0, cacheHits: 0, blocked: 0 };
   const listeners = new Set();
+  const testTickets = new Map();
+  const clientConnections = new Map();
+  const connectionFor = id => clientConnections.get(id) || vault.getSettings().agentConnections?.[id];
   const warned = new Set();                 // "scope|period-id|state" already announced
   const touched = new Map();                // scoped key id -> last lastUsedAt write
   const pending = new Map();                // budgeted unique key id -> Set of { cost } for requests still running
@@ -529,10 +532,11 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
     const entry = { keyId: cand?.key.id || null, keyName: cand?.key.name || null, provider, model: model || null,
       agent: principal.agent, tokensIn, tokensOut, cost: cost == null ? null : cost, ok, cached, savedCache, savedFree,
       ...(timing ? { firstByteMs: timing.firstByteMs, totalMs: timing.totalMs } : {}) };
+    if (principal.testPrompt) entry.testPrompt = true;
     try { recordUsage(entry); } catch {}
     appendAudit({ event: 'request', agent: principal.agent, agentLabel: principal.agentLabel, keyId: entry.keyId, keyName: entry.keyName,
       provider: entry.provider, model: entry.model, route, path: subPath.split('?')[0], status, ok, tokensIn, tokensOut,
-      cost: entry.cost == null ? null : Number(entry.cost.toFixed(6)), priced: entry.cost != null, estimated: !!usage?.estimated, cached,
+      ...(principal.testPrompt ? { testPrompt: true } : {}), cost: entry.cost == null ? null : Number(entry.cost.toFixed(6)), priced: entry.cost != null, estimated: !!usage?.estimated, cached,
       latencyMs, attempts: attempts.map(a => ({ key: a.key, provider: a.provider, status: a.status ?? a.error })) });
     if (principal.scoped) {
       const last = touched.get(principal.scoped.id) || 0;
@@ -541,7 +545,7 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
     if (ok && !cached) announce(settings, principal, entry.keyId);
   }
 
-  async function forward(req, res, route, subPath, principal, data, { dsh = false } = {}) {
+  async function forward(req, res, route, subPath, principal, data, { dsh = false, pinnedTest = null } = {}) {
     stats.requests++;
     const t0 = now();
     const settings = data.settings;
@@ -616,7 +620,8 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
     // Candidates
     let anthropicModel = null;
     let list;
-    if (combo) list = comboState.order(combo, comboCandidates(combo, data, dsh ? 'deepseek' : route), { overrides: settings.pricingOverrides });
+    if (pinnedTest) list = data.keys.filter(k => k.id === pinnedTest.keyId && !isRetired(k) && !isTokenKey(k) && !isDirectNonChatCredential(k) && k.status?.state === 'valid').map(key => ({ key, model: pinnedTest.model }));
+    else if (combo) list = comboState.order(combo, comboCandidates(combo, data, dsh ? 'deepseek' : route), { overrides: settings.pricingOverrides });
     else if (alias === EXPLICIT_ALIAS) {
       // Translate exclusively through the explicitly selected OpenAI-compatible targets.
       // Do not prepend native providers or borrow the ordinary fallback chain.
@@ -711,7 +716,7 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
 
     // Response cache (opt-in)
     const cacheCfg = settings.cache || {};
-    const useCache = alias !== EXPLICIT_ALIAS && !contextFit && !!cacheCfg.enabled && cacheable({ method: req.method, headers: req.headers, body: gem?.stream && parsed ? { ...parsed, stream: true } : parsed });
+    const useCache = !pinnedTest && alias !== EXPLICIT_ALIAS && !contextFit && !!cacheCfg.enabled && cacheable({ method: req.method, headers: req.headers, body: gem?.stream && parsed ? { ...parsed, stream: true } : parsed });
     const ck = useCache ? cacheKey({ scope: principal.agent, route: dsh ? 'deepseek' : route, path: subPath, body: parsed }) : null;
     if (useCache) {
       const hit = cacheGet(ck, Number(cacheCfg.ttlSeconds) || 3600, now());
@@ -839,7 +844,7 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
           try { first = await reader.read(); clearTimeout(fbTimer); tFirst = now(); } catch (e) {
             clearTimeout(fbTimer);
             if (abort.signal.aborted) return;
-            penalize(cand, 0); note(false);
+            if (!pinnedTest) penalize(cand, 0); note(false);
             attempts.push({ key: cand.key.name, provider: cand.key.provider, error: `stream failed before the first byte (${e.cause?.code || e.message})` });
             last = { status: 502, text: JSON.stringify({ error: { type: 'infinitykeys_stream', message: 'The provider stream failed before sending anything.' } }), type: 'application/json', cand, idx: attempts.length - 1 };
             continue;
@@ -872,18 +877,21 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
           if (['invalid', 'no_credits', 'error'].includes(cand.key.status?.state)) {
             vault.setStatus(cand.key.id, { state: 'valid', checkedAt: new Date().toISOString(), httpStatus: upRes.status, message: 'Worked during a gateway request' });
           }
-          log({ type: attempts.length ? 'failover_served' : 'served', route, path: subPath, key: cand.key.name, provider: cand.key.provider, attempts,
-            ...(principal.scoped ? { agent: principal.agentLabel } : {}) });
+          log({ type: pinnedTest ? 'test_prompt' : attempts.length ? 'failover_served' : 'served', route, path: subPath, key: cand.key.name, provider: cand.key.provider, attempts,
+            ...(principal.scoped || principal.onCompletion ? { agent: principal.agentLabel } : {}) });
           const firstByteMs = (tFirst || tHead) - tAttempt;
-          const done = (usage) => meter({ principal, cand, route, subPath, status: upRes.status, ok: true, usage, timing: { firstByteMs, totalMs: now() - tAttempt },
-            model: usage?.model || model, attempts, latencyMs: now() - t0, settings });
+          const done = (usage) => {
+            meter({ principal, cand, route, subPath, status: upRes.status, ok: true, usage, timing: { firstByteMs, totalMs: now() - tAttempt },
+              model: usage?.model || model, attempts, latencyMs: now() - t0, settings });
+            if (usage?.tokensOut > 0) principal.onCompletion?.();
+          };
           if (reader) {
             const sse = new SseUsage();
             const pc = promptChars(parsed);
             const tr = cand.translate ? (route === 'gemini' ? new OpenAIToGeminiStream(shownModel) : new OpenAIToAnthropicStream(shownModel)) : rx ? new ChatToResponsesStream(shownModel, rx.custom) : null;
             const tap = new Transform({
               transform(chunk, _enc, cb) {
-                try { sse.feed(chunk); } catch {}
+                try { sse.feed(chunk); if (!res.destroyed && (sse.chars > 0 || sse.tokensOut > 0)) principal.onCompletion?.(); } catch {}
                 if (!tr) return cb(null, chunk);
                 const o = tr.feed(chunk); cb(null, o ? Buffer.from(o) : undefined);
               },
@@ -931,13 +939,13 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
           return;
         }
         const text = await upRes.text().catch(() => '');
-        penalize(cand, upRes.status, upRes.headers.get('retry-after'), text, model); note(false);
+        if (!pinnedTest) penalize(cand, upRes.status, upRes.headers.get('retry-after'), text, model); note(false);
         attempts.push({ key: cand.key.name, provider: cand.key.provider, status: upRes.status, ...(classifyFailure(upRes.status, text) === 'no_credits' ? { reason: 'out_of_credits' } : modelUnavailable(upRes.status, text) ? { reason: 'model_unavailable' } : {}) });
-        last = { status: upRes.status, text, type: upRes.headers.get('content-type') || 'application/json', cand, idx: attempts.length - 1 };
+        last = { status: upRes.status, text, retryAfter: upRes.headers.get('retry-after'), type: upRes.headers.get('content-type') || 'application/json', cand, idx: attempts.length - 1 };
       } catch (e) {
         clearTimeout(fbTimer);
         if (abort.signal.aborted) return;   // client went away
-        penalize(cand, 0); note(false);
+        if (!pinnedTest) penalize(cand, 0); note(false);
         const timedOut = e.name === 'TimeoutError' || firstByte.signal.aborted;
         attempts.push({ key: cand.key.name, provider: cand.key.provider, error: timedOut ? 'timeout' : /redirect/i.test(String(e.cause?.message || e.message)) ? 'redirect refused' : (e.cause?.code || e.message) });
       } finally {
@@ -955,9 +963,14 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
     // A probe of an endpoint the providers don't serve (Hermes asks for GET /v1/props, a llama.cpp endpoint, at
     // start) fails on every key without anything being wrong with the chain: logged, but marked so no alert fires.
     const probe = !isModelRequest(route, req.method, subPath);
-    log({ type: 'all_failed', route, path: subPath, attempts, ...(probe ? { probe: true } : {}) });
+    log({ type: pinnedTest ? 'test_prompt_failed' : 'all_failed', route, path: subPath, attempts, ...(probe ? { probe: true } : {}) });
     meter({ principal, cand: last?.cand || null, route, subPath, status: failStatus, ok: false, usage: null, model: null, attempts, latencyMs: now() - t0, settings });
     const hdr = { 'x-infinitykeys-attempts': String(attempts.length) };
+    if (pinnedTest) {
+      if (last?.retryAfter && (/^\d{1,5}$/.test(last.retryAfter) || Number.isFinite(Date.parse(last.retryAfter)))) hdr['retry-after'] = last.retryAfter;
+      const reason = attempts.at(-1)?.reason || '';
+      return json(res, failStatus, { error: { type: 'infinitykeys_test', reason } }, hdr);
+    }
     // A shared key never sees the provider's words or the owner's key names: errors can echo key fragments, account ids or headers.
     if (shared) {
       const status = failStatus;
@@ -1452,6 +1465,14 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
     }
     // A good request does not clear the count of bad ones: it expires with its window.
     const master = !!principal.master;
+    if (p === '/infinitykeys/test-prompt' && req.method === 'POST') {
+      if (!master || remote || req.headers.origin) return json(res, 403, { error: { message: 'Local test access required.' } });
+      const ticket = String(req.headers['x-infinitykeys-test-ticket'] || '');
+      const pinnedTest = testTickets.get(ticket);
+      testTickets.delete(ticket);
+      if (!pinnedTest || pinnedTest.expires < now()) return json(res, 403, { error: { type: 'infinitykeys_test_expired', message: 'Test request expired.' } });
+      return forward(req, res, 'openai', '/chat/completions', { ...principal, testPrompt: true, agent: 'test-prompt', agentLabel: 'Provider test' }, data, { pinnedTest });
+    }
     if (p.startsWith(LOCAL_DSH_PREFIX)) return handleLocalDsh(req, res, p, data, master, remote);
     if (p === LOCAL_VIDEO_TEXT_PATH) return handleLocalVideoText(req, res, data, master, remote);
     if (p === LOCAL_IMAGE_LABELS_PATH) return handleLocalImageLabels(req, res, data, master, remote);
@@ -1495,6 +1516,25 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
       }
       return json(res, 200, { object: 'list', data: list });
     }
+    const connectionPath = /^\/connect\/([a-f0-9]{32})\/v1(\/.*)$/.exec(p);
+    if (connectionPath) {
+      const connection = connectionFor(connectionPath[1]);
+      if (!master || remote || !connection || connection.expires < now()) return json(res, 403, { error: { message: 'Reconnect this client in InfinityKeys.' } });
+      const target = data.keys.find(k => k.id === connection.keyId && !isRetired(k));
+      if (!target) return json(res, 403, { error: { message: 'The selected provider key is no longer available.' } });
+      // Setup routes stay on their selected provider. They never inherit the ordinary chain.
+      const isolated = { ...data, keys: [target], chain: [{ keyId: target.id, model: connection.model }], chainOnly: true,
+        settings: { ...data.settings, routes: {}, combos: [], cache: { enabled: false } } };
+      const clientPrincipal = { ...principal, agent: `setup-${connection.client}`, agentLabel: connection.client,
+        onCompletion: () => {
+          if (connection.connected) return;
+          if (req.method !== 'POST' || !/^\/(chat\/completions|responses|completions)$/.test(connectionPath[2])) return;
+          connection.connected = true; clientConnections.set(connectionPath[1], connection);
+          try { vault.mutate(d => { if (d.settings.agentConnections?.[connectionPath[1]]) d.settings.agentConnections[connectionPath[1]].connected = true; }); } catch {}
+        }
+      };
+      return forward(req, res, 'openai', connectionPath[2], clientPrincipal, isolated);
+    }
     if (p.startsWith('/anthropic/')) return forward(req, res, 'anthropic', p.slice('/anthropic'.length) + url.search, principal, data);
     if (p.startsWith('/deepseek/')) {
       // DeepSeek Harness (dsh): DEEPSEEK_BASE_URL=<gateway>/deepseek. Uploads are refused so dsh sends images inline
@@ -1514,6 +1554,49 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
     resilience: () => resilience.snapshot(),
     resetResilience: (what) => resilience.reset(what),
     onEvent(fn) { listeners.add(fn); return () => listeners.delete(fn); },
+    prepareClient(client, keyId, model) {
+      if (!['opencode', 'hermes'].includes(client)) throw new Error('This client is not supported for setup confirmation.');
+      const key = vault.getKey(keyId);
+      if (!key || key.status?.state !== 'valid' || isRetired(key) || !model || model === 'auto' || isAlias(model)) throw new Error('Test a validated key and select a model first.');
+      vault.mutate(d => {
+        const live = new Set(d.keys.filter(k => !isRetired(k)).map(k => k.id));
+        const bindings = d.settings.agentConnections || {};
+        for (const [id, c] of Object.entries(bindings)) if (!live.has(c.keyId)) { delete bindings[id]; clientConnections.delete(id); }
+        d.settings.agentConnections = bindings;
+      });
+      const existing = Object.entries(vault.getSettings().agentConnections || {}).find(([, c]) => c.client === client && c.keyId === keyId && c.model === model);
+      if (existing) return { id: existing[0], baseUrl: `http://127.0.0.1:${server.address().port}/connect/${existing[0]}` };
+      for (const [id, connection] of clientConnections) if (connection.expires < now()) clientConnections.delete(id);
+      if (Object.keys(vault.getSettings().agentConnections || {}).length >= 100) throw new Error('Too many setup addresses. Disconnect an existing setup before adding another.');
+      const id = crypto.randomBytes(16).toString('hex');
+      const binding = { client, keyId, model, expires: Number.MAX_SAFE_INTEGER, connected: false };
+      clientConnections.set(id, binding);
+      vault.mutate(d => { d.settings.agentConnections = { ...(d.settings.agentConnections || {}), [id]: { ...binding } }; });
+      return { id, baseUrl: `http://127.0.0.1:${server.address().port}/connect/${id}` };
+    },
+    revokeClient(id) { clientConnections.delete(id); vault.mutate(d => { if (d.settings.agentConnections) delete d.settings.agentConnections[id]; }); },
+    clientStatus(id) { const c = connectionFor(id); return { connected: !!c?.connected, expired: !c || c.expires < now() }; },
+    async testPrompt(keyId, model) {
+      if (!server?.listening) return { gatewayStatus: 'stopped' };
+      const chosen = String(model || '').trim();
+      if (!chosen || chosen === 'auto' || isAlias(chosen) || findCombo(vault.getSettings().combos, chosen)) return { modelUnavailable: true };
+      const key = vault.getKey(keyId);
+      if (!key || key.status?.state !== 'valid' || isRetired(key)) return { notValidated: true };
+      const ticket = crypto.randomBytes(32).toString('hex');
+      testTickets.set(ticket, { keyId: key.id, model: chosen, expires: now() + 30000 });
+      const start = now();
+      try {
+        const response = await fetch(`http://127.0.0.1:${server.address().port}/infinitykeys/test-prompt`, {
+          method: 'POST', redirect: 'error', signal: AbortSignal.timeout(90000),
+          headers: { Authorization: `Bearer ${vault.getSettings().universalKey}`, 'Content-Type': 'application/json', 'x-infinitykeys-test-ticket': ticket },
+          body: JSON.stringify({ model: chosen, max_tokens: 16, messages: [{ role: 'user', content: 'Reply with the single word: ready' }] })
+        });
+        const body = await response.json().catch(() => ({}));
+        if (!response.ok) return { status: response.status, reason: body.error?.reason || body.error?.type || '', retryAfter: response.headers.get('retry-after') || '' };
+        return { reply: String(body.choices?.[0]?.message?.content || ''), provider: response.headers.get('x-infinitykeys-provider') || '', keyName: response.headers.get('x-infinitykeys-key') || '', model: body.model || chosen, latencyMs: now() - start, attempts: Number(response.headers.get('x-infinitykeys-attempts')) };
+      } catch { return { gatewayStatus: 'unreachable' }; }
+      finally { testTickets.delete(ticket); }
+    },
     setApprover(fn) { approver = fn; },
     setUi(u) { ui = u; },
     get port() { return server?.address()?.port ?? null; },
