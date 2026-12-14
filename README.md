@@ -41,17 +41,17 @@ The [72-second OpenCode recording](https://infinitykeys.app/how-it-works#walkthr
 
 This README also describes development features on `main`. For what you can download today, see the published release notes.
 
-Get the **[latest published desktop release](https://github.com/jacobcowanr/InfinityKeys/releases/latest)**. The [download page](https://infinitykeys.app/download) has all package formats, SHA-256 checksums, and first-launch notes.
+Direct links below are for **InfinityKeys 3.13.3**. See the [latest release](https://github.com/jacobcowanr/InfinityKeys/releases/latest), [SHA-256 checksums](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.3/SHA256SUMS.txt) and [first-launch notes](https://infinitykeys.app/download).
 
 | Platform | Downloads | Platform-specific features |
 |---|---|---|
-| **macOS** | Apple Silicon: `.dmg`, `.zip` | Touch ID when available, macOS Keychain, system-voice WAV, Apple Vision image text/labels and video-frame text, and offline English transcription with a separately installed Whisper model |
-| **Windows** | x64 and Arm64: Setup `.exe` or portable `.zip` | Windows Hello on Windows 11 for unlock and sensitive approvals; gateway stays active when the window closes to the tray; manual update check; system-voice WAV |
-| **Linux** | x64 and Arm64: `.AppImage`, `.deb` | App-passcode lock; the Mac-specific media tools and system-voice speech are not available |
-| **Arch Linux / Omarchy** | [Native pacman packages](https://github.com/jacobcowanr/InfinityKeys/releases/tag/omarchy-v0.3.9) for x86_64 and ARM64 | Omarchy theme following and an optional Hyprland screen-sharing rule |
+| **macOS** | **Apple Silicon:** [DMG](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.3/InfinityKeys-3.13.3-arm64.dmg) · [ZIP](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.3/InfinityKeys-3.13.3-arm64-mac.zip) | Touch ID when available, macOS Keychain, system-voice WAV, Apple Vision image text/labels and video-frame text, and offline English transcription with a separately installed Whisper model |
+| **Windows** | **x64:** [Microsoft Store](https://apps.microsoft.com/detail/9N3FQNF6026R)<br>**x64 + Arm64:** [Setup EXE](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.3/InfinityKeys.Setup.3.13.3.exe)<br>**Portable:** [x64 ZIP](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.3/InfinityKeys-3.13.3-win.zip) · [Arm64 ZIP](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.3/InfinityKeys-3.13.3-arm64-win.zip) | Windows Hello on Windows 11 for unlock and sensitive approvals; gateway stays active when the window closes to the tray; manual update check; system-voice WAV |
+| **Linux** | **x64:** [AppImage](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.3/InfinityKeys-3.13.3.AppImage) · [DEB](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.3/infinitykeys_3.13.3_amd64.deb)<br>**Arm64:** [AppImage](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.3/InfinityKeys-3.13.3-arm64.AppImage) · [DEB](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.3/infinitykeys_3.13.3_arm64.deb) | App-passcode lock; the Mac-specific media tools and system-voice speech are not available |
+| **Arch Linux / Omarchy** | [Build from source](https://github.com/jacobcowanr/InfinityKeys/tree/omarchy-0.3.9/packaging/arch) · No published binary | Omarchy theme following and an optional Hyprland screen-sharing rule |
 
 > [!NOTE]
-> Current installers are not publisher-signed. Download only from the official [release](https://github.com/jacobcowanr/InfinityKeys/releases/latest), verify the checksum, and follow the platform instructions. Windows can check for updates, but unsigned releases do not install automatically.
+> The standalone installers from GitHub are not publisher-signed. Download only from the official [release](https://github.com/jacobcowanr/InfinityKeys/releases/latest), verify the checksum, and follow the platform instructions. Windows can check for updates, but unsigned releases do not install automatically.
 
 [See what’s new in the published release](https://infinitykeys.app/whats-new).
 
