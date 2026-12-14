@@ -52,5 +52,15 @@ test('clean hidden desktop sends a pinned test and confirms a separate client re
     const response = await fetch(result + '/chat/completions', { method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ model: 'fixture-model', messages: [{ role: 'user', content: 'fixture' }] }) });
     assert.equal(response.status, 200); await response.text();
     await page.locator('#agentConnected').filter({ hasText: /^Connected$/ }).waitFor();
+    await app.close(); app = null;
+    app = await _electron.launch({ executablePath: require('electron'), args: [root], env });
+    const restartedPage = await app.firstWindow(); restartedPage.setDefaultTimeout(10000);
+    await restartedPage.locator('#nav [data-view="agents"]').click();
+    const saved = restartedPage.locator('#agentsPanel details').filter({ hasText: 'Saved agent setups' });
+    await saved.locator('summary').click();
+    await saved.locator('[data-act="agentDisconnect"]').click();
+    const revoked = await fetch(result + '/chat/completions', { method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: '{}' });
+    assert.equal(revoked.status, 403, 'the saved setup is revoked through the UI after restart');
+
   } finally { if (app) await app.close(); await new Promise(r => provider.close(r)); }
 });

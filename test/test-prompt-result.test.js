@@ -15,3 +15,11 @@ test('test prompt failures give safe fixes for each supported condition', () => 
   assert.match(testPromptFailure({ status: 429, retryAfter: '30' }).message, /30 seconds/);
   assert.doesNotMatch(testPromptFailure({ status: 429, retryAfter: 'secret input' }).message, /secret input/);
 });
+
+test('IK scope and stopped-server denials do not accuse the provider key', () => {
+  for (const [reason, status, code] of [['infinitykeys_scope', 403, 'scope'], ['infinitykeys_server_stopped', 503, 'server_stopped']]) {
+    const result = testPromptFailure({ reason, status });
+    assert.equal(result.code, code);
+    assert.doesNotMatch(result.message, /provider rejected/);
+  }
+});

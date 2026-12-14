@@ -9,6 +9,7 @@ import { spawnSync } from 'node:child_process';
 import { tempHome, assertMode } from './helpers.js';
 import { responsesToChatRequest, chatToResponsesResponse, ChatToResponsesStream, responsesToSse, responsesTranslatable } from '../src/core/responses.js';
 import { launchPlan, launchEnv, describePlan, configChange, applyConfigChange, applyHermesSteps, configPath, toolId, KEY_ENV } from '../src/core/agent-setup.js';
+import { agentSnippet } from '../src/core/agents.js';
 import { writePrivate, gitWorkTreeOf } from '../src/core/exporter.js';
 
 const KEY = 'ik-test-universal-key-0000000000000000';
@@ -184,7 +185,8 @@ test('run plans: the key travels in the environment, never on the command line (
   for (const tool of ['claude', 'codex', 'opencode', 'aider', 'qwen', 'goose', 'hermes']) {
     const p = launchPlan(tool, { baseUrl: BASE, key: KEY });
     assert.ok(!p.args.join(' ').includes(KEY), `${tool}: key not in args`);
-    assert.equal(p.env.set[KEY_ENV], KEY);
+    if (tool === 'hermes') { assert.equal(p.env.set[KEY_ENV], undefined); assert.ok(p.env.unset.includes(KEY_ENV)); }
+    else assert.equal(p.env.set[KEY_ENV], KEY);
   }
   const claude = launchPlan('claude', { baseUrl: BASE, key: KEY, args: ['-p', 'hi'] });
   assert.equal(claude.env.set.ANTHROPIC_BASE_URL, `${BASE}/anthropic`); assert.deepEqual(claude.env.unset, ['ANTHROPIC_API_KEY']);
@@ -200,6 +202,7 @@ test('run plans: the key travels in the environment, never on the command line (
   assert.equal(oc.provider.infinitykeys.options.apiKey, `{env:${KEY_ENV}}`); assert.equal(oc.model, 'infinitykeys/auto');
   assert.ok(!launchPlan('hermes', { baseUrl: BASE, key: KEY }).args.includes('--api-key'));
   assert.equal(launchPlan('hermes', { baseUrl: BASE, key: KEY }).env.set.OPENAI_API_KEY, KEY);
+  assert.equal(launchEnv(launchPlan('hermes', { baseUrl: BASE, key: KEY }), { [KEY_ENV]: KEY })[KEY_ENV], undefined, 'the redundant IK credential is not inherited by Hermes tools');
   assert.equal(launchPlan('goose', { baseUrl: BASE, key: KEY }).env.set.OPENAI_HOST, BASE);
   const any = launchPlan('other', { baseUrl: BASE, key: KEY, args: ['python', 'app.py'] });
   assert.deepEqual([any.bin, any.args], ['python', ['app.py']]); assert.equal(any.env.set.OPENAI_BASE_URL, `${BASE}/v1`);
@@ -392,4 +395,31 @@ test('configure dsh merges and backs up a private file; undo restores previous s
   assert.equal(cfg({ baseUrl: 'http://127.0.0.1:9999', remove: true }).content, undefined);
   applyConfigChange(cfg({ remove: true }), { ...opts, now: new Date(0) });
   assert.equal(fs.readFileSync(file, 'utf8'), old);
+});
+
+test('failed fresh Hermes setup removes its new credential instead of retaining a failed copy', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ik-hermes-rollback-'));
+  const change = configChange('hermes', { baseUrl: BASE, key: KEY, env: { HERMES_HOME: dir } });
+  assert.throws(() => applyHermesSteps(change, { gitWorkTreeOf: () => null, run: () => ({ status: 1 }) }), /failed/);
+  assert.ok(!fs.existsSync(path.join(dir, '.env')));
+  for (const file of fs.readdirSync(dir)) if (fs.statSync(path.join(dir, file)).isFile()) assert.ok(!fs.readFileSync(path.join(dir, file), 'utf8').includes(KEY));
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('Hermes named setup preserves an existing OpenAI configuration', () => {
+  const snippet = agentSnippet('hermes', { baseUrl: BASE, key: KEY, model: 'fixture-model' });
+  assert.doesNotMatch(snippet.text, /^OPENAI_(?:API_KEY|BASE_URL)=/m);
+  assert.match(snippet.text, /HERMES_PROVIDER_INFINITYKEYS_IK_API_KEY=/);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ik-hermes-openai-'));
+  try {
+    const config = 'model:\n  provider: openai\n  default: original-model\n';
+    const originalEnv = 'OPENAI_API_KEY=fixture-original\r\nOPENAI_BASE_URL=https://original.example/v1\r\n';
+    fs.writeFileSync(path.join(dir, 'config.yaml'), config);
+    fs.writeFileSync(path.join(dir, '.env'), originalEnv);
+    const change = configChange('hermes', { baseUrl: BASE, key: KEY, env: { HERMES_HOME: dir } });
+    assert.ok(!change.steps.some(a => a[2].startsWith('model.')));
+    applyHermesSteps(change, { gitWorkTreeOf: () => null, run: () => ({ status: 0 }) });
+    assert.equal(fs.readFileSync(path.join(dir, 'config.yaml'), 'utf8'), config);
+    assert.ok(fs.readFileSync(path.join(dir, '.env'), 'utf8').startsWith(originalEnv));
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

@@ -880,10 +880,10 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
           log({ type: pinnedTest ? 'test_prompt' : attempts.length ? 'failover_served' : 'served', route, path: subPath, key: cand.key.name, provider: cand.key.provider, attempts,
             ...(principal.scoped || principal.onCompletion ? { agent: principal.agentLabel } : {}) });
           const firstByteMs = (tFirst || tHead) - tAttempt;
-          const done = (usage) => {
+          const done = (usage, hasOutput = false) => {
             meter({ principal, cand, route, subPath, status: upRes.status, ok: true, usage, timing: { firstByteMs, totalMs: now() - tAttempt },
               model: usage?.model || model, attempts, latencyMs: now() - t0, settings });
-            if (usage?.tokensOut > 0) principal.onCompletion?.();
+            if (hasOutput) principal.onCompletion?.();
           };
           if (reader) {
             const sse = new SseUsage();
@@ -895,7 +895,7 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
                 if (!tr) return cb(null, chunk);
                 const o = tr.feed(chunk); cb(null, o ? Buffer.from(o) : undefined);
               },
-              flush(cb) { try { done(sse.result(pc)); } catch {} if (tr) { const o = tr.end(); if (o) this.push(Buffer.from(o)); } cb(); }
+              flush(cb) { try { done(sse.result(pc), sse.chars > 0 || sse.tokensOut > 0); } catch {} if (tr) { const o = tr.end(); if (o) this.push(Buffer.from(o)); } cb(); }
             });
             res.writeHead(upRes.status, headers);
             async function* rest() {
@@ -928,13 +928,20 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
               } catch {}
             }
             if (!usage && parsed) usage = { tokensIn: estimateTokens(promptChars(parsed)), tokensOut: estimateTokens(buf.length), model, estimated: true };
+            let hasReply = false;
+            try {
+              const answer = JSON.parse(buf.toString('utf8'));
+              const text = content => typeof content === 'string' ? content.length > 0 : Array.isArray(content) && content.some(part => typeof part?.text === 'string' && part.text.length > 0);
+              hasReply = (answer.choices || []).some(c => text(c.message?.content) || text(c.text) || c.message?.tool_calls?.length > 0)
+                || text(answer.content) || (answer.output || []).some(item => text(item.content));
+            } catch { /* Only recognizable successful completion output confirms a connection. */ }
             res.writeHead(upRes.status, headers);
             res.end(buf);
             if (useCache && upRes.status === 200) {
               try { cachePut(ck, { status: upRes.status, headers: { ...headers, 'x-infinitykeys-cache': undefined }, body: buf,
                 meta: { keyId: cand.key.id, keyName: cand.key.name, provider: cand.key.provider, model: usage?.model || model, usage } }, cacheCfg.maxMb, now()); } catch {}
             }
-            done(usage);
+            done(usage, hasReply);
           }
           return;
         }
@@ -1573,6 +1580,11 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
       clientConnections.set(id, binding);
       vault.mutate(d => { d.settings.agentConnections = { ...(d.settings.agentConnections || {}), [id]: { ...binding } }; });
       return { id, baseUrl: `http://127.0.0.1:${server.address().port}/connect/${id}` };
+    },
+    listClientConnections() {
+      const data = vault.read();
+      return Object.entries(data.settings.agentConnections || {}).map(([id, c]) => ({ id, client: c.client, model: c.model, keyId: c.keyId,
+        keyName: data.keys.find(k => k.id === c.keyId)?.name || 'Removed key', connected: !!c.connected }));
     },
     revokeClient(id) { clientConnections.delete(id); vault.mutate(d => { if (d.settings.agentConnections) delete d.settings.agentConnections[id]; }); },
     clientStatus(id) { const c = connectionFor(id); return { connected: !!c?.connected, expired: !c || c.expires < now() }; },

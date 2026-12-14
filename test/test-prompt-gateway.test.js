@@ -8,9 +8,10 @@ test('the explicit gateway test only tries the selected validated key, even on f
   const { createGateway, readGatewayLog } = await import('../src/core/gateway.js');
   let failureStatus = 429, failureMessage = 'rate limited';
   const bad = await mockServer(() => ({ status: failureStatus, headers: { 'retry-after': '30' }, body: { error: { message: failureMessage } } }));
+  let zeroUsage = false, emptyReply = false;
   const good = await mockServer((_req, body) => JSON.parse(body || '{}').stream ? {
     headers: { 'content-type': 'text/event-stream' }, stream: ['data: {"model":"mock-model","choices":[{"delta":{"content":"ready"},"finish_reason":null}]}\n\n', 'data: [DONE]\n\n']
-  } : { body: { model: 'mock-model', choices: [{ message: { content: 'ready' } }] } });
+  } : { body: { model: 'mock-model', choices: [{ message: { content: emptyReply ? '' : 'ready' } }], ...(zeroUsage ? { usage: { prompt_tokens: 1, completion_tokens: 0 } } : {}) } });
   const vault = new Vault().init();
   const a = vault.addKey({ name: 'first', provider: 'custom', secret: 'fixture-first-key', baseUrl: bad.url });
   const b = vault.addKey({ name: 'second', provider: 'custom', secret: 'fixture-second-key', baseUrl: good.url });
@@ -42,9 +43,24 @@ test('the explicit gateway test only tries the selected validated key, even on f
       headers: { Authorization: `Bearer ${vault.getSettings().universalKey}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ model: 'auto', messages: [{ role: 'user', content: 'fixture' }] }) });
     assert.equal(response.status, 200);
-    await response.text();
-    assert.equal(gateway.clientStatus(session.id).connected, true);
+    const reply = await response.json();
+    assert.equal(reply.usage, undefined);
+    assert.equal(gateway.clientStatus(session.id).connected, true, 'a non-streaming reply without usage confirms the connection');
     assert.equal(gateway.clientStatus('unknown').connected, false);
+    zeroUsage = true;
+    const zeroSession = gateway.prepareClient('opencode', b.id, 'zero-usage-model');
+    const zeroResponse = await fetch(zeroSession.baseUrl + '/v1/chat/completions', { method: 'POST', headers: { Authorization: `Bearer ${vault.getSettings().universalKey}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ model: 'zero-usage-model', messages: [] }) });
+    assert.equal((await zeroResponse.json()).usage.completion_tokens, 0);
+    assert.equal(gateway.clientStatus(zeroSession.id).connected, true, 'visible output confirms independently of zero token counts');
+    zeroUsage = false;
+    emptyReply = true;
+    const emptySession = gateway.prepareClient('opencode', b.id, 'empty-model');
+    const emptyResponse = await fetch(emptySession.baseUrl + '/v1/chat/completions', { method: 'POST', headers: { Authorization: `Bearer ${vault.getSettings().universalKey}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ model: 'empty-model', messages: [] }) });
+    await emptyResponse.text();
+    assert.equal(gateway.clientStatus(emptySession.id).connected, false, 'an empty response does not confirm solely because token usage was estimated');
+    emptyReply = false;
+
+
     const streaming = gateway.prepareClient('hermes', b.id, 'mock-model');
     const streamed = await fetch(streaming.baseUrl + '/v1/chat/completions', { method: 'POST', headers: { Authorization: `Bearer ${vault.getSettings().universalKey}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ model: 'mock-model', stream: true, messages: [] }) });
     const reader = streamed.body.getReader(); await reader.read(); await reader.cancel();
@@ -66,10 +82,26 @@ test('the explicit gateway test only tries the selected validated key, even on f
     assert.equal((await gateway.testPrompt(a.id, 'mock-model')).reason, 'infinitykeys_cap');
     assert.equal(bad.seen.length, beforeCap);
     vault.updateSettings({ caps: { dailyUsd: 0, monthlyUsd: 0, action: 'block', perKey: {} } });
+    const { testPromptFailure } = await import('../src/core/test-prompt-result.js');
+    vault.updateSettings({ caps: { dailyUsd: 0, monthlyUsd: 0, action: 'block', perKey: { [a.id]: { dailyUsd: 1 } } } });
+    const beforeKeyCap = bad.seen.length;
+    const keyCapped = await gateway.testPrompt(a.id, 'mock-model');
+    assert.equal(keyCapped.reason, 'infinitykeys_scope');
+    assert.equal(testPromptFailure(keyCapped).code, 'scope');
+    assert.equal(bad.seen.length, beforeKeyCap, 'a capped key is rejected locally without an upstream attempt');
+    vault.updateSettings({ caps: { dailyUsd: 0, monthlyUsd: 0, action: 'block', perKey: {} } });
+
     await gateway.stop();
     const restarted = createGateway({ vault });
     try {
       await restarted.start(0);
+      assert.ok(restarted.listClientConnections().some(c => c.id === streaming.id));
+      restarted.revokeClient(streaming.id);
+      assert.ok(!restarted.listClientConnections().some(c => c.id === streaming.id));
+      const revokedUrl = new URL(streaming.baseUrl); revokedUrl.port = String(restarted.port);
+      const revoked = await fetch(revokedUrl.href + '/v1/chat/completions', { method: 'POST', headers: { Authorization: `Bearer ${vault.getSettings().universalKey}`, 'Content-Type': 'application/json' }, body: '{}' });
+      assert.equal(revoked.status, 403, 'persisted setup can be revoked after restart');
+
       const restoredUrl = new URL(session.baseUrl); restoredUrl.port = String(restarted.port);
       const restored = await fetch(restoredUrl.href + '/v1/chat/completions', { method: 'POST', headers: { Authorization: `Bearer ${vault.getSettings().universalKey}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ model: 'auto', messages: [] }) });
       assert.equal(restored.status, 200, 'saved client connection survives a gateway restart');

@@ -4,6 +4,8 @@ User-facing changes, newest first.
 
 ### 3.13.4 (local candidate)
 
+- **Setup fixes:** IK key limits and stopped servers now have their own test messages. Saved setups can be disconnected after a restart, and replies can confirm a connection without token usage metadata. Failed fresh Hermes setup removes its newly written credential; manual Hermes setup uses a named credential instead of changing OpenAI variables.
+
 - **Test a provider:** Send an explicit tiny test prompt from Connect an Agent after a key passes validation. See the reply, provider, model and latency. The test uses only the selected key and bypasses cached replies.
 - **Confirm agent setup:** OpenCode and Hermes can use a dedicated setup address; IK marks the client Connected after its first successful completion. Setup addresses remain on the selected provider and are saved in the encrypted profile.
 - **Hermes credentials:** The launch plan supplies the key through the environment instead of a command-line argument.

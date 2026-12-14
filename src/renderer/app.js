@@ -2253,7 +2253,7 @@ document.addEventListener('click', async (e) => {
     case 'cloudCopySnippet': return safely(() => call('cloud:copySnippet', id, b.dataset.snippet), 'Copied with real values (clipboard clears in 60s)');
     case 'agentCopy': return safely(() => call('agents:copy', { id: b.dataset.agent, baseUrl: b.dataset.baseUrl }), 'Setup copied with the key filled in');
     case 'agentPick': return agentModal(b.dataset.client);
-    case 'agentDisconnect': await call('agents:disconnect', b.dataset.session); modal.close(); return;
+    case 'agentDisconnect': await call('agents:disconnect', b.dataset.session); if (modal.open) modal.close(); return loadAgents();
     case 'agentCopyPrepared': return safely(() => call('agents:copyPrepared', b.dataset.session), tr('Setup copied'));
     case 'agentTestModels': {
       const models = await call('models:list', agentTestKey, true);
@@ -3101,6 +3101,7 @@ async function loadAgents() {
     <p class="small muted">${esc(tr('Send model requests through InfinityKeys. Choose a client to see its setup.'))}</p>
     <section class="panel"><h3 data-i18n="Test your provider">Test your provider</h3><label for="agentTestKey" data-i18n="Validated provider key">Validated provider key</label><select id="agentTestKey"><option value="">Choose a validated key</option>${eligible.map(k => `<option value="${esc(k.id)}" ${k.id === agentTestKey ? 'selected' : ''}>${esc(k.name)} · ${esc(k.provider)}</option>`).join('')}</select>${selected?.status?.message ? `<p class="small muted">${esc(selected.status.message)}</p>` : ''}<label for="agentTestModel" data-i18n="Model">Model</label><button type="button" class="btn sm" data-act="agentTestModels" ${!selected ? 'disabled' : ''}>${esc(tr('Choose model'))}</button><input id="agentTestModel" value="${esc(agentTestModel)}" placeholder="Enter a model for this provider"><button type="button" class="btn primary" data-act="agentTestPrompt" ${selected?.status?.state !== 'valid' || !agentTestModel.trim() || agentTestBusy ? 'disabled' : ''}>${esc(tr(agentTestBusy ? 'Testing…' : 'Send a test prompt'))}</button>${agentTestResult ? `<p role="status">${agentTestResult.reply !== undefined ? `Reply: ${esc(agentTestResult.reply)} · ${esc(agentTestResult.provider)} · ${esc(agentTestResult.model)} · ${esc(agentTestResult.latencyMs)} ms` : esc(tr(agentTestResult.message || 'The test could not run. Check the gateway and try again.'))}</p>` : ''}</section>
     ${clientPicker('agentPick', r.agents)}
+    ${r.connections?.length ? `<details><summary>${esc(tr('Saved agent setups'))}</summary>${r.connections.map(c => `<div class="row"><span class="grow">${esc(c.client)} · ${esc(c.keyName)} · ${esc(c.model)}</span><button type="button" class="btn sm" data-act="agentDisconnect" data-session="${esc(c.id)}">${esc(tr('Disconnect setup'))}</button></div>`).join('')}</details>` : ''}
     ${r.baseUrls.length === 1 ? `<p class="small muted">${esc(tr('Connecting from another computer? Enable network access in Settings → Tailscale Settings first.'))}</p>` : ''}`;
 }
 

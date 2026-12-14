@@ -1445,8 +1445,7 @@ function registerUpgradeIpc() {
     return { id: session.id, ...agentSnippet(client, { baseUrl: session.baseUrl, key: 'ik-••••••••', model }) };
   });
   handle('agents:disconnect', sessionId => {
-    const saved = preparedClients.get(sessionId);
-    if (saved && saved.gateway === gateway && saved.profile === profileId()) { gateway.revokeClient(sessionId); preparedClients.delete(sessionId); }
+    if (gateway && gateway.listClientConnections().some(c => c.id === sessionId)) { gateway.revokeClient(sessionId); preparedClients.delete(sessionId); }
     return true;
   });
   handle('agents:connectionStatus', sessionId => {
@@ -1466,7 +1465,7 @@ function registerUpgradeIpc() {
     const base = urls.find(u => u.url === baseUrl) || urls[0];
     const s = vault.getSettings();
     const key = base.kind === 'loopback' ? s.universalKey : (s.network?.accessKey || 'ik-network-key-not-set');
-    return { baseUrls: urls, baseUrl: base.url, keyKind: base.kind === 'loopback' ? 'universal key' : 'network access key',
+    return { connections: gateway?.listClientConnections() || [], baseUrls: urls, baseUrl: base.url, keyKind: base.kind === 'loopback' ? 'universal key' : 'network access key',
       agents: agentSnippets({ baseUrl: base.url, key, model: 'auto' }) };
   });
   handle('agents:copy', async ({ id, baseUrl }) => {

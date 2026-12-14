@@ -87,7 +87,7 @@ test('Agent setup and MCP show client-specific snippets only in dialogs', { time
     assert.equal(await page.locator('#modal .codebox').count(), 0);
     await page.locator('#agentsPanel [data-act="agentPick"][data-client="hermes"]').click();
     const hermes = page.getByRole('dialog', { name: 'Hermes Agent · Agent setup' });
-    assert.match(await hermes.locator('.codebox').textContent(), /hermes chat.+127\.0\.0\.1:19296\/v1/);
+    assert.match(await hermes.locator('.codebox').textContent(), /hermes chat --provider infinitykeys/);
     assert.match(await hermes.locator('.codebox').textContent(), /…/);
     assert.equal(await hermes.getByRole('button', { name: 'Copy setup' }).count(), 1);
     await hermes.getByRole('button', { name: 'Close' }).click();

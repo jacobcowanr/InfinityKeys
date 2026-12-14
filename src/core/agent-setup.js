@@ -69,6 +69,7 @@ export function launchPlan(tool, { baseUrl, key, model = 'auto', args = [] }) {
     case 'hermes':
       // Hermes 1.0 binds OPENAI_API_KEY to the matching OPENAI_BASE_URL.
       // https://github.com/NousResearch/hermes-agent/blob/v1.0.0/hermes_cli/runtime_provider.py
+      delete set[KEY_ENV]; unset.push(KEY_ENV);
       set.OPENAI_BASE_URL = v1; set.OPENAI_API_KEY = key;
       return { bin: 'hermes', env: { set, unset }, args: ['chat', '--provider', 'custom', '--base-url', v1, '-m', m, ...args],
         note: 'Hermes receives the matching endpoint and API key through its launch environment.' };
@@ -322,8 +323,7 @@ export function applyHermesSteps(change, { gitWorkTreeOf, run, now = new Date() 
     fs.writeFileSync(temp, rest + (rest.endsWith(eol) || !rest ? '' : eol) + name + '=' + change.privateEnv.value + eol, { mode: 0o600, flag: 'wx' });
     fs.renameSync(temp, envFile);
     restoreEnv = () => {
-      const failed = envFile + '.failed-' + crypto.randomBytes(8).toString('hex');
-      fs.renameSync(envFile, failed);
+      fs.unlinkSync(envFile);
       if (existed) fs.writeFileSync(envFile, previous, { mode: 0o600, flag: 'wx' });
     };
   }

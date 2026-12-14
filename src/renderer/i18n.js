@@ -3,6 +3,10 @@ export const LOCALE_KEY = 'infinitykeys.desktop-language';
 export const LANGUAGES = Object.freeze({ en: 'English', es: 'Español' });
 
 const spanish = Object.freeze({
+  "This request is blocked by an InfinityKeys key limit or scope. Review the key’s usage limits and allowed models.": "Un límite o permiso de la clave de InfinityKeys bloquea esta solicitud. Revisa sus límites de uso y modelos permitidos.",
+  "The linked provider server is stopped. Start it in InfinityKeys and try again.": "El servidor del proveedor está detenido. Inícialo en InfinityKeys e inténtalo de nuevo.",
+  "Saved agent setups": "Configuraciones de agentes guardadas",
+  "Disconnect setup": "Desconectar configuración",
   "Test your provider": "Probar tu proveedor",
   "Validated provider key": "Clave de proveedor validada",
   "Send a test prompt": "Enviar una solicitud de prueba",
