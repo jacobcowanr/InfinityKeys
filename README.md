@@ -10,6 +10,8 @@ InfinityKeys is an **open-source AI gateway and encrypted API key vault** for ma
 
 [**Download InfinityKeys**](https://infinitykeys.app/download) · [**Watch real failover**](https://infinitykeys.app/how-it-works#walkthrough) · [**Send your first request**](#quick-start)
 
+**Windows x64:** InfinityKeys 3.13.3 passed Microsoft Store certification and is [available in the Microsoft Store](https://apps.microsoft.com/detail/9N3FQNF6026R).
+
 [![Release](https://img.shields.io/github/v/release/jacobcowanr/InfinityKeys?style=flat-square&color=111827)](https://github.com/jacobcowanr/InfinityKeys/releases/latest)
 [![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux-2563eb?style=flat-square)](https://infinitykeys.app/download)
 [![License](https://img.shields.io/badge/license-MIT-16a34a?style=flat-square)](LICENSE)
