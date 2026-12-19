@@ -5,6 +5,7 @@ User-facing changes, newest first.
 ### 3.13.5 (local candidate)
 
 - **Desktop runtime:** Updated Electron to 45.7.0.
+- **Hermes setup:** Continue from a successful provider test, copy one prompt to verify the connection in Hermes, and see when InfinityKeys receives the reply.
 
 ### 3.13.4 (local candidate)
 
