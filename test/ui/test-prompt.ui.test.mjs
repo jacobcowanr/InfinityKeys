@@ -11,7 +11,7 @@ const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 const require = createRequire(import.meta.url);
 const { _electron } = require('playwright-core');
 
-test('clean hidden desktop sends a pinned test and confirms a separate client reply', { timeout: 60000 }, async () => {
+test('clean hidden desktop sends a pinned test and confirms separate Hermes and OpenCode replies', { timeout: 60000 }, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ik-onboarding-'));
   const provider = http.createServer((req, res) => {
     req.resume(); req.on('end', () => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ model: 'fixture-model', choices: [{ message: { role: 'assistant', content: 'ready' } }], usage: { prompt_tokens: 8, completion_tokens: 1 } })); });
@@ -41,14 +41,37 @@ test('clean hidden desktop sends a pinned test and confirms a separate client re
     await page.locator('#agentTestKey').selectOption(id);
     await page.locator('#agentTestModel').fill('fixture-model');
     await page.locator('[data-act="agentTestPrompt"]').click();
-    await page.getByRole('status').filter({ hasText: 'Reply: ready' }).waitFor();
+    const feedback = page.locator('#agentTestFeedback');
+    await feedback.getByRole('status').filter({ hasText: 'Reply: ready' }).waitFor();
+    // Editing the tested model must remove both the old reply and the shortcut.
+    await page.locator('#agentTestModel').fill('different-model');
+    await feedback.waitFor({ state: 'detached' });
+    await page.locator('#agentTestModel').fill('fixture-model');
+    await page.locator('[data-act="agentTestPrompt"]').click();
+    const continueHermes = feedback.getByRole('button', { name: 'Continue to Hermes setup' });
+    await continueHermes.click();
+    const hermesDialog = page.getByRole('dialog', { name: 'Hermes Agent · Agent setup' });
+    await hermesDialog.getByRole('heading', { name: 'Confirm in Hermes' }).waitFor();
+    const hermesStatus = hermesDialog.getByRole('status');
+    await hermesStatus.filter({ hasText: 'Waiting for a reply through InfinityKeys…' }).waitFor();
+    const hermesPrompt = await hermesDialog.locator('#hermesCheckPrompt').textContent();
+    assert.equal(hermesPrompt, 'Reply with the single word: ready');
+    assert.equal(await hermesDialog.getByRole('button', { name: 'Copy Hermes test prompt' }).getAttribute('data-copy'), hermesPrompt);
+    const hermesSetup = await hermesDialog.locator('.codebox').first().textContent();
+    const hermesBase = hermesSetup.match(/base_url: "([^"]+)"/)?.[1];
+    assert.match(hermesBase, /127[.]0[.]0[.]1.*connect.*[/]v1$/);
+    // Use the fixture vault's generated universal key only inside this isolated test process.
+    const key = execFileSync(process.execPath, ['--input-type=module', '-e', `import {Vault} from './src/core/vault.js'; process.stdout.write(new Vault().getSettings().universalKey);`], { env, cwd: root, encoding: 'utf8' });
+    const hermesResponse = await fetch(hermesBase + '/chat/completions', { method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ model: 'fixture-model', messages: [{ role: 'user', content: hermesPrompt }] }) });
+    assert.equal(hermesResponse.status, 200);
+    assert.equal((await hermesResponse.json()).choices[0].message.content, 'ready');
+    await hermesStatus.filter({ hasText: /^Connected to InfinityKeys$/ }).waitFor();
+    await hermesDialog.getByRole('button', { name: 'Disconnect setup' }).click();
     await page.locator('#agentsPanel [data-client="opencode"]').click();
     await page.locator('#agentConnected').waitFor();
     const config = JSON.parse(await page.locator('#modal .codebox').textContent());
     const base = config.provider.infinitykeys.options.baseURL;
     const result = base;
-    // Use the fixture vault's generated universal key only inside this isolated test process.
-    const key = execFileSync(process.execPath, ['--input-type=module', '-e', `import {Vault} from './src/core/vault.js'; process.stdout.write(new Vault().getSettings().universalKey);`], { env, cwd: root, encoding: 'utf8' });
     const response = await fetch(result + '/chat/completions', { method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ model: 'fixture-model', messages: [{ role: 'user', content: 'fixture' }] }) });
     assert.equal(response.status, 200); await response.text();
     await page.locator('#agentConnected').filter({ hasText: /^Connected$/ }).waitFor();
@@ -62,5 +85,5 @@ test('clean hidden desktop sends a pinned test and confirms a separate client re
     const revoked = await fetch(result + '/chat/completions', { method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: '{}' });
     assert.equal(revoked.status, 403, 'the saved setup is revoked through the UI after restart');
 
-  } finally { if (app) await app.close(); await new Promise(r => provider.close(r)); }
+  } finally { if (app) await app.close(); await new Promise(r => provider.close(r)); fs.rmSync(dir, { recursive: true, force: true }); }
 });

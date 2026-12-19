@@ -5,6 +5,12 @@ export const LANGUAGES = Object.freeze({ en: 'English', es: 'Español' });
 const spanish = Object.freeze({
   "This request is blocked by an InfinityKeys key limit or scope. Review the key’s usage limits and allowed models.": "Un límite o permiso de la clave de InfinityKeys bloquea esta solicitud. Revisa sus límites de uso y modelos permitidos.",
   "The linked provider server is stopped. Start it in InfinityKeys and try again.": "El servidor del proveedor está detenido. Inícialo en InfinityKeys e inténtalo de nuevo.",
+  "Continue to Hermes setup": "Continuar con la configuración de Hermes",
+  "Confirm in Hermes": "Confirmar en Hermes",
+  "After applying the setup above, start a new Hermes chat on this computer using the InfinityKeys provider. Paste this prompt there and send it.": "Después de aplicar la configuración anterior, inicia un chat nuevo en Hermes en este equipo con el proveedor InfinityKeys. Pega y envía allí este mensaje.",
+  "Copy Hermes test prompt": "Copiar mensaje de prueba para Hermes",
+  "Waiting for a reply through InfinityKeys…": "Esperando una respuesta a través de InfinityKeys…",
+  "Connected to InfinityKeys": "Conectado a InfinityKeys",
   "Saved agent setups": "Configuraciones de agentes guardadas",
   "Disconnect setup": "Desconectar configuración",
   "Test your provider": "Probar tu proveedor",

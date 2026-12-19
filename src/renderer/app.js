@@ -1679,7 +1679,7 @@ function otherClientButton(action, client, description, descriptionId) {
     </button>`;
 }
 
-function setupModal({ title, clientId, where, snippet, notes = [], copyButton }) {
+function setupModal({ title, clientId, where, snippet, notes = [], copyButton, afterSetup = '' }) {
   if (state?.locked || state?.sealed || modal.open || !snippet) return;
   modal.classList.remove('wide');
   modal.classList.add('client-setup-dialog');
@@ -1697,7 +1697,8 @@ function setupModal({ title, clientId, where, snippet, notes = [], copyButton })
     <p class="small muted">${esc(tr(where))}</p>
     <div class="codebox small-code">${esc(snippet)}</div>
     ${notes.filter(Boolean).map(note => `<p class="small muted">${esc(tr(note))}</p>`).join('')}
-    <div class="foot"><button class="btn" value="cancel" formnovalidate>${esc(tr('Close'))}</button>${copyButton}</div>`;
+    <div class="foot"><button class="btn" value="cancel" formnovalidate>${esc(tr('Close'))}</button>${copyButton}</div>
+    ${afterSetup}`;
   applyDataStyles(modalForm);
   modal.showModal();
 }
@@ -1711,20 +1712,36 @@ function mcpModal(clientId) {
     copyButton: `<button type="button" class="btn primary" data-copy="${esc(snippet)}">${esc(tr('Copy MCP config'))}</button>` });
 }
 
+const HERMES_CHECK_PROMPT = 'Reply with the single word: ready';
+
+function hermesConnectionCheck() {
+  return `<section class="panel" aria-labelledby="hermesCheckTitle">
+    <h3 id="hermesCheckTitle">${esc(tr('Confirm in Hermes'))}</h3>
+    <p class="small muted">${esc(tr('After applying the setup above, start a new Hermes chat on this computer using the InfinityKeys provider. Paste this prompt there and send it.'))}</p>
+    <div class="codebox small-code" id="hermesCheckPrompt">${esc(HERMES_CHECK_PROMPT)}</div>
+    <button type="button" class="btn sm" data-copy="${esc(HERMES_CHECK_PROMPT)}">${esc(tr('Copy Hermes test prompt'))}</button>
+    <p id="agentConnected" role="status">${esc(tr('Waiting for a reply through InfinityKeys…'))}</p>
+  </section>`;
+}
+
 async function agentModal(clientId) {
   const r = agentSetupCache;
   const a = r?.agents.find(x => x.id === clientId);
   if (!a) return;
   if (['opencode', 'hermes'].includes(clientId) && agentTestResult?.reply !== undefined) {
     const prepared = await call('agents:prepare', { client: clientId, keyId: agentTestKey, model: agentTestModel });
+    const isHermes = clientId === 'hermes';
     setupModal({ title: `${a.name} · ${tr('Agent setup')}`, clientId: a.id, where: a.where, snippet: prepared.text,
-      notes: ['Send this prompt in your agent: Reply with the single word: ready', 'This setup address stays on the selected provider and is saved with this IK profile.'],
-      copyButton: `<button type="button" class="btn primary" data-act="agentCopyPrepared" data-session="${esc(prepared.id)}">${esc(tr('Copy setup'))}</button><button type="button" class="btn" data-act="agentDisconnect" data-session="${esc(prepared.id)}">${esc(tr('Disconnect setup'))}</button><p id="agentConnected" role="status">${esc(tr('Waiting for your agent’s first reply…'))}</p>` });
+      notes: [!isHermes && 'Send this prompt in your agent: Reply with the single word: ready', 'This setup address stays on the selected provider and is saved with this IK profile.'],
+      copyButton: `<button type="button" class="btn primary" data-act="agentCopyPrepared" data-session="${esc(prepared.id)}">${esc(tr('Copy setup'))}</button><button type="button" class="btn" data-act="agentDisconnect" data-session="${esc(prepared.id)}">${esc(tr('Disconnect setup'))}</button>`,
+      afterSetup: isHermes ? hermesConnectionCheck() : `<p id="agentConnected" role="status">${esc(tr('Waiting for your agent’s first reply…'))}</p>` });
+    const connectedStatus = modalForm.querySelector('#agentConnected');
+    if (!connectedStatus) return;
     const poll = setInterval(async () => {
-      if (!modal.open || !document.getElementById('agentConnected') || state?.locked || state?.sealed) { clearInterval(poll); return; }
+      if (!modal.open || !connectedStatus.isConnected || state?.locked || state?.sealed) { clearInterval(poll); return; }
       try {
         const result = await call('agents:connectionStatus', prepared.id);
-        if (result.connected || result.expired) { document.getElementById('agentConnected').textContent = tr(result.connected ? 'Connected' : 'Setup expired. Connect this agent again.'); clearInterval(poll); }
+        if (result.connected || result.expired) { connectedStatus.textContent = tr(result.connected ? (isHermes ? 'Connected to InfinityKeys' : 'Connected') : 'Setup expired. Connect this agent again.'); clearInterval(poll); }
       } catch { clearInterval(poll); }
     }, 1000);
     return;
@@ -2267,10 +2284,15 @@ document.addEventListener('click', async (e) => {
     }
     case 'agentTestPrompt': {
       if (agentTestBusy) return;
+      const keyId = agentTestKey, model = agentTestModel, profile = state?.profile?.id;
       agentTestBusy = true; agentTestResult = null; await loadAgents();
-      try { agentTestResult = await call('agents:testPrompt', { keyId: agentTestKey, model: agentTestModel }); }
-      catch (error) { agentTestResult = { message: state?.locked || state?.sealed || /locked|sealed|passphrase/i.test(error.message || '') ? 'Unlock the vault and try again.' : 'The test could not run. Check the gateway and try again.' }; }
-      finally { agentTestBusy = false; await loadAgents(); }
+      let result;
+      try { result = await call('agents:testPrompt', { keyId, model }); }
+      catch (error) { result = { message: state?.locked || state?.sealed || /locked|sealed|passphrase/i.test(error.message || '') ? 'Unlock the vault and try again.' : 'The test could not run. Check the gateway and try again.' }; }
+      finally {
+        if (agentTestKey === keyId && agentTestModel === model && state?.profile?.id === profile && !state?.locked && !state?.sealed) agentTestResult = result;
+        agentTestBusy = false; await loadAgents();
+      }
       return;
     }
     case 'mcpPick': return mcpModal(b.dataset.client);
@@ -2734,7 +2756,7 @@ document.addEventListener('change', async (e) => {
   if (t.id === 'freeModelSort') { freeModelFilter.sort = t.value; render(); }
 });
 document.addEventListener('input', (e) => {
-  if (e.target.id === 'agentTestModel') { agentTestModel = e.target.value; agentTestResult = null; const b = document.querySelector('[data-act="agentTestPrompt"]'); if (b) b.disabled = !state.keys.some(k => k.id === agentTestKey && k.status?.state === 'valid') || !agentTestModel.trim() || agentTestBusy; return; }
+  if (e.target.id === 'agentTestModel') { agentTestModel = e.target.value; agentTestResult = null; $('#agentTestFeedback')?.remove(); const b = document.querySelector('[data-act="agentTestPrompt"]'); if (b) b.disabled = !state.keys.some(k => k.id === agentTestKey && k.status?.state === 'valid') || !agentTestModel.trim() || agentTestBusy; return; }
   if (e.target.id === 'fProviderSearch') { drawProviderSearch('fProvider', e.target.value); return; }
   if (e.target.id === 'oProvSearch') { drawProviderSearch('oProv', e.target.value); return; }
   if (e.target.matches('[data-route-model]')) {
@@ -3104,7 +3126,8 @@ async function loadAgents() {
       ${r.baseUrls.length > 1 ? `<label class="small muted" for="agentBase" data-i18n="Reach the gateway at">Reach the gateway at</label>
       <select id="agentBase" data-style="width:auto">${r.baseUrls.map(u => `<option value="${esc(u.url)}" ${u.url === r.baseUrl ? 'selected' : ''}>${esc(u.label)} · ${esc(u.url)}</option>`).join('')}</select>` : ''}</div>
     <p class="small muted">${esc(tr('Send model requests through InfinityKeys. Choose a client to see its setup.'))}</p>
-    <section class="panel"><h3 data-i18n="Test your provider">Test your provider</h3><label for="agentTestKey" data-i18n="Validated provider key">Validated provider key</label><select id="agentTestKey"><option value="">Choose a validated key</option>${eligible.map(k => `<option value="${esc(k.id)}" ${k.id === agentTestKey ? 'selected' : ''}>${esc(k.name)} · ${esc(k.provider)}</option>`).join('')}</select>${selected?.status?.message ? `<p class="small muted">${esc(selected.status.message)}</p>` : ''}<label for="agentTestModel" data-i18n="Model">Model</label><button type="button" class="btn sm" data-act="agentTestModels" ${!selected ? 'disabled' : ''}>${esc(tr('Choose model'))}</button><input id="agentTestModel" value="${esc(agentTestModel)}" placeholder="Enter a model for this provider"><button type="button" class="btn primary" data-act="agentTestPrompt" ${selected?.status?.state !== 'valid' || !agentTestModel.trim() || agentTestBusy ? 'disabled' : ''}>${esc(tr(agentTestBusy ? 'Testing…' : 'Send a test prompt'))}</button>${agentTestResult ? `<p role="status">${agentTestResult.reply !== undefined ? `Reply: ${esc(agentTestResult.reply)} · ${esc(agentTestResult.provider)} · ${esc(agentTestResult.model)} · ${esc(agentTestResult.latencyMs)} ms` : esc(tr(agentTestResult.message || 'The test could not run. Check the gateway and try again.'))}</p>` : ''}</section>
+    <section class="panel"><h3 data-i18n="Test your provider">Test your provider</h3><label for="agentTestKey" data-i18n="Validated provider key">Validated provider key</label><select id="agentTestKey"><option value="">Choose a validated key</option>${eligible.map(k => `<option value="${esc(k.id)}" ${k.id === agentTestKey ? 'selected' : ''}>${esc(k.name)} · ${esc(k.provider)}</option>`).join('')}</select>${selected?.status?.message ? `<p class="small muted">${esc(selected.status.message)}</p>` : ''}<label for="agentTestModel" data-i18n="Model">Model</label><button type="button" class="btn sm" data-act="agentTestModels" ${!selected ? 'disabled' : ''}>${esc(tr('Choose model'))}</button><input id="agentTestModel" value="${esc(agentTestModel)}" placeholder="Enter a model for this provider"><button type="button" class="btn primary" data-act="agentTestPrompt" ${selected?.status?.state !== 'valid' || !agentTestModel.trim() || agentTestBusy ? 'disabled' : ''}>${esc(tr(agentTestBusy ? 'Testing…' : 'Send a test prompt'))}</button>${agentTestResult ? `<div id="agentTestFeedback"><p role="status">${agentTestResult.reply !== undefined ? `Reply: ${esc(agentTestResult.reply)} · ${esc(agentTestResult.provider)} · ${esc(agentTestResult.model)} · ${esc(agentTestResult.latencyMs)} ms` : esc(tr(agentTestResult.message || 'The test could not run. Check the gateway and try again.'))}</p>
+      ${agentTestResult.reply !== undefined && r.agents.some(a => a.id === 'hermes') ? `<button type="button" class="btn" data-act="agentPick" data-client="hermes">${esc(tr('Continue to Hermes setup'))}</button>` : ''}</div>` : ''}</section>
     ${clientPicker('agentPick', r.agents.filter(a => a.id !== 'generic'))}
     ${generic ? otherClientButton('agentPick', generic, 'For agents that support a custom OpenAI-compatible endpoint', 'agent-other-description') : ''}
     ${r.connections?.length ? `<details><summary>${esc(tr('Saved agent setups'))}</summary>${r.connections.map(c => `<div class="row"><span class="grow">${esc(c.client)} · ${esc(c.keyName)} · ${esc(c.model)}</span><button type="button" class="btn sm" data-act="agentDisconnect" data-session="${esc(c.id)}">${esc(tr('Disconnect setup'))}</button></div>`).join('')}</details>` : ''}
