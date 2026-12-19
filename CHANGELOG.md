@@ -2,6 +2,10 @@
 
 User-facing changes, newest first.
 
+### 3.13.5 (local candidate)
+
+- **Desktop runtime:** Updated Electron to 45.7.0.
+
 ### 3.13.4 (local candidate)
 
 - **Setup fixes:** IK key limits and stopped servers now have their own test messages. Saved setups can be disconnected after a restart, and replies can confirm a connection without token usage metadata. Failed fresh Hermes setup removes its newly written credential; manual Hermes setup uses a named credential instead of changing OpenAI variables.
