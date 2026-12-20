@@ -4,6 +4,7 @@ User-facing changes, newest first.
 
 ### 3.13.5 (local candidate)
 
+- **Agents & MCP:** Compare model routing and tool access before choosing a setup.
 - **Desktop runtime:** Updated Electron to 45.7.0.
 - **Hermes setup:** Continue from a successful provider test, copy one prompt to verify the connection in Hermes, and see when InfinityKeys receives the reply.
 

@@ -67,6 +67,13 @@ test('Agent setup and MCP show client-specific snippets only in dialogs', { time
 
     await page.locator('#nav [data-view="agents"]').click();
     await page.locator('#mcpPanel [data-act="mcpPick"]').first().waitFor();
+    const comparison = page.getByRole('region', { name: 'Connect an Agent routes AI requests. MCP adds tools.' });
+    await comparison.waitFor();
+    assert.match(await comparison.textContent(), /try a configured backup/);
+    assert.match(await comparison.textContent(), /does not redirect the client’s AI requests/);
+    assert.match(await comparison.textContent(), /Raw secret access is controlled separately/);
+    assert.match(await comparison.textContent(), /either connection on its own/);
+    assert.equal(await page.getByRole('heading', { name: 'Connect via MCP', exact: true }).count(), 1);
     assert.equal(await page.locator('#mcpPanel .codebox').count(), 0, 'MCP code stays in the popup, not dumped on the page');
     assert.equal(await page.locator('#agentsPanel .codebox, #guidedConnect code').count(), 0, 'gateway setup is absent until a selection');
     assert.equal(await page.locator('#agentsPanel .mcp-client-grid, #mcpPanel .mcp-client-grid').count(), 2);

@@ -703,7 +703,23 @@ const views = {
 
   agents() {
     return `
-      <div class="head"><div><h1 data-i18n="Agents &amp; MCP">Agents &amp; MCP</h1><p class="sub">${esc(tr('Connect an agent to route model requests, or set up MCP to give your client tools.'))}</p></div></div>
+      <div class="head"><h1 data-i18n="Agents &amp; MCP">Agents &amp; MCP</h1></div>
+      <section class="panel" aria-labelledby="connectionChoiceTitle">
+        <h2 id="connectionChoiceTitle">${esc(tr('Connect an Agent routes AI requests. MCP adds tools.'))}</h2>
+        <div class="connection-choices">
+          <div>
+            <h3>${esc(tr('Route model requests through InfinityKeys'))}</h3>
+            <p>${esc(tr('Use an InfinityKeys key in Hermes, OpenCode, or another compatible client instead of handing it your provider keys. Your Universal Key settings determine which providers the gateway can use and when it can switch to a backup.'))}</p>
+            <p class="small muted">${esc(tr('If a provider runs out of credits, InfinityKeys can try a configured backup without you swapping keys.'))}</p>
+          </div>
+          <div>
+            <h3>${esc(tr('Give your agent InfinityKeys tools'))}</h3>
+            <p>${esc(tr('MCP (Model Context Protocol) lets a compatible client call specific tools, such as checking provider health. It does not redirect the client’s AI requests or change which model answers.'))}</p>
+            <p class="small muted">${esc(tr('Your agent can check provider health with MCP while keeping its current model connection. Raw secret access is controlled separately below.'))}</p>
+          </div>
+        </div>
+        <p class="small connection-choice-note">${esc(tr('You can use either connection on its own, or set up both in a client that supports them.'))}</p>
+      </section>
       <div class="panel" id="agentsPanel"><div class="muted small" data-i18n="Loading agent setup…">Loading agent setup…</div></div>
       <div class="panel" id="mcpPanel"><div class="muted" data-i18n="Loading MCP config…">Loading MCP config…</div></div>
       <section class="panel" id="guidedConnect" aria-labelledby="guidedConnectTitle">
@@ -1760,8 +1776,8 @@ async function loadMcp() {
   const zaiKeys = (state.keys || []).filter(k => k.provider === 'zhipu' && (k.lifecycle || 'active') === 'active');
   const zaiKeyId = state.settings?.zaiMcpKeyId || (zaiKeys.length === 1 ? zaiKeys[0].id : '');
   el.innerHTML = `
-    <h2>MCP</h2>
-    <p class="small muted">${esc(tr('Connect tools such as vault and health checks. Choose a client to see its MCP configuration.'))}</p>
+    <h2>${esc(tr('Connect via MCP'))}</h2>
+    <p class="small muted">${esc(tr('Choose a client to add InfinityKeys tools without changing its model connection.'))}</p>
     ${clientPicker('mcpPick', MCP_CLIENTS)}
     ${otherClientButton('mcpPick', MCP_OTHER, 'Windsurf and other clients that support local MCP servers', 'mcp-other-description')}
     <section class="panel" data-style="margin-top:16px"><h2>Z.ai MCP tools</h2><p class="small muted">Make Z.ai Web Search, Web Reader, and Vision tools available through the local InfinityKeys MCP server. Uses a selected Z.ai key already stored in this profile.</p>
@@ -3125,7 +3141,7 @@ async function loadAgents() {
   el.innerHTML = `<div class="row" data-style="margin-bottom:10px"><h2 class="grow" data-style="margin:0" data-i18n="Connect an agent">Connect an agent</h2>
       ${r.baseUrls.length > 1 ? `<label class="small muted" for="agentBase" data-i18n="Reach the gateway at">Reach the gateway at</label>
       <select id="agentBase" data-style="width:auto">${r.baseUrls.map(u => `<option value="${esc(u.url)}" ${u.url === r.baseUrl ? 'selected' : ''}>${esc(u.label)} · ${esc(u.url)}</option>`).join('')}</select>` : ''}</div>
-    <p class="small muted">${esc(tr('Send model requests through InfinityKeys. Choose a client to see its setup.'))}</p>
+    <p class="small muted">${esc(tr('Choose a client to set up model routing through InfinityKeys.'))}</p>
     <section class="panel"><h3 data-i18n="Test your provider">Test your provider</h3><label for="agentTestKey" data-i18n="Validated provider key">Validated provider key</label><select id="agentTestKey"><option value="">Choose a validated key</option>${eligible.map(k => `<option value="${esc(k.id)}" ${k.id === agentTestKey ? 'selected' : ''}>${esc(k.name)} · ${esc(k.provider)}</option>`).join('')}</select>${selected?.status?.message ? `<p class="small muted">${esc(selected.status.message)}</p>` : ''}<label for="agentTestModel" data-i18n="Model">Model</label><button type="button" class="btn sm" data-act="agentTestModels" ${!selected ? 'disabled' : ''}>${esc(tr('Choose model'))}</button><input id="agentTestModel" value="${esc(agentTestModel)}" placeholder="Enter a model for this provider"><button type="button" class="btn primary" data-act="agentTestPrompt" ${selected?.status?.state !== 'valid' || !agentTestModel.trim() || agentTestBusy ? 'disabled' : ''}>${esc(tr(agentTestBusy ? 'Testing…' : 'Send a test prompt'))}</button>${agentTestResult ? `<div id="agentTestFeedback"><p role="status">${agentTestResult.reply !== undefined ? `Reply: ${esc(agentTestResult.reply)} · ${esc(agentTestResult.provider)} · ${esc(agentTestResult.model)} · ${esc(agentTestResult.latencyMs)} ms` : esc(tr(agentTestResult.message || 'The test could not run. Check the gateway and try again.'))}</p>
       ${agentTestResult.reply !== undefined && r.agents.some(a => a.id === 'hermes') ? `<button type="button" class="btn" data-act="agentPick" data-client="hermes">${esc(tr('Continue to Hermes setup'))}</button>` : ''}</div>` : ''}</section>
     ${clientPicker('agentPick', r.agents.filter(a => a.id !== 'generic'))}

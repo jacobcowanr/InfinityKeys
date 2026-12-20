@@ -320,6 +320,11 @@ table.mini th, table.mini td.num { white-space: nowrap; }
 .cloud-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 6px 14px; margin: 8px 0; }
 .cf { display: grid; grid-template-columns: 120px 1fr auto; gap: 8px; align-items: center; min-width: 0; }
 .cf .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Keep the comparison above either setup, stacked when the content pane is narrow. */
+.connection-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 14px 24px; margin-top: 14px; }
+.connection-choices h3 { margin: 0 0 6px; }
+.connection-choices p { margin: 0 0 8px; line-height: 1.5; }
+.connection-choice-note { margin: 6px 0 0; padding-top: 10px; border-top: 1px solid var(--line); }
 .mcp-client-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); gap: 10px; }
 .mcp-client-btn { display: flex; align-items: center; gap: 10px; text-align: left; padding: 11px 13px; border-radius: calc(11px * var(--rf, 1)); border: 1px solid var(--line); background: rgba(var(--s0), .55); cursor: pointer; transition: .15s; min-width: 0; }
 .mcp-client-btn:hover, .mcp-client-btn:focus-visible { border-color: var(--line-strong); background: rgba(var(--s1), .65); box-shadow: 0 0 18px -8px rgba(var(--a1), .65); outline: none; }

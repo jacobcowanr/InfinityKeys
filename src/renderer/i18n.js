@@ -3,6 +3,17 @@ export const LOCALE_KEY = 'infinitykeys.desktop-language';
 export const LANGUAGES = Object.freeze({ en: 'English', es: 'Español' });
 
 const spanish = Object.freeze({
+  "Connect an Agent routes AI requests. MCP adds tools.": "Conectar un agente dirige las solicitudes de IA. MCP añade herramientas.",
+  "Route model requests through InfinityKeys": "Dirige las solicitudes de modelos a través de InfinityKeys",
+  "Use an InfinityKeys key in Hermes, OpenCode, or another compatible client instead of handing it your provider keys. Your Universal Key settings determine which providers the gateway can use and when it can switch to a backup.": "Usa una clave de InfinityKeys en Hermes, OpenCode u otro cliente compatible, en vez de entregarle tus claves de proveedor. La configuración de tu clave universal determina qué proveedores puede usar la puerta de enlace y cuándo puede recurrir a uno de respaldo.",
+  "If a provider runs out of credits, InfinityKeys can try a configured backup without you swapping keys.": "Si un proveedor se queda sin créditos, InfinityKeys puede probar un respaldo configurado sin que tengas que cambiar las claves.",
+  "Give your agent InfinityKeys tools": "Dale a tu agente herramientas de InfinityKeys",
+  "MCP (Model Context Protocol) lets a compatible client call specific tools, such as checking provider health. It does not redirect the client’s AI requests or change which model answers.": "MCP (Protocolo de Contexto de Modelos) permite a un cliente compatible llamar a herramientas específicas, como comprobar el estado de los proveedores. No redirige las solicitudes de IA del cliente ni cambia el modelo que responde.",
+  "Your agent can check provider health with MCP while keeping its current model connection. Raw secret access is controlled separately below.": "Tu agente puede comprobar el estado de los proveedores con MCP sin cambiar su conexión al modelo. El acceso a secretos sin enmascarar se controla por separado más abajo.",
+  "You can use either connection on its own, or set up both in a client that supports them.": "Puedes usar cualquiera de las dos conexiones por separado o configurar ambas en un cliente compatible.",
+  "Choose a client to set up model routing through InfinityKeys.": "Elige un cliente para configurar el enrutamiento de modelos con InfinityKeys.",
+  "Connect via MCP": "Conectar mediante MCP",
+  "Choose a client to add InfinityKeys tools without changing its model connection.": "Elige un cliente para añadir herramientas de InfinityKeys sin cambiar su conexión al modelo.",
   "This request is blocked by an InfinityKeys key limit or scope. Review the key’s usage limits and allowed models.": "Un límite o permiso de la clave de InfinityKeys bloquea esta solicitud. Revisa sus límites de uso y modelos permitidos.",
   "The linked provider server is stopped. Start it in InfinityKeys and try again.": "El servidor del proveedor está detenido. Inícialo en InfinityKeys e inténtalo de nuevo.",
   "Continue to Hermes setup": "Continuar con la configuración de Hermes",
