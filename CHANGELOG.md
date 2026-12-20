@@ -4,6 +4,7 @@ User-facing changes, newest first.
 
 ### 3.13.5 (local candidate)
 
+- **Clipboard clearing works again.** Copied keys stayed on the clipboard instead of clearing after the time set in Settings. They now clear on time, and anything you copy afterwards is left alone. **Paste from clipboard** and the offer to save a key you copied also read the clipboard correctly again.
 - **Agents & MCP:** Compare model routing and tool access before choosing a setup.
 - **Desktop runtime:** Updated Electron to 45.7.0.
 - **Hermes setup:** Continue from a successful provider test, copy one prompt to verify the connection in Hermes, and see when InfinityKeys receives the reply.

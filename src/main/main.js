@@ -25,6 +25,7 @@ import { detectInterfaces, isTailscaleIp } from '../core/net.js';
 import { createRemoteUI, hashPasscode, verifyPasscode } from '../core/remoteui.js';
 import { trustedDesktopSender, LOCKED_ALLOWED, securityLowering, PASSCODE_REQUIRED, lockAtLaunch, revealNeedsAuth, rendererSettings, lockedState } from './policy.js';
 import { refusedLaunchSwitch } from './launch-guard.js';
+import { createSecretCopy, createClipboardWatcher } from './secret-clipboard.js';
 import { packagedWindowsHello, windowsUnlockMethod, verifyWindowsHello } from './windows-hello.js';
 import { checkRelease, updatePage, updateSource } from './update-check.js';
 import { titleBarOverlay, translucency, windowChrome } from './window-chrome.js';
@@ -91,13 +92,7 @@ function clipboardClearMs() {
   if (!Number.isFinite(n) || n <= 0) return 0;
   return Math.min(600, n) * 1000;
 }
-function copyThenClear(text) {
-  const v = String(text ?? '');
-  clipboard.writeText(v);
-  const ms = clipboardClearMs();
-  if (ms) setTimeout(() => { try { if (clipboard.readText() === v) clipboard.clear(); } catch { /* ignore */ } }, ms);
-  return true;
-}
+const copyThenClear = createSecretCopy({ clipboard, clearMs: clipboardClearMs });
 function send(channel, payload) { if (win && !win.isDestroyed()) win.webContents.send(channel, payload); }
 onCheckingChange(ids => send('keys:checking', ids));   // the window shows "Checking…" on exactly these keys
 function notify(title, body, onClick) {
@@ -680,7 +675,7 @@ function registerIpc() {
   handle('keys:copy', async id => {
     const k = vault.getKey(id); if (!k) throw new Error('Key not found');
     await requireUnlock(`copy ${k.name}`);
-    copyThenClear(k.secret);
+    await copyThenClear(k.secret);
     return true;
   });
   handle('keys:reveal', async id => { const k = vault.getKey(id); if (!k) return null; await requireUnlock(`show ${k.name}`); return k.secret; });
@@ -909,7 +904,7 @@ function registerIpc() {
     return next;
   });
   handle('audit:search', filters => searchAudit(filters || {}));
-  handle('universal:copy', async slot => { await requireUnlock('copy the universal key'); copyThenClear(vault.universalSecret(slot ?? 1)); return true; });
+  handle('universal:copy', async slot => { await requireUnlock('copy the universal key'); await copyThenClear(vault.universalSecret(slot ?? 1)); return true; });
   handle('diagnostics:get', () => {
     const s = vault.getSettings();
     const log = readGatewayLog(30).map(({ at, type, key, provider, status, path: p }) => ({ at, type, key, provider, status, path: p }));
@@ -1131,7 +1126,7 @@ async function changeProfile(id) {
 }
 let remoteUi = null;
 let magicDnsCache = { name: '', at: 0 };
-let clipWatchTimer = null; let clipLast = ''; let clipPending = null;
+let clipPending = null;
 
 function detectedInterfaces() { return detectInterfaces(os.networkInterfaces()); }
 
@@ -1226,7 +1221,7 @@ function updateTray() {
     { label: broken ? `${broken} key(s) need swapping` : dpapiRecovery ? 'Windows vault recovery required' : 'All keys OK', enabled: !!broken, click: () => openView('vault') },
     ...(gateway?.hosts?.length > 1 ? [{ label: `Network: ${gateway.hosts.filter(h => h !== '127.0.0.1').join(', ')}`, enabled: false }] : []),
     { type: 'separator' },
-    { label: 'Copy universal key', enabled: !locked, click: async () => { try { await requireUnlock('copy the universal key'); copyThenClear(vault.getSettings().universalKey); notify('InfinityKeys', 'Universal key copied.'); } catch (e) { if (e.message === PASSCODE_REQUIRED) { notify('InfinityKeys', 'Open InfinityKeys to copy the universal key: it needs your passcode.'); openView('universal'); } } } },
+    { label: 'Copy universal key', enabled: !locked, click: async () => { try { await requireUnlock('copy the universal key'); await copyThenClear(vault.getSettings().universalKey); notify('InfinityKeys', 'Universal key copied.'); } catch (e) { if (e.message === PASSCODE_REQUIRED) { notify('InfinityKeys', 'Open InfinityKeys to copy the universal key: it needs your passcode.'); openView('universal'); } } } },
     { label: locked ? 'Locked' : 'Lock now', enabled: !locked, click: () => { lockApp(); send('state:changed', { what: 'lock' }); updateTray(); } },
     { label: 'Open InfinityKeys', click: () => openView('vault') },
     { label: 'Check all keys', enabled: !dpapiRecovery, click: () => runChecks('manual').catch(() => {}) },
@@ -1245,15 +1240,9 @@ function setupTray() {
 }
 
 /** Opt-in clipboard watcher: offers to save something that looks like a new API key. Never stores it unless you click Save. */
-function setupClipboardWatch() {
-  clearInterval(clipWatchTimer); clipWatchTimer = null;
-  if (servicesSealed() || !vault.getSettings().clipboardWatch) return;
-  clipLast = String(clipboard.readText() || '');
-  clipWatchTimer = setInterval(() => {
-    let t = '';
-    try { t = String(clipboard.readText() || ''); } catch { return; }
-    if (t === clipLast) return;
-    clipLast = t;
+const clipboardWatcher = createClipboardWatcher({
+  clipboard,
+  onText: t => {
     if (t.length > 512 || locked) return;
     const n = normalizeSecret(t);
     if (n.placeholder || n.value.length < 20 || /\s/.test(n.value)) return;
@@ -1268,13 +1257,17 @@ function setupClipboardWatch() {
       const go = () => send('ui:clipKey', { provider, masked: `${n.value.slice(0, 6)}…${n.value.slice(-4)}` });
       if (win.webContents.isLoading()) win.webContents.once('did-finish-load', go); else go();
     });
-  }, 1500);
+  }
+});
+function setupClipboardWatch() {
+  clipboardWatcher.stop();
+  if (!servicesSealed() && vault.getSettings().clipboardWatch) clipboardWatcher.start();
 }
 
 function registerUpgradeIpc() {
   // The renderer never reads the clipboard itself: the main process reads it and returns only a masked scan.
   handle('clipboard:scanPaste', async () => {
-    const text = String(clipboard.readText() ?? '').slice(0, 1024 * 1024);
+    const text = String(await clipboard.readText() ?? '').slice(0, 1024 * 1024);
     if (!text.trim()) throw new Error('The clipboard is empty.');
     const candidates = await scanUploads([{ name: 'Clipboard', text }], vault);
     const scanId = crypto.randomUUID();
@@ -1399,8 +1392,8 @@ function registerUpgradeIpc() {
     const c = vault.getCredential(id); if (!c) throw new Error('Credential not found');
     const f = CLOUD_FIELDS.find(x => x.id === field); if (!f) throw new Error('Unknown field');
     const v = c.fields[field] || ''; if (!v) throw new Error('That field is empty');
-    if (f.secret || f.partial) { await requireUnlock(`copy ${f.label}`); copyThenClear(v); }
-    else clipboard.writeText(v);
+    if (f.secret || f.partial) { await requireUnlock(`copy ${f.label}`); await copyThenClear(v); }
+    else await clipboard.writeText(v);
     appendAudit({ event: 'secret_access', agent: 'app', agentLabel: 'InfinityKeys app', keyId: c.id, keyName: c.name, provider: c.provider, ok: true, reason: `copied ${field}` });
     return true;
   });
@@ -1408,7 +1401,7 @@ function registerUpgradeIpc() {
     const c = vault.getCredential(id); if (!c) throw new Error('Credential not found');
     const sn = cloudSnippets(c).find(s => s.id === snippetId); if (!sn) throw new Error('Unknown snippet');
     await requireUnlock('copy a cloud credential');
-    copyThenClear(sn.text);
+    await copyThenClear(sn.text);
     return true;
   });
 
@@ -1429,8 +1422,8 @@ function registerUpgradeIpc() {
     const t = vault.getOAuthToken(id); if (!t) throw new Error('Token not found');
     const f = OAUTH_FIELDS.find(x => x.id === field); if (!f) throw new Error('Unknown field');
     const v = t.fields[field] || ''; if (!v) throw new Error('That field is empty');
-    if (f.secret || f.partial) { await requireUnlock(`copy ${f.label}`); copyThenClear(v); }
-    else clipboard.writeText(v);
+    if (f.secret || f.partial) { await requireUnlock(`copy ${f.label}`); await copyThenClear(v); }
+    else await clipboard.writeText(v);
     appendAudit({ event: 'secret_access', agent: 'app', agentLabel: 'InfinityKeys app', keyId: t.id, keyName: t.name, provider: t.provider, ok: true, reason: `copied ${field} (OAuth token)` });
     return true;
   });
@@ -1457,7 +1450,7 @@ function registerUpgradeIpc() {
     if (!saved || saved.gateway !== gateway || saved.profile !== profileId() || gateway.clientStatus(sessionId).expired) throw new Error('Prepare this client again.');
     await requireUnlock('copy agent setup');
     if (saved.gateway !== gateway || saved.profile !== profileId()) throw new Error('The profile changed.');
-    copyThenClear(agentSnippet(saved.client, { baseUrl: saved.baseUrl, key: vault.getSettings().universalKey, model: saved.model }).text);
+    await copyThenClear(agentSnippet(saved.client, { baseUrl: saved.baseUrl, key: vault.getSettings().universalKey, model: saved.model }).text);
     return true;
   });
   handle('agents:list', ({ baseUrl } = {}) => {
@@ -1475,7 +1468,7 @@ function registerUpgradeIpc() {
     const key = base.kind === 'loopback' ? s.universalKey : s.network?.accessKey;
     if (!key) throw new Error('Turn on network access first to get a network access key.');
     await requireUnlock('copy agent setup');
-    copyThenClear(agentSnippet(id, { baseUrl: base.url, key, model: 'auto' }).text);
+    await copyThenClear(agentSnippet(id, { baseUrl: base.url, key, model: 'auto' }).text);
     return true;
   });
 
@@ -1509,7 +1502,7 @@ function registerUpgradeIpc() {
   handle('network:rotateKey', () => { const n = vault.getSettings().network || {}; vault.updateSettings({ network: { ...n, accessKey: newUniversalKey() } }); return true; });
   handle('network:copyKey', async () => {
     const k = vault.getSettings().network?.accessKey; if (!k) throw new Error('No network access key yet');
-    await requireUnlock('copy the network access key'); copyThenClear(k); return true;
+    await requireUnlock('copy the network access key'); await copyThenClear(k); return true;
   });
   handle('network:setPasscode', pass => { const n = vault.getSettings().network || {}; vault.updateSettings({ network: { ...n, uiPass: hashPasscode(String(pass || '')) } }); remoteUi?.sessions.clear(); return true; });
 

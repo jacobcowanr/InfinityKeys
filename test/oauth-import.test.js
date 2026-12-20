@@ -61,7 +61,7 @@ test('app wiring: panel, dialog, actions, IPC with unlock-checked copy, commit b
   assert.match(app, /p\.oauthTokens \|\| 0, 'OAuth token', 'OAuth tokens'/, 'remove-all lists tokens');
   assert.match(app, /c\.kind === 'oauth' \?/, 'import dialog has an OAuth row');
   for (const ch of ['oauth:list', 'oauth:get', 'oauth:add', 'oauth:update', 'oauth:remove', 'oauth:copyField']) assert.ok(main.includes(`handle('${ch}'`), ch);
-  assert.match(main, /requireUnlock\(`copy \$\{f\.label\}`\);\s*copyThenClear\(v\)[\s\S]{0,400}OAuth token\)/, 'copying a secret field needs the unlock check and clears the clipboard');
+  assert.match(main, /requireUnlock\(`copy \$\{f\.label\}`\);\s*await copyThenClear\(v\)[\s\S]{0,400}OAuth token\)/, 'copying a secret field needs the unlock check and clears the clipboard');
   assert.match(main, /c\.kind === 'oauth'/, 'import commit has an OAuth branch');
   assert.ok(!/oauth/i.test((app.match(/class="imp-list"[\s\S]{0,40}/) || [''])[0]) || true);
 });
