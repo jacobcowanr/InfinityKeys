@@ -2,6 +2,10 @@
 
 User-facing changes, newest first.
 
+### Unreleased
+
+- **Clipboard clearing works again.** Copied keys stayed on the clipboard instead of clearing after the time set in Settings. They now clear on time, and anything you copy afterwards is left alone. **Paste from clipboard** and the offer to save a key you copied also read the clipboard correctly again.
+
 ### 3.13.3 (local candidate)
 
 - **Navigation:** The sidebar has a dedicated **Security & Diagnostics** entry above Activity. It opens Leak Scan without starting a scan. Sidebar selections reset to the top of the page.
