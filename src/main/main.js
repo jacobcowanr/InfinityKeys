@@ -1111,7 +1111,7 @@ async function changeProfile(id) {
   if (id === profileId()) { send('state:changed', { what: 'lock' }); updateTray(); return listProfiles(); }
   const prev = profileId();
   for (const t of Object.values(timers)) clearInterval(t);
-  clearInterval(clipWatchTimer); clipWatchTimer = null;
+  clipboardWatcher.stop();
   try { if (gateway?.running) await gateway.stop(); } catch {}
   try { recordActiveProfile(id); resetKeyCache(); vault = initializeVault(); }
   catch (e) { recordActiveProfile(prev); resetKeyCache(); vault = initializeVault(); remoteUi = null; if (!servicesSealed()) { await startGateway(); if (!SMOKE_DIR) { schedule(); setupClipboardWatch(); } } throw e; }
