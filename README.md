@@ -16,14 +16,14 @@ InfinityKeys is an open-source AI gateway and encrypted API key vault for Mac, W
 
 ## Download
 
-The standalone downloads below are **InfinityKeys 3.13.4**. Microsoft Store updates follow a separate certification process. See the [latest release](https://github.com/jacobcowanr/InfinityKeys/releases/latest), [SHA-256 checksums](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.4/SHA256SUMS.txt) and [first-launch notes](https://infinitykeys.app/download).
+The standalone downloads below are **InfinityKeys 3.13.5**. Microsoft Store updates follow a separate certification process. See the [latest release](https://github.com/jacobcowanr/InfinityKeys/releases/latest), [SHA-256 checksums](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.5/SHA256SUMS.txt) and [first-launch notes](https://infinitykeys.app/download).
 
 | Platform | Downloads |
 |---|---|
-| **macOS** | **Apple Silicon:** [DMG](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.4/InfinityKeys-3.13.4-arm64.dmg) · [ZIP](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.4/InfinityKeys-3.13.4-arm64-mac.zip) |
-| **Windows** | **x64:** [Microsoft Store](https://apps.microsoft.com/detail/9N3FQNF6026R)<br>**x64 + Arm64:** [Setup EXE](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.4/InfinityKeys.Setup.3.13.4.exe)<br>**Portable:** [x64 ZIP](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.4/InfinityKeys-3.13.4-win.zip) · [Arm64 ZIP](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.4/InfinityKeys-3.13.4-arm64-win.zip) |
-| **Linux** | **x64:** [AppImage](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.4/InfinityKeys-3.13.4.AppImage) · [DEB](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.4/infinitykeys_3.13.4_amd64.deb)<br>**Arm64:** [AppImage](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.4/InfinityKeys-3.13.4-arm64.AppImage) · [DEB](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.4/infinitykeys_3.13.4_arm64.deb) |
-| **Arch Linux / Omarchy** | [Build from source](https://github.com/jacobcowanr/InfinityKeys/tree/omarchy-0.3.9/packaging/arch) · No published binary |
+| **macOS** | **Apple Silicon:** [DMG](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.5/InfinityKeys-3.13.5-arm64.dmg) · [ZIP](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.5/InfinityKeys-3.13.5-arm64-mac.zip) |
+| **Windows** | **x64:** [Microsoft Store](https://apps.microsoft.com/detail/9N3FQNF6026R)<br>**x64 + Arm64:** [Setup EXE](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.5/InfinityKeys.Setup.3.13.5.exe)<br>**Portable:** [x64 ZIP](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.5/InfinityKeys-3.13.5-win.zip) · [Arm64 ZIP](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.5/InfinityKeys-3.13.5-arm64-win.zip) |
+| **Linux** | **x64:** [AppImage](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.5/InfinityKeys-3.13.5.AppImage) · [DEB](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.5/infinitykeys_3.13.5_amd64.deb)<br>**Arm64:** [AppImage](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.5/InfinityKeys-3.13.5-arm64.AppImage) · [DEB](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.5/infinitykeys_3.13.5_arm64.deb) |
+| **Arch Linux / Omarchy** | [Build native 0.3.10 from source](https://github.com/jacobcowanr/InfinityKeys/blob/e09baa58f075d5f0f8d288bed0711ea04edaabd0/packaging/arch/README.md) · No published binary |
 
 The standalone GitHub builds are unsigned. Verify the checksum and follow the first-launch notes.
 
