@@ -2,6 +2,10 @@
 
 User-facing changes, newest first.
 
+### 0.3.10 (Arch / Omarchy)
+
+- Copied keys and agent setup commands clear after the interval in Settings. Later clipboard contents are left alone.
+
 ### 0.3.9 (2026-12-09)
 
 - **RunPod and cheaper server providers.** The catalog now lists RunPod, Vast.ai, Akash, SaladCloud, Thunder Compute, Hyperstack and JarvisLabs under a new **server** category, plus the low-cost chat providers DeepInfra, CoreWeave, AkashML, Prime Intellect and Crusoe. All are paid, so turn off **Free only** to see them. RunPod keys are recognized when pasted.
