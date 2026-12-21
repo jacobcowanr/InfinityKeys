@@ -1,14 +1,17 @@
 # InfinityKeys for Arch Linux and Omarchy
 
-A PKGBUILD that builds InfinityKeys from source into an ordinary pacman package. It is written so a distribution such as Omarchy can build it into its own repository, or so it can go to the AUR. Whether Omarchy includes it is the Omarchy maintainers' decision.
+Build InfinityKeys 0.3.10 for Arch Linux or Omarchy with the PKGBUILD below. This is a separate native branch with the clipboard-clearing fix, not the current desktop release. No native binary is published on GitHub Releases. It is written so a distribution such as Omarchy can build it into its own repository, or so it can go to the AUR. Whether Omarchy includes it is the Omarchy maintainers' decision.
 
 InfinityKeys is a local, encrypted vault for AI provider API keys. It gives every agent one local `ik-` key, behind a gateway that tries the next working key when a provider fails, and it has an MCP server agents can call.
 
 ## Build and install
 
 ```bash
-git clone -b omarchy https://github.com/jacobcowanr/InfinityKeys.git
-cd InfinityKeys/packaging/arch
+git init InfinityKeys-Omarchy
+cd InfinityKeys-Omarchy
+git fetch --depth=1 https://github.com/jacobcowanr/InfinityKeys.git ad256a5873004c0b44ef57d04fc4972ad97d08e1
+git switch --detach FETCH_HEAD
+cd packaging/arch
 makepkg -si
 ```
 
@@ -31,7 +34,7 @@ Each user's data lives in `~/.infinitykeys`. On Linux the vault's data key is he
 
 ## On Omarchy
 
-The `omarchy` branch adds these, and they switch on only when Omarchy is found:
+The native build adds these features when Omarchy is detected:
 
 - **Omarchy theme.** The app reads the active theme's `colors.toml` (Omarchy 4.x: `~/.local/state/omarchy/current/theme`, 3.x: `~/.config/omarchy/current/theme`) and repaints the moment the theme changes. A fresh install starts on it; a theme the user picks by hand wins. All 24 palettes Omarchy ships pass a WCAG AA text-contrast test (`test/omarchy.test.js`).
 - **Hide from screen sharing.** One button in Settings adds Hyprland's `no_screen_share` rule for the app, the same rule Omarchy ships for 1Password and Bitwarden. It writes two marked lines to `~/.config/hypr/hyprland.lua` (4.x) or `hyprland.conf` (3.x) and edits nothing else.
@@ -63,7 +66,7 @@ The source is GitHub's tarball of a fixed commit. If GitHub ever regenerates tha
   - starts the app headless with an Omarchy theme in place and confirms it painted that theme;
   - confirms `infinitykeys-mcp` answers an MCP `initialize`.
 
-The ARM CI build runs natively on an ARM64 runner with the official Omarchy builder image. The CI checks are headless; the older real-VM result above is not a 0.3.6 test.
+The ARM CI build runs natively on an ARM64 runner with the official Omarchy builder image. The CI checks are headless; the older real-VM result above is not a 0.3.10 test.
 
 ## License
 
