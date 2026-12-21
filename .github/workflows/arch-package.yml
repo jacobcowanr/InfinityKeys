@@ -5,7 +5,7 @@ name: arch-package
 
 on:
   push:
-    branches: [omarchy, "omarchy-0.3.6"]
+    branches: [omarchy, "omarchy-0.3.6", "candidate/omarchy-0.3.10"]
     paths:
       - "packaging/arch/**"
       - ".github/workflows/arch-package.yml"
