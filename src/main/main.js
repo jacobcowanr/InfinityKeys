@@ -926,6 +926,7 @@ async function startServices() {
   noteFacts();
   await startGateway();
   startBackgroundWork();
+  if (!SMOKE_DIR) setupClipboardWatch();
 }
 
 // On Windows, keep serving the gateway only if there's a working tray to reopen or quit the app.
@@ -1028,7 +1029,8 @@ async function changeProfile(id) {
   try { chainPruned = vault.pruneChain(); } catch { chainPruned = 0; }
   remoteUi = null;   // dashboard sessions belong to the old profile
   // A passphrase-wrapped target opens sealed: no gateway/timers until its passphrase unlocks it.
-  if (!sealed()) { await startGateway(); if (!SMOKE_DIR) { schedule(); setupClipboardWatch(); } }
+  if (!sealed()) { await startGateway(); if (!SMOKE_DIR) schedule(); }
+  if (!sealed() && !SMOKE_DIR) setupClipboardWatch();
   noteFacts();
   send('state:changed', { what: 'profile' });
   updateTray();
