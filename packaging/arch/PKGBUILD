@@ -6,7 +6,7 @@ PACKAGER='Jacob Cowan <294742648+jacobcowanr@users.noreply.github.com>'
 pkgname=infinitykeys
 pkgver=0.3.10
 pkgrel=1
-_commit=93193ae149d51d3dbb2d14d77b1fd49b88286198   # 0.3.10 Omarchy clipboard backport
+_commit=4c0f40c1fad4a3bf7b6fc668119193cb9d6fc1fd   # 0.3.10 Omarchy clipboard backport
 _electron=45.3.4                                    # must match package-lock.json
 pkgdesc='Local encrypted API key vault with a universal key gateway and an MCP server for AI agents'
 arch=('x86_64' 'aarch64')
@@ -27,7 +27,7 @@ source=("InfinityKeys-${_commit}.tar.gz::https://codeload.github.com/jacobcowanr
 source_x86_64=("electron-v${_electron}-linux-x64.zip::https://github.com/electron/electron/releases/download/v${_electron}/electron-v${_electron}-linux-x64.zip")
 source_aarch64=("electron-v${_electron}-linux-arm64.zip::https://github.com/electron/electron/releases/download/v${_electron}/electron-v${_electron}-linux-arm64.zip")
 noextract=("electron-v${_electron}-linux-x64.zip" "electron-v${_electron}-linux-arm64.zip")
-sha256sums=('bc1a747b4a36ba696c679f43e6326c82dbe2123bfe853e457bb14fd552efbd71'
+sha256sums=('549fe02d34e370e9fa2d99ebf4cd8ae536348a909bb0a37fa71accfead8b8fb2'
             '46e8b2a221b92ba2c6e23078ccbaf5e9ebc7282c38953fa64c9c6abcdd6382b8'
             '5f69bfea6b05f310ebf126b71c3275730398803e63497ba0810c455d7689e1b7'
             'd617d4381063c46f897dbc7cd67772d9860becc8cdee72d491baae3ebf538b3d')
