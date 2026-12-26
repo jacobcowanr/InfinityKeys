@@ -3,6 +3,9 @@ export const LOCALE_KEY = 'infinitykeys.desktop-language';
 export const LANGUAGES = Object.freeze({ en: 'English', es: 'Español' });
 
 const spanish = Object.freeze({
+  "Copied": "Copiado",
+  "Copied with real values": "Copiado con los valores reales",
+  "clipboard clears in {n}s": "el portapapeles se borra en {n} s",
   "Connect an Agent routes AI requests. MCP adds tools.": "Conectar un agente dirige las solicitudes de IA. MCP añade herramientas.",
   "Route model requests through InfinityKeys": "Dirige las solicitudes de modelos a través de InfinityKeys",
   "Use an InfinityKeys key in Hermes, OpenCode, or another compatible client instead of handing it your provider keys. Your Universal Key settings determine which providers the gateway can use and when it can switch to a backup.": "Usa una clave de InfinityKeys en Hermes, OpenCode u otro cliente compatible, en vez de entregarle tus claves de proveedor. La configuración de tu clave universal determina qué proveedores puede usar la puerta de enlace y cuándo puede recurrir a uno de respaldo.",

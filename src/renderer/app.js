@@ -62,6 +62,11 @@ const call = async (...a) => {
     return window.ik.call(...a);
   }
 };
+/** Copy confirmation that matches Settings → Security → Clipboard auto-clear (0 keeps the clipboard). */
+function copiedText(done) {
+  const sec = Number(state?.settings?.security?.clipboardClearSec ?? 30) || 0;
+  return sec > 0 ? `${tr(done)} (${tr('clipboard clears in {n}s').replace('{n}', sec)})` : tr(done);
+}
 /** Small text prompt (Electron has no window.prompt). Resolves to the text, or null on cancel. */
 function askText({ title, body = '', value = '', placeholder = '', okLabel = 'Save', secret = false, extraPass = false }) {
   return new Promise(resolve => {
@@ -79,7 +84,7 @@ function askText({ title, body = '', value = '', placeholder = '', okLabel = 'Sa
 
 function askPasscode() {
   return new Promise(resolve => {
-    const d = document.createElement('dialog'); d.className = 'pass-dialog';
+    const d = document.createElement('dialog'); d.className = 'pass-dialog'; d.setAttribute('data-lock-prompt', '');
     d.innerHTML = `<form method="dialog"><h2 data-i18n="App passcode">App passcode</h2><p class="small muted" data-i18n="Enter the app passcode for this profile.">Enter the app passcode for this profile.</p>
       <input type="password" id="askPass" autocomplete="current-password" data-i18n-placeholder="App passcode" placeholder="App passcode" required>
       <div class="row" data-style="margin-top:12px;justify-content:flex-end"><button class="btn" value="cancel" formnovalidate data-i18n="Cancel">Cancel</button><button class="btn primary" value="ok" data-i18n="Continue">Continue</button></div></form>`;
@@ -361,9 +366,20 @@ async function safely(fn, okMsg) {
   try { const r = await fn(); if (okMsg) toast(okMsg); return r; } catch (e) { toast(e.message); throw e; }
 }
 
+/** Searches, filters and scan results belong to one profile; the next one starts clean. */
+function resetProfileView() {
+  vaultQuery = ''; vaultStateFilter = 'all'; vaultCategoryFilter = 'regular';
+  provFilter = { q: '', cat: 'all', freeOnly: true, sort: 'recommended' };
+  freeModelFilter = { q: '', modality: 'all', sort: 'name' };
+  auditFilter = { q: '', agent: '', provider: '', status: '', event: '' };
+  leak = { roots: null, includeGit: false, running: false, result: null, selected: new Set(), filter: 'new' };
+  honeyMinted = null; monitorLive = '';
+}
 async function refresh() {
   const next = await call('state:get');
   if (next.locked || next.sealed || next.profile?.id !== state?.profile?.id) { mintedKey = null; provModels.clear(); agentTestKey = ''; agentTestModel = ''; agentTestResult = null; }
+  if (next.locked || next.sealed) honeyMinted = null;
+  if (state && next.profile?.id !== state.profile?.id) resetProfileView();
   state = next;
   checking = new Set(state.checking || []);
   renderProfileSwitch();
@@ -1076,6 +1092,7 @@ function render() {
     if (modal.open && modal.classList.contains('client-setup-dialog')) modal.close('cancel');
     main.innerHTML = ''; renderLock(); return;
   }
+  const onTab = main.contains(document.activeElement) && document.activeElement.matches('[role="tab"]');
   const focusId = document.activeElement?.id; const pos = document.activeElement?.selectionStart;
   if (!views[view]) view = 'vault';
   document.documentElement.setAttribute('data-view', view);
@@ -1084,6 +1101,9 @@ function render() {
   extraKeys?.addEventListener('toggle', () => { if (extraKeys.isConnected) additionalGatewayKeysOpen = extraKeys.open; });
   main.insertAdjacentHTML('afterbegin', updateBanner());
   if (focusId && $('#' + focusId)) { const el = $('#' + focusId); el.focus(); if (pos != null && el.setSelectionRange) el.setSelectionRange(pos, pos); }
+  // One Tab stop per tab strip; the arrow keys move inside it. Redrawing must not drop focus from the strip.
+  for (const tab of main.querySelectorAll('[role="tab"]')) tab.tabIndex = tab.getAttribute('aria-selected') === 'true' ? 0 : -1;
+  if (onTab) (main.querySelector('[role="tab"][aria-selected="true"]') || main).focus({ preventScroll: true });
   if (view === 'universal') loadLog();
   if (view === 'vault') loadCloud();
   if (view === 'tokens') loadOAuth();
@@ -1233,9 +1253,11 @@ const PALETTE = [
   ['monitor', 'Agent Monitor'], ['localmodels', 'Universal Key › Local Models'], ['diagnostics', 'Security & Diagnostics › Diagnostics'], ['settings', 'Settings'],
   ['settings#networkPanel', 'Settings › Tailscale Settings'], ['settings#exportPanel', 'Settings › Export & Import Keys'], ['settings#appearancePanel', 'Settings › Appearance']
 ];
+let paletteOpener = null;   // what had focus before Search opened, so Escape can go back to it
 function openPalette() {
-  if (!state || state.locked || state.sealed || modal.open) return;
-  const box = $('#palette'); if (!box) return;
+  if (!state || state.locked || state.sealed || document.querySelector('dialog[open]')) return;
+  const box = $('#palette'); if (!box || !box.hidden) return;
+  paletteOpener = document.activeElement;
   box.hidden = false;
   $('#navPalBtn')?.setAttribute('aria-expanded', 'true');
   const input = $('#palQ');
@@ -1249,7 +1271,10 @@ function closePalette({ restoreFocus = false } = {}) {
   box.hidden = true;
   const button = $('#navPalBtn');
   button?.setAttribute('aria-expanded', 'false');
-  if (restoreFocus) button?.focus();
+  // A refresh may have redrawn the page, so look the opener up again by id.
+  const opener = paletteOpener?.isConnected ? paletteOpener : paletteOpener?.id ? document.getElementById(paletteOpener.id) : null;
+  paletteOpener = null;
+  if (restoreFocus) (opener && opener !== document.body ? opener : button)?.focus();
 }
 function fillPalette(q) {
   const list = $('#palList'); if (!list) return;
@@ -1258,6 +1283,7 @@ function fillPalette(q) {
     .filter(([, label]) => terms.every(term => label.toLowerCase().includes(term)));
   palIdx = 0;
   list.innerHTML = hits.map(([id, l], i) => `<button type="button" class="pal-item${i === 0 ? ' active' : ''}" data-pal="${esc(id)}" ${i === 0 ? 'data-pal-first' : ''}>${esc(l)}</button>`).join('') || `<div class="small muted" role="status">${esc(tr('No matches'))}</div>`;
+  list.scrollTop = 0;
 }
 document.addEventListener('click', e => {
   const searchToggle = e.target.closest?.('[data-provider-search-toggle]');
@@ -1283,7 +1309,8 @@ document.addEventListener('click', e => {
     document.querySelectorAll('.provider-search-menu:not([hidden])').forEach(menu => menu.hidden = true);
     document.querySelectorAll('.provider-search-trigger[aria-expanded="true"]').forEach(button => button.setAttribute('aria-expanded', 'false'));
   }
-  if (e.target.closest?.('#navPalBtn')) { openPalette(); return; }
+  if (e.target.closest?.('#navPalBtn')) { if ($('#palette').hidden) openPalette(); else closePalette({ restoreFocus: true }); return; }
+  if (!e.target.closest?.('#palette')) closePalette();
   if (e.target.closest?.('#navProfilePill')) { view = 'settings'; render(); $('#profilesPanel')?.scrollIntoView({ block: 'start' }); return; }
   const vf = e.target.closest?.('[data-vault-filter]');
   if (vf) { vaultStateFilter = vf.dataset.vaultFilter; render(); return; }
@@ -1294,7 +1321,8 @@ document.addEventListener('click', e => {
     const [destination, anchor] = item.dataset.pal.split('#');
     const [page, category] = destination.split(':');
     if (page === 'vault') vaultCategoryFilter = category || 'regular';
-    view = page; closePalette(); render(); main.focus();
+    view = page; if (ACTIVITY_VIEWS.includes(view)) lastActivity = view;
+    closePalette(); render(); main.scrollTop = 0; main.focus({ preventScroll: true });
     if (anchor) setTimeout(() => document.getElementById(anchor)?.scrollIntoView({ block: 'start' }), 60);
   }
 });
@@ -2287,7 +2315,7 @@ document.addEventListener('click', async (e) => {
     case 'oauthDelete': if (!confirm('Delete this OAuth token from the vault? It cannot be undone.')) return; await safely(() => call('oauth:remove', id), 'Token deleted'); return loadOAuth();
     case 'oauthCopyField': return safely(() => call('oauth:copyField', id, b.dataset.field), 'Copied');
     case 'cloudCopyField': return safely(() => call('cloud:copyField', id, b.dataset.field), 'Copied');
-    case 'cloudCopySnippet': return safely(() => call('cloud:copySnippet', id, b.dataset.snippet), 'Copied with real values (clipboard clears in 60s)');
+    case 'cloudCopySnippet': return safely(() => call('cloud:copySnippet', id, b.dataset.snippet), copiedText('Copied with real values'));
     case 'agentCopy': return safely(() => call('agents:copy', { id: b.dataset.agent, baseUrl: b.dataset.baseUrl }), 'Setup copied with the key filled in');
     case 'agentPick': return agentModal(b.dataset.client);
     case 'agentDisconnect': await call('agents:disconnect', b.dataset.session); if (modal.open) modal.close(); return loadAgents();
@@ -2467,7 +2495,7 @@ document.addEventListener('click', async (e) => {
       cell.textContent = await call('keys:reveal', id); b.textContent = 'Hide';
       setTimeout(() => { if (b.isConnected && b.textContent === 'Hide') b.click(); }, 15000); return;
     }
-    case 'copy': return safely(() => call('keys:copy', id), 'Copied (clipboard clears in 30s)');
+    case 'copy': return safely(() => call('keys:copy', id), copiedText('Copied'));
     case 'verClear': {
       if (!confirm('Delete every earlier version of this key from the vault? This cannot be undone. Old backups and safety copies still hold them.')) return;
       await safely(() => call('keys:clearHistory', id), 'Earlier versions deleted');
@@ -3142,7 +3170,7 @@ async function loadAgents() {
       ${r.baseUrls.length > 1 ? `<label class="small muted" for="agentBase" data-i18n="Reach the gateway at">Reach the gateway at</label>
       <select id="agentBase" data-style="width:auto">${r.baseUrls.map(u => `<option value="${esc(u.url)}" ${u.url === r.baseUrl ? 'selected' : ''}>${esc(u.label)} · ${esc(u.url)}</option>`).join('')}</select>` : ''}</div>
     <p class="small muted">${esc(tr('Choose a client to set up model routing through InfinityKeys.'))}</p>
-    <section class="panel"><h3 data-i18n="Test your provider">Test your provider</h3><label for="agentTestKey" data-i18n="Validated provider key">Validated provider key</label><select id="agentTestKey"><option value="">Choose a validated key</option>${eligible.map(k => `<option value="${esc(k.id)}" ${k.id === agentTestKey ? 'selected' : ''}>${esc(k.name)} · ${esc(k.provider)}</option>`).join('')}</select>${selected?.status?.message ? `<p class="small muted">${esc(selected.status.message)}</p>` : ''}<label for="agentTestModel" data-i18n="Model">Model</label><button type="button" class="btn sm" data-act="agentTestModels" ${!selected ? 'disabled' : ''}>${esc(tr('Choose model'))}</button><input id="agentTestModel" value="${esc(agentTestModel)}" placeholder="Enter a model for this provider"><button type="button" class="btn primary" data-act="agentTestPrompt" ${selected?.status?.state !== 'valid' || !agentTestModel.trim() || agentTestBusy ? 'disabled' : ''}>${esc(tr(agentTestBusy ? 'Testing…' : 'Send a test prompt'))}</button>${agentTestResult ? `<div id="agentTestFeedback"><p role="status">${agentTestResult.reply !== undefined ? `Reply: ${esc(agentTestResult.reply)} · ${esc(agentTestResult.provider)} · ${esc(agentTestResult.model)} · ${esc(agentTestResult.latencyMs)} ms` : esc(tr(agentTestResult.message || 'The test could not run. Check the gateway and try again.'))}</p>
+    <section class="panel"><h3 data-i18n="Test your provider">Test your provider</h3><label for="agentTestKey" data-i18n="Validated provider key">Validated provider key</label><select id="agentTestKey"><option value="">Choose a validated key</option>${eligible.map(k => `<option value="${esc(k.id)}" ${k.id === agentTestKey ? 'selected' : ''}>${esc(k.name)} · ${esc(k.provider)}</option>`).join('')}</select>${selected?.status?.message ? `<p class="small muted">${esc(selected.status.message)}</p>` : ''}<label for="agentTestModel" data-i18n="Model">Model</label><div class="row agent-test-row"><button type="button" class="btn sm" data-act="agentTestModels" ${!selected ? 'disabled' : ''}>${esc(tr('Choose model'))}</button><input type="text" class="grow" id="agentTestModel" value="${esc(agentTestModel)}" placeholder="Enter a model for this provider"><button type="button" class="btn primary" data-act="agentTestPrompt" ${selected?.status?.state !== 'valid' || !agentTestModel.trim() || agentTestBusy ? 'disabled' : ''}>${esc(tr(agentTestBusy ? 'Testing…' : 'Send a test prompt'))}</button></div>${agentTestResult ? `<div id="agentTestFeedback"><p role="status">${agentTestResult.reply !== undefined ? `Reply: ${esc(agentTestResult.reply)} · ${esc(agentTestResult.provider)} · ${esc(agentTestResult.model)} · ${esc(agentTestResult.latencyMs)} ms` : esc(tr(agentTestResult.message || 'The test could not run. Check the gateway and try again.'))}</p>
       ${agentTestResult.reply !== undefined && r.agents.some(a => a.id === 'hermes') ? `<button type="button" class="btn" data-act="agentPick" data-client="hermes">${esc(tr('Continue to Hermes setup'))}</button>` : ''}</div>` : ''}</section>
     ${clientPicker('agentPick', r.agents.filter(a => a.id !== 'generic'))}
     ${generic ? otherClientButton('agentPick', generic, 'For agents that support a custom OpenAI-compatible endpoint', 'agent-other-description') : ''}
@@ -3246,10 +3274,17 @@ async function pickModels(i, keyId, btn) {
 }
 
 // ---- lock screen
+/** Modal dialogs draw above the lock screen, so none from the unlocked session may stay open or keep a typed draft.
+ *  Only the passcode prompt opened from the lock screen itself survives later renders. */
+function closeDialogsForLock(justLocked) {
+  for (const d of document.querySelectorAll('dialog[open]')) if (justLocked || !d.hasAttribute('data-lock-prompt')) d.close('cancel');
+  if (!modal.open) modalForm.replaceChildren();
+}
 function renderLock() {
-  closePalette();
   let el = $('#lockVeil');
   if (!state?.locked) { if (el) el.remove(); return; }
+  closePalette();
+  closeDialogsForLock(!el);
   if (!el) { el = document.createElement('div'); el.id = 'lockVeil'; el.className = 'lock-veil'; document.body.appendChild(el); }
   const multi = (state.profiles || []).length > 1;
   if (state.dpapiRecovery) {
@@ -3425,7 +3460,27 @@ async function setAppearance(patch) {
   window.IKTheme.apply(next);
   const el = $('#appearancePanel'); if (el) { const focused = document.activeElement?.dataset?.themeId; el.innerHTML = appearancePanel(); decoratePreviews(); if (focused) el.querySelector(`[data-theme-id="${focused}"]`)?.focus(); }
 }
+// Cancel comes first in every dialog, so the browser would treat Enter in a field as Cancel and drop what was typed.
+// Enter means the main button instead; in a search box, or when there is no main button, it does nothing.
 document.addEventListener('keydown', e => {
+  if (e.key !== 'Enter' || e.defaultPrevented || e.isComposing) return;
+  if (!e.target.matches?.('dialog[open] form input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]):not([type=file])')) return;
+  e.preventDefault();
+  if (e.target.type === 'search') return;
+  const form = e.target.form;
+  const main = [...form.querySelectorAll('button.primary')].find(b => b.type === 'submit' && b.value !== 'cancel');
+  if (main && !main.disabled) form.requestSubmit(main);
+});
+document.addEventListener('keydown', e => {
+  const tab = !e.metaKey && !e.ctrlKey && !e.altKey && e.target.closest?.('#main [role="tab"]');
+  if (tab && ['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(e.key)) {
+    e.preventDefault();
+    const tabs = [...tab.closest('[role="tablist"]').querySelectorAll('[role="tab"]')];
+    const at = tabs.indexOf(tab), last = tabs.length - 1;
+    const to = { ArrowRight: at === last ? 0 : at + 1, ArrowLeft: at === 0 ? last : at - 1, Home: 0, End: last }[e.key];
+    tabs[to].focus(); tabs[to].click();
+    return;
+  }
   if (e.key === 'Enter' && e.target?.id === 'vaultPass') { e.preventDefault(); $('[data-act=vaultUnlock]')?.click(); return; }
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
     e.preventDefault();
@@ -3435,7 +3490,7 @@ document.addEventListener('keydown', e => {
   }
   if (e.key === 'Escape') closePalette({ restoreFocus: true });
   const palBox = $('#palette');
-  if (palBox && !palBox.hidden && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+  if (palBox && !palBox.hidden && palBox.contains(e.target) && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
     const items = [...document.querySelectorAll('#palList .pal-item')];
     if (items.length) {
       e.preventDefault();
