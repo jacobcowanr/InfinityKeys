@@ -1385,7 +1385,6 @@ th { letter-spacing: 0; text-transform: none; font-size: 12px; font-weight: 600;
 .setup-routes[hidden] { display: none; }
 .setup-win { color: var(--link); border-color: currentColor; }
 .seg button:disabled { opacity: .5; cursor: default; }
-@media (max-width: 560px) { .setup-row { flex-wrap: wrap; } .setup-key { flex-basis: calc(100% - 40px); } }
 .mon-opt.on { border-color: var(--focus); background: var(--selected-bg); }
 .theme-card[aria-checked="true"] { border-color: var(--focus); }
 .codebox { border-color: var(--divider); background: var(--inset); border-radius: calc(8px * var(--rf, 1)); }
