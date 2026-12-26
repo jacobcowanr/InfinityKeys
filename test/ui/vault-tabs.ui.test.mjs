@@ -87,6 +87,19 @@ test('vault category tabs filter and count keys by kind, and a tag can refile a 
     await page.locator('#oauthPanel').waitFor();
     assert.equal(await tab('tokens').getAttribute('aria-selected'), 'true');
 
+    // Tokens added on this page are stored apart from keys; the tab counts both, and follows an add and a delete.
+    const tokensBefore = Number(await countOf('tokens') || 0);
+    await page.locator('[data-act="oauthAdd"]').click();
+    await page.locator('#oName').fill('Demo login');
+    await page.locator('#of_accessToken').fill('fake-access-token-for-ui-test-0001');
+    await page.locator('#modal .foot [value="save"]').click();
+    await page.locator('#oauthPanel .cloud-item', { hasText: 'Demo login' }).waitFor();
+    assert.equal(Number(await countOf('tokens')), tokensBefore + 1, 'the new token is counted');
+    page.once('dialog', d => d.accept());
+    await page.locator('#oauthPanel .cloud-item', { hasText: 'Demo login' }).locator('[data-act="oauthDelete"]').click();
+    await page.locator('#oauthPanel .cloud-item', { hasText: 'Demo login' }).waitFor({ state: 'detached' });
+    assert.equal(Number(await countOf('tokens') || 0), tokensBefore, 'the deleted token is not');
+
     await tab('secrets').click();
     await until(['deploy_SECRET'], 'secrets');
 

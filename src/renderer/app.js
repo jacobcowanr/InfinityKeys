@@ -273,6 +273,8 @@ const VAULT_TAB_ICONS = {
 const vaultTabs = (cur) => {
   const counts = vaultCategoryCounts(vaultPool(), providerCatOfKey);
   counts.providers = savedProviderKeys().length;
+  // The Tokens page lists saved tokens (kept apart from keys) as well as keys filed as tokens, so count both.
+  counts.tokens = state.keys.filter(k => vaultCategory(k, providerCatOfKey(k)) === 'tokens').length + (state.oauthTokenCount || 0);
   const tab = ({ id, label }) => {
     const opensPage = id === 'providers' || id === 'tokens';
     const selected = opensPage ? cur === id : cur === 'vault' && vaultCategoryFilter === id;
@@ -2497,7 +2499,7 @@ document.addEventListener('click', async (e) => {
     case 'oauthAdd': return oauthModal();
     case 'oauthFromKey': e.preventDefault?.(); return oauthModal(null, { provider: b.dataset.provider, name: b.dataset.name });
     case 'oauthEdit': return oauthModal(id);
-    case 'oauthDelete': if (!confirm('Delete this OAuth token from the vault? It cannot be undone.')) return; await safely(() => call('oauth:remove', id), 'Token deleted'); return loadOAuth();
+    case 'oauthDelete': if (!confirm('Delete this OAuth token from the vault? It cannot be undone.')) return; await safely(() => call('oauth:remove', id), 'Token deleted'); return refresh();
     case 'oauthCopyField': return safely(() => call('oauth:copyField', id, b.dataset.field), 'Copied');
     case 'cloudCopyField': return safely(() => call('cloud:copyField', id, b.dataset.field), 'Copied');
     case 'cloudCopySnippet': return safely(() => call('cloud:copySnippet', id, b.dataset.snippet), copiedText('Copied with real values'));
@@ -3369,7 +3371,7 @@ async function oauthModal(id = null, preset = {}) {
     for (const f of oauthMeta.fields) { const v = $('#of_' + f.id).value.trim(); if (v || !(f.secret || f.partial)) fields[f.id] = v; }
     const payload = { provider: $('#oProv').value, name: $('#oName').value.trim(), fields, notes: $('#oNotes').value };
     await safely(() => (t ? call('oauth:update', t.id, payload) : call('oauth:add', payload)), t ? 'Token saved' : 'Token added');
-    loadOAuth();
+    await refresh();
   };
 }
 

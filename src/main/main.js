@@ -584,6 +584,7 @@ function registerIpc() {
     const s = data.settings;
     return {
       ...who(), locked: false, unlockWith: unlockMethod(s.security || {}), keyProtection: keyProtection(), home: home(),
+      oauthTokenCount: data.oauthTokens.length,   // how many, for the Tokens tab; the tokens stay behind oauth:list
       keys: vault.listKeys(data), chain: vault.getChain(data), universals: vault.listUniversals(data), chainPruned,
       settings: rendererSettings({ ...s, secretAccess: secretAccessMode(s) }),
       health: healthReport(vault, data), checking: checkingIds(),
