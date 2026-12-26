@@ -138,6 +138,22 @@ test('Search finds a saved key by name, runs its actions, and never lists a secr
   await page.evaluate(() => document.querySelector('[data-act="vaultClear"]')?.click());
 });
 
+test('Home summarises the gateway, keys and today without showing a secret, and the app still opens on Vault', async () => {
+  await page.reload();
+  await page.waitForSelector('[data-act="add"]');
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.view), 'vault', 'Vault stays the opening page');
+  await nav('home');
+  await page.locator('#homeSpendBody .home-lead').waitFor();
+  assert.equal((await page.locator('.head h1').textContent()).trim(), 'Home');
+  assert.equal(await page.locator('#nav [data-view="home"]').getAttribute('aria-current'), 'page');
+  assert.match(await page.locator('#homeGw + .home-lead').textContent(), /Gateway (on|off)/);
+  assert.equal(await page.locator('#main [data-secret]').count(), 0);
+  const text = await page.locator('#main').textContent();
+  for (const k of await page.evaluate(async () => (await window.ik.call('state:get')).keys)) assert.ok(!k.masked || !text.includes(k.masked), 'no masked value on Home');
+  await page.locator('#main [data-goto="vault"]').click();
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.view), 'vault');
+});
+
 test('the copy message states the configured clipboard clearing time', async () => {
   const src = fs.readFileSync(path.join(root, 'src/renderer/app.js'), 'utf8');
   assert.doesNotMatch(src, /clipboard clears in \d+s/, 'no hard-coded time');

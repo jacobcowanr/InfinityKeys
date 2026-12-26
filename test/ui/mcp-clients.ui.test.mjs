@@ -29,7 +29,7 @@ test('Agent setup and MCP show client-specific snippets only in dialogs', { time
     await page.locator('#nav [data-view="vault"]').waitFor();
     // Local Models is reachable in Settings, not a duplicate sidebar item.
     const navOrder = await page.locator('#nav button[data-view]').evaluateAll(els => els.map(e => e.dataset.view));
-    assert.deepEqual(navOrder, ['vault', 'providers', 'universal', 'agentkeys', 'agents', 'leaks', 'activity', 'team']);
+    assert.deepEqual(navOrder, ['home', 'vault', 'providers', 'universal', 'agentkeys', 'agents', 'leaks', 'activity', 'team']);
     await app.evaluate(({ ipcMain }) => {
       ipcMain.removeHandler('local-models:list');
       ipcMain.handle('local-models:list', () => ({

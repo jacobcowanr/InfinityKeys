@@ -494,6 +494,35 @@ const activityTabs = (cur) => `<div class="workspace-title" data-i18n="Activity"
 const SETTINGS_INDEX = [['languagePanel', 'Language'], ['appearancePanel', 'Appearance'], ['generalPanel', 'General'], ['networkPanel', 'Tailscale Settings'], ['profilesPanel', 'Profiles'],
   ['securityPanel', 'Security'], ['exportPanel', 'Export & Import Keys'], ['recoveryBackup', 'Recovery Backup'], ['gitHookPanel', 'Git Pre-commit Hook'], ['dangerPanel', 'Danger zone']];
 const views = {
+  // One screen that answers "is everything working?". It only reads what other pages already show.
+  home() {
+    const h = state.health; const c = h.counts;
+    const broken = h.brokenKeys; const due = h.reminders || [];
+    const first = ukNow()?.chain?.[0];
+    return `
+      <div class="head"><div><h1 data-i18n="Home">Home</h1><p class="sub" data-i18n="How the gateway, your keys and today's usage stand right now.">How the gateway, your keys and today's usage stand right now.</p></div></div>
+      <div class="home-grid">
+        <section class="panel home-card" aria-labelledby="homeGw"><h2 id="homeGw" data-i18n="Gateway">Gateway</h2>
+          <p class="home-lead">${gatewayStatusHTML(state.gateway)}</p>
+          <p class="small muted">${esc(tr('Gateway listening on'))} <span class="mono">${esc((state.network?.bound?.length ? state.network.bound : ['127.0.0.1']).map(x => `${x}:${state.gateway.port}`).join(' · '))}</span></p>
+          <div class="row home-foot"><button class="btn sm" data-goto="universal" data-i18n="Universal Key">Universal Key</button><button class="btn sm" data-act="gwRestart" data-i18n="Restart gateway">Restart gateway</button></div></section>
+        <section class="panel home-card" aria-labelledby="homeAns"><h2 id="homeAns" data-i18n="Last answered by">Last answered by</h2>
+          <div id="homeAnswer"><p class="small muted" data-i18n="Loading…">Loading…</p></div>
+          <p class="small muted">${first ? `${esc(tr('First in the chain'))}: <b>${esc(first.name)}</b>${first.model ? ` · <span class="mono">${esc(first.model)}</span>` : ''}` : esc(tr('The chain is empty.'))}</p></section>
+        <section class="panel home-card" aria-labelledby="homeKeys"><h2 id="homeKeys" data-i18n="Keys needing attention">Keys needing attention</h2>
+          <p class="home-lead">${broken.length ? `<span class="s-invalid">${broken.length}</span> ${esc(tr(broken.length === 1 ? 'key to swap' : 'keys to swap'))}` : `<span class="s-valid">✓</span> ${esc(tr('No key needs swapping'))}`}${due.length ? ` · ${due.length} ${esc(tr(due.length === 1 ? 'reminder' : 'reminders'))}` : ''}</p>
+          ${broken.slice(0, 3).map(b => `<div class="home-row"><span class="grow">${esc(b.name)}</span>${badge(b.state, b.id)}</div>`).join('')}
+          ${broken.length > 3 ? `<p class="small muted">+ ${broken.length - 3}</p>` : ''}
+          <p class="small muted">${c.total || 0} ${esc(tr((c.total || 0) === 1 ? 'key' : 'keys'))} · ${c.valid || 0} ${esc(tr('Valid').toLowerCase())}${c.unchecked ? ` · ${c.unchecked} ${esc(tr('Unchecked').toLowerCase())}` : ''}</p>
+          <div class="row home-foot"><button class="btn sm" data-goto="vault" data-i18n="Open Vault">Open Vault</button><button class="btn sm" data-act="checkAll" ${checking.size ? 'disabled' : ''}>${checking.size ? `Checking ${checking.size}…` : esc(tr('Check all'))}</button></div></section>
+        <section class="panel home-card" aria-labelledby="homeSpend"><h2 id="homeSpend" data-i18n="Today">Today</h2>
+          <div id="homeSpendBody"><p class="small muted" data-i18n="Loading…">Loading…</p></div>
+          <div class="row home-foot"><button class="btn sm" data-goto="spend" data-i18n="Usage">Usage</button></div></section>
+        <section class="panel home-card home-wide" aria-labelledby="homeFail"><h2 id="homeFail" data-i18n="Recent failovers">Recent failovers</h2>
+          <div id="homeFailovers" class="log"><p class="small muted" data-i18n="Loading…">Loading…</p></div></section>
+      </div>`;
+  },
+
   vault() {
     const c = state.health.counts;
     const q = vaultQuery.trim().toLowerCase();
@@ -1180,6 +1209,7 @@ function render() {
   for (const tab of main.querySelectorAll('[role="tab"]')) tab.tabIndex = tab.getAttribute('aria-selected') === 'true' ? 0 : -1;
   if (onTab) (main.querySelector('[role="tab"][aria-selected="true"]') || main).focus({ preventScroll: true });
   if (view === 'universal') loadLog();
+  if (view === 'home') loadHome();
   if (view === 'vault') loadCloud();
   if (view === 'tokens') loadOAuth();
   const localPanel = $('#localModelsPanel');
@@ -1318,6 +1348,7 @@ async function loadDiagnostics() {
 }
 
 const PALETTE = [
+  ['home', 'Home'],
   ['vault', 'Vault'],
   ...VAULT_TABS.map(({ id, label }) => [
     id === 'tokens' || id === 'providers' ? id : `vault:${id}`,
@@ -1766,6 +1797,36 @@ async function loadAudit() {
       <td class="num">${e.event === 'request' ? (e.priced === false && e.ok && !e.cached ? '<span class="muted" data-i18n="unpriced">unpriced</span>' : money(e.cost)) : ''}</td>
       <td class="small">${e.ok ? '<span class="s-valid">ok</span>' : `<span class="s-invalid">${esc(e.reason || e.status || 'error')}</span>`}${e.status && e.event === 'request' && (e.ok || e.reason) ? ` <span class="muted">${esc(e.status)}</span>` : ''}</td></tr>`).join('')}
   </tbody></table></div>` : '<div class="empty" data-i18n="No matching entries yet.">No matching entries yet.</div>';
+}
+
+// Home reads the same gateway log and usage summary as Universal Key and Activity. Nothing is sent to a provider.
+async function loadHome() {
+  const [log, usage] = await Promise.all([call('gateway:log', 200), call('usage:summary', 'today')]);
+  if (view !== 'home' || state?.locked || state?.sealed) return;
+  const time = (e) => esc(new Date(e.at).toLocaleTimeString());
+  const answer = $('#homeAnswer');
+  if (answer) {
+    const last = log.find(e => e.type === 'served' || e.type === 'failover_served');
+    answer.innerHTML = last
+      ? `<p class="home-lead"><b>${esc(last.key)}</b></p><p class="small muted">${time(last)}${last.type === 'failover_served' ? ` · ${esc(tr('after a failover'))}` : ''}</p>`
+      : `<p class="small muted">${esc(tr('No request has been answered yet in this log.'))}</p>`;
+  }
+  const spend = $('#homeSpendBody');
+  if (spend) {
+    const t = usage.summary.total;
+    spend.innerHTML = `<p class="home-lead">${money(t.cost)} <span class="small muted">${esc(tr('Est. cost'))}</span></p>
+      <p class="small muted">${fmtInt(t.requests)} ${esc(tr('Requests').toLowerCase())} · <span class="${t.errors ? 's-invalid' : ''}">${fmtInt(t.errors)} ${esc(tr('Failed').toLowerCase())}</span></p>`;
+  }
+  const fail = $('#homeFailovers');
+  if (fail) {
+    const tried = (e) => (e.attempts || []).map(a => `${esc(a.key)} (${esc(a.status ?? a.error)})`).join(', ');
+    const rows = log.filter(e => e.type === 'failover_served' || e.type === 'circuit_open' || (e.type === 'all_failed' && !e.probe)).slice(0, 6);
+    fail.innerHTML = rows.length ? rows.map(e => `<div><span class="muted">${time(e)}</span> ${
+      e.type === 'failover_served' ? `<span class="s-rate_limited">failover</span> → <b>${esc(e.key)}</b> after ${tried(e)}`
+      : e.type === 'circuit_open' ? `<span class="s-rate_limited">provider paused</span> <b>${esc(provName(e.provider))}</b> for ${esc(secs(e.seconds))}`
+      : `<span class="s-invalid">all keys failed</span>: ${tried(e)}`}</div>`).join('')
+      : `<p class="small muted">${esc(tr('No failovers in the recent log.'))}</p>`;
+  }
 }
 
 async function loadLog() {

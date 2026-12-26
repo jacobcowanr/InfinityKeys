@@ -1310,6 +1310,18 @@ details.vault-other > .panel { margin-bottom: 12px; }
 .theme-grid { grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); }
 .danger-zone { margin-top: 32px; }
 
+/* ---------- Home ---------- */
+.home-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+@container pane (max-width: 700px) { .home-grid { grid-template-columns: minmax(0, 1fr); } }
+.home-grid > .panel { display: flex; flex-direction: column; gap: 6px; min-width: 0; margin: 0; }
+.home-card h2 { margin: 0 0 4px; font-size: 13px; line-height: 18px; font-weight: 650; color: var(--muted); }
+.home-card p { margin: 0; overflow-wrap: anywhere; }
+.home-lead { font-size: 17px; line-height: 24px; font-weight: 650; color: var(--hi); font-variant-numeric: tabular-nums; }
+.home-row { display: flex; align-items: center; gap: 8px; padding: 4px 0; border-top: 1px solid var(--divider); }
+.home-foot { margin-top: auto; padding-top: 8px; }
+.home-wide { grid-column: 1 / -1; }
+.home-card .log { max-height: 220px; }
+
 /* ---------- search palette ---------- */
 #palette { top: max(16px, 12vh); width: min(540px, calc(100vw - 32px)); max-height: calc(100vh - max(16px, 12vh) - 16px); box-sizing: border-box; padding: 12px; border-color: var(--field-line); border-radius: var(--radius); box-shadow: var(--float-shadow); }
 #palette:not([hidden]) { animation-name: ik-palette-in; }
