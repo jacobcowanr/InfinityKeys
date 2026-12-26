@@ -60,7 +60,7 @@ nav button:hover { background: rgba(var(--a2), .1); color: var(--text); }
 nav button.active { background: linear-gradient(90deg, rgba(var(--a1), .26), rgba(var(--a2), .06)); color: var(--hi); font-weight: 600; box-shadow: inset 0 0 0 1px rgba(var(--a1), .28); }
 nav button.active::before { content: ""; position: absolute; left: -14px; top: 8px; bottom: 8px; width: 3px; border-radius: 0 3px 3px 0; background: var(--grad); box-shadow: 0 0 12px var(--violet); }
 nav button:focus-visible { outline: 2px solid var(--violet); outline-offset: 1px; }
-.ico { width: 18px; text-align: center; color: var(--accent-text); text-shadow: 0 0 10px rgba(var(--a1), .6); }
+.ico { flex: none; display: grid; place-items: center; width: 18px; height: 18px; color: var(--accent-text); text-shadow: 0 0 10px rgba(var(--a1), .6); }
 /* Settings gear: pinned to the bottom left of the sidebar. */
 .nav-bottom { margin-top: auto; display: flex; flex-direction: row; align-items: center; justify-content: flex-start; gap: 6px;
   border-top: 1px solid var(--line); padding: 12px 2px 2px; }
@@ -221,6 +221,7 @@ td .status-msg { max-width: 210px; overflow: hidden; text-overflow: ellipsis; wh
 .swap-panel { border-color: rgba(var(--bad-fill-rgb), .35); }
 .swap-row { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid rgba(var(--a1), .12); }
 .swap-row:first-of-type { border-top: 0; }
+@media (max-width: 720px) { .swap-row { flex-wrap: wrap; } .swap-row > .grow { flex-basis: 100%; } }
 .steps { margin: 12px 0 4px; padding-left: 20px; color: var(--muted); font-size: 13px; }
 .steps li { margin: 6px 0; }
 .steps a { color: var(--accent-text); }
@@ -414,10 +415,10 @@ table.mini th, table.mini td.num { white-space: nowrap; }
 
 /* ---------- Vault page pop: health banner, glowing stat cards, status-striped rows ---------- */
 .vault-head { align-items: flex-start; }
-.vault-head h1 { font-size: 34px; }
 .vault-head > div:first-child { min-width: 0; }
-.vault-head .head-actions { max-width: 100%; flex-wrap: wrap; align-content: flex-start; }
-@media (max-width: 1100px) { .vault-head .head-actions { justify-content: flex-start; } }
+/* The five actions stay on one line; when they would squeeze the text, they move below it. */
+.vault-head .head-actions { flex: none; max-width: 100%; }
+@media (max-width: 1240px) { .vault-head { flex-direction: column; align-items: stretch; } .vault-head .head-actions { justify-content: flex-start; flex-wrap: wrap; } }
 .vh { --t: var(--ok-rgb); position: relative; display: flex; align-items: center; gap: 20px; padding: 20px 24px; margin-bottom: 18px; border-radius: var(--radius);
   border: 1px solid rgba(var(--t), .42); background: linear-gradient(100deg, rgba(var(--t), .18), rgba(var(--t), .05) 55%, transparent), var(--panel-solid);
   box-shadow: 0 14px 40px -22px rgba(var(--t), .95); overflow: hidden; }
@@ -466,7 +467,7 @@ html[data-effects="off"] .space .stars, html[data-effects="off"] .space .nebula,
 html[data-effects="off"] *, html[data-effects="off"] *::before { box-shadow: none !important; text-shadow: none !important; backdrop-filter: none !important; animation: none !important; }
 html[data-effects="off"] .panel, html[data-effects="off"] .sidebar { background: var(--panel-solid); }
 [data-theme="pro-terminal"] h1 { background: none; -webkit-text-fill-color: currentColor; }
-[data-theme="modern-galaxy"] .btn.tone, [data-theme="light"] .btn.tone { background: rgba(var(--t), .10); }
+[data-theme="modern-galaxy"] .btn.tone { background: rgba(var(--t), .10); }
 
 /* Modern Galaxy: cream main canvas, purple-galaxy sidebar */
 [data-theme="modern-galaxy"] .space {
@@ -575,9 +576,10 @@ input[type="color"] { width: 34px; height: 26px; padding: 0; border: 1px solid v
 .mon-opt.off { opacity: .6; cursor: default; }
 .mon-opt input { width: auto; margin: 0; }
 
-#palette { position: fixed; top: 14%; left: 50%; transform: translateX(-50%); z-index: 80; width: min(420px, 90vw); background: rgba(var(--s0), .97); border: 1px solid var(--line-strong); border-radius: 12px; padding: 10px; box-shadow: 0 20px 60px rgba(0,0,0,.4); }
+#palette { position: fixed; top: 14%; left: 50%; transform: translateX(-50%); z-index: 80; display: flex; flex-direction: column; width: min(420px, 90vw); max-height: calc(86vh - 16px); background: var(--panel-solid); border: 1px solid var(--line-strong); border-radius: 12px; padding: 10px; box-shadow: 0 20px 60px rgba(0,0,0,.4); }
 #palette[hidden] { display: none; }
-#palQ { width: 100%; margin-bottom: 8px; }
+#palQ { flex: none; width: 100%; margin-bottom: 8px; }
+#palList { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .pal-item { display: block; width: 100%; text-align: left; background: none; border: 0; color: var(--text); padding: 8px 10px; border-radius: 8px; cursor: pointer; }
 .pal-item:hover, .pal-item:focus, .pal-item.active { background: rgba(var(--a1), .22); color: var(--hi); outline: none; }
 
@@ -724,6 +726,8 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 @media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
 /* Empty states: a little breathing room and a muted icon. */
 .empty { padding: 56px 24px; }
+.panel > .empty { padding: 24px 16px; }
+.panel > label:first-child, .panel > h3:first-child, .panel > h2:first-child { margin-top: 0; }
 .empty .empty-ic { font-size: 28px; opacity: .5; display: block; margin-bottom: 10px; }
 /* Toast: never overlap the sidebar on narrow windows. */
 #toast { max-width: min(440px, calc(100vw - 40px)); }
@@ -836,7 +840,8 @@ tr.retired td:last-child { opacity: 1; }
 .s-token { color: rgb(var(--info-rgb)); }
 
 /* Clickable Vault stat filter tiles */
-button.stat-filter { all: unset; box-sizing: border-box; cursor: pointer; display: block; text-align: left; }
+/* Only the browser's button look is reset: `all: unset` here also removed the tile's border, corners and padding. */
+button.stat-filter { appearance: none; -webkit-appearance: none; display: flex; flex-direction: column; justify-content: flex-start; min-width: 0; margin: 0; color: inherit; cursor: pointer; text-align: left; }
 button.stat-filter:focus-visible { outline: 2px solid var(--violet); outline-offset: 2px; }
 .stat.active-filter { border-color: var(--violet) !important; box-shadow: 0 0 0 2px rgba(var(--a1), .35) !important; opacity: 1 !important; }
 
@@ -996,3 +1001,16 @@ html[data-effects="off"][data-theme="california-coast"] .sidebar {
 [data-theme="california-coast"] .sidebar :is(.profile-sel, .nav-profile-pill) { color: #eef6f7; border-color: rgba(255, 255, 255, .22); }
 [data-theme="california-coast"] .sidebar .nav-pal-btn { color: #a9d2d9; border-color: rgba(255, 255, 255, .20); }
 [data-theme="california-coast"] .sidebar .nav-bottom { border-top-color: rgba(255, 255, 255, .14); }
+
+/* ---------- quieter light theme: flat surfaces, color only where it carries status (dark is already flat) ---------- */
+[data-theme="light"] h1, [data-theme="light"] .stat .n, [data-theme="light"] .ico { text-shadow: none !important; }
+[data-theme="light"] .logo { filter: none; }
+:is([data-theme="light"], [data-theme="dark"]) :is(.vh, .vh-ic) { box-shadow: none; }
+[data-theme="dark"] .stat .n { text-shadow: none !important; }
+[data-theme="dark"] .stat:not(.zero) { box-shadow: none; }
+[data-theme="light"] .stat:not(.zero) { box-shadow: 0 1px 2px rgba(var(--shadow-rgb), .06); }
+[data-theme="light"] .btn.primary { box-shadow: 0 1px 2px rgba(var(--shadow-rgb), .18); }
+.agent-test-row { align-items: stretch; }
+.agent-test-row input { flex: 1 1 220px; }
+@media (max-width: 560px) { .route-row { grid-template-columns: minmax(0, 1fr) !important; } .route-editor .row, .route-editor select { min-width: 0; max-width: 100%; } }
+[data-theme="colorblind"] .cards-vault .stat .l { letter-spacing: .02em; }

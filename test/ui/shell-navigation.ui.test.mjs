@@ -1,0 +1,109 @@
+// Search palette, tab strips and the small-window layout: keyboard focus, reachability and clipping.
+// FAKE data, temp INFINITYKEYS_HOME, file keystore, its own userData, hidden window. Run: npm run test:ui
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const { _electron } = createRequire(import.meta.url)('playwright-core');
+const electronPath = createRequire(import.meta.url)('electron');
+
+let app, page, home, userData;
+const ik = (channel, ...args) => page.evaluate(([c, a]) => window.ik.call(c, ...a), [channel, args]);
+
+before(async () => {
+  home = fs.mkdtempSync(path.join(os.tmpdir(), 'ik-ui-home-'));
+  userData = fs.mkdtempSync(path.join(os.tmpdir(), 'ik-ui-ud-'));
+  const env = { ...process.env, IK_UI_BACKGROUND: '1', IK_DEMO_PORT: '19302', INFINITYKEYS_HOME: home, INFINITYKEYS_KEYSTORE: 'file', INFINITYKEYS_NO_STARTUP_CHECK: '1' };
+  execFileSync('node', [path.join(root, 'test/ui/seed.mjs')], { env, stdio: 'ignore' });
+  app = await _electron.launch({ executablePath: electronPath, args: [process.env.IK_UI_APP_ROOT || root, `--user-data-dir=${userData}`], env, timeout: 60000 });
+  page = await app.firstWindow();
+  page.setDefaultTimeout(12000);
+  await page.waitForSelector('#lockProfileSel', { timeout: 30000 });
+  await ik('auth:passcode', 'default-pass-1');
+});
+after(async () => { try { await app?.close(); } catch {} fs.rmSync(home, { recursive: true, force: true }); fs.rmSync(userData, { recursive: true, force: true }); });
+
+async function unlock() {
+  await ik('auth:passcode', 'default-pass-1');
+  await ik('lock:unlock');
+  await page.reload();
+  await page.waitForSelector('[data-act="add"]');
+}
+const active = () => page.evaluate(() => { const a = document.activeElement; return a?.id || a?.dataset?.goto || a?.dataset?.vaultCat || a?.tagName; });
+const paletteOpen = () => page.evaluate(() => !document.querySelector('#palette').hidden);
+const refresh = async () => { await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('state:changed', { what: 'keys' })); await page.waitForTimeout(400); };
+const size = async (w, h) => { await app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0].setContentSize(w, h), [w, h]); await page.waitForTimeout(300); };
+const nav = v => page.evaluate(v => document.querySelector(`[data-view="${v}"]`).click(), v);
+
+test('at the minimum window size every search result can be reached and nothing is clipped', async () => {
+  await unlock();
+  await size(400, 560);
+  await page.click('#navPalBtn');
+  const box = await page.evaluate(() => { const p = document.querySelector('#palette').getBoundingClientRect(), l = document.querySelector('#palList'); return { bottom: p.bottom, h: innerHeight, scrolls: l.scrollHeight > l.clientHeight }; });
+  assert.ok(box.bottom <= box.h, `palette ends at ${box.bottom} in a ${box.h} window`);
+  assert.equal(box.scrolls, true);
+  await page.keyboard.press('ArrowUp');   // wraps to the last result
+  assert.ok(await page.evaluate(() => { const i = document.querySelector('.pal-item.active').getBoundingClientRect(), p = document.querySelector('#palList').getBoundingClientRect(); return i.bottom <= p.bottom + 1 && i.top >= p.top - 1; }));
+  await page.fill('#palQ', 'vault');
+  assert.equal(await page.evaluate(() => document.querySelector('#palList').scrollTop), 0);
+  await page.keyboard.press('Escape');
+  for (const v of ['vault', 'universal']) {
+    await nav(v); await page.waitForTimeout(500);
+    const clipped = await page.evaluate(() => [...document.querySelectorAll('#main button, #main input, #main select')].filter(e => { const r = e.getBoundingClientRect(); return r.width && r.right > innerWidth + 1; }).map(e => e.textContent.trim().slice(0, 30)));
+    assert.deepEqual(clipped, [], `${v} has no clipped controls`);
+  }
+  await size(1280, 840);
+});
+
+test('Search returns focus to where it was opened, survives a refresh and closes on an outside click', async () => {
+  await nav('vault');
+  await page.focus('#vaultQ');
+  await page.keyboard.press('Control+k');
+  assert.equal(await active(), 'palQ');
+  await page.fill('#palQ', 'team');
+  await refresh();
+  assert.equal(await paletteOpen(), true, 'a background refresh keeps Search open');
+  assert.equal(await page.inputValue('#palQ'), 'team');
+  await page.keyboard.press('Escape');
+  assert.equal(await active(), 'vaultQ');
+  await page.click('#navPalBtn');
+  assert.equal(await paletteOpen(), true);
+  await page.click('.head h1');
+  assert.equal(await paletteOpen(), false);
+  await page.click('#navPalBtn'); await page.click('#navPalBtn');
+  assert.equal(await paletteOpen(), false, 'the button toggles');
+});
+
+test('choosing a search result starts at the top of that page', async () => {
+  await nav('settings');
+  await page.evaluate(() => { document.querySelector('#main').scrollTop = 900; });
+  await page.click('#navPalBtn'); await page.fill('#palQ', 'team'); await page.keyboard.press('Enter');
+  await page.waitForTimeout(200);
+  assert.deepEqual(await page.evaluate(() => [document.documentElement.dataset.view, document.querySelector('#main').scrollTop]), ['team', 0]);
+});
+
+test('tab strips keep keyboard focus and support arrows, Home and End', async () => {
+  await nav('activity'); await page.waitForTimeout(200);
+  await page.focus('.subtabs [aria-selected="true"]');
+  await page.keyboard.press('Home'); assert.equal(await active(), 'spend');
+  await page.keyboard.press('ArrowRight'); assert.equal(await active(), 'audit');
+  await page.keyboard.press('End'); assert.equal(await active(), 'monitor');
+  await page.keyboard.press('ArrowRight'); assert.equal(await active(), 'spend');
+  await refresh(); assert.equal(await active(), 'spend', 'a refresh keeps the tab focused');
+  assert.equal(await page.$$eval('.subtabs [role="tab"][tabindex="0"]', t => t.length), 1);
+  await nav('vault'); await page.focus('.vault-tabs [aria-selected="true"]');
+  await page.keyboard.press('ArrowRight'); assert.equal(await active(), 'uncensored');
+  await nav('leaks'); await page.focus('.diagnostics-tabs [aria-selected="true"]');
+  await page.keyboard.press('ArrowRight'); assert.equal(await active(), 'diagnostics');
+});
+
+test('the copy message states the configured clipboard clearing time', async () => {
+  const src = fs.readFileSync(path.join(root, 'src/renderer/app.js'), 'utf8');
+  assert.doesNotMatch(src, /clipboard clears in \d+s/, 'no hard-coded time');
+  assert.match(src, /call\('keys:copy', id\), copiedText\('Copied'\)/);
+});
