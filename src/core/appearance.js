@@ -43,4 +43,4 @@ export function normalizeAppearance(patch = {}, base = DEFAULT_APPEARANCE) {
 export const effectiveTheme = (a, systemDark) => ((a?.theme || 'system') === 'system' ? (systemDark ? 'dark' : 'light') : a.theme);
 
 /** Window background before the page paints (avoids a flash). */
-export const WINDOW_BG = { dark: '#04050b', light: '#f4f5fb', 'dark-red': '#000000', 'modern-galaxy': '#fffdf6', 'pro-terminal': '#1e1e1e', colorblind: '#05060a' , 'cotton-candy': '#fff8fc', 'lagoon': '#081c23', 'matcha': '#cbd7c1', 'blue-hour': '#f8f9fc', 'daybreak': '#fff6eb', 'graphite': '#111315', onyx: '#131110', 'california-coast': '#faf6ee' };
+export const WINDOW_BG = { dark: '#0d1020', light: '#f5f7fc', 'dark-red': '#000000', 'modern-galaxy': '#fffdf6', 'pro-terminal': '#1e1e1e', colorblind: '#05060a' , 'cotton-candy': '#fff8fc', 'lagoon': '#081c23', 'matcha': '#cbd7c1', 'blue-hour': '#f8f9fc', 'daybreak': '#fff6eb', 'graphite': '#111315', onyx: '#131110', 'california-coast': '#faf6ee' };
