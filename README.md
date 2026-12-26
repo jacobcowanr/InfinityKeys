@@ -1,40 +1,109 @@
-<div align="center">
+<p align="center">
+  <a href="https://infinitykeys.app"><img src="docs/assets/readme/banner.webp" alt="InfinityKeys: one key for all your AI tools. An encrypted key vault and AI gateway that run on your own computer." width="100%"></a>
+</p>
 
-<img src="docs/assets/logo-3d.jpg" alt="InfinityKeys logo" width="72" />
+<p align="center">
+  <a href="https://github.com/jacobcowanr/InfinityKeys/releases/latest"><img src="https://img.shields.io/github/v/release/jacobcowanr/InfinityKeys?style=flat-square&label=release&labelColor=17163a&color=4f5be6" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-6d3be0?style=flat-square&labelColor=17163a" alt="MIT license"></a>
+  <a href="https://discord.gg/B5VYZBbZa"><img src="https://img.shields.io/badge/Discord-join-5865f2?style=flat-square&labelColor=17163a&logo=discord&logoColor=white" alt="Join the Discord"></a>
+</p>
 
-# InfinityKeys
+<p align="center">
+  <a href="https://infinitykeys.app"><b>Website</b></a> &nbsp;·&nbsp;
+  <a href="docs/getting-started.md#quick-start"><b>Quick start</b></a> &nbsp;·&nbsp;
+  <a href="docs/index.md"><b>Guides</b></a> &nbsp;·&nbsp;
+  <a href="CHANGELOG.md"><b>Changelog</b></a>
+</p>
 
-**One key for your AI tools. Built-in fallback when a provider fails.**
+InfinityKeys keeps your AI provider keys in an encrypted vault and gives your tools one local key to use instead. If a provider fails, the gateway tries the next one you've set up. It's free and open source for macOS, Windows and Linux.
 
-InfinityKeys is an open-source AI gateway and encrypted API key vault for Mac, Windows, and Linux. Your agents use one InfinityKeys key instead of holding your provider keys.
+<a name="screenshots"></a>
 
-<a name="quick-start"></a><a name="universal-key--gateway"></a><a name="local-models-ollama"></a><a name="mcp-server"></a><a name="security-model"></a><a name="agent-setup-from-the-terminal"></a><a name="cli"></a><a name="run-from-source"></a><a name="screenshots"></a><a name="how-it-works"></a><a name="features--architecture-details"></a>
-
-[Website](https://infinitykeys.app) · [Guides](docs/index.md) · [Quick start](docs/getting-started.md#quick-start) · [Discord](https://discord.gg/B5VYZBbZa) · [MIT License](LICENSE)
-
-</div>
+<p align="center">
+  <img src="docs/assets/readme/vault.webp" alt="The InfinityKeys vault, showing key health and one key that needs attention. The keys shown are fake." width="100%">
+</p>
 
 ## Download
 
-The standalone downloads below are **InfinityKeys 3.13.5**. Microsoft Store updates follow a separate certification process. See the [latest release](https://github.com/jacobcowanr/InfinityKeys/releases/latest), [SHA-256 checksums](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.5/SHA256SUMS.txt) and [first-launch notes](https://infinitykeys.app/download).
+<p align="center">
+  <a href="https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.5/InfinityKeys-3.13.5-arm64.dmg"><img src="docs/assets/readme/download-macos.webp" alt="Download for macOS: Apple silicon DMG" width="32%"></a>
+  <a href="https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.5/InfinityKeys.Setup.3.13.5.exe"><img src="docs/assets/readme/download-windows.webp" alt="Download for Windows: x64 and Arm64 installer" width="32%"></a>
+  <a href="https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.5/InfinityKeys-3.13.5.AppImage"><img src="docs/assets/readme/download-linux.webp" alt="Download for Linux: x64 AppImage" width="32%"></a>
+</p>
 
-| Platform | Downloads |
-|---|---|
-| **macOS** | **Apple Silicon:** [DMG](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.5/InfinityKeys-3.13.5-arm64.dmg) · [ZIP](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.5/InfinityKeys-3.13.5-arm64-mac.zip) |
-| **Windows** | **x64:** [Microsoft Store](https://apps.microsoft.com/detail/9N3FQNF6026R)<br>**x64 + Arm64:** [Setup EXE](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.5/InfinityKeys.Setup.3.13.5.exe)<br>**Portable:** [x64 ZIP](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.5/InfinityKeys-3.13.5-win.zip) · [Arm64 ZIP](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.5/InfinityKeys-3.13.5-arm64-win.zip) |
-| **Linux** | **x64:** [AppImage](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.5/InfinityKeys-3.13.5.AppImage) · [DEB](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.5/infinitykeys_3.13.5_amd64.deb)<br>**Arm64:** [AppImage](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.5/InfinityKeys-3.13.5-arm64.AppImage) · [DEB](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.5/infinitykeys_3.13.5_arm64.deb) |
-| **Arch Linux / Omarchy** | [Build native 0.3.10 from source](https://github.com/jacobcowanr/InfinityKeys/blob/e09baa58f075d5f0f8d288bed0711ea04edaabd0/packaging/arch/README.md) · No published binary |
+These builds are version 3.13.5 and are unsigned. Compare your file with the [SHA-256 checksums](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.5/SHA256SUMS.txt), then follow the [first-launch notes](https://infinitykeys.app/download).
 
-The standalone GitHub builds are unsigned. Verify the checksum and follow the first-launch notes.
+<details>
+<summary><b>All downloads</b>: Microsoft Store, ZIP, DEB, Arm64 and Arch</summary>
+<br>
 
-## Full walkthrough · 3:09
+| Platform | Apple silicon / Arm64 | x64 |
+|---|---|---|
+| **macOS** | [DMG](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.5/InfinityKeys-3.13.5-arm64.dmg) · [ZIP](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.5/InfinityKeys-3.13.5-arm64-mac.zip) | Not available |
+| **Windows** | [Installer](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.5/InfinityKeys.Setup.3.13.5.exe) · [Portable ZIP](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.5/InfinityKeys-3.13.5-arm64-win.zip) | [Microsoft Store](https://apps.microsoft.com/detail/9N3FQNF6026R) · [Installer](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.5/InfinityKeys.Setup.3.13.5.exe) · [Portable ZIP](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.5/InfinityKeys-3.13.5-win.zip) |
+| **Linux** | [AppImage](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.5/InfinityKeys-3.13.5-arm64.AppImage) · [DEB](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.5/infinitykeys_3.13.5_arm64.deb) | [AppImage](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.5/InfinityKeys-3.13.5.AppImage) · [DEB](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.5/infinitykeys_3.13.5_amd64.deb) |
 
-[![Watch the InfinityKeys 3.13.3 full walkthrough](https://i.ytimg.com/vi/OEvqp2kealY/hqdefault.jpg)](https://youtu.be/OEvqp2kealY)
+The Windows installer covers both x64 and Arm64. Microsoft Store updates go through a separate certification process, so they can arrive later.
 
-[Watch the full walkthrough on YouTube](https://youtu.be/OEvqp2kealY).
+**Arch Linux and Omarchy:** [build the older 0.3.10 version from source](https://github.com/jacobcowanr/InfinityKeys/blob/e09baa58f075d5f0f8d288bed0711ea04edaabd0/packaging/arch/README.md). There is no published binary.
 
-## Live failover demo · 1:12
+</details>
 
-A revoked key fails, the next provider answers, and OpenCode keeps working.
+<a name="how-it-works"></a><a name="universal-key--gateway"></a>
+
+## How it works
+
+<p align="center">
+  <img src="docs/assets/readme/failover.webp" alt="Your agent sends one request to InfinityKeys on your computer. The first provider returns 401 because its key was revoked, so InfinityKeys sends the request to the next provider, which answers." width="100%">
+</p>
+
+Failover needs a working backup in your chain, and a reply that has already started streaming can't always be retried. [Read how routing works](docs/gateway-and-routing.md).
+
+<a name="features--architecture-details"></a>
+
+## What you can do
+
+- **Connect your tools with one key.** Use it with Claude Code, Codex CLI, Gemini CLI, OpenCode, Hermes Agent and OpenAI-compatible apps.
+- **Limit what each agent can do.** Give an agent its own key with allowed models, a budget and an expiry date, and revoke it at any time.
+- **See what broke and what it cost.** Check key health, which provider answered, response times and estimated spend.
+- **Run models locally.** Add an installed Ollama model to the same fallback chain.
+- **Keep keys tidy.** Import keys, scan for leaks, track rotation and make encrypted backups.
+
+<a name="quick-start"></a><a name="agent-setup-from-the-terminal"></a>
+
+## Quick start
+
+1. Install InfinityKeys and open it. Leave the gateway on `127.0.0.1:8790`.
+2. In **Vault → Add key**, add a provider key and enable it in the fallback chain. Add a second one to try failover.
+3. In **Universal Key**, copy the local URL and key into your tool, and set the model to `auto`.
+4. Send a short prompt, then open **Activity** to see which provider answered.
+
+Your provider may charge for requests. To avoid that, use a local Ollama model.
+
+**Step-by-step setup:** [Claude Code](docs/claude-code-first-reply.md) · [Codex CLI](docs/codex-first-reply.md) · [OpenCode](docs/opencode-first-reply.md) · [Hermes Agent](docs/hermes-first-reply.md)
+
+## See it working
+
+<p align="center">
+  <a href="https://youtu.be/qgYy3T_0Lcw"><img src="docs/assets/readme/tour.webp" alt="Watch the full InfinityKeys 3.13.5 tour on YouTube" width="100%"></a>
+</p>
+
+**Failover demo (1:12):** a revoked key fails, the next provider answers, and OpenCode keeps working.
 
 https://github.com/user-attachments/assets/8c8f3964-a2ce-4b0d-bd94-8e690dba1e51
+
+<a name="security-model"></a><a name="mcp-server"></a><a name="cli"></a><a name="local-models-ollama"></a><a name="run-from-source"></a>
+
+## Learn more
+
+| Guide | What it covers |
+|---|---|
+| [Gateway and routing](docs/gateway-and-routing.md) | Endpoints, models, fallbacks, budgets and remote access |
+| [Agents, MCP and CLI](docs/agents-mcp-cli.md) | Connecting clients, MCP tools and the command line |
+| [Local AI and media](docs/local-ai-and-media.md) | Ollama, speech, transcription and images |
+| [Vault and security](docs/vault-and-security.md) | Encryption, key limits, backups and the threat model |
+| [Platforms and source builds](docs/platforms-and-builds.md) | Platform differences and building from source |
+
+Found a security problem? Follow the [security policy](SECURITY.md). To help out, read the [contributing guide](CONTRIBUTING.md) or ask on [Discord](https://discord.gg/B5VYZBbZa).
+
+InfinityKeys is released under the [MIT License](LICENSE).
