@@ -4,6 +4,7 @@ import { secretSafeUrl, fetchSameOrigin } from './net.js';
 import { LOW_COST_PER_MILLION, PRICE_CLASSES, priceClassFor } from './price-class.js';
 import { tierClass } from './tiers.js';
 import { strictListPriceFor } from './pricing.js';
+import { livePrice } from './sale.js';
 
 // Only explicit zero prices count. A name suffix, missing fields, a free account
 // tier or InfinityKeys' cost estimates do not establish this model's price.
@@ -43,6 +44,20 @@ function tierLabel(provider, id, overrides) {
   const priceClass = tierClass(provider, id, overrides);
   const discounted = priceClass === 'full' && priceClassFor(provider, id, overrides).priceClass === 'discounted';
   return { priceClass: discounted ? 'discounted' : priceClass, listPrice: strictList(id) };
+}
+
+/**
+ * What this key's provider charges for one model right now: { price, sale } from its live catalog, or null when the
+ * provider doesn't publish prices in a known unit. Only OpenRouter and Nous do, so nobody else is asked.
+ */
+export async function modelPriceNow(key, model, { fetchImpl = fetch, timeoutMs = 15000, now = new Date() } = {}) {
+  const base = (key.baseUrl || getProvider(key.provider)?.openaiBaseUrl || '').replace(/\/$/, '');
+  let url; try { url = new URL(`${base}/models`); } catch { return null; }
+  if (!TOKEN_PRICE_ORIGINS.has(url.origin) || !/^\/(?:api\/)?v1\/models$/.test(url.pathname)) return null;
+  const r = await fetchSameOrigin(fetchImpl, url.href, { headers: { Accept: 'application/json', Authorization: `Bearer ${key.secret}` }, cache: 'no-store', signal: AbortSignal.timeout(timeoutMs) });
+  if (!r.ok) return null;
+  const found = ((await r.json().catch(() => null))?.data || []).filter(m => m?.id === model);
+  return found.length === 1 ? livePrice(found[0].pricing, strictListPriceFor(model), now) : null;
 }
 
 export async function listModels(key, { fetchImpl = fetch, timeoutMs = 15000, withPricing = false, overrides = {} } = {}) {

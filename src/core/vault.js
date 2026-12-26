@@ -8,6 +8,7 @@ import { vaultFile, lockFile } from './paths.js';
 import { getDataKey, encrypt, decrypt } from './crypto.js';
 import { keyPageFor, getProvider, isDirectNonChatCredential, vaultOnlyNotice } from './providers.js';
 import { newCredential, normalizeCredential, publicCredential, CLOUD_FIELDS } from './cloud.js';
+import { isFree } from './pricing.js';
 import { newOAuthToken, normalizeOAuth, publicOAuth, OAUTH_FIELDS } from './oauth.js';
 import { LIFECYCLES, ENVIRONMENT_SUGGESTIONS, isRetired, regLabel } from './lifecycle.js';
 import { statusLine } from '../renderer/status-line.js';
@@ -447,13 +448,17 @@ export class Vault {
    */
   chainOptions(slot = 1) {
     const d = this.read();
-    const pos = new Map(chainHolder(d, slot).chain.map((c, i) => [c.keyId, i + 1]));
+    const { chain } = chainHolder(d, slot);
+    const pos = new Map(chain.map((c, i) => [c.keyId, i + 1]));
+    const chosen = new Map(chain.map(c => [c.keyId, c.model]));
     const groups = new Map();
     for (const k of d.keys) {
       if (!Vault.chainable(k) || isRetired(k)) continue;
       const p = getProvider(k.provider);
       if (!groups.has(k.provider)) groups.set(k.provider, { provider: k.provider, providerName: p?.name || k.provider, free: !!p?.free, keys: [] });
-      groups.get(k.provider).keys.push({ id: k.id, name: k.name, masked: maskSecret(k.secret), state: k.status?.state || 'unchecked',
+      const model = chosen.get(k.id) || p?.defaultModel || '';
+      const free = isFree(k.provider, model, d.settings.pricingOverrides);
+      groups.get(k.provider).keys.push({ model, free, id: k.id, name: k.name, masked: maskSecret(k.secret), state: k.status?.state || 'unchecked',
         notes: k.notes || '', inChain: pos.has(k.id), chainPosition: pos.get(k.id) || null });
     }
     return [...groups.values()].sort((a, b) => a.providerName.localeCompare(b.providerName));
@@ -475,6 +480,12 @@ export class Vault {
       }
       return h.chain.length;
     });
+  }
+
+  /** Replace the chain with these keys in this order. A key already in the chain keeps the model chosen for it. */
+  setChainOrder(keyIds = [], slot = 1) {
+    const models = new Map(chainHolder(this.read(), slot).chain.map(c => [c.keyId, c.model]));
+    return this.setChain(keyIds.map(id => ({ keyId: id, model: models.get(id) || '' })), slot).length;
   }
 
   removeFromChain(keyId, slot = 1) {

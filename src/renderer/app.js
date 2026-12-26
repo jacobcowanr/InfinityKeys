@@ -6,6 +6,7 @@ import { sidebarUpdateMode, updateControls } from './update-row.js';
 import { isPodKey } from './pod-key.js';
 import { isUncensored, namedUncensored, tagUncensored } from './uncensored.js';
 import { VAULT_TABS, FILEABLE_CATEGORIES, vaultCategory, vaultCategoryCounts } from './vault-categories.js';
+import { suggestChain, testWinners, smartRoutes, NEEDS_FIXING } from './chain-setup.js';
 import { groupModels, GROUP_LABELS, moderationLabel } from './model-groups.js';
 // InfinityKeys renderer. All data comes from the main process over window.ik.
 const $ = (s, el = document) => el.querySelector(s);
@@ -609,7 +610,7 @@ const views = {
       <div class="uk-split">
       <section class="panel uk-chain" aria-labelledby="ukChainTitle">
         <div class="row uk-chain-head"><h2 id="ukChainTitle" data-i18n="Fallback chain">Fallback chain</h2> <span class="pill">${esc(tr(u.name))}</span><span class="grow"></span>
-          <button class="btn sm primary" data-act="chainPick" data-i18n="Add from saved keys">Add from saved keys</button></div>
+          <button class="btn sm primary" data-act="chainSetup" data-i18n="Set it up for me">Set it up for me</button> <button class="btn sm" data-act="chainPick" data-i18n="Add from saved keys">Add from saved keys</button></div>
         <div class="small muted uk-order-label" data-i18n="Configured order">Configured order</div>
         ${state.chainPruned ? `<div class="chain-notice row"><span class="grow small">${state.chainPruned} chain entr${state.chainPruned === 1 ? 'y' : 'ies'} pointed at a key that no longer exists and ${state.chainPruned === 1 ? 'was' : 'were'} removed.</span><button class="btn sm" data-act="chainPrunedOk">OK</button></div>` : ''}
         ${chain.length ? `<div class="chain-list">${chain.map((c, i) => `
@@ -626,7 +627,7 @@ const views = {
               <div class="row model-pick"><input type="text" placeholder="Model (default)" data-i18n-placeholder="Model (default)" title="Model to ask this key for. Leave blank to use the provider default." data-i18n-title="Model to ask this key for. Leave blank to use the provider default." value="${esc(c.model)}" data-model="${esc(c.keyId)}" list="models-${i}"><datalist id="models-${i}"></datalist>
               <button class="btn sm" data-act="models" data-i="${i}" data-id="${esc(c.keyId)}" title="Choose a different model for this key" data-i18n-title="Choose a different model for this key" data-i18n="Change model">Change model</button></div>
             </div>
-          </div>`).join('')}</div>` : `<div class="empty"><span data-i18n="The chain is empty.">The chain is empty.</span> <button class="btn sm primary" data-act="chainPick" data-i18n="Add from saved keys">Add from saved keys</button></div>`}
+          </div>`).join('')}</div>` : `<div class="empty"><span data-i18n="The chain is empty.">The chain is empty.</span> <button class="btn sm primary" data-act="chainSetup" data-i18n="Set it up for me">Set it up for me</button> <button class="btn sm" data-act="chainPick" data-i18n="Add from saved keys">Add from saved keys</button></div>`}
         <p class="small muted uk-chain-note" data-i18n="The universal key tries these in order. When a key is out of credits, tokens or quota, rate-limited, rejected or down, the same request moves straight to the next key, even on a different provider. Only keys you have already saved can be added. Drag rows or use ↑ ↓ to reorder.">The universal key tries these in order. When a key is out of credits, tokens or quota, rate-limited, rejected or down, the same request moves straight to the next key, even on a different provider. Only keys you have already saved can be added. Drag rows or use ↑ ↓ to reorder.</p>
         <div class="row uk-hosted"><button class="btn sm" data-act="hostedCatalog" data-i18n="Check free hosted models">Check free hosted models</button></div>
         <div id="hostedCatalogResults" aria-live="polite"></div>
@@ -2752,6 +2753,15 @@ document.addEventListener('click', async (e) => {
       return;
     }
     case 'chainPick': return chainPickModal();
+    case 'chainSetup': return chainSetupModal();
+    case 'chainSetupMode': return orderChainSetup(b.dataset.mode, `[data-mode="${b.dataset.mode}"]`);
+    case 'chainSetupTest': return testChainKeys();
+    case 'chainSetupUp': case 'chainSetupDown': {
+      const r = chainSetup.rows; const j = b.dataset.act === 'chainSetupUp' ? i - 1 : i + 1;
+      if (!r[j]) return;
+      [r[i], r[j]] = [r[j], r[i]];
+      return renderChainSetup(`[data-act="${b.dataset.act}"][data-i="${j}"]`);
+    }
     case 'resReset': await safely(() => call('gateway:resetResilience', {}), 'Provider health reset'); return loadResilience();
     case 'resResetCircuit': await safely(() => call('gateway:resetResilience', { circuit: id }), 'Provider reset'); return loadResilience();
     case 'resResetLock': await safely(() => call('gateway:resetResilience', { keyId: id, model: b.dataset.model }), 'Model unlocked'); return loadResilience();
@@ -3592,6 +3602,138 @@ async function chainPickModal() {
     const keyIds = [...modalForm.querySelectorAll('[data-pick-prov]:checked:not(:disabled)')].map(x => x.value);
     if (!keyIds.length) return;
     await safely(() => call('chain:add', { keyIds, slot }), `Added ${keyIds.length} key${keyIds.length === 1 ? '' : 's'} to the chain`);
+    refresh();
+  };
+}
+
+// ---- "Set it up for me": a proposed fallback order to look over, adjust and save in one go
+let chainSetup = null;
+let chainTests = { profile: null, byKey: {} };   // this session's test results, for the open profile only
+const CHAIN_WINS = [['fast', 'Fastest'], ['best', 'Best'], ['free', 'Best free'], ['cheap', 'Cheapest'], ['sale', 'On sale'], ['uncensored', 'Uncensored']];
+const CHAIN_MODES = [['keep', 'Keep my order'], ...CHAIN_WINS];
+const CHAIN_MODE_NOTES = {
+  keep: 'Your current order stays as it is, and your other keys are added after it.',
+  fast: 'The keys that answered quickest come first.',
+  best: 'The keys that got the most answers right come first. Ties go to the quicker one.',
+  free: 'Free keys come first, best ones on top. Paid keys are the backup.',
+  cheap: 'The keys that cost least to answer come first, free ones included. Unknown prices go last.',
+  sale: 'Keys whose model is at least 50% off right now come first, then the cheapest of the rest.',
+  uncensored: 'Your uncensored keys come first, best ones on top. The rest are the backup.',
+};
+const testsOf = (groups) => {
+  if (chainTests.profile !== state.profile?.id) chainTests = { profile: state.profile?.id, byKey: {} };
+  // A result belongs to the model that was tested: choosing another model for the key drops it.
+  return Object.fromEntries(groups.flatMap(g => g.keys).filter(k => chainTests.byKey[k.id]?.for === k.model).map(k => [k.id, chainTests.byKey[k.id]]));
+};
+function orderChainSetup(mode, focus) {
+  const c = chainSetup;
+  c.mode = mode; c.tests = testsOf(c.groups); c.rows = suggestChain(c.groups, mode, c.tests, c.uncensored);
+  renderChainSetup(focus);
+}
+const costText = (t) => (!Number.isFinite(t.cost) ? tr('price unknown') : t.cost === 0 ? tr('no cost') : tr('about ${n} per 1,000 tests').replace('{n}', (t.cost * 1000).toFixed(2)));
+const saleText = (x) => (x.until ? tr('{n}% off until {time}').replace('{n}', x.percent).replace('{time}', new Date(x.until).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }))
+  : tr('{n}% under list price').replace('{n}', x.percent));
+function renderChainSetup(focus = '') {
+  const el = $('#chainSetup'); if (!el) return;
+  const { rows, mode, modes, groups, tests, testing, uncensored } = chainSetup;
+  const top = el.querySelector('.setup-list')?.scrollTop || 0;
+  const wins = testWinners(groups, tests, uncensored); const tested = !!wins.fast; const ticked = rows.filter(k => k.use).length;
+  const outcome = (k) => {
+    if (testing?.now.has(k.id)) return `<span class="small muted setup-why">${esc(tr('Testing…'))}</span>`;
+    const t = tests[k.id];
+    if (!t) return NEEDS_FIXING.has(k.state) ? `<span class="small muted setup-why">${esc(tr(k.state === 'invalid' ? 'The provider rejected this key.' : 'This key is out of credits.'))}</span>` : '';
+    if (!Number.isFinite(t.ms)) return `<span class="small muted setup-why">${esc(tr('Test failed'))}: ${esc(tr(t.message))}</span>`;
+    return `<span class="small muted setup-why">${(t.ms / 1000).toFixed(1)} s · ${esc(tr('{n} of {total} right').replace('{n}', t.score).replace('{total}', t.total))} · ${esc(costText(t))}${t.sale ? ` · ${esc(saleText(t.sale))}` : ''} · <span class="mono">${esc(t.for)}</span></span>`;
+  };
+  // What each category needs before it can be used; the button's tooltip says so.
+  const needs = (id) => (testing ? 'Wait for the test to finish.' : id === 'uncensored' ? (uncensored.size ? '' : 'None of these keys is marked uncensored.')
+    : id === 'keep' || id === 'free' ? '' : !tested ? 'Run the test first.' : id === 'sale' && !wins.sale ? 'None of the tested keys is on sale right now.' : '');
+  let n = 0;
+  el.innerHTML = `<div class="setup-test"><div class="grow"><b>${esc(tr('Test my keys'))}</b>
+      <div class="small muted">${esc(tr('Asks each ticked key the same 8 short questions, then ranks them by speed, right answers and cost. Takes up to 30 seconds, and keys that don’t answer in time are left out. Paid keys may be charged a small amount.'))}</div></div>
+      <button type="button" class="btn sm" data-act="chainSetupTest" ${testing || !ticked ? 'disabled' : ''}>${esc(testing ? tr('{n} of {total} done').replace('{n}', testing.done).replace('{total}', testing.total) : tr(tested ? 'Test again' : 'Run the test'))}</button></div>
+    <div class="seg" role="group" aria-label="${esc(tr('Order'))}">${modes.map(([id, label]) => `<button type="button" data-act="chainSetupMode" data-mode="${id}" aria-pressed="${id === mode}" ${needs(id) ? `disabled title="${esc(tr(needs(id)))}"` : ''}>${esc(tr(label))}</button>`).join('')}</div>
+    <p class="small muted">${esc(tr(CHAIN_MODE_NOTES[mode]))}${tested || testing ? '' : ` ${esc(tr('Run the test to use the other choices.'))}`}</p>
+    <div class="setup-list">${rows.map((k, i) => `<div class="setup-row ${k.use ? '' : 'off'}">
+      <span class="setup-pos">${k.use ? ++n : '–'}</span>
+      <label class="setup-key"><input type="checkbox" data-setup-key="${esc(k.id)}" ${k.use ? 'checked' : ''} ${testing ? 'disabled' : ''}>
+        <span class="grow"><b>${esc(k.name)}</b> ${providerBit(k.name, k.providerName) ? `<span class="small muted">${esc(k.providerName)}</span>` : ''}${outcome(k)}<span class="setup-tags">${CHAIN_WINS.filter(([id]) => wins[id] === k.id).map(([, label]) => `<span class="tag setup-win">${esc(tr(label))}</span>`).join('')}${k.test?.sale && wins.sale !== k.id ? `<span class="tag">${esc(tr('On sale'))}</span>` : ''}${k.test?.cheap && wins.cheap !== k.id ? `<span class="tag">${esc(tr('Cheap'))}</span>` : ''}${k.free ? `<span class="tag">${esc(tr('free tier'))}</span>` : ''}</span></span></label>
+      ${k.test ? '' : badge(k.state, k.id)}
+      <button type="button" class="btn sm" data-act="chainSetupUp" data-i="${i}" ${i === 0 || testing ? 'disabled' : ''} aria-label="${esc(`${tr('Move up')}: ${k.name}`)}">↑</button>
+      <button type="button" class="btn sm" data-act="chainSetupDown" data-i="${i}" ${i === rows.length - 1 || testing ? 'disabled' : ''} aria-label="${esc(`${tr('Move down')}: ${k.name}`)}">↓</button></div>`).join('')}</div>`;
+  el.querySelector('.setup-list').scrollTop = top;
+  el.querySelectorAll('[data-setup-key]').forEach(x => x.addEventListener('change', () => {
+    rows.find(k => k.id === x.dataset.setupKey).use = x.checked;
+    renderChainSetup(`[data-setup-key="${CSS.escape(x.dataset.setupKey)}"]`);
+  }));
+  if (focus) el.querySelector(focus)?.focus();
+  modalForm.querySelector('.setup-routes').hidden = !tested;
+  const save = modalForm.querySelector('button[value="use"]');
+  save.disabled = !n || !!testing;
+  save.textContent = n === 1 ? tr('Use this 1 key') : tr('Use these {n} keys').replace('{n}', n);
+  const dropped = rows.filter(k => k.inChain && !k.use).length;
+  $('#chainSetupDrop').textContent = !dropped ? '' : dropped === 1 ? tr('1 key will leave the chain. It stays in your vault.') : tr('{n} keys will leave the chain. They stay in your vault.').replace('{n}', dropped);
+}
+/** Quiz every ticked key at the same time, so the whole run is over in about 30 seconds however many there are. */
+async function testChainKeys() {
+  const c = chainSetup; if (!c || c.testing) return;
+  const picked = c.rows.filter(k => k.use); if (!picked.length) return;
+  testsOf(c.groups);
+  const results = chainTests;   // closing the dialog, locking or switching profile leaves this run's answers behind
+  const live = () => chainSetup === c && modal.open && !!$('#chainSetup') && !state?.locked && chainTests === results;
+  c.testing = { done: 0, total: picked.length, now: new Set() };
+  for (const k of picked) delete results.byKey[k.id];
+  c.tests = testsOf(c.groups); renderChainSetup();
+  await Promise.all(picked.map(async (k) => {
+    c.testing.now.add(k.id);
+    let r;
+    try { r = await call('chain:test', { keyId: k.id, slot: c.slot }); }
+    catch { r = { code: 'stopped', message: 'The test could not run. Check the gateway and try again.' }; }
+    if (!live()) return;
+    results.byKey[k.id] = { ...r, for: k.model };
+    c.testing.now.delete(k.id); c.testing.done++; c.tests = testsOf(c.groups); renderChainSetup();
+  }));
+  c.testing = null;
+  if (!live()) return;
+  const fresh = await safely(() => call('chain:options', c.slot));   // the checks may have changed a key's state
+  if (!live()) return;
+  if (fresh) c.groups = fresh;
+  // Keep the owner's ticks: a key they left out before the test stays out.
+  const out = new Set(c.rows.filter(k => !k.use).map(k => k.id));
+  c.tests = testsOf(c.groups);
+  c.rows = suggestChain(c.groups, c.mode, c.tests, c.uncensored).map(k => (out.has(k.id) ? { ...k, use: false } : k));
+  renderChainSetup('[data-act="chainSetupTest"]');
+}
+async function chainSetupModal() {
+  const slot = ukSlot;   // the universal key this dialog was opened for
+  const groups = await safely(() => call('chain:options', slot)); if (!groups) return;
+  if (!groups.length) return chainPickModal();   // nothing to order yet: that dialog offers Add a key and Paste keys
+  const started = groups.some(g => g.keys.some(k => k.inChain));
+  const mode = started ? 'keep' : 'free';
+  const tests = testsOf(groups);
+  const uncensored = new Set(state.keys.filter(k => vaultCategory(k, providerCatOfKey(k)) === 'uncensored').map(k => k.id));
+  for (const id of uncensored) if (!groups.some(g => g.keys.some(k => k.id === id))) uncensored.delete(id);
+  chainSetup = { slot, groups, mode, tests, uncensored, testing: null, modes: started ? CHAIN_MODES : CHAIN_MODES.slice(1), rows: suggestChain(groups, mode, tests, uncensored) };
+  if (modal.open) modal.close('cancel');
+  modal.classList.add('wide');
+  modalForm.innerHTML = `<h2>${esc(tr('Set up the fallback chain'))}</h2>
+    <p class="small muted">${esc(tr('InfinityKeys tries these from top to bottom and moves on when one fails. Nothing changes until you save.'))}</p>
+    <div id="chainSetup"></div>
+    <label class="check small setup-routes" hidden><input type="checkbox" id="chainSetupRoutes"> <span>${esc(tr('Also use these results for smart routing (ik:fast, ik:best, ik:cheap and ik:free). This replaces any order you set there.'))}</span></label>
+    <p class="small" id="chainSetupDrop" role="status"></p>
+    <div class="foot"><button class="btn" value="cancel" formnovalidate>${esc(tr('Cancel'))}</button><button class="btn primary" value="use"></button></div>`;
+  renderChainSetup();
+  modal.showModal();
+  modal.onclose = async () => {
+    modal.onclose = null;
+    if (modal.returnValue !== 'use') return;
+    const keyIds = chainSetup.rows.filter(k => k.use).map(k => k.id);
+    if (!keyIds.length) return;
+    const routes = modalForm.querySelector('#chainSetupRoutes').checked ? smartRoutes(chainSetup.groups, chainSetup.tests, id => keyIds.includes(id)) : {};
+    await safely(async () => {
+      await call('chain:order', { keyIds, slot });
+      for (const [alias, entries] of Object.entries(routes)) await call('routes:set', { alias, entries });
+    }, tr(Object.keys(routes).length ? 'Fallback chain and smart routing saved' : 'Fallback chain saved'));
     refresh();
   };
 }

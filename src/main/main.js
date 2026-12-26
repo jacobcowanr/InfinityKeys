@@ -19,6 +19,8 @@ import { createGateway, readGatewayLog } from '../core/gateway.js';
 import { checkClientConnection } from '../core/connection-check.js';
 import { testPromptFailure } from '../core/test-prompt-result.js';
 import { healthReport } from '../core/health.js';
+import { classifyPrice } from '../core/price-class.js';
+import { gradeQuiz, QUIZ_LIMIT_MS, QUIZ_MAX_TOKENS, QUIZ_PROMPT, QUIZ_TOTAL } from '../core/key-quiz.js';
 import { keystoreMode, getDataKey, DPAPI_MIGRATION_REQUIRED, DPAPI_MIGRATION_MESSAGE, resetKeyCache, keyProtection, keyAvailable, unlockWithPassphrase, enablePassphrase, disablePassphrase, changePassphrase, PASSPHRASE_REQUIRED, WRONG_PASSPHRASE, MIN_PASSPHRASE as MIN_VAULT_PASS } from '../core/crypto.js';
 import { runMonitor, findHermes, mcpSnippets, writeMcpConfig, MONITOR_TOOLS, monitorOptions, normalizeMonitorChoice, monitorSnapshot } from '../agent/monitor.js';
 import { detectInterfaces, isTailscaleIp } from '../core/net.js';
@@ -36,7 +38,7 @@ import { OAUTH_PROVIDERS, OAUTH_FIELDS, publicOAuth, oauthProvider } from '../co
 import { classifyKey } from '../renderer/token-kind.js';
 import { translate } from '../renderer/i18n.js';
 import { writeBackup, restoreBackup, defaultBackupDir, MIN_PASSPHRASE } from '../core/backup.js';
-import { listModels } from '../core/models.js';
+import { listModels, modelPriceNow } from '../core/models.js';
 import { buildExport, encryptExport, readExport, toDotEnv, importExport, writePrivate, refuseInGitRepo, MIN_EXPORT_PASSWORD } from '../core/exporter.js';
 import { buildRegister } from '../core/register.js';
 import { approvalText } from '../core/approval-text.js';
@@ -48,7 +50,8 @@ import QRCode from 'qrcode';
 import { home, profileId, setActiveProfile } from '../core/paths.js';
 import { createServerControl } from '../core/server-control.js';
 import { createUse } from '../core/server-use.js';
-import { linkFor, uuidFromAddress } from '../core/server-link.js';
+import { canTestPrompt, linkFor, serverDown, uuidFromAddress } from '../core/server-link.js';
+import { priceFor } from '../core/pricing.js';
 import { createThunder } from '../core/hosts/thunder.js';
 import { ensureIndex, listProfiles, getProfile, createProfile, renameProfile, deleteProfile, switchProfile as recordActiveProfile, noteProfileFacts } from '../core/profiles.js';
 import { scanFiles, scanUploads, publicCandidate, normalizeSecret } from '../core/importer.js';
@@ -721,6 +724,7 @@ function registerIpc() {
   // `slot` is the universal key (1, 2 or 3) whose fallback chain is meant; 1 when left out.
   handle('chain:options', slot => vault.chainOptions(slot ?? 1));
   handle('chain:add', ({ keyIds, model, slot } = {}) => { const n = vault.addToChain(Array.isArray(keyIds) ? keyIds.map(String) : [], model, slot ?? 1); updateTray(); return n; });
+  handle('chain:order', ({ keyIds, slot } = {}) => { const n = vault.setChainOrder(Array.isArray(keyIds) ? keyIds.map(String) : [], slot ?? 1); updateTray(); return n; });
   handle('chain:remove', what => (what && typeof what === 'object' ? vault.removeFromChain(String(what.keyId), what.slot ?? 1) : vault.removeFromChain(String(what))));
   handle('chain:move', ({ keyId, to, slot } = {}) => vault.moveInChain(String(keyId), Number(to), slot ?? 1));
   handle('chain:model', ({ keyId, model, slot } = {}) => vault.setChainModel(String(keyId), model, slot ?? 1));
@@ -932,19 +936,54 @@ function registerIpc() {
     if (gateway !== current) return { status: 'restarted' };
     return result;
   });
-  handle('agents:testPrompt', async ({ keyId, model } = {}) => {
+  const testKeyPrompt = async (keyId, model, options) => {
     const owner = win, id = profileId(), revision = lockRevision, current = gateway;
     assertSameUnlockedContext(owner, id, revision);
     if (!current?.running) return testPromptFailure({ gatewayStatus: gatewayPortBusy ? 'port_in_use' : 'stopped' });
-    const result = await current.testPrompt(String(keyId || ''), String(model || ''));
+    const result = await current.testPrompt(String(keyId || ''), String(model || ''), options);
     assertSameUnlockedContext(owner, id, revision);
     if (gateway !== current) return testPromptFailure({ gatewayStatus: 'unreachable' });
     if (result.reply !== undefined) return result;
+    if (result.timedOut) return { code: 'timeout', message: 'No reply in time.' };
     if (result.reason === 'infinitykeys_auth') return { code: 'gateway_auth', message: 'The gateway key changed. Send the test again.' };
     if (result.reason === 'infinitykeys_test_expired') return { code: 'expired', message: 'The test request expired. Send the test again.' };
     if (result.reason === 'infinitykeys_cap') return { code: 'cap', message: 'The usage cap prevents this test. Review your Usage limits before trying again.' };
     if (result.notValidated) return { code: 'not_valid', message: 'Check this key and wait for a valid result before testing.' };
     return testPromptFailure({ ...result, modelUnavailable: result.modelUnavailable || result.reason === 'model_unavailable', status: result.reason === 'out_of_credits' ? 402 : result.status });
+  };
+  handle('agents:testPrompt', ({ keyId, model } = {}) => testKeyPrompt(keyId, model));
+  // One quiz request to one key, for the fallback setup. Only the time and the score go back to the window.
+  const quizKey = async ({ keyId, slot }, deadline) => {
+    const left = () => Math.max(1, deadline - Date.now());
+    const id = String(keyId || '');
+    const find = () => vault.chainOptions(slot ?? 1).flatMap(g => g.keys).find(k => k.id === id);
+    let key = find();
+    if (!key) throw new Error('That key can\'t be used in the chain.');
+    if (!key.model) return { code: 'no_model', message: 'No model is set for this key.' };
+    if (serverDown(vault.getKey(id))) return testPromptFailure({ reason: 'infinitykeys_server_stopped' });   // a test never starts a rented server
+    if (key.state !== 'valid') { await checkOne(vault, id); key = find(); }   // the free check first: only a working key is sent the quiz
+    if (Date.now() >= deadline) return { code: 'timeout', message: 'No reply in time.' };
+    if (!key || !canTestPrompt(vault.getKey(id))) return { code: 'not_valid', message: 'This key did not pass its check.' };
+    const secret = vault.getKey(id);
+    const [result, live] = await Promise.all([
+      testKeyPrompt(id, key.model, { prompt: QUIZ_PROMPT, maxTokens: QUIZ_MAX_TOKENS, timeoutMs: left() }),
+      key.free ? null : modelPriceNow(secret, key.model, { timeoutMs: Math.min(10_000, left()) }).catch(() => null)
+    ]);
+    if (result.reply === undefined) return result;
+    const score = gradeQuiz(result.reply);
+    if (score === null) return { code: 'no_answer', message: 'It replied, but without answers that can be graded.' };
+    // What the quiz cost: the tokens this key really used, at the provider's live price when it publishes one, else the known price.
+    const overrides = vault.getSettings().pricingOverrides;
+    const known = priceFor(secret.provider, key.model, overrides);
+    const price = live?.price || (known ? { input: known.in, output: known.out } : null);
+    const { tokensIn, tokensOut } = result.usage;
+    return { ms: result.latencyMs, score, total: QUIZ_TOTAL, sale: live?.sale || null, cheap: classifyPrice({ price }) === 'cheap',
+      cost: !price ? null : !price.input && !price.output ? 0 : tokensIn + tokensOut ? (tokensIn * price.input + tokensOut * price.output) / 1e6 : null };
+  };
+  handle('chain:test', async (what = {}) => {
+    let timer;
+    const late = new Promise(done => { timer = setTimeout(() => done({ code: 'timeout', message: 'No reply in time.' }), QUIZ_LIMIT_MS); });
+    try { return await Promise.race([quizKey(what || {}, Date.now() + QUIZ_LIMIT_MS), late]); } finally { clearTimeout(timer); }
   });
   handle('gateway:restart', () => startGateway());
   handle('mcp:info', () => ({ snippets: mcpSnippets(), configPath: writeMcpConfig(), hermes: findHermes(), tools: MONITOR_TOOLS }));

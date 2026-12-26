@@ -62,6 +62,24 @@ test('universal key name lives in the picker row, and the chain picker searches'
     await page.locator('#modal button[value="add"], dialog button[value="add"]').first().click();
     await until(async () => (await rows()).length === 1, 'BetaKey added to the chain');
     assert.deepEqual(await rows(), ['BetaKey']);
+
+    // "Set it up for me" keeps today's order, adds the rest after it, and saves only when asked.
+    const setup = page.locator('#chainSetup .setup-row');
+    const names = () => setup.locator('b').allTextContents();
+    await page.locator('.uk-chain-head [data-act="chainSetup"]').click();
+    await setup.first().waitFor();
+    assert.deepEqual(await names(), ['BetaKey', 'AlphaKey', 'GammaKey']);
+    await page.locator('#modal button[value="cancel"]').click();
+    assert.deepEqual(await rows(), ['BetaKey'], 'Cancel changes nothing');
+    await page.locator('.uk-chain-head [data-act="chainSetup"]').click();
+    await setup.first().waitFor();
+    await setup.nth(2).locator('[data-act="chainSetupUp"]').click();
+    assert.deepEqual(await names(), ['BetaKey', 'GammaKey', 'AlphaKey']);
+    await setup.filter({ hasText: 'BetaKey' }).locator('input').uncheck();
+    assert.match(await page.locator('#chainSetupDrop').textContent(), /1 key will leave the chain/);
+    await page.getByRole('button', { name: 'Use these 2 keys' }).click();
+    await until(async () => (await rows()).length === 2, 'the new order is saved');
+    assert.deepEqual(await rows(), ['GammaKey', 'AlphaKey']);
   } finally {
     try { await app?.close(); } catch {}
     fs.rmSync(dir, { recursive: true, force: true });

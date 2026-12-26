@@ -18,7 +18,7 @@ import { isAlias, resolveAlias, anthropicModelFor, ALIASES, EXPLICIT_ALIAS } fro
 import { TIERS, tierAllows, tierClass } from './tiers.js';
 import { findCombo, comboCandidates, createComboState, contextRequirement } from './combos.js';
 import { createResilience, modelUnavailable } from './breaker.js';
-import { serverDown } from './server-link.js';
+import { canTestPrompt, serverDown } from './server-link.js';
 import { anthropicToOpenAIRequest, openAIToAnthropicResponse, openAIErrorToAnthropic, OpenAIToAnthropicStream, anthropicMessageToSse, estimateInputTokens } from './translate.js';
 import { parseGeminiPath, geminiPathFor, withoutKeyParam, geminiToOpenAIRequest, openAIToGeminiResponse, openAIErrorToGemini, OpenAIToGeminiStream, geminiToSse, estimateGeminiTokens } from './gemini.js';
 import { responsesTranslatable, responsesToChatRequest, chatToResponsesResponse, ChatToResponsesStream, responsesToSse } from './responses.js';
@@ -620,7 +620,7 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
     // Candidates
     let anthropicModel = null;
     let list;
-    if (pinnedTest) list = data.keys.filter(k => k.id === pinnedTest.keyId && !isRetired(k) && !isTokenKey(k) && !isDirectNonChatCredential(k) && k.status?.state === 'valid').map(key => ({ key, model: pinnedTest.model }));
+    if (pinnedTest) list = data.keys.filter(k => k.id === pinnedTest.keyId && !isRetired(k) && !isTokenKey(k) && !isDirectNonChatCredential(k) && canTestPrompt(k)).map(key => ({ key, model: pinnedTest.model }));
     else if (combo) list = comboState.order(combo, comboCandidates(combo, data, dsh ? 'deepseek' : route), { overrides: settings.pricingOverrides });
     else if (alias === EXPLICIT_ALIAS) {
       // Translate exclusively through the explicitly selected OpenAI-compatible targets.
@@ -1588,25 +1588,26 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
     },
     revokeClient(id) { clientConnections.delete(id); vault.mutate(d => { if (d.settings.agentConnections) delete d.settings.agentConnections[id]; }); },
     clientStatus(id) { const c = connectionFor(id); return { connected: !!c?.connected, expired: !c || c.expires < now() }; },
-    async testPrompt(keyId, model) {
+    async testPrompt(keyId, model, { prompt = 'Reply with the single word: ready', maxTokens = 16, timeoutMs = 90000 } = {}) {
       if (!server?.listening) return { gatewayStatus: 'stopped' };
       const chosen = String(model || '').trim();
       if (!chosen || chosen === 'auto' || isAlias(chosen) || findCombo(vault.getSettings().combos, chosen)) return { modelUnavailable: true };
       const key = vault.getKey(keyId);
-      if (!key || key.status?.state !== 'valid' || isRetired(key)) return { notValidated: true };
+      if (!canTestPrompt(key) || isRetired(key)) return { notValidated: true };
       const ticket = crypto.randomBytes(32).toString('hex');
       testTickets.set(ticket, { keyId: key.id, model: chosen, expires: now() + 30000 });
       const start = now();
       try {
         const response = await fetch(`http://127.0.0.1:${server.address().port}/infinitykeys/test-prompt`, {
-          method: 'POST', redirect: 'error', signal: AbortSignal.timeout(90000),
+          method: 'POST', redirect: 'error', signal: AbortSignal.timeout(Math.max(1, timeoutMs)),
           headers: { Authorization: `Bearer ${vault.getSettings().universalKey}`, 'Content-Type': 'application/json', 'x-infinitykeys-test-ticket': ticket },
-          body: JSON.stringify({ model: chosen, max_tokens: 16, messages: [{ role: 'user', content: 'Reply with the single word: ready' }] })
+          body: JSON.stringify({ model: chosen, max_tokens: maxTokens, messages: [{ role: 'user', content: prompt }] })
         });
         const body = await response.json().catch(() => ({}));
         if (!response.ok) return { status: response.status, reason: body.error?.reason || body.error?.type || '', retryAfter: response.headers.get('retry-after') || '' };
-        return { reply: String(body.choices?.[0]?.message?.content || ''), provider: response.headers.get('x-infinitykeys-provider') || '', keyName: response.headers.get('x-infinitykeys-key') || '', model: body.model || chosen, latencyMs: now() - start, attempts: Number(response.headers.get('x-infinitykeys-attempts')) };
-      } catch { return { gatewayStatus: 'unreachable' }; }
+        return { reply: String(body.choices?.[0]?.message?.content || ''), provider: response.headers.get('x-infinitykeys-provider') || '', keyName: response.headers.get('x-infinitykeys-key') || '', model: body.model || chosen, latencyMs: now() - start, attempts: Number(response.headers.get('x-infinitykeys-attempts')),
+          usage: { tokensIn: Number(body.usage?.prompt_tokens) || 0, tokensOut: Number(body.usage?.completion_tokens) || 0 } };
+      } catch (e) { return e?.name === 'TimeoutError' ? { timedOut: true } : { gatewayStatus: 'unreachable' }; }
       finally { testTickets.delete(ticket); }
     },
     setApprover(fn) { approver = fn; },
