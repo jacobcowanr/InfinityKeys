@@ -1254,7 +1254,7 @@ details.vault-other > .panel { margin-bottom: 12px; }
 .uk-rotate { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--divider); }
 .uk-endpoints > summary { margin-top: 12px; }
 .uk-endpoints .uk-rows { margin-top: 8px; }
-.uk-anchors { flex: none; flex-direction: row; flex-wrap: wrap; gap: 8px; margin: 0 0 16px; overflow: visible; }
+.uk-anchors { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 16px; }
 @container pane (max-width: 560px) {
   .chain-body .model-pick { flex-wrap: wrap; }
 }
