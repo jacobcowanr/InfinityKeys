@@ -675,6 +675,8 @@ const spanish = Object.freeze({
   "Log": "Registrar",
   "Redact": "Ocultar",
   "Block": "Bloquear",
+  "Reorder": "Reordenar",
+  "Drag to reorder, or press ↑ ↓": "Arrastra para reordenar o pulsa ↑ ↓",
   "Move up": "Subir",
   "Move down": "Bajar",
   "Drag to reorder": "Arrastra para reordenar",

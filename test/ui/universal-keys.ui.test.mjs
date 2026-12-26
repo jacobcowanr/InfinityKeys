@@ -48,7 +48,7 @@ test('each universal key has its own chain, name and secret', { timeout: 120000 
     masks.push(await page.locator('#ukey').textContent());
     await add('Beta', 'Gamma');
     assert.deepEqual(await rows(), ['Beta', 'Gamma']);
-    await page.locator('[data-act="down"]').first().click();
+    await page.locator('.chain-item [data-grip]').first().press('ArrowDown');
     await until(async () => (await rows())[0] === 'Gamma', 'reordered');
     await page.locator('#ukName').fill('Coding'); await page.locator('#ukName').blur();
     await page.locator('.uk-pick').getByRole('button', { name: 'Coding', exact: true }).waitFor();

@@ -73,13 +73,23 @@ test('universal key name lives in the picker row, and the chain picker searches'
     assert.deepEqual(await rows(), ['BetaKey'], 'Cancel changes nothing');
     await page.locator('.uk-chain-head [data-act="chainSetup"]').click();
     await setup.first().waitFor();
-    await setup.nth(2).locator('[data-act="chainSetupUp"]').click();
+    // Drag the last key by its handle onto the top half of the middle one: it lands between the two.
+    await setup.nth(2).locator('[data-grip]').dragTo(setup.nth(1), { targetPosition: { x: 200, y: 4 } });
     assert.deepEqual(await names(), ['BetaKey', 'GammaKey', 'AlphaKey']);
     await setup.filter({ hasText: 'BetaKey' }).locator('input').uncheck();
     assert.match(await page.locator('#chainSetupDrop').textContent(), /1 key will leave the chain/);
     await page.getByRole('button', { name: 'Use these 2 keys' }).click();
     await until(async () => (await rows()).length === 2, 'the new order is saved');
     assert.deepEqual(await rows(), ['GammaKey', 'AlphaKey']);
+
+    // The saved chain reorders the same way, by dragging or with the arrow keys on the handle.
+    const item = page.locator('.chain-item');
+    await item.nth(0).locator('[data-grip]').dragTo(item.nth(1), { targetPosition: { x: 200, y: (await item.nth(1).boundingBox()).height - 4 } });
+    await until(async () => (await rows())[0] === 'AlphaKey', 'dropping on the bottom half puts it after');
+    await item.nth(0).locator('[data-grip]').press('ArrowDown');
+    await until(async () => (await rows())[0] === 'GammaKey', 'the down arrow moves it down');
+    assert.equal(await page.evaluate(() => document.activeElement.closest('.chain-item')?.querySelector('.chain-name').textContent), 'AlphaKey', 'the handle keeps the focus');
+    if (process.env.IK_SHOT_DIR) await page.screenshot({ path: path.join(process.env.IK_SHOT_DIR, 'chain.png') });
   } finally {
     try { await app?.close(); } catch {}
     fs.rmSync(dir, { recursive: true, force: true });

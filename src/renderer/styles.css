@@ -373,8 +373,6 @@ table.mini th, table.mini td.num { white-space: nowrap; }
 
 /* ---- fallback-chain picker */
 .chain-item[draggable="true"] { cursor: grab; }
-.chain-item.dragging-row { opacity: .45; }
-.chain-item.drop-target { box-shadow: inset 0 2px 0 var(--violet); }
 .pick-list { display: flex; flex-direction: column; gap: 10px; max-height: 52vh; overflow: auto; margin: 10px 0 14px; }
 .pick-group { border: 1px solid var(--line); border-radius: calc(12px * var(--rf, 1)); padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
 .pick-key { display: flex; align-items: center; gap: 10px; margin: 0; padding: 6px 4px; border-radius: calc(8px * var(--rf, 1)); cursor: pointer; }
@@ -1238,7 +1236,15 @@ details.vault-other > .panel { margin-bottom: 12px; }
 /* The route: a numbered stop per entry, joined to the next by a fine line that ends at the last one. It shows saved order, not traffic. */
 .chain-pos { position: relative; z-index: 1; width: 24px; height: 24px; margin: 4px 2px 0; font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; box-shadow: none; }
 .chain-item:not(:last-child)::after { content: ""; position: absolute; inset-inline-start: 13px; top: 40px; bottom: -16px; width: 2px; background: var(--route-line); pointer-events: none; }
-.chain-item.drop-target { background: var(--selected-bg); }
+.grip { all: unset; box-sizing: border-box; flex: none; display: grid; place-items: center; width: 28px; height: 32px; border-radius: 6px; color: var(--muted); cursor: grab; }
+.grip:hover { background: var(--hover-bg); color: var(--hi); }
+.grip:active { cursor: grabbing; }
+.grip:focus-visible { outline: 2px solid var(--violet); outline-offset: -2px; }
+.grip:disabled { opacity: .4; cursor: default; }
+.setup-row[draggable="true"] { cursor: grab; }
+.dragging-row { opacity: .45; }
+.drop-before { box-shadow: inset 0 3px 0 var(--violet); }
+.drop-after { box-shadow: inset 0 -3px 0 var(--violet); }
 .chain-body { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 10px; align-items: center; min-width: 0; }
 .chain-name { font-weight: 600; line-height: 20px; color: var(--hi); overflow-wrap: anywhere; }
 .chain-actions { grid-column: 2; grid-row: 1 / span 2; flex-wrap: nowrap; gap: 6px; }

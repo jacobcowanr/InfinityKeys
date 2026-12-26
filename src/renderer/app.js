@@ -619,9 +619,7 @@ const views = {
             <div class="chain-body">
               <div class="chain-name">${esc(c.name)}</div>
               <div class="row chain-actions">${isBad(c) ? `<button class="btn sm swap" data-act="swap" data-id="${esc(c.keyId)}">Swap ↗</button>` : ''}
-              <button class="btn sm" data-act="up" data-id="${esc(c.keyId)}" data-i="${i}" ${i === 0 ? 'disabled' : ''} aria-label="Move up" data-i18n-label="Move up">↑</button>
-              <button class="btn sm" data-act="down" data-id="${esc(c.keyId)}" data-i="${i}" ${i === chain.length - 1 ? 'disabled' : ''} aria-label="Move down" data-i18n-label="Move down">↓</button>
-              <button class="btn sm danger" data-act="chainRemove" data-id="${esc(c.keyId)}" data-i18n="Remove">Remove</button></div>
+              <button class="btn sm danger" data-act="chainRemove" data-id="${esc(c.keyId)}" data-i18n="Remove">Remove</button>${grip(c.name)}</div>
               <div class="chain-line">${providerBit(c.name, provName(c.provider)) ? `<span class="small muted">${esc(providerBit(c.name, provName(c.provider)))}</span>` : ''}${badge(c.state, c.keyId)}</div>
               ${noteLine(c.notes)}
               <div class="row model-pick"><input type="text" placeholder="Model (default)" data-i18n-placeholder="Model (default)" title="Model to ask this key for. Leave blank to use the provider default." data-i18n-title="Model to ask this key for. Leave blank to use the provider default." value="${esc(c.model)}" data-model="${esc(c.keyId)}" list="models-${i}"><datalist id="models-${i}"></datalist>
@@ -2756,12 +2754,6 @@ document.addEventListener('click', async (e) => {
     case 'chainSetup': return chainSetupModal();
     case 'chainSetupMode': return orderChainSetup(b.dataset.mode, `[data-mode="${b.dataset.mode}"]`);
     case 'chainSetupTest': return testChainKeys();
-    case 'chainSetupUp': case 'chainSetupDown': {
-      const r = chainSetup.rows; const j = b.dataset.act === 'chainSetupUp' ? i - 1 : i + 1;
-      if (!r[j]) return;
-      [r[i], r[j]] = [r[j], r[i]];
-      return renderChainSetup(`[data-act="${b.dataset.act}"][data-i="${j}"]`);
-    }
     case 'resReset': await safely(() => call('gateway:resetResilience', {}), 'Provider health reset'); return loadResilience();
     case 'resResetCircuit': await safely(() => call('gateway:resetResilience', { circuit: id }), 'Provider reset'); return loadResilience();
     case 'resResetLock': await safely(() => call('gateway:resetResilience', { keyId: id, model: b.dataset.model }), 'Model unlocked'); return loadResilience();
@@ -2796,7 +2788,6 @@ document.addEventListener('click', async (e) => {
     case 'chainPickGoPaste': if (modal.open) modal.close('cancel'); return pasteModal();
     case 'chainPrunedOk': await call('chain:dismissPruned'); return refresh();
     case 'chainRemove': await safely(() => call('chain:remove', { keyId: id, slot: ukSlot }), tr('Removed from the chain')); return refresh();
-    case 'up': case 'down': await safely(() => call('chain:move', { keyId: id, to: b.dataset.act === 'up' ? i - 1 : i + 1, slot: ukSlot })); return refresh();
     case 'checkClient': {
       const out = $('#connectResult');
       if (!out || b.disabled) return;
@@ -3068,23 +3059,52 @@ let dragDepth = 0;
 document.addEventListener('dragenter', e => { if (e.dataTransfer?.types?.includes('Files')) { dragDepth++; document.body.classList.add('dragging'); } });
 document.addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; document.body.classList.remove('dragging'); } });
 document.addEventListener('dragover', e => e.preventDefault());
-// Reorder the fallback chain by dragging rows.
-let chainDrag = null;
+// Reorder a fallback list by dragging a row: the saved chain, or the proposal in "Set it up for me". Dropping on the
+// top half of a row puts the key before it, on the bottom half after it. The handle also takes the ↑ and ↓ keys.
+const grip = (name, off = false) => `<button type="button" class="grip" data-grip ${off ? 'disabled' : ''} title="${esc(tr('Drag to reorder, or press ↑ ↓'))}" aria-label="${esc(`${tr('Reorder')}: ${name}. ${tr('Drag to reorder, or press ↑ ↓')}`)}">
+  <svg aria-hidden="true" viewBox="0 0 10 16" width="10" height="16" fill="currentColor">${[3, 8, 13].map(y => `<circle cx="2.5" cy="${y}" r="1.4"/><circle cx="7.5" cy="${y}" r="1.4"/>`).join('')}</svg></button>`;
+const ORDER_ROW = '[data-chain-key], [data-setup-row]';
+const orderKey = (row) => row.dataset.setupRow || row.dataset.chainKey;
+const orderRows = (row) => [...row.parentElement.querySelectorAll(`:scope > :is(${ORDER_ROW})`)];
+async function moveOrderRow(row, to, focus = false) {
+  const key = orderKey(row); const from = orderRows(row).indexOf(row);
+  if (to === from || to < 0 || to >= orderRows(row).length) return;
+  if (row.dataset.setupRow) {
+    if (!chainSetup || chainSetup.testing) return;
+    chainSetup.rows.splice(to, 0, ...chainSetup.rows.splice(from, 1));
+    return renderChainSetup(focus ? `[data-setup-row="${CSS.escape(key)}"] [data-grip]` : '');
+  }
+  await safely(() => call('chain:move', { keyId: key, to, slot: ukSlot })); await refresh();
+  if (focus) document.querySelector(`[data-chain-key="${CSS.escape(key)}"] [data-grip]`)?.focus();
+}
+let orderDrag = null;
+const clearDrop = () => document.querySelectorAll('.drop-before, .drop-after').forEach(x => x.classList.remove('drop-before', 'drop-after'));
+/** The row under the pointer, in the list being dragged, and which side of it to drop on. */
+function dropSpot(e) {
+  const row = e.target.closest?.(ORDER_ROW);
+  if (!row || !orderDrag || row === orderDrag || row.parentElement !== orderDrag.parentElement) return null;
+  const box = row.getBoundingClientRect();
+  return { row, after: e.clientY > box.top + box.height / 2 };
+}
 document.addEventListener('dragstart', e => {
-  const row = e.target.closest?.('[data-chain-key]'); if (!row) return;
-  chainDrag = row.dataset.chainKey; row.classList.add('dragging-row');
-  e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/x-ik-chain', chainDrag);
+  const row = e.target.closest?.(ORDER_ROW); if (!row) return;
+  orderDrag = row; row.classList.add('dragging-row');
+  e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/x-ik-chain', orderKey(row));
 });
-document.addEventListener('dragend', () => { chainDrag = null; document.querySelectorAll('.dragging-row,.drop-target').forEach(x => x.classList.remove('dragging-row', 'drop-target')); });
+document.addEventListener('dragend', () => { orderDrag = null; clearDrop(); document.querySelectorAll('.dragging-row').forEach(x => x.classList.remove('dragging-row')); });
 document.addEventListener('dragover', e => {
-  if (!chainDrag) return; const row = e.target.closest?.('[data-chain-key]');
-  document.querySelectorAll('.drop-target').forEach(x => x.classList.remove('drop-target')); if (row) row.classList.add('drop-target');
+  if (!orderDrag) return;
+  const spot = dropSpot(e); clearDrop(); spot?.row.classList.add(spot.after ? 'drop-after' : 'drop-before');
+});
+document.addEventListener('keydown', e => {
+  const row = (e.key === 'ArrowUp' || e.key === 'ArrowDown') && e.target.closest?.('[data-grip]')?.closest(ORDER_ROW); if (!row) return;
+  e.preventDefault(); moveOrderRow(row, orderRows(row).indexOf(row) + (e.key === 'ArrowUp' ? -1 : 1), true);
 });
 document.addEventListener('drop', e => {
   e.preventDefault(); dragDepth = 0; document.body.classList.remove('dragging');
-  if (chainDrag) {
-    const row = e.target.closest?.('[data-chain-key]'); const key = chainDrag; chainDrag = null;
-    if (row && row.dataset.chainKey !== key) safely(() => call('chain:move', { keyId: key, to: Number(row.dataset.chainI), slot: ukSlot })).then(refresh);
+  if (orderDrag) {
+    const spot = dropSpot(e); const row = orderDrag; orderDrag = null; clearDrop(); row.classList.remove('dragging-row');
+    if (spot) { const rest = orderRows(row).filter(x => x !== row); moveOrderRow(row, rest.indexOf(spot.row) + (spot.after ? 1 : 0)); }
     return;
   }
   const files = [...(e.dataTransfer?.files || [])];
@@ -3654,13 +3674,12 @@ function renderChainSetup(focus = '') {
       <button type="button" class="btn sm" data-act="chainSetupTest" ${testing || !ticked ? 'disabled' : ''}>${esc(testing ? tr('{n} of {total} done').replace('{n}', testing.done).replace('{total}', testing.total) : tr(tested ? 'Test again' : 'Run the test'))}</button></div>
     <div class="seg" role="group" aria-label="${esc(tr('Order'))}">${modes.map(([id, label]) => `<button type="button" data-act="chainSetupMode" data-mode="${id}" aria-pressed="${id === mode}" ${needs(id) ? `disabled title="${esc(tr(needs(id)))}"` : ''}>${esc(tr(label))}</button>`).join('')}</div>
     <p class="small muted">${esc(tr(CHAIN_MODE_NOTES[mode]))}${tested || testing ? '' : ` ${esc(tr('Run the test to use the other choices.'))}`}</p>
-    <div class="setup-list">${rows.map((k, i) => `<div class="setup-row ${k.use ? '' : 'off'}">
+    <div class="setup-list">${rows.map((k) => `<div class="setup-row ${k.use ? '' : 'off'}" data-setup-row="${esc(k.id)}" draggable="${!testing}">
       <span class="setup-pos">${k.use ? ++n : '–'}</span>
       <label class="setup-key"><input type="checkbox" data-setup-key="${esc(k.id)}" ${k.use ? 'checked' : ''} ${testing ? 'disabled' : ''}>
         <span class="grow"><b>${esc(k.name)}</b> ${providerBit(k.name, k.providerName) ? `<span class="small muted">${esc(k.providerName)}</span>` : ''}${outcome(k)}<span class="setup-tags">${CHAIN_WINS.filter(([id]) => wins[id] === k.id).map(([, label]) => `<span class="tag setup-win">${esc(tr(label))}</span>`).join('')}${k.test?.sale && wins.sale !== k.id ? `<span class="tag">${esc(tr('On sale'))}</span>` : ''}${k.test?.cheap && wins.cheap !== k.id ? `<span class="tag">${esc(tr('Cheap'))}</span>` : ''}${k.free ? `<span class="tag">${esc(tr('free tier'))}</span>` : ''}</span></span></label>
       ${k.test ? '' : badge(k.state, k.id)}
-      <button type="button" class="btn sm" data-act="chainSetupUp" data-i="${i}" ${i === 0 || testing ? 'disabled' : ''} aria-label="${esc(`${tr('Move up')}: ${k.name}`)}">↑</button>
-      <button type="button" class="btn sm" data-act="chainSetupDown" data-i="${i}" ${i === rows.length - 1 || testing ? 'disabled' : ''} aria-label="${esc(`${tr('Move down')}: ${k.name}`)}">↓</button></div>`).join('')}</div>`;
+      ${grip(k.name, testing)}</div>`).join('')}</div>`;
   el.querySelector('.setup-list').scrollTop = top;
   el.querySelectorAll('[data-setup-key]').forEach(x => x.addEventListener('change', () => {
     rows.find(k => k.id === x.dataset.setupKey).use = x.checked;
