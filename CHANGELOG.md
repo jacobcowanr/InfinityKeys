@@ -2,9 +2,20 @@
 
 User-facing changes, newest first.
 
-### Unreleased
+### 3.13.5 (local candidate)
 
 - **Clipboard clearing works again.** Copied keys stayed on the clipboard instead of clearing after the time set in Settings. They now clear on time, and anything you copy afterwards is left alone. **Paste from clipboard** and the offer to save a key you copied also read the clipboard correctly again.
+- **Agents & MCP:** Compare model routing and tool access before choosing a setup.
+- **Desktop runtime:** Updated Electron to 45.7.0.
+- **Hermes setup:** Continue from a successful provider test, copy one prompt to verify the connection in Hermes, and see when InfinityKeys receives the reply.
+
+### 3.13.4 (local candidate)
+
+- **Setup fixes:** IK key limits and stopped servers now have their own test messages. Saved setups can be disconnected after a restart, and replies can confirm a connection without token usage metadata. Failed fresh Hermes setup removes its newly written credential; manual Hermes setup uses a named credential instead of changing OpenAI variables.
+
+- **Test a provider:** Send an explicit tiny test prompt from Connect an Agent after a key passes validation. See the reply, provider, model and latency. The test uses only the selected key and bypasses cached replies.
+- **Confirm agent setup:** OpenCode and Hermes can use a dedicated setup address; IK marks the client Connected after its first successful completion. Setup addresses remain on the selected provider and are saved in the encrypted profile.
+- **Hermes credentials:** The launch plan supplies the key through the environment instead of a command-line argument.
 
 ### 3.13.3 (local candidate)
 

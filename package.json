@@ -1,7 +1,7 @@
 {
   "name": "infinitykeys",
   "productName": "InfinityKeys",
-  "version": "3.13.3",
+  "version": "3.13.5",
   "description": "Local, encrypted API key vault for macOS, Windows, and Linux: health checks, three universal keys with automatic provider failover through a local gateway, an MCP server for agents, encrypted export and backup, and an AI Agent Monitor.",
   "type": "module",
   "main": "src/main/main.js",
@@ -146,7 +146,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "electron": "^45.3.4",
+    "electron": "^45.7.0",
     "electron-builder": "27.0.0-alpha.17",
     "playwright-core": "^1.49.1"
   },

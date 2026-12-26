@@ -6,7 +6,8 @@ const app = readFileSync(new URL('../src/renderer/app.js', import.meta.url), 'ut
 
 test('the two panels use one client chooser each without duplicate dropdowns', () => {
   assert.doesNotMatch(app, /agentClientSelect|mcpClientSelect/);
-  assert.match(app, /clientPicker\('agentPick', r\.agents\)/);
+  assert.match(app, /clientPicker\('agentPick', r\.agents\.filter\(a => a\.id !== 'generic'\)\)/);
+  assert.match(app, /otherClientButton\('agentPick', generic,/);
   assert.match(app, /clientPicker\('mcpPick', MCP_CLIENTS\)/);
   assert.match(app, /<select id="agentBase"/, 'gateway address choice remains independent');
 });
