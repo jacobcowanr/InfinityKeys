@@ -9,9 +9,13 @@ const MARKS = Object.freeze({
   aider: 'aider', continue: 'continue', cline: 'cline', antigravity: 'antigravity', agy: 'antigravity',
 });
 
+// Clients with no bundled artwork get short initials, never a fetched logo.
+const TEXT_MARKS = Object.freeze({ rooCode: 'ROO', kiro: 'KI', lmStudio: 'LM', qwenCode: 'QW', copilotCli: 'GH', amazonQ: 'Q', warp: 'WP', jetbrains: 'JB' });
+
 export function clientBrand(id) {
   if (Object.hasOwn(MARKS, id)) return { src: `assets/clients/${MARKS[id]}.png` };
   // DSH doesn't use the DeepSeek company mark; the generic setup has no brand.
+  if (Object.hasOwn(TEXT_MARKS, id)) return { text: TEXT_MARKS[id] };
   return { text: id === 'dsh' || id === 'dshYaml' ? 'DSH' : id === 'otherMcp' ? 'MCP' : 'API' };
 }
 

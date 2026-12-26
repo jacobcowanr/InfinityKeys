@@ -563,47 +563,68 @@ const views = {
     const base = `http://127.0.0.1:${port}`;
     const u = ukNow(); const chain = u.chain;
     return `
-      <div class="head"><div><h1 data-i18n="Universal Key">Universal Key</h1><p class="sub" data-i18n="One local key for every agent. Requests go to the first working key in the chain; if a key fails (invalid, out of credits, rate-limited, provider down) the next one takes over in the same request, so the agent session keeps going.">One local key for every agent. Requests go to the first working key in the chain; if a key fails (invalid, out of credits, rate-limited, provider down) the next one takes over in the same request, so the agent session keeps going.</p></div>
-        <button class="btn" data-act="gwRestart" data-i18n="Restart gateway">Restart gateway</button></div>
-      <div class="row uk-pick"><div class="seg" role="group" aria-label="${esc(tr('Universal keys'))}">${state.universals.map(x => `<button type="button" data-act="ukSlot" data-i="${x.slot}" aria-pressed="${x.slot === u.slot}">${esc(tr(x.name))}</button>`).join('')}</div>
+      <div class="head"><div><h1 data-i18n="Universal Key">Universal Key</h1>
+          <details class="inline-details" id="ukAbout"><summary data-i18n="How it works">How it works</summary><p class="sub" data-i18n="One local key for every agent. Requests go to the first working key in the chain; if a key fails (invalid, out of credits, rate-limited, provider down) the next one takes over in the same request, so the agent session keeps going.">One local key for every agent. Requests go to the first working key in the chain; if a key fails (invalid, out of credits, rate-limited, provider down) the next one takes over in the same request, so the agent session keeps going.</p></details></div>
+        <div class="row head-actions"><span class="gw-state small">${gatewayStatusHTML(state.gateway)}</span><button class="btn" data-act="gwRestart" data-i18n="Restart gateway">Restart gateway</button></div></div>
+      <div class="uk-pick">
+        <div class="uk-pick-row"><div class="seg" role="group" aria-label="${esc(tr('Universal keys'))}">${state.universals.map(x => `<button type="button" data-act="ukSlot" data-i="${x.slot}" aria-pressed="${x.slot === u.slot}">${esc(tr(x.name))}</button>`).join('')}</div>
         <label class="muted small" for="ukName" data-i18n="Name">Name</label><input type="text" id="ukName" maxlength="40" value="${esc(u.name === `Universal key ${u.slot}` ? '' : u.name)}" placeholder="${esc(tr(`Universal key ${u.slot}`))}" autocomplete="off" data-style="width:190px" aria-label="${esc(tr('Universal key name'))}" title="${esc(tr('Name this universal key'))}" data-i18n-title="Name this universal key">
+          <span class="grow"></span><button class="btn" data-goto="agents" data-i18n="Connect an agent">Connect an agent</button></div>
         <span class="small muted" data-i18n="Three keys, each with its own fallback chain. Unique keys, team members and network access use key 1's chain.">Three keys, each with its own fallback chain. Unique keys, team members and network access use key 1's chain.</span></div>
-      <div class="panel row"><span class="grow" data-i18n="Connect an agent">Connect an agent</span><button class="btn" data-goto="agents" data-i18n="Agents &amp; MCP">Agents &amp; MCP</button></div>
-      <div class="panel">
-        <div class="kv">
+      <div class="uk-split">
+      <section class="panel uk-chain" aria-labelledby="ukChainTitle">
+        <div class="row uk-chain-head"><h2 id="ukChainTitle" data-i18n="Fallback chain">Fallback chain</h2> <span class="pill">${esc(tr(u.name))}</span><span class="grow"></span>
+          <button class="btn sm primary" data-act="chainPick" data-i18n="Add from saved keys">Add from saved keys</button></div>
+        <div class="small muted uk-order-label" data-i18n="Configured order">Configured order</div>
+        ${state.chainPruned ? `<div class="chain-notice row"><span class="grow small">${state.chainPruned} chain entr${state.chainPruned === 1 ? 'y' : 'ies'} pointed at a key that no longer exists and ${state.chainPruned === 1 ? 'was' : 'were'} removed.</span><button class="btn sm" data-act="chainPrunedOk">OK</button></div>` : ''}
+        ${chain.length ? `<div class="chain-list">${chain.map((c, i) => `
+          <div class="chain-item" draggable="true" data-chain-key="${esc(c.keyId)}" data-chain-i="${i}">
+            <div class="chain-pos" title="Drag to reorder" data-i18n-title="Drag to reorder">${String(i + 1).padStart(2, '0')}</div>
+            <div class="chain-body">
+              <div class="chain-name">${esc(c.name)}</div>
+              <div class="row chain-actions">${isBad(c) ? `<button class="btn sm swap" data-act="swap" data-id="${esc(c.keyId)}">Swap ↗</button>` : ''}
+              <button class="btn sm" data-act="up" data-id="${esc(c.keyId)}" data-i="${i}" ${i === 0 ? 'disabled' : ''} aria-label="Move up" data-i18n-label="Move up">↑</button>
+              <button class="btn sm" data-act="down" data-id="${esc(c.keyId)}" data-i="${i}" ${i === chain.length - 1 ? 'disabled' : ''} aria-label="Move down" data-i18n-label="Move down">↓</button>
+              <button class="btn sm danger" data-act="chainRemove" data-id="${esc(c.keyId)}" data-i18n="Remove">Remove</button></div>
+              <div class="chain-line">${providerBit(c.name, provName(c.provider)) ? `<span class="small muted">${esc(providerBit(c.name, provName(c.provider)))}</span>` : ''}${badge(c.state, c.keyId)}</div>
+              ${noteLine(c.notes)}
+              <div class="row model-pick"><input type="text" placeholder="Model (default)" data-i18n-placeholder="Model (default)" title="Model to ask this key for. Leave blank to use the provider default." data-i18n-title="Model to ask this key for. Leave blank to use the provider default." value="${esc(c.model)}" data-model="${esc(c.keyId)}" list="models-${i}"><datalist id="models-${i}"></datalist>
+              <button class="btn sm" data-act="models" data-i="${i}" data-id="${esc(c.keyId)}" title="Choose a different model for this key" data-i18n-title="Choose a different model for this key" data-i18n="Change model">Change model</button></div>
+            </div>
+          </div>`).join('')}</div>` : `<div class="empty"><span data-i18n="The chain is empty.">The chain is empty.</span> <button class="btn sm primary" data-act="chainPick" data-i18n="Add from saved keys">Add from saved keys</button></div>`}
+        <p class="small muted uk-chain-note" data-i18n="The universal key tries these in order. When a key is out of credits, tokens or quota, rate-limited, rejected or down, the same request moves straight to the next key, even on a different provider. Only keys you have already saved can be added. Drag rows or use ↑ ↓ to reorder.">The universal key tries these in order. When a key is out of credits, tokens or quota, rate-limited, rejected or down, the same request moves straight to the next key, even on a different provider. Only keys you have already saved can be added. Drag rows or use ↑ ↓ to reorder.</p>
+        <div class="row uk-hosted"><button class="btn sm" data-act="hostedCatalog" data-i18n="Check free hosted models">Check free hosted models</button></div>
+        <div id="hostedCatalogResults" aria-live="polite"></div>
+      </section>
+      <aside class="panel uk-conn" aria-labelledby="ukConnTitle">
+        <h2 id="ukConnTitle" data-i18n="Connection">Connection</h2>
+        <div class="uk-rows">
           <div class="muted small" data-i18n="Universal key">Universal key</div>
           <div class="row"><span class="mono" id="ukey">${esc(u.masked)}</span>
-            <button class="btn sm" data-act="ukCopy" data-i18n="Copy">Copy</button><button class="btn sm" data-act="ukShow" data-i18n="Show">Show</button><button class="btn sm danger" data-act="ukRotate" data-i18n="Rotate">Rotate</button></div>
+            <button class="btn sm" data-act="ukCopy" data-i18n="Copy">Copy</button><button class="btn sm" data-act="ukShow" data-i18n="Show">Show</button></div>
+          <div class="uk-rotate"><button class="btn sm danger" data-act="ukRotate" data-i18n="Rotate">Rotate</button></div>
           <div class="muted small" data-i18n="Gateway listening on">Gateway listening on</div><div class="row small mono">${esc((state.network?.bound?.length ? state.network.bound : ['127.0.0.1']).map(h => `${h}:${port}`).join(' · '))}</div>
+          <div class="muted small" data-i18n="Universal base URL (/v1)">Universal base URL (/v1)</div><div class="row"><span class="mono">${esc(base)}/v1</span><button class="btn sm" data-copy="${esc(base)}/v1" data-i18n="Copy">Copy</button></div>
+          <div class="muted small" data-i18n="Model">Model</div><div class="small"><span class="mono">auto</span> uses each chain entry's model. The Anthropic route (Claude Code) tries your Anthropic keys first, then every other key in the chain, translated.</div>
+        </div>
+        <details class="uk-endpoints" id="ukEndpoints"><summary data-i18n="Other endpoints">Other endpoints</summary>
+          <div class="uk-rows">
+          <div class="muted small" data-i18n="Anthropic base URL">Anthropic base URL</div><div class="row"><span class="mono">${esc(base)}/anthropic</span><button class="btn sm" data-copy="${esc(base)}/anthropic" data-i18n="Copy">Copy</button></div>
+          <div class="muted small" data-i18n="DeepSeek Harness base URL">DeepSeek Harness base URL</div><div class="row"><span class="mono">${esc(base)}/deepseek</span><button class="btn sm" data-copy="${esc(base)}/deepseek" data-i18n="Copy">Copy</button></div>
+          </div></details>
+      </aside>
+      </div>
+      <nav class="uk-anchors" data-i18n-label="On this page" aria-label="On this page">${[['localModelsPanel', 'Local Models'], ['guardrailsPanel', 'Guardrails'], ['resiliencePanel', 'Provider health'], ['routesPanel', 'Smart routing'], ['combosPanel', 'Combos'], ['gwLogPanel', 'Live activity']]
+        .map(([id, label]) => `<button type="button" class="btn sm" data-act="ukJump" data-target="${id}" data-i18n="${label}">${label}</button>`).join('')}</nav>
+      <div class="panel" id="ukTuning">
+        <h2 data-i18n="Timing and load">Timing and load</h2>
+        <div class="kv">
           <div class="muted small" data-i18n="Load spreading">Load spreading</div><div><label class="check" data-style="margin:0"><input type="checkbox" id="spreadLoad" ${s.gateway?.spreadLoad ? 'checked' : ''}> Prefer the key with the most rate limit left (from x-ratelimit headers). Nearly exhausted keys always drop behind.</label></div>
           <div class="muted small" data-i18n="First-byte wait">First-byte wait</div><div class="small">Move on to the next key if a provider sends nothing for
             <input type="number" min="1" max="600" class="fbwait" id="firstByteStreamSec" value="${esc(s.gateway?.firstByteStreamSec || 15)}" aria-label="Seconds to wait for a streamed reply"> s (streamed replies),
             <input type="number" min="1" max="600" class="fbwait" id="firstBytePlainSec" value="${esc(s.gateway?.firstBytePlainSec || 60)}" aria-label="Seconds to wait for a plain reply"> s (plain replies), or
             <input type="number" min="1" max="600" class="fbwait" id="localFirstByteSec" value="${esc(s.gateway?.localFirstByteSec || 180)}" aria-label="Seconds to wait for a local model"> s for a key on this machine or your network, such as Ollama, which may need to load the model first.</div>
-          <div class="muted small" data-i18n="Universal base URL (/v1)">Universal base URL (/v1)</div><div class="row"><span class="mono">${esc(base)}/v1</span><button class="btn sm" data-copy="${esc(base)}/v1" data-i18n="Copy">Copy</button></div>
-          <div class="muted small" data-i18n="Anthropic base URL">Anthropic base URL</div><div class="row"><span class="mono">${esc(base)}/anthropic</span><button class="btn sm" data-copy="${esc(base)}/anthropic" data-i18n="Copy">Copy</button></div>
-          <div class="muted small" data-i18n="DeepSeek Harness base URL">DeepSeek Harness base URL</div><div class="row"><span class="mono">${esc(base)}/deepseek</span><button class="btn sm" data-copy="${esc(base)}/deepseek" data-i18n="Copy">Copy</button></div>
-          <div class="muted small" data-i18n="Model">Model</div><div class="small"><span class="mono">auto</span> uses each chain entry's model. The Anthropic route (Claude Code) tries your Anthropic keys first, then every other key in the chain, translated.</div>
         </div>
-      </div>
-      <div class="panel">
-        <div class="row" data-style="margin-bottom:6px"><h2 data-style="margin:0" data-i18n="Fallback chain">Fallback chain</h2> <span class="pill">${esc(tr(u.name))}</span><span class="grow"></span>
-          <button class="btn sm primary" data-act="chainPick" data-i18n="Add from saved keys">Add from saved keys</button></div>
-        <div class="row" data-style="margin-top:8px"><button class="btn sm" data-act="hostedCatalog" data-i18n="Check free hosted models">Check free hosted models</button></div>
-        <div id="hostedCatalogResults" aria-live="polite"></div>
-        <p class="small muted" data-style="margin:0 0 12px" data-i18n="The universal key tries these in order. When a key is out of credits, tokens or quota, rate-limited, rejected or down, the same request moves straight to the next key, even on a different provider. Only keys you have already saved can be added. Drag rows or use ↑ ↓ to reorder.">The universal key tries these in order. When a key is out of credits, tokens or quota, rate-limited, rejected or down, the same request moves straight to the next key, even on a different provider. Only keys you have already saved can be added. Drag rows or use ↑ ↓ to reorder.</p>
-        ${state.chainPruned ? `<div class="chain-notice row"><span class="grow small">${state.chainPruned} chain entr${state.chainPruned === 1 ? 'y' : 'ies'} pointed at a key that no longer exists and ${state.chainPruned === 1 ? 'was' : 'were'} removed.</span><button class="btn sm" data-act="chainPrunedOk">OK</button></div>` : ''}
-        ${chain.length ? chain.map((c, i) => `
-          <div class="chain-item" draggable="true" data-chain-key="${esc(c.keyId)}" data-chain-i="${i}">
-            <div class="chain-pos" title="Drag to reorder" data-i18n-title="Drag to reorder">${i + 1}</div>
-            <div><div data-style="font-weight:600">${esc(c.name)}</div><div class="row small muted">${providerBit(c.name, provName(c.provider)) ? `${esc(providerBit(c.name, provName(c.provider)))} ` : ''}${badge(c.state, c.keyId)}</div>${noteLine(c.notes)}</div>
-            <div class="row model-pick"><input type="text" placeholder="Model (default)" data-i18n-placeholder="Model (default)" title="Model to ask this key for. Leave blank to use the provider default." data-i18n-title="Model to ask this key for. Leave blank to use the provider default." value="${esc(c.model)}" data-model="${esc(c.keyId)}" list="models-${i}"><datalist id="models-${i}"></datalist>
-              <button class="btn sm" data-act="models" data-i="${i}" data-id="${esc(c.keyId)}" title="Choose a different model for this key" data-i18n-title="Choose a different model for this key" data-i18n="Change model">Change model</button></div>
-            <div class="row">${isBad(c) ? `<button class="btn sm swap" data-act="swap" data-id="${esc(c.keyId)}">Swap ↗</button>` : ''}
-              <button class="btn sm" data-act="up" data-id="${esc(c.keyId)}" data-i="${i}" ${i === 0 ? 'disabled' : ''} aria-label="Move up" data-i18n-label="Move up">↑</button>
-              <button class="btn sm" data-act="down" data-id="${esc(c.keyId)}" data-i="${i}" ${i === chain.length - 1 ? 'disabled' : ''} aria-label="Move down" data-i18n-label="Move down">↓</button>
-              <button class="btn sm danger" data-act="chainRemove" data-id="${esc(c.keyId)}" data-i18n="Remove">Remove</button></div>
-          </div>`).join('') : `<div class="empty"><span data-i18n="The chain is empty.">The chain is empty.</span> <button class="btn sm primary" data-act="chainPick" data-i18n="Add from saved keys">Add from saved keys</button></div>`}
       </div>
       <details class="panel" id="localModelsPanel" ${localModelsOpen ? 'open' : ''}>
         <summary><strong data-i18n="Local Models">Local Models</strong> <span class="small muted">· Ollama</span></summary>
@@ -635,7 +656,7 @@ const views = {
       <div class="panel" id="routesPanel"><h2 data-i18n="Smart routing">Smart routing</h2><div class="muted small" data-i18n="Loading…">Loading…</div></div>
       <div class="panel" id="combosPanel"><h2 data-i18n="Combos">Combos</h2><div class="muted small" data-i18n="Loading…">Loading…</div></div>
       <div class="panel row"><span class="grow small muted">LAN and Tailscale access for other machines (and the phone dashboard) are under <b>Settings → Tailscale Settings</b>.</span><button class="btn sm" data-goto="settings" data-i18n="Open Tailscale Settings">Open Tailscale Settings</button></div>
-      <div class="panel"><h2 data-i18n="Live activity">Live activity</h2><div class="log" id="gwLog"><div class="muted" data-i18n="Loading…">Loading…</div></div></div>`;
+      <div class="panel" id="gwLogPanel" tabindex="-1"><h2 data-i18n="Live activity">Live activity</h2><div class="log" id="gwLog"><div class="muted" data-i18n="Loading…">Loading…</div></div></div>`;
   },
 
   providers() {
@@ -750,8 +771,13 @@ const views = {
   agents() {
     return `
       <div class="head"><h1 data-i18n="Agents &amp; MCP">Agents &amp; MCP</h1></div>
-      <section class="panel" aria-labelledby="connectionChoiceTitle">
-        <h2 id="connectionChoiceTitle">${esc(tr('Connect an Agent routes AI requests. MCP adds tools.'))}</h2>
+      <section class="connect-intro" aria-labelledby="connectionChoiceTitle">
+        <h2 id="connectionChoiceTitle" class="sr-only">${esc(tr('Connect an Agent routes AI requests. MCP adds tools.'))}</h2>
+        <div class="connect-jumps">
+          <button type="button" class="connect-jump" data-act="ukJump" data-target="agentsPanel"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg><span><b data-i18n="Connect an agent">Connect an agent</b><span class="small muted" data-i18n="Route model requests through your local gateway.">Route model requests through your local gateway.</span></span></button>
+          <button type="button" class="connect-jump" data-act="ukJump" data-target="mcpPanel"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 21 12l-9 9-9-9z"/></svg><span><b data-i18n="Add MCP tools">Add MCP tools</b><span class="small muted" data-i18n="Let a client use InfinityKeys tools with its existing model.">Let a client use InfinityKeys tools with its existing model.</span></span></button>
+        </div>
+        <details class="inline-details" id="connectAbout"><summary data-i18n="How the two differ">How the two differ</summary>
         <div class="connection-choices">
           <div>
             <h3>${esc(tr('Route model requests through InfinityKeys'))}</h3>
@@ -765,9 +791,10 @@ const views = {
           </div>
         </div>
         <p class="small connection-choice-note">${esc(tr('You can use either connection on its own, or set up both in a client that supports them.'))}</p>
+        </details>
       </section>
-      <div class="panel" id="agentsPanel"><div class="muted small" data-i18n="Loading agent setup…">Loading agent setup…</div></div>
-      <div class="panel" id="mcpPanel"><div class="muted" data-i18n="Loading MCP config…">Loading MCP config…</div></div>
+      <div class="panel" id="agentsPanel" tabindex="-1"><div class="muted small" data-i18n="Loading agent setup…">Loading agent setup…</div></div>
+      <div class="panel" id="mcpPanel" tabindex="-1"><div class="muted" data-i18n="Loading MCP config…">Loading MCP config…</div></div>
       <section class="panel" id="guidedConnect" aria-labelledby="guidedConnectTitle">
         <h2 id="guidedConnectTitle">${esc(tr('Test your connection'))}</h2>
         <p class="small muted">${esc(tr('Choose a Universal Key to test on this computer.'))}</p>
@@ -1131,8 +1158,9 @@ function render() {
   const menuLabel = $('#navMenuLabel');
   if (menuLabel) menuLabel.textContent = view === 'settings' ? tr('Settings') : (document.querySelector('#nav button.active span:not(.ico)')?.textContent || '');
   main.innerHTML = views[view]();
-  for (const [id, key] of [['vaultProtect', 'protect'], ['vaultMoreBroken', 'moreBroken'], ['vaultOther', 'other']]) {
+  for (const [id, key] of [['vaultProtect', 'protect'], ['vaultMoreBroken', 'moreBroken'], ['vaultOther', 'other'], ['ukAbout', 'ukAbout'], ['ukEndpoints', 'ukEndpoints'], ['connectAbout', 'connectAbout']]) {
     const d = $('#' + id);
+    if (d && vaultOpen[key] && !d.open) d.open = true;
     d?.addEventListener('toggle', () => { if (d.isConnected) vaultOpen[key] = d.open; });
   }
   const extraKeys = $('#additionalGatewayKeys');
@@ -1743,7 +1771,18 @@ const MCP_CLIENTS = [
   { id: 'dshYaml', name: 'DeepSeek Harness / DSH', where: 'Add as an MCP-client plugin entry' },
   { id: 'cursorJson', name: 'Cursor', snippetId: 'json', where: 'mcpServers JSON' },
   { id: 'antigravity', name: 'Antigravity', where: '~/.gemini/config/mcp_config.json' },
-  { id: 'zcode', name: 'ZCode / Z.ai', where: '~/.zcode/cli/config.json (merge under mcp.servers)' }
+  { id: 'zcode', name: 'ZCode / Z.ai', where: '~/.zcode/cli/config.json (merge under mcp.servers)' },
+  // Clients below read the same mcpServers JSON as Claude Desktop, so they reuse that snippet. Where it goes differs.
+  { id: 'cline', name: 'Cline', snippetId: 'json', where: 'Cline → MCP Servers → Configure → cline_mcp_settings.json (merge under mcpServers)' },
+  { id: 'rooCode', name: 'Roo Code', snippetId: 'json', where: 'Roo Code → MCP → Edit Global MCP (mcp_settings.json), or .roo/mcp.json in a project (merge under mcpServers)' },
+  { id: 'continue', name: 'Continue', snippetId: 'json', where: 'Save as a .json file in .continue/mcpServers/ in your workspace' },
+  { id: 'kiro', name: 'Kiro', snippetId: 'json', where: '~/.kiro/settings/mcp.json (merge under mcpServers)' },
+  { id: 'lmStudio', name: 'LM Studio', snippetId: 'json', where: 'Program tab → Install → Edit mcp.json (merge under mcpServers)' },
+  { id: 'qwenCode', name: 'Qwen Code', snippetId: 'json', where: '~/.qwen/settings.json (merge under mcpServers)' },
+  { id: 'copilotCli', name: 'GitHub Copilot CLI', snippetId: 'json', where: '~/.copilot/mcp-config.json (merge under mcpServers)' },
+  { id: 'amazonQ', name: 'Amazon Q Developer CLI', snippetId: 'json', where: '~/.aws/amazonq/mcp.json (merge under mcpServers)' },
+  { id: 'warp', name: 'Warp', snippetId: 'json', where: 'Settings → Agents → MCP servers → Add, then paste' },
+  { id: 'jetbrains', name: 'JetBrains AI Assistant', snippetId: 'json', where: 'Settings → Tools → AI Assistant → Model Context Protocol (MCP) → Add → As JSON' }
 ];
 
 const MCP_OTHER = { id: 'otherMcp', name: 'Connect another MCP client', snippetId: 'json',
@@ -2407,7 +2446,15 @@ document.addEventListener('click', async (e) => {
       await safely(() => call('network:set', { enabled, hosts, remoteUi: $('#netUi').checked, allowLan: !!$('#netLan')?.checked }), enabled ? 'Network access on' : 'Network access off');
       agentBase = null; return refresh();
     }
-    case 'vaultClear': {
+    case 'ukJump': {
+      const target = document.getElementById(b.dataset.target);
+      if (!target) return;
+      if (target.tagName === 'DETAILS') target.open = true;
+      target.scrollIntoView({ block: 'start' });
+      (target.querySelector('summary') || target).focus({ preventScroll: true });
+      return;
+    }
+        case 'vaultClear': {
       vaultQuery = ''; vaultStateFilter = 'all'; render();
       $('#vaultQ')?.focus();
       return;
@@ -3232,8 +3279,11 @@ async function loadAgents() {
       ${r.baseUrls.length > 1 ? `<label class="small muted" for="agentBase" data-i18n="Reach the gateway at">Reach the gateway at</label>
       <select id="agentBase" data-style="width:auto">${r.baseUrls.map(u => `<option value="${esc(u.url)}" ${u.url === r.baseUrl ? 'selected' : ''}>${esc(u.label)} · ${esc(u.url)}</option>`).join('')}</select>` : ''}</div>
     <p class="small muted">${esc(tr('Choose a client to set up model routing through InfinityKeys.'))}</p>
-    <section class="panel"><h3 data-i18n="Test your provider">Test your provider</h3><label for="agentTestKey" data-i18n="Validated provider key">Validated provider key</label><select id="agentTestKey"><option value="">Choose a validated key</option>${eligible.map(k => `<option value="${esc(k.id)}" ${k.id === agentTestKey ? 'selected' : ''}>${esc(k.name)} · ${esc(k.provider)}</option>`).join('')}</select>${selected?.status?.message ? `<p class="small muted">${esc(selected.status.message)}</p>` : ''}<label for="agentTestModel" data-i18n="Model">Model</label><div class="row agent-test-row"><button type="button" class="btn sm" data-act="agentTestModels" ${!selected ? 'disabled' : ''}>${esc(tr('Choose model'))}</button><input type="text" class="grow" id="agentTestModel" value="${esc(agentTestModel)}" placeholder="Enter a model for this provider"><button type="button" class="btn primary" data-act="agentTestPrompt" ${selected?.status?.state !== 'valid' || !agentTestModel.trim() || agentTestBusy ? 'disabled' : ''}>${esc(tr(agentTestBusy ? 'Testing…' : 'Send a test prompt'))}</button></div>${agentTestResult ? `<div id="agentTestFeedback"><p role="status">${agentTestResult.reply !== undefined ? `Reply: ${esc(agentTestResult.reply)} · ${esc(agentTestResult.provider)} · ${esc(agentTestResult.model)} · ${esc(agentTestResult.latencyMs)} ms` : esc(tr(agentTestResult.message || 'The test could not run. Check the gateway and try again.'))}</p>
-      ${agentTestResult.reply !== undefined && r.agents.some(a => a.id === 'hermes') ? `<button type="button" class="btn" data-act="agentPick" data-client="hermes">${esc(tr('Continue to Hermes setup'))}</button>` : ''}</div>` : ''}</section>
+    <section class="agent-test" aria-labelledby="agentTestTitle"><h3 id="agentTestTitle" data-i18n="Test your provider">Test your provider</h3><div class="agent-test-grid"><div><label for="agentTestKey" data-i18n="Validated provider key">Validated provider key</label><select id="agentTestKey"><option value="">Choose a validated key</option>${eligible.map(k => `<option value="${esc(k.id)}" ${k.id === agentTestKey ? 'selected' : ''}>${esc(k.name)} · ${esc(k.provider)}</option>`).join('')}</select>${selected?.status?.message ? `<p class="small muted">${esc(selected.status.message)}</p>` : ''}</div><div><label for="agentTestModel" data-i18n="Model">Model</label><div class="row agent-test-row"><button type="button" class="btn sm" data-act="agentTestModels" ${!selected ? 'disabled' : ''}>${esc(tr('Choose model'))}</button><input type="text" class="grow" id="agentTestModel" value="${esc(agentTestModel)}" placeholder="Enter a model for this provider"><button type="button" class="btn primary" data-act="agentTestPrompt" ${selected?.status?.state !== 'valid' || !agentTestModel.trim() || agentTestBusy ? 'disabled' : ''}>${esc(tr(agentTestBusy ? 'Testing…' : 'Send a test prompt'))}</button></div></div></div>
+      <p class="small agent-test-cost" data-i18n="The test sends one short prompt to the provider you choose. It can use credits on that key.">The test sends one short prompt to the provider you choose. It can use credits on that key.</p>
+      ${agentTestResult ? `<div id="agentTestFeedback" class="agent-test-result"><div class="small muted" data-i18n="Provider test result">Provider test result</div><p role="status">${agentTestResult.reply !== undefined ? `Reply: ${esc(agentTestResult.reply)} · ${esc(agentTestResult.provider)} · ${esc(agentTestResult.model)} · ${esc(agentTestResult.latencyMs)} ms` : esc(tr(agentTestResult.message || 'The test could not run. Check the gateway and try again.'))}</p>
+      ${agentTestResult.reply !== undefined && r.agents.some(a => a.id === 'hermes') ? `<button type="button" class="btn" data-act="agentPick" data-client="hermes">${esc(tr('Continue to Hermes setup'))}</button>` : ''}</div>` : `<p class="small muted agent-test-result">${esc(tr(!eligible.length ? 'No saved key can be tested yet. Add a key in the Vault first.' : !selected ? 'Choose a key to run a test.' : selected.status?.state !== 'valid' ? 'This key has not passed a health check, so it cannot be tested here.' : !agentTestModel.trim() ? 'Choose or enter a model to run a test.' : 'Nothing has been sent yet.'))}</p>`}</section>
+    <h3 class="client-h" data-i18n="Choose a client">Choose a client</h3>
     ${clientPicker('agentPick', r.agents.filter(a => a.id !== 'generic'))}
     ${generic ? otherClientButton('agentPick', generic, 'For agents that support a custom OpenAI-compatible endpoint', 'agent-other-description') : ''}
     ${r.connections?.length ? `<details><summary>${esc(tr('Saved agent setups'))}</summary>${r.connections.map(c => `<div class="row"><span class="grow">${esc(c.client)} · ${esc(c.keyName)} · ${esc(c.model)}</span><button type="button" class="btn sm" data-act="agentDisconnect" data-session="${esc(c.id)}">${esc(tr('Disconnect setup'))}</button></div>`).join('')}</details>` : ''}

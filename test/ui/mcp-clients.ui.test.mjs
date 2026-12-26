@@ -133,9 +133,11 @@ test('Agent setup and MCP show client-specific snippets only in dialogs', { time
     await checkPopup('grokToml', /\[mcp_servers\.infinitykeys\]/);
     await checkPopup('opencode', /"type": "local"/);
     await checkPopup('zcode', /"servers"/);
-    // Twelve branded choices stay in the grid; the generic setup gets its own row.
+    // Twenty-two named choices stay in the grid; the generic setup gets its own row.
     const specificMcp = page.locator('#mcpPanel .mcp-client-grid .mcp-client-btn');
-    assert.equal(await specificMcp.count(), 12);
+    assert.equal(await specificMcp.count(), 22);
+    // The ten clients added on 2026-12-26 read Claude Desktop's mcpServers JSON, so each reuses that snippet.
+    for (const id of ['cline', 'rooCode', 'continue', 'kiro', 'lmStudio', 'qwenCode', 'copilotCli', 'amazonQ', 'warp', 'jetbrains']) await checkPopup(id, /mcpServers/);
     const mcpNames = await specificMcp.locator('b').allTextContents();
     assert.deepEqual(mcpNames, [...mcpNames].sort((a, b) => a.localeCompare(b, 'en')));
     assert.equal(mcpNames[mcpNames.indexOf('Claude Code') + 1], 'Claude Desktop');
