@@ -5,6 +5,7 @@
 - **[Getting started](getting-started.md):** First request and how failover works.
 - **[Hermes Agent: first reply](hermes-first-reply.md):** Connect Hermes, test a provider, and get an answer.
 - **[OpenCode: first reply](opencode-first-reply.md):** Connect OpenCode, test a provider, and get an answer.
+- **[Codex CLI: first reply](codex-first-reply.md):** Connect Codex, test a provider, and get an answer.
 - **[Gateway and routing](gateway-and-routing.md):** Endpoints, model selection, fallbacks, budgets, and remote access.
 - **[Agents, MCP, and CLI](agents-mcp-cli.md):** Connect clients and use the MCP tools or CLI.
 - **[Local AI and media](local-ai-and-media.md):** Ollama, local inference, speech, transcription, and image tools.
