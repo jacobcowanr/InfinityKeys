@@ -785,6 +785,8 @@ const spanish = Object.freeze({
   'This key has not passed a health check, so it cannot be tested here.': 'Esta clave no ha superado una comprobación, así que no se puede probar aquí.',
   'Choose or enter a model to run a test.': 'Elige o escribe un modelo para hacer una prueba.',
   'Nothing has been sent yet.': 'Aún no se ha enviado nada.',
+  'Jump to setting': 'Ir al ajuste',
+  'Settings sections': 'Secciones de configuración',
   'Search': 'Buscar',
   'Jump to…': 'Ir a…',
   'No matches': 'No hay coincidencias',

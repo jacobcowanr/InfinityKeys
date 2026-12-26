@@ -490,6 +490,9 @@ const activityTabs = (cur) => `<div class="workspace-title" data-i18n="Activity"
   <button type="button" role="tab" data-goto="spend" aria-selected="${cur === 'spend'}"><span data-i18n="Usage">Usage</span></button>
   <button type="button" role="tab" data-goto="audit" aria-selected="${cur === 'audit'}"><span data-i18n="Keys Audit">Keys Audit</span></button>
   <button type="button" role="tab" data-goto="monitor" aria-selected="${cur === 'monitor'}"><span data-i18n="Agent Monitor">Agent Monitor</span></button></div>`;
+// Settings is one scrolling form; this index only scrolls to a section and never saves anything.
+const SETTINGS_INDEX = [['languagePanel', 'Language'], ['appearancePanel', 'Appearance'], ['generalPanel', 'General'], ['networkPanel', 'Tailscale Settings'], ['profilesPanel', 'Profiles'],
+  ['securityPanel', 'Security'], ['exportPanel', 'Export & Import Keys'], ['recoveryBackup', 'Recovery Backup'], ['gitHookPanel', 'Git Pre-commit Hook'], ['dangerPanel', 'Danger zone']];
 const views = {
   vault() {
     const c = state.health.counts;
@@ -614,8 +617,8 @@ const views = {
           </div></details>
       </aside>
       </div>
-      <nav class="uk-anchors" data-i18n-label="On this page" aria-label="On this page">${[['localModelsPanel', 'Local Models'], ['guardrailsPanel', 'Guardrails'], ['resiliencePanel', 'Provider health'], ['routesPanel', 'Smart routing'], ['combosPanel', 'Combos'], ['gwLogPanel', 'Live activity']]
-        .map(([id, label]) => `<button type="button" class="btn sm" data-act="ukJump" data-target="${id}" data-i18n="${label}">${label}</button>`).join('')}</nav>
+      <div class="uk-anchors" role="navigation" data-i18n-label="On this page" aria-label="On this page">${[['localModelsPanel', 'Local Models'], ['guardrailsPanel', 'Guardrails'], ['resiliencePanel', 'Provider health'], ['routesPanel', 'Smart routing'], ['combosPanel', 'Combos'], ['gwLogPanel', 'Live activity']]
+        .map(([id, label]) => `<button type="button" class="btn sm" data-act="ukJump" data-target="${id}" data-i18n="${label}">${label}</button>`).join('')}</div>
       <div class="panel" id="ukTuning">
         <h2 data-i18n="Timing and load">Timing and load</h2>
         <div class="kv">
@@ -1005,6 +1008,10 @@ const views = {
     return `
       <div class="head"><div><h1 data-i18n="Settings">Settings</h1><p class="sub">InfinityKeys ${esc(state.version)} · data in <span class="mono">${esc(state.home)}</span></p></div>
         <button type="button" class="btn" data-goto="localmodels" data-i18n="Local Models">Local Models</button></div>
+      <div class="settings-layout">
+        <div class="settings-index" role="navigation" data-i18n-label="Settings sections" aria-label="Settings sections">${SETTINGS_INDEX.map(([id, label]) => `<button type="button" data-act="ukJump" data-target="${id}" data-i18n="${label}">${label}</button>`).join('')}</div>
+        <div class="settings-jump"><label for="settingsJump" data-i18n="Jump to setting">Jump to setting</label><select id="settingsJump">${SETTINGS_INDEX.map(([id, label]) => `<option value="${id}" data-i18n="${label}">${label}</option>`).join('')}</select></div>
+        <div class="settings-form">
       <section class="panel settings-sec" id="languagePanel">
         <label for="desktopLanguage" data-i18n="Language">Language</label>
         <select id="desktopLanguage" data-style="width:auto" aria-describedby="languageCoverage">
@@ -1013,7 +1020,7 @@ const views = {
         <p id="languageCoverage" class="small muted" data-i18n="Some screens and messages are still in English.">Some screens and messages are still in English.</p>
       </section>
       <section class="panel settings-sec" id="appearancePanel">${appearancePanel()}</section>
-      <section class="panel settings-sec">${secH('general', 'General')}<div class="kv">
+      <section class="panel settings-sec" id="generalPanel">${secH('general', 'General')}<div class="kv">
         <div class="muted small" data-i18n="Gateway">Gateway</div><div class="row small" id="gwStatus">${gatewayStatusHTML(state.gateway)}<button class="btn sm" data-act="gwRestart" data-i18n="Restart">Restart</button></div>
         <div class="muted small" data-i18n="Gateway port">Gateway port</div><div class="row"><input type="number" id="setPort" value="${esc(s.gatewayPort)}" data-style="width:120px" min="1024" max="65535"></div>
         <div class="muted small" data-i18n="Auto health check">Auto health check</div><div><select id="setCheck" data-style="width:auto">${[[0, 'Off'], [15, 'Every 15 min'], [60, 'Every hour'], [360, 'Every 6 hours'], [1440, 'Daily']]
@@ -1025,7 +1032,7 @@ const views = {
       <div class="row" data-style="margin-top:16px"><button class="btn primary" data-act="saveSettings" data-i18n="Save">Save</button>${updates.buttons}<button class="btn" data-act="openHome" data-i18n="Open data folder">Open data folder</button></div></section>
       <section class="panel settings-sec" id="networkPanel">${secH('tailscale', 'Tailscale Settings')}<div class="muted small" data-i18n="Loading network settings…">Loading network settings…</div></section>
       <section class="panel settings-sec" id="profilesPanel">${profilesPanel()}</section>
-      <section class="panel settings-sec">${secH('security', 'Security')}<div class="kv">
+      <section class="panel settings-sec" id="securityPanel">${secH('security', 'Security')}<div class="kv">
         <div class="muted small" data-i18n="Auto-lock">Auto-lock</div><div class="row"><select id="setLock" data-style="width:auto">${[[0, 'Off'], [2, 'After 2 idle minutes'], [5, 'After 5 idle minutes'], [15, 'After 15 idle minutes'], [60, 'After 1 idle hour']]
           .map(([v, l]) => `<option value="${v}" ${Number(s.security?.autoLockMin || 0) === v ? 'selected' : ''} data-i18n="${l}">${l}</option>`).join('')}</select><span class="small muted" data-i18n="Hides keys until you unlock. The gateway keeps running.">Hides keys until you unlock. The gateway keeps running.</span></div>
         ${onMac() ? `<div class="muted small">Touch ID</div><div><label class="check" data-style="margin:0"><input type="checkbox" id="setTouch" ${s.security?.touchId ? 'checked' : ''}> <span data-i18n="Ask for Touch ID (or the app passcode) before showing or copying a secret">Ask for Touch ID (or the app passcode) before showing or copying a secret</span></label>
@@ -1080,12 +1087,14 @@ const views = {
           <button class="btn primary" data-act="backupCreate" data-i18n="Create backup…">Create backup…</button>
           <select id="bkMode" aria-label="${esc(tr('Restore mode'))}" data-style="width:auto"><option value="recover" data-i18n="Restore on a new device">Restore on a new device</option><option value="merge" data-i18n="Restore: merge into this vault">Restore: merge into this vault</option><option value="replace" data-i18n="Restore: replace this vault">Restore: replace this vault</option></select>
           <button class="btn" data-act="backupRestore" data-i18n="Restore…">Restore…</button></div></section>
-      <section class="panel settings-sec">${secH('git', 'Git Pre-commit Hook')}
+      <section class="panel settings-sec" id="gitHookPanel">${secH('git', 'Git Pre-commit Hook')}
         <p class="small muted">Blocks a commit when the staged files contain an API key, using the same detector as Leak Scan. Bypass once with <span class="mono">git commit --no-verify</span>. Existing hooks you wrote are never overwritten.</p>
         <button class="btn" data-act="hookInstall" data-i18n="Install in a repository…">Install in a repository…</button></section>
       <section class="panel settings-sec danger-zone" id="dangerPanel">${secH('danger', 'Danger zone')}
         <p class="small muted">Remove every API key, cloud credential and OAuth token you've inserted into the <b>${esc(state.profile?.name || 'current')}</b> profile. Your settings, passcodes and the universal key stay. You'll see exactly what goes first, then confirm with ${onMac() ? 'Touch ID (or your app passcode)' : 'your app passcode (if set)'} and by typing a phrase. By default an encrypted safety copy is kept so you can undo it. <b>That copy still holds the removed secrets</b> (as do older backups), so removing is not erasing: revoke keys at the provider if they must stop working.</p>
-        <button class="btn danger" data-act="removeAll" data-i18n="Remove all data…">Remove all data…</button></section>`;
+        <button class="btn danger" data-act="removeAll" data-i18n="Remove all data…">Remove all data…</button></section>
+        </div>
+      </div>`;
   }
 };
 
@@ -2840,6 +2849,7 @@ document.addEventListener('click', async (e) => {
 });
 
 document.addEventListener('change', async (e) => {
+  if (e.target.id === 'settingsJump') { document.getElementById(e.target.value)?.scrollIntoView({ block: 'start' }); return; }
   const t = e.target;
   if (t.id === 'desktopLanguage') {
     locale = writeLocale(languageStorage(), t.value);
