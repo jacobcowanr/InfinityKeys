@@ -73,6 +73,7 @@ test('a clean desktop restores from the empty vault and reads its keys after res
     await app.close();
     app = await launch();
     page = await app.firstWindow();
+    await page.locator('#nav [data-view="vault"]').click();
     // The restored key's own row; its name also appears in a collapsed reminder, which is not what proves the restore.
     await page.locator('.key-name', { hasText: /Recovered fixture/ }).first().waitFor();
   } finally {

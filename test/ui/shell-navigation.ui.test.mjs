@@ -32,6 +32,9 @@ async function unlock() {
   await ik('auth:passcode', 'default-pass-1');
   await ik('lock:unlock');
   await page.reload();
+  await page.waitForSelector('#main h1');
+  // The app opens on Home; these tests work in the Vault.
+  await page.evaluate(() => document.querySelector('#nav [data-view="vault"]').click());
   await page.waitForSelector('[data-act="add"]');
 }
 const active = () => page.evaluate(() => { const a = document.activeElement; return a?.id || a?.dataset?.goto || a?.dataset?.vaultCat || a?.tagName; });
@@ -138,11 +141,10 @@ test('Search finds a saved key by name, runs its actions, and never lists a secr
   await page.evaluate(() => document.querySelector('[data-act="vaultClear"]')?.click());
 });
 
-test('Home summarises the gateway, keys and today without showing a secret, and the app still opens on Vault', async () => {
+test('the app opens on Home, which summarises the gateway, keys and today without showing a secret', async () => {
   await page.reload();
-  await page.waitForSelector('[data-act="add"]');
-  assert.equal(await page.evaluate(() => document.documentElement.dataset.view), 'vault', 'Vault stays the opening page');
-  await nav('home');
+  await page.waitForSelector('#main h1');
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.view), 'home', 'Home is the opening page');
   await page.locator('#homeSpendBody .home-lead').waitFor();
   assert.equal((await page.locator('.head h1').textContent()).trim(), 'Home');
   assert.equal(await page.locator('#nav [data-view="home"]').getAttribute('aria-current'), 'page');

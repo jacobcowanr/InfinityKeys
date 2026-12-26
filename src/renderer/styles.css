@@ -1320,6 +1320,9 @@ details.vault-other > .panel { margin-bottom: 12px; }
 .home-row { display: flex; align-items: center; gap: 8px; padding: 4px 0; border-top: 1px solid var(--divider); }
 .home-foot { margin-top: auto; padding-top: 8px; }
 .home-wide { grid-column: 1 / -1; }
+.home-start { margin-bottom: 16px; }
+.home-start h2 { margin-bottom: 4px; }
+.home-start p { margin: 0 0 12px; }
 .home-card .log { max-height: 220px; }
 
 /* ---------- search palette ---------- */

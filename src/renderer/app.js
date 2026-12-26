@@ -142,7 +142,7 @@ applyLocale(document.body);
 let state = null;
 let providers = { providers: [] };
 let storageList = { storage: [] };
-let view = 'vault';
+let view = 'home';   // the app opens on Home
 const ACTIVITY_VIEWS = ['spend', 'audit', 'monitor'];
 let lastActivity = 'audit';   // Remember Usage, Keys Audit or Agent Monitor.
 let provFilter = { q: '', cat: 'all', freeOnly: true, sort: 'recommended' };
@@ -501,6 +501,9 @@ const views = {
     const first = ukNow()?.chain?.[0];
     return `
       <div class="head"><div><h1 data-i18n="Home">Home</h1><p class="sub" data-i18n="How the gateway, your keys and today's usage stand right now.">How the gateway, your keys and today's usage stand right now.</p></div></div>
+      ${state.keys.length ? '' : `<section class="panel home-start" aria-labelledby="homeStart"><h2 id="homeStart" data-i18n="Your vault is empty">Your vault is empty</h2>
+        <p class="small muted">Keys you add are encrypted on ${thisMachine()}. Add one, import a file, or restore a recovery backup to begin.</p>
+        <div class="row"><button class="btn primary" data-act="add" data-i18n="Add key">Add key</button><button class="btn" data-act="import" data-i18n="Import files">Import files</button><button class="btn" data-act="paste" data-i18n="Paste keys">Paste keys</button><button class="btn" data-goto="providers" data-i18n="Browse free providers">Browse free providers</button><button class="btn" data-act="backupOpen" data-i18n="Restore a recovery backup">Restore a recovery backup</button></div></section>`}
       <div class="home-grid">
         <section class="panel home-card" aria-labelledby="homeGw"><h2 id="homeGw" data-i18n="Gateway">Gateway</h2>
           <p class="home-lead">${gatewayStatusHTML(state.gateway)}</p>

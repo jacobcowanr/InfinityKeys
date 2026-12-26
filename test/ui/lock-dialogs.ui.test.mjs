@@ -32,6 +32,9 @@ async function unlock() {
   await ik('auth:passcode', 'default-pass-1');
   await ik('lock:unlock');
   await page.reload();
+  await page.waitForSelector('#main h1');
+  // The app opens on Home; these tests work in the Vault.
+  await page.evaluate(() => document.querySelector('#nav [data-view="vault"]').click());
   await page.waitForSelector('[data-act="add"]');
 }
 const openDialogs = () => page.$$eval('dialog[open]', d => d.length);
