@@ -1328,6 +1328,8 @@ const PALETTE = [
   ['monitor', 'Agent Monitor'], ['localmodels', 'Universal Key › Local Models'], ['diagnostics', 'Security & Diagnostics › Diagnostics'], ['settings', 'Settings'],
   ['settings#networkPanel', 'Settings › Tailscale Settings'], ['settings#exportPanel', 'Settings › Export & Import Keys'], ['settings#appearancePanel', 'Settings › Appearance']
 ];
+// What Search can do besides opening a page. Each runs the same handler as its button, so every existing check and confirmation applies.
+const PALETTE_ACTIONS = [['checkAll', 'Check all keys'], ['ukCopy', 'Copy universal key'], ['add', 'Add key'], ['import', 'Import files'], ['paste', 'Paste keys'], ['lockNow', 'Lock now']];
 let paletteOpener = null;   // what had focus before Search opened, so Escape can go back to it
 function openPalette() {
   if (!state || state.locked || state.sealed || document.querySelector('dialog[open]')) return;
@@ -1357,14 +1359,33 @@ function fillPalette(q) {
   const hits = PALETTE.map(([id, label]) => [id, label.split(' › ').map(tr).join(' › ')])
     .filter(([, label]) => terms.every(term => label.toLowerCase().includes(term)));
   palIdx = 0;
-  // Each result names the page, then where it lives. Only Search itself has a keyboard shortcut, so none is shown per row.
-  list.innerHTML = hits.map(([id, l], i) => {
-    const path = l.split(' › '); const name = path.pop();
-    return `<button type="button" role="option" id="palOpt${i}" aria-selected="${i === 0}" class="pal-item${i === 0 ? ' active' : ''}" data-pal="${esc(id)}" ${i === 0 ? 'data-pal-first' : ''}><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>${path.length ? `<span class="pal-dest">${esc(path.join(' › '))} › </span>` : ''}<span class="pal-name">${esc(name)}</span></button>`;
-  }).join('') || `<div class="small muted" role="status">${esc(tr('No matches'))}</div>`;
+  // Pages first, then actions, then saved keys by name. A key is listed by name, provider and K-number only; no secret
+  // or masked value is put in the list. Destructive actions go through the same confirmation as their buttons.
+  const item = (i, attrs, name, dest = '', icon = 'M5 12h14M13 6l6 6-6 6') => `<button type="button" role="option" id="palOpt${i}" aria-selected="${i === 0}" class="pal-item${i === 0 ? ' active' : ''}" ${attrs} ${i === 0 ? 'data-pal-first' : ''}><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${icon}"/></svg>${dest ? `<span class="pal-dest">${esc(dest)} › </span>` : ''}<span class="pal-name">${esc(name)}</span></button>`;
+  const matches = (text) => terms.every(term => text.toLowerCase().includes(term));
+  const rows = hits.map(([id, l]) => { const path = l.split(' › '); const name = path.pop(); return { attrs: `data-pal="${esc(id)}"`, name, dest: path.join(' › ') }; });
+  const bolt = 'M13 3 5 14h6l-1 7 8-11h-6z';
+  const actions = terms.length ? PALETTE_ACTIONS.map(([act, label]) => [act, act === 'ukCopy' ? `${tr(label)}: ${tr(ukNow()?.name || '')}` : tr(label)])
+    .filter(([, label]) => matches(`${tr('Action')} ${label}`)) : [];
+  for (const [act, label] of actions) rows.push({ group: 'Actions', attrs: `data-act="${act}"`, name: label, dest: tr('Action'), icon: bolt });
+  const keyHits = terms.length ? (state?.keys || []).filter(k => matches([k.name, provName(k.provider), regLabel(k.regNo)].join(' '))).slice(0, 6) : [];
+  for (const k of keyHits) {
+    const dest = [regLabel(k.regNo), k.name].filter(Boolean).join(' ');
+    const id = `data-id="${esc(k.id)}"`;
+    rows.push({ group: 'Keys', attrs: `data-act="palKey" ${id}`, name: tr('Show in Vault'), dest, icon: 'M11 5a6 6 0 1 0 0 12 6 6 0 0 0 0-12zM16 16l4 4' });
+    if (!(isBad(k) && !k.token)) rows.push({ attrs: `data-act="copy" ${id}`, name: tr('Copy'), dest, icon: bolt });
+    if (keyHits.length <= 2) {
+      if (!k.token && !isRetired(k)) rows.push({ attrs: `data-act="check" ${id}`, name: tr('Check'), dest, icon: bolt });
+      rows.push({ attrs: `data-act="edit" ${id}`, name: tr('Edit'), dest, icon: bolt });
+      if (isBad(k) && !k.token) rows.push({ attrs: `data-act="swap" ${id}`, name: tr('Swap key'), dest, icon: bolt });
+      rows.push({ attrs: `data-act="delete" ${id}`, name: `${tr('Delete')}…`, dest, icon: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3' });
+    }
+  }
+  list.innerHTML = rows.map((r, i) => `${r.group ? `<div class="pal-group" role="presentation">${esc(tr(r.group))}</div>` : ''}${item(i, r.attrs, r.name, r.dest, r.icon)}`).join('') || `<div class="small muted" role="status">${esc(tr('No matches'))}</div>`;
+  const hitCount = rows.length;
   list.scrollTop = 0;
   const input = $('#palQ');
-  if (hits.length) input?.setAttribute('aria-activedescendant', 'palOpt0'); else input?.removeAttribute('aria-activedescendant');
+  if (hitCount) input?.setAttribute('aria-activedescendant', 'palOpt0'); else input?.removeAttribute('aria-activedescendant');
 }
 document.addEventListener('click', e => {
   const searchToggle = e.target.closest?.('[data-provider-search-toggle]');
@@ -1395,6 +1416,8 @@ document.addEventListener('click', e => {
   for (const menu of document.querySelectorAll('.row-more[open]')) if (!menu.contains(e.target)) menu.open = false;
   if (e.target.closest?.('#navPalBtn')) { if ($('#palette').hidden) openPalette(); else closePalette({ restoreFocus: true }); return; }
   if (!e.target.closest?.('#palette')) closePalette();
+  // An action chosen in Search closes it; the action itself runs in the main click handler below.
+  if (e.target.closest?.('#palette [data-act]')) closePalette();
   if (e.target.closest?.('#navProfilePill')) { view = 'settings'; render(); $('#profilesPanel')?.scrollIntoView({ block: 'start' }); return; }
   const vf = e.target.closest?.('[data-vault-filter]');
   if (vf) { vaultStateFilter = vf.dataset.vaultFilter; render(); return; }
@@ -2463,7 +2486,16 @@ document.addEventListener('click', async (e) => {
       (target.querySelector('summary') || target).focus({ preventScroll: true });
       return;
     }
-        case 'vaultClear': {
+        case 'palKey': {
+      const key = state.keys.find(k => k.id === id); if (!key) return;
+      const cat = vaultCategory(key, providerCatOfKey(key));
+      if (cat === 'providers' || cat === 'tokens') { view = cat; render(); main.scrollTop = 0; return; }
+      vaultCategoryFilter = cat; vaultStateFilter = 'all'; vaultQuery = key.name; view = 'vault';
+      render(); main.scrollTop = 0;
+      document.querySelector('[data-vault-row]:not([hidden])')?.scrollIntoView({ block: 'center' });
+      return;
+    }
+    case 'vaultClear': {
       vaultQuery = ''; vaultStateFilter = 'all'; render();
       $('#vaultQ')?.focus();
       return;

@@ -102,6 +102,42 @@ test('tab strips keep keyboard focus and support arrows, Home and End', async ()
   await page.keyboard.press('ArrowRight'); assert.equal(await active(), 'diagnostics');
 });
 
+test('Search finds a saved key by name, runs its actions, and never lists a secret', async () => {
+  await size(1280, 840);
+  const keys = (await ik('state:get')).d?.keys ?? (await page.evaluate(async () => (await window.ik.call('state:get')).keys));
+  const key = keys.find(k => !k.token && k.category !== 'providers') || keys[0];
+  await nav('universal');
+  await page.click('#navPalBtn');
+  await page.fill('#palQ', key.name);
+  await page.locator(`#palList [data-act="palKey"][data-id="${key.id}"]`).waitFor();
+  const listed = await page.locator('#palList').textContent();
+  for (const k of keys) assert.ok(!k.masked || !listed.includes(k.masked), 'no masked value in Search');
+  assert.equal(await page.locator('#palList [data-secret]').count(), 0);
+  // Delete from Search asks first, exactly like the button; cancelling keeps the key.
+  let asked = '';
+  page.once('dialog', d => { asked = d.message(); d.dismiss(); });
+  await page.locator(`#palList [data-act="delete"][data-id="${key.id}"]`).click();
+  await page.waitForTimeout(300);
+  assert.match(asked, /^Delete "/, 'the same confirmation as the Delete button');
+  assert.equal(await paletteOpen(), false, 'choosing an action closes Search');
+  assert.ok((await page.evaluate(async () => (await window.ik.call('state:get')).keys)).some(k => k.id === key.id), 'the key is still there');
+  // Show in Vault opens the key's own tab with the list narrowed to it.
+  await page.click('#navPalBtn');
+  await page.fill('#palQ', key.name);
+  await page.locator(`#palList [data-act="palKey"][data-id="${key.id}"]`).click();
+  await page.waitForTimeout(200);
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.view), 'vault');
+  assert.equal(await page.inputValue('#vaultQ'), key.name);
+  assert.ok(await page.locator('.keycard:not([hidden]) .key-name', { hasText: key.name }).first().isVisible());
+  // Actions are listed only for a typed query, so the opening list stays the page index.
+  await page.click('#navPalBtn');
+  assert.equal(await page.locator('#palList [data-act]').count(), 0);
+  await page.fill('#palQ', 'check all');
+  assert.equal(await page.locator('#palList [data-act="checkAll"]').count(), 1);
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => document.querySelector('[data-act="vaultClear"]')?.click());
+});
+
 test('the copy message states the configured clipboard clearing time', async () => {
   const src = fs.readFileSync(path.join(root, 'src/renderer/app.js'), 'utf8');
   assert.doesNotMatch(src, /clipboard clears in \d+s/, 'no hard-coded time');

@@ -1318,6 +1318,7 @@ details.vault-other > .panel { margin-bottom: 12px; }
 .pal-item { box-sizing: border-box; display: flex; align-items: center; gap: 0; min-height: 40px; padding: 6px 10px; border-radius: calc(8px * var(--rf, 1)); font-size: 13.5px; }
 .pal-item svg { flex: none; margin-inline-end: 10px; color: var(--muted); }
 .pal-item .pal-dest { flex: none; color: var(--muted); white-space: pre; }
+.pal-group { padding: 10px 10px 4px; color: var(--dim); font-size: 12px; line-height: 17px; font-weight: 500; }
 .pal-item .pal-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .pal-item:hover, .pal-item:focus, .pal-item.active { background: var(--selected-bg); }
 
