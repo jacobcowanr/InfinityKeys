@@ -283,8 +283,7 @@ const vaultTabs = (cur) => {
   };
   return `<div class="subtabs vault-tabs" role="tablist" data-i18n-label="Vault sections" aria-label="Vault sections">${VAULT_TABS.map(tab).join('')}</div>`;
 };
-const diagnosticsTabs = (cur) => `<div class="workspace-title" data-i18n="Security &amp; Diagnostics">Security &amp; Diagnostics</div>
-  <div class="subtabs diagnostics-tabs workspace-tabs" role="tablist" data-i18n-label="Security &amp; Diagnostics" aria-label="Security &amp; Diagnostics">
+const diagnosticsTabs = (cur) => `<div class="subtabs diagnostics-tabs workspace-tabs" role="tablist" data-i18n-label="Security &amp; Diagnostics" aria-label="Security &amp; Diagnostics">
   <button type="button" role="tab" data-goto="leaks" aria-selected="${cur === 'leaks'}"><span data-i18n="Leak Scan">Leak Scan</span></button>
   <button type="button" role="tab" data-goto="diagnostics" aria-selected="${cur === 'diagnostics'}"><span data-i18n="Diagnostics">Diagnostics</span></button></div>`;
 // Bold, consistent section headings in Settings.
@@ -485,8 +484,7 @@ function vaultKeyGroup(id, keys, heading, q = '') {
 
 // ---------------------------------------------------------------- views
 // Activity contains Usage, Keys Audit and Agent Monitor. Security & Diagnostics has its own sidebar entry.
-const activityTabs = (cur) => `<div class="workspace-title" data-i18n="Activity">Activity</div>
-  <div class="subtabs workspace-tabs" role="tablist" data-i18n-label="Activity sections" aria-label="Activity sections">
+const activityTabs = (cur) => `<div class="subtabs workspace-tabs" role="tablist" data-i18n-label="Activity sections" aria-label="Activity sections">
   <button type="button" role="tab" data-goto="spend" aria-selected="${cur === 'spend'}"><span data-i18n="Usage">Usage</span></button>
   <button type="button" role="tab" data-goto="audit" aria-selected="${cur === 'audit'}"><span data-i18n="Keys Audit">Keys Audit</span></button>
   <button type="button" role="tab" data-goto="monitor" aria-selected="${cur === 'monitor'}"><span data-i18n="Agent Monitor">Agent Monitor</span></button></div>`;
@@ -854,9 +852,9 @@ const views = {
   monitor() {
     const s = state.settings;
     return `
-      ${activityTabs('monitor')}
       <div class="head"><div><h1 data-i18n="Agent Monitor">Agent Monitor</h1><p class="sub">Pick which agent reviews your keys. InfinityKeys checks every key, then hands the agent a snapshot with no secrets in it (health, fallback chain, gateway failovers, usage, reminders) and the agent writes the report. Subscription agents use the login already on ${thisMachine()}; InfinityKeys never touches their tokens.</p></div>
         <button class="btn primary" data-act="monitorRun" id="monBtn" data-i18n="Run now">Run now</button></div>
+      ${activityTabs('monitor')}
       <p class="small muted" data-i18n="Privacy: the snapshot (key names, providers, chain layout, key states, status codes, usage totals) is sent to whichever model or company you pick below. It never contains a secret, a request URL or a provider's error message.">Privacy: the snapshot (key names, providers, chain layout, key states, status codes, usage totals) is sent to whichever model or company you pick below. It never contains a secret, a request URL or a provider's error message.</p>
       <details class="panel" id="monPreviewBox"><summary data-i18n="Preview what is sent">Preview what is sent</summary>
         <p class="small muted" data-i18n="This is the snapshot as it stands now. A run checks every key first, so states can change before it is sent.">This is the snapshot as it stands now. A run checks every key first, so states can change before it is sent.</p>
@@ -879,9 +877,9 @@ const views = {
 
   spend() {
     return `
-      ${activityTabs('spend')}
       <div class="head"><div><h1 data-i18n="Usage">Usage</h1><p class="sub" data-i18n="Tokens and estimated cost from every request that goes through the gateway, by provider, model, key and agent. Costs use approximate list prices (free-tier providers count as $0), so treat them as estimates, not a bill.">Tokens and estimated cost from every request that goes through the gateway, by provider, model, key and agent. Costs use approximate list prices (free-tier providers count as $0), so treat them as estimates, not a bill.</p></div>
         <div class="row"><select id="spendPeriod" data-style="width:auto">${[['today', 'Today'], ['month', 'This month'], ['all', 'All time']].map(([v, l]) => `<option value="${v}" ${spendPeriod === v ? 'selected' : ''} data-i18n="${esc(l)}">${esc(l)}</option>`).join('')}</select></div></div>
+      ${activityTabs('spend')}
       <div id="spendBody"><div class="panel muted" data-i18n="Loading…">Loading…</div></div>`;
   },
 
@@ -959,8 +957,8 @@ const views = {
     const r = leak.running ? null : leak.result;
     const shown = r ? r.findings.filter(f => leak.filter === 'all' || (leak.filter === 'new' ? !f.vaultKey : !!f.vaultKey)) : [];
     return `
-      ${diagnosticsTabs('leaks')}
       <div class="head"><div><h1 data-i18n="Leak Scan">Leak Scan</h1><p class="sub">Find exposed keys in local files and repositories. Scanning reads files only.</p></div></div>
+      ${diagnosticsTabs('leaks')}
       <div class="panel">
         <p class="small muted" data-style="margin-top:0">Looks for API keys sitting in plain files: known key formats, plus any value that matches a key in your vault (compared by hash). Values are always masked. It only reads files; it never edits, moves or deletes anything.</p>
         <label for="leakRoots">Folders to scan (one per line)</label>
@@ -1012,10 +1010,10 @@ const views = {
 
   audit() {
     return `
-      ${activityTabs('audit')}
       <div class="head"><div><h1 data-i18n="Keys Audit">Keys Audit</h1><p class="sub" data-i18n="An append-only record of every gateway request (which agent or unique key, which provider and key, tokens, estimated cost, status), every raw-secret request, and unique-key changes. It never contains secrets. The log rotates at 5 MB and keeps one older file.">An append-only record of every gateway request (which agent or unique key, which provider and key, tokens, estimated cost, status), every raw-secret request, and unique-key changes. It never contains secrets. The log rotates at 5 MB and keeps one older file.</p></div>
         <button class="btn" data-act="auditRefresh" data-i18n="Refresh">Refresh</button></div>
-      <div class="panel"><div class="formgrid">
+      ${activityTabs('audit')}
+      <div class="panel"><div class="formgrid audit-filters">
         <div><label for="auQ" data-i18n="Search">Search</label><input type="text" id="auQ" class="search" value="${esc(auditFilter.q)}" data-i18n-placeholder="Key, model or path…" placeholder="Key, model or path…"></div>
         <div><label for="auAgent" data-i18n="Agent">Agent</label><input type="text" id="auAgent" value="${esc(auditFilter.agent)}" data-i18n-placeholder="label or id" placeholder="label or id"></div>
         <div><label for="auProvider" data-i18n="Provider">Provider</label><input type="text" id="auProvider" value="${esc(auditFilter.provider)}" data-i18n-placeholder="e.g. groq" placeholder="e.g. groq"></div>
@@ -1028,9 +1026,9 @@ const views = {
 
   diagnostics() {
     return `
-      ${diagnosticsTabs('diagnostics')}
       <div class="head"><div><h1 data-i18n="Diagnostics">Diagnostics</h1><p class="sub" data-i18n="Local health only. Gateway log lines never include secrets.">Local health only. Gateway log lines never include secrets.</p></div>
         <button class="btn" data-act="diagRefresh" data-i18n="Refresh">Refresh</button></div>
+      ${diagnosticsTabs('diagnostics')}
       <div class="panel" id="diagBody"><div class="muted" data-i18n="Loading…">Loading…</div></div>`;
   },
 
@@ -1470,8 +1468,11 @@ document.addEventListener('click', e => {
 
 function breakdown(title, map, names = {}) {
   const rows = Object.entries(map || {}).sort((a, b) => b[1].cost - a[1].cost || b[1].requests - a[1].requests).slice(0, 25);
+  const allRequests = Object.values(map || {}).reduce((n, b) => n + (b.requests || 0), 0);
+  const share = (b) => (allRequests ? Math.round((b.requests / allRequests) * 100) : 0);
   return `<div class="panel"><h2>${esc(tr(title))}</h2>${rows.length ? `<div class="tablewrap"><table class="mini"><thead><tr><th></th><th class="num" data-i18n="Requests">Requests</th><th class="num" data-i18n="Tokens in">Tokens in</th><th class="num" data-i18n="Tokens out">Tokens out</th><th class="num" data-i18n="Est. cost">Est. cost</th></tr></thead><tbody>
-    ${rows.map(([id, b]) => `<tr><td>${esc(names[id] || id)}${b.unpriced ? ` <span class="tag" title="Requests with no known price" data-i18n-title="Requests with no known price">${b.unpriced} <span data-i18n="unpriced">unpriced</span></span>` : ''}${b.cached ? ` <span class="tag">${b.cached} <span data-i18n="cached">cached</span></span>` : ''}</td>
+    ${rows.map(([id, b]) => `<tr><td>${esc(names[id] || id)}${b.unpriced ? ` <span class="tag" title="Requests with no known price" data-i18n-title="Requests with no known price">${b.unpriced} <span data-i18n="unpriced">unpriced</span></span>` : ''}${b.cached ? ` <span class="tag">${b.cached} <span data-i18n="cached">cached</span></span>` : ''}
+        <div class="share"><div class="meter" aria-hidden="true"><span data-style="width:${share(b)}%"></span></div><span class="small muted">${share(b)}% <span data-i18n="of requests">of requests</span></span></div></td>
       <td class="num">${fmtInt(b.requests)}</td><td class="num">${fmtInt(b.tokensIn)}</td><td class="num">${fmtInt(b.tokensOut)}</td><td class="num">${money(b.cost)}</td></tr>`).join('')}
   </tbody></table></div>` : '<div class="muted small" data-i18n="No requests in this period.">No requests in this period.</div>'}</div>`;
 }
@@ -1804,14 +1805,16 @@ async function loadAudit() {
 
 // Home reads the same gateway log and usage summary as Universal Key and Activity. Nothing is sent to a provider.
 async function loadHome() {
+  const profile = state?.profile?.id;
   const [log, usage] = await Promise.all([call('gateway:log', 200), call('usage:summary', 'today')]);
-  if (view !== 'home' || state?.locked || state?.sealed) return;
+  // The profile may have been switched or locked while this was loading; its numbers belong to that profile only.
+  if (view !== 'home' || state?.locked || state?.sealed || state?.profile?.id !== profile) return;
   const time = (e) => esc(new Date(e.at).toLocaleTimeString());
   const answer = $('#homeAnswer');
   if (answer) {
     const last = log.find(e => e.type === 'served' || e.type === 'failover_served');
     answer.innerHTML = last
-      ? `<p class="home-lead"><b>${esc(last.key)}</b></p><p class="small muted">${time(last)}${last.type === 'failover_served' ? ` · ${esc(tr('after a failover'))}` : ''}</p>`
+      ? `<p class="home-lead"><b>${esc(last.key)}</b></p><p class="small muted">${last.provider ? `${esc(provName(last.provider))} · ` : ''}${time(last)}${last.type === 'failover_served' ? ` · ${esc(tr('after a failover'))}` : ''}</p>`
       : `<p class="small muted">${esc(tr('No request has been answered yet in this log.'))}</p>`;
   }
   const spend = $('#homeSpendBody');
@@ -3137,9 +3140,10 @@ function profilesPanel() {
     <p class="small muted">When several people share ${thisMachine()}, set an app passcode in each profile (Security, below). ${onMac() ? 'Touch ID belongs to the computer, so once there are several profiles a profile with a passcode unlocks only with that passcode. ' : ''}Agents and the CLI choose a profile with <span class="mono">--profile &lt;name&gt;</span> or <span class="mono">INFINITYKEYS_PROFILE</span>, otherwise the profile that was active when they started.</p>`;
 }
 window.ik.on('ui:swap', async (id) => { view = 'vault'; await refresh(); if (modal.open) modal.close('cancel'); swapModal(id, { alreadyOpened: true }); });
-window.ik.on('keys:checking', ids => { checking = new Set(ids); if (['vault', 'universal'].includes(view) && !modal.open) { clearTimeout(refresh.c); refresh.c = setTimeout(render, 60); } });
+window.ik.on('keys:checking', ids => { checking = new Set(ids); if (['home', 'vault', 'universal'].includes(view) && !modal.open) { clearTimeout(refresh.c); refresh.c = setTimeout(render, 60); } });
 window.ik.on('keys:checked', () => { clearTimeout(refresh.t); refresh.t = setTimeout(refresh, 300); });
 window.ik.on('gateway:event', () => {
+  if (view === 'home') { clearTimeout(loadHome.t); loadHome.t = setTimeout(() => loadHome().catch(() => {}), 300); }
   if (view === 'universal') { loadLog(); clearTimeout(loadResilience.t); loadResilience.t = setTimeout(loadResilience, 300); }
   if (view === 'spend') { clearTimeout(loadSpend.t); loadSpend.t = setTimeout(loadSpend, 500); }
   if (view === 'audit') { clearTimeout(loadAudit.t); loadAudit.t = setTimeout(loadAudit, 500); }

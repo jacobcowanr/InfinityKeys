@@ -105,6 +105,34 @@ test('tab strips keep keyboard focus and support arrows, Home and End', async ()
   await page.keyboard.press('ArrowRight'); assert.equal(await active(), 'diagnostics');
 });
 
+test('Home shows a new request by itself, without reopening the page', async () => {
+  await nav('home');
+  await page.locator('#homeSpendBody .home-lead').waitFor();
+  const entry = { at: new Date().toISOString(), type: 'failover_served', key: 'Backup key', provider: 'groq', attempts: [{ key: 'First key', status: 429 }] };
+  fs.appendFileSync(path.join(home, 'gateway-log.jsonl'), JSON.stringify(entry) + '\n');
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('gateway:event', {}));
+  await page.locator('#homeAnswer', { hasText: 'Backup key' }).waitFor();
+  assert.match(await page.locator('#homeAnswer').textContent(), /Groq/);
+  assert.match(await page.locator('#homeFailovers').textContent(), /First key \(429\)/);
+});
+
+test('Settings offers Open downloads only when a newer release is waiting', async () => {
+  await page.evaluate(() => document.querySelector('.nav-bottom [data-view="settings"]').click());
+  const button = page.locator('#updDownloads');
+  await button.waitFor({ state: 'attached' });
+  assert.equal(await button.isVisible(), false, 'nothing to download, so no button');
+});
+
+test('the Add key window never scrolls sideways', async () => {
+  await size(1280, 840);
+  await nav('vault');
+  await page.locator('#main [data-act="add"]').click();
+  await page.locator('dialog[open] .foot').waitFor();
+  const extra = await page.evaluate(() => { const f = document.querySelector('#modalForm'); return f.scrollWidth - f.clientWidth; });
+  await page.keyboard.press('Escape');
+  assert.ok(extra <= 0, `the form is ${extra}px wider than its window`);
+});
+
 test('Search finds a saved key by name, runs its actions, and never lists a secret', async () => {
   await size(1280, 840);
   const keys = (await ik('state:get')).d?.keys ?? (await page.evaluate(async () => (await window.ik.call('state:get')).keys));

@@ -811,6 +811,7 @@ const spanish = Object.freeze({
   'after a failover': 'tras cambiar a un respaldo',
   'No request has been answered yet in this log.': 'Aún no se ha respondido ninguna solicitud en este registro.',
   'No failovers in the recent log.': 'No hay cambios a respaldo en el registro reciente.',
+  'of requests': 'de las solicitudes',
   'Search': 'Buscar',
   'Jump to…': 'Ir a…',
   'No matches': 'No hay coincidencias',

@@ -1325,6 +1325,61 @@ details.vault-other > .panel { margin-bottom: 12px; }
 .home-start p { margin: 0 0 12px; }
 .home-card .log { max-height: 220px; }
 
+/* ---------- page tab strips (Activity, Security & Diagnostics): equal cells in one bordered strip ---------- */
+.subtabs:not(.vault-tabs) { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 1px; border: 1px solid var(--divider); border-radius: var(--radius); overflow: hidden; background: var(--panel-solid); }
+.subtabs:not(.vault-tabs) button { justify-content: center; min-height: 44px; margin: 0; outline: 1px solid var(--divider); text-align: center; overflow-wrap: anywhere; }
+.subtabs:not(.vault-tabs) button:focus-visible { outline: 2px solid var(--focus); }
+
+/* ---------- totals rows: one bordered strip of figures, no tile per number ---------- */
+.cards:not(.cards-vault) { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 1px; margin-bottom: 16px; border: 1px solid var(--divider); border-radius: var(--radius); overflow: hidden; background: var(--panel-solid); }
+.cards:not(.cards-vault) > .card { padding: 12px 16px; border: 0; border-radius: 0; outline: 1px solid var(--divider); background: none; box-shadow: none; backdrop-filter: none; opacity: 1; text-align: end; }
+.cards:not(.cards-vault) .stat .n { font-size: 22px; line-height: 28px; font-weight: 700; }
+.cards:not(.cards-vault) .stat .l { font-size: 12px; line-height: 17px; font-weight: 500; letter-spacing: 0; text-transform: none; }
+.cards-spend { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+@container pane (max-width: 760px) { .cards.cards-spend { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@container pane (max-width: 420px) { .cards.cards-spend { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.share { display: grid; gap: 4px; min-width: 104px; max-width: 200px; margin-top: 6px; }
+.share .meter { height: 5px; margin: 0; }
+.share .small { white-space: nowrap; }
+.meter { height: 6px; }
+.meter > span { box-shadow: none; }
+th { letter-spacing: 0; text-transform: none; font-size: 12px; font-weight: 600; color: var(--muted); }
+.tablewrap thead th { background: none; }
+.panel > .tablewrap { border: 0; border-radius: 0; background: none; }
+
+/* ---------- forms and lists on the remaining pages ---------- */
+.formgrid { align-items: start; gap: 12px 16px; }
+.formgrid > div > .small { margin-top: 4px; }
+.grid { grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); gap: 16px; }
+.prov, .free-model-card { padding: 16px; }
+.prov:hover, .free-model-card:hover { transform: none; box-shadow: none; }
+.prov .actions, .free-model-card .actions { padding-top: 8px; gap: 8px; }
+.free-model-tools, .prov-tools { gap: 8px; }
+.onekey { border: 2px solid var(--focus); background: var(--inset); }
+.log { border: 1px solid var(--divider); border-radius: calc(8px * var(--rf, 1)); padding: 4px 12px; background: var(--inset); user-select: text; overscroll-behavior: contain; }
+.log div { border-bottom: 1px solid var(--divider); overflow-wrap: anywhere; }
+.log div:last-child { border-bottom: 0; }
+.swap-row { align-items: center; }
+.cloud-item { border-color: var(--divider); }
+.route-row, .res-row { border-top-color: var(--divider); }
+.imp-row, .pick-group, .mon-opt, .profile-row, .qr-card, .prov-model-row { border-color: var(--divider); }
+.pick-key:hover { background: var(--hover-bg); }
+.mon-opt.on { border-color: var(--focus); background: var(--selected-bg); }
+.theme-card[aria-checked="true"] { border-color: var(--focus); }
+.codebox { border-color: var(--divider); background: var(--inset); border-radius: calc(8px * var(--rf, 1)); }
+.chain-notice { border-radius: calc(8px * var(--rf, 1)); }
+.empty { padding: 32px 20px; }
+details.panel > summary { margin-top: 0; color: var(--text); font-size: 14px; }
+
+.catalog-notice { margin: 12px 0 16px; line-height: 18px; }
+/* Keep the page the same width whether or not it scrolls, so moving between tabs doesn't shift it sideways. */
+main { scrollbar-gutter: stable; }
+/* The hidden attribute always wins, or .btn's own display keeps "Open downloads" on screen with no update waiting. */
+[hidden] { display: none !important; }
+/* The key form has no padding of its own, so its footer must not reach outside it. */
+#modalForm:has(> .key-modal-fields) > .foot:last-child { bottom: 0; margin: 0; }
+.audit-filters { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+
 /* ---------- search palette ---------- */
 #palette { top: max(16px, 12vh); width: min(540px, calc(100vw - 32px)); max-height: calc(100vh - max(16px, 12vh) - 16px); box-sizing: border-box; padding: 12px; border-color: var(--field-line); border-radius: var(--radius); box-shadow: var(--float-shadow); }
 #palette:not([hidden]) { animation-name: ik-palette-in; }
