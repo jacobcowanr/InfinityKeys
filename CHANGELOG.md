@@ -5,7 +5,11 @@ User-facing changes, newest first.
 ### 3.13.5 (local candidate)
 
 - **Clipboard clearing works again.** Copied keys stayed on the clipboard instead of clearing after the time set in Settings. They now clear on time, and anything you copy afterwards is left alone. **Paste from clipboard** and the offer to save a key you copied also read the clipboard correctly again.
-- **Agents & MCP:** Compare model routing and tool access before choosing a setup.
+- **Agent Workspace:** A built-in chat replaces the Agents & MCP page. Add a key and start typing: it uses your Universal Key, streams answers, and shows which model answered, how fast and at what cost. It starts on free models only and asks before it reads or changes a file. Your agent connections are under Advanced and MCP is under Tools & Permissions.
+- **Free tiers and cost:** Usage, caps, budgets and Cheapest now count a model at its list price unless it is known to be free. Before, every model from a provider with a free tier counted as $0, so a budget couldn't stop paid ones. A model with no known price shows as unpriced, and a key with a budget can't use it. Usage already recorded isn't changed. `ik:free` now uses only models known to be free, also from a list you set yourself. If your free tier covers another model, set its price to 0 under Usage.
+- **Model catalog:** Prices, sizes and abilities from Models.dev, OpenRouter, OpenCode, Nous and Hermes, with a copy in the app and a Refresh button. Every model shows its price, and you can search all prices. Usage estimates now use the exact list price when it is known.
+- **Add Key:** An unknown key now needs a provider choice, and the form shows the address it will use.
+- **Agent connections:** Compare model routing and tool access before choosing a setup.
 - **Desktop runtime:** Updated Electron to 45.7.0.
 - **Hermes setup:** Continue from a successful provider test, copy one prompt to verify the connection in Hermes, and see when InfinityKeys receives the reply.
 

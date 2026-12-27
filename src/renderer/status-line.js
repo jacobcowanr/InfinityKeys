@@ -2,7 +2,7 @@
 // A provider's error body often repeats part of the key and a "find your API key" link.
 // That body is not part of the key.
 
-const KEYISH = /(?:sk-[A-Za-z0-9*_\-]{4,}|rk-[A-Za-z0-9*_\-]{4,}|pk-[A-Za-z0-9*_\-]{4,}|ghp_[A-Za-z0-9]+|github_pat_[A-Za-z0-9_]+|AIza[0-9A-Za-z*_\-]{8,}|hf_[A-Za-z0-9]+|xai-[A-Za-z0-9*_\-]+|tvly-[A-Za-z0-9*_\-]+|tok_[A-Za-z0-9*_\-]+)/g;
+const KEYISH = /(?:sk-[A-Za-z0-9*_\-]{4,}|rk-[A-Za-z0-9*_\-]{4,}|pk-[A-Za-z0-9*_\-]{4,}|ghp_[A-Za-z0-9]+|github_pat_[A-Za-z0-9_]+|AIza[0-9A-Za-z*_\-]{8,}|hf_[A-Za-z0-9]+|xai-[A-Za-z0-9*_\-]+|tvly-[A-Za-z0-9*_\-]+|tok_[A-Za-z0-9*_\-]+|cf(?:ut|at|k|oat)_[A-Za-z0-9*_\-]+)/g;
 const URLISH = /https?:\/\/\S+/gi;
 const ESSAY = /find your api key|incorrect api key provided/i;
 const JUNK_TAG = /^(openai[-\s]?compatible|chain-ready)$/i;

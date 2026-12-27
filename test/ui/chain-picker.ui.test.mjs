@@ -78,7 +78,9 @@ test('universal key name lives in the picker row, and the chain picker searches'
     assert.deepEqual(await names(), ['BetaKey', 'GammaKey', 'AlphaKey']);
     await setup.filter({ hasText: 'BetaKey' }).locator('input').uncheck();
     assert.match(await page.locator('#chainSetupDrop').textContent(), /1 key will leave the chain/);
-    await page.getByRole('button', { name: 'Use these 2 keys' }).click();
+    await page.getByRole('button', { name: 'Save chain · 2 keys' }).click();
+    assert.match(await page.locator('dialog.pass-dialog[open]').textContent(), /BetaKey/);
+    await page.locator('dialog.pass-dialog[open] button').last().click();   // names the keys that leave
     await until(async () => (await rows()).length === 2, 'the new order is saved');
     assert.deepEqual(await rows(), ['GammaKey', 'AlphaKey']);
 

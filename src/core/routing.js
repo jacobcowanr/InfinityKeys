@@ -2,7 +2,7 @@
 // your healthy keys and models. Free tiers come first. Each alias can be
 // overridden in settings.routes as an ordered list of { provider, model }.
 import { getProvider, isDirectNonChatCredential } from './providers.js';
-import { priceFor } from './pricing.js';
+import { estimatedPrice, isFree } from './pricing.js';
 import { isRetired } from './lifecycle.js';
 import { isTokenKey } from '../renderer/token-kind.js';
 
@@ -53,7 +53,8 @@ export function resolveAlias(alias, data, overrides = {}) {
     for (const e of custom) {
       for (const k of keys.filter(k => k.provider === e.provider || k.id === e.keyId)) out.push({ key: k, model: modelFor(k, e.model) });
     }
-    return out.filter(c => c.model);
+    // ik:free keeps its promise for your own list too. Set a model's price to 0 if your free tier covers it.
+    return out.filter(c => c.model && (a !== 'ik:free' || isFree(c.key.provider, c.model, overrides)));
   }
 
   // Automatic: chain keys first (in chain order), then any other chain-ready keys.
@@ -61,8 +62,8 @@ export function resolveAlias(alias, data, overrides = {}) {
   const pool = [...inChain, ...keys.filter(k => !inChain.includes(k))]
     .map((k, i) => ({ key: k, model: modelFor(k), i }))
     .filter(c => c.model)
-    .map(c => ({ ...c, price: priceFor(c.key.provider, c.model, overrides) }));
-  const free = (c) => (c.price && cost(c.price) === 0 ? 0 : 1);
+    .map(c => ({ ...c, price: estimatedPrice(c.key.provider, c.model, overrides) }));
+  const free = (c) => (isFree(c.key.provider, c.model, overrides) ? 0 : 1);
   let list;
   if (a === 'ik:free') list = pool.filter(c => free(c) === 0);
   else if (a === 'ik:cheap') list = [...pool].sort((x, y) => cost(x.price) - cost(y.price) || x.i - y.i);

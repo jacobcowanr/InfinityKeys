@@ -12,10 +12,12 @@ import { Readable, Transform } from 'node:stream';
 import { getProvider, isDirectNonChatCredential } from './providers.js';
 import { gatewayLogFile, profileId } from './paths.js';
 import { secretSafeUrl, allowedGatewayHost, allowedHostFor, isLoopbackAddress, isLocalHost } from './net.js';
+import { startAttempt, keyGeneration, flushPerformance, outcomeFor } from './performance.js';
 import { usageFromJson, SseUsage, promptChars, estimateTokens, recordUsage, capStatus, spent } from './usage.js';
 import { estimateCost, isFree, priceFor, listPriceCost } from './pricing.js';
 import { isAlias, resolveAlias, anthropicModelFor, ALIASES, EXPLICIT_ALIAS } from './routing.js';
 import { TIERS, tierAllows, tierClass } from './tiers.js';
+import { modelAllowed } from './model-match.js';
 import { findCombo, comboCandidates, createComboState, contextRequirement } from './combos.js';
 import { createResilience, modelUnavailable } from './breaker.js';
 import { canTestPrompt, serverDown } from './server-link.js';
@@ -208,12 +210,7 @@ export function readGatewayLog(limit = 100) {
   finally { if (fd !== undefined) fs.closeSync(fd); }
 }
 
-/** Does a scoped key's model list allow this model? Entries may end in * as a prefix wildcard. */
-export function modelAllowed(models = [], model = '') {
-  if (!models.length) return true;
-  const m = String(model || '').toLowerCase();
-  return models.some(x => { const p = String(x).toLowerCase(); return p.endsWith('*') ? m.startsWith(p.slice(0, -1)) : m === p; });
-}
+export { modelAllowed };
 
 // Upstream timeouts: a dead or hung provider must not stall failover. Until the provider sends response
 // headers (and, for streams, the first chunk) the wait is short; once bytes flow the long limit applies.
@@ -272,6 +269,10 @@ export function isModelRequest(route, method, subPath = '') {
   return method === 'POST' && !!SHARED_PATHS[route]?.test(String(subPath).split('?')[0]);
 }
 
+// Requests that write text. Only these are timed: embeddings and token counts answer a different question.
+const TEXT_PATHS = { openai: /^\/(chat\/completions|completions|responses)$/, anthropic: /^\/v1\/messages$/,
+  gemini: /^\/v1(beta|alpha)?\/models\/[^/:]+:(generateContent|streamGenerateContent)$/ };
+
 // What a shared (unique or network) key sees of the provider's response headers: nothing that names the owner's account.
 const SHARED_RESPONSE_HEADERS = /^(content-type|cache-control|retry-after|x-ratelimit-[\w-]+|anthropic-ratelimit-[\w-]+)$/;
 const sharedHeaders = (h = {}) => Object.fromEntries(Object.entries(h).filter(([k]) => SHARED_RESPONSE_HEADERS.test(k) || /^x-infinitykeys-(provider|attempts|cache)$/.test(k)));
@@ -301,7 +302,7 @@ function safeErrorCode(text, secrets = []) {
   return c;
 }
 
-export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, renderSpeech = ['darwin', 'win32'].includes(process.platform) ? renderLocalSpeech : null, transcribe = process.platform === 'darwin' ? transcribeLocalWav : null, recognizeImage = process.platform === 'darwin' ? recognizeLocalImageText : null, recognizeVideo = process.platform === 'darwin' ? recognizeLocalVideoText : null, labelImage = process.platform === 'darwin' ? recognizeLocalImageLabels : null, now = () => Date.now(), approver = null, approvalTimeoutMs = 60_000, ui = null, firstByteMs = FIRST_BYTE_MS, approvalLimiter = null, use = null }) {
+export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, renderSpeech = ['darwin', 'win32'].includes(process.platform) ? renderLocalSpeech : null, transcribe = process.platform === 'darwin' ? transcribeLocalWav : null, recognizeImage = process.platform === 'darwin' ? recognizeLocalImageText : null, recognizeVideo = process.platform === 'darwin' ? recognizeLocalVideoText : null, labelImage = process.platform === 'darwin' ? recognizeLocalImageLabels : null, now = () => Date.now(), approver = null, approvalTimeoutMs = 60_000, ui = null, firstByteMs = FIRST_BYTE_MS, approvalLimiter = null, use = null, clock = () => performance.now() }) {
   const limiter = approvalLimiter || createApprovalLimiter({ now });
   const cooldown = new Map();               // keyId -> until (ms)
   // Per-source bad-auth cool-off (defense in depth, F-2). Keyed by remote address.
@@ -314,6 +315,8 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
   const testTickets = new Map();
   const clientConnections = new Map();
   const connectionFor = id => clientConnections.get(id) || vault.getSettings().agentConnections?.[id];
+  // Agent Workspace (src/main/agent-workspace.js): unique key id -> the route the page picked. Its key only works while one is open.
+  const workspaces = new Map();
   const warned = new Set();                 // "scope|period-id|state" already announced
   const touched = new Map();                // scoped key id -> last lastUsedAt write
   const pending = new Map();                // budgeted unique key id -> Set of { cost } for requests still running
@@ -432,6 +435,27 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
       .map(c => ({ ...c, translate: true }));
   }
 
+  /**
+   * The Agent Workspace's candidates for the goal picked on the page, on whichever API its harness speaks.
+   * 'auto' is the fallback chain, 'balanced' the chain in the order given, 'best' / 'fast' / 'cheap' the smart-routing
+   * aliases, 'model' one key and model (plus other chained keys with that same model): it is never swapped for another.
+   */
+  function workspaceCandidates(pick, data, route) {
+    const byId = new Map(data.keys.filter(k => !isRetired(k) && !isTokenKey(k) && !isDirectNonChatCredential(k)).map(k => [k.id, k]));
+    const chain = data.chain.map(c => ({ key: byId.get(c.keyId), model: c.model })).filter(c => c.key)
+      .map(c => ({ ...c, model: c.model || getProvider(c.key.provider)?.defaultModel || '' }));
+    let list = chain;
+    if (pick.mode === 'balanced') {
+      const at = c => { const i = (pick.order || []).indexOf(c.key.id); return i < 0 ? Infinity : i; };
+      list = chain.map((c, i) => ({ c, i })).sort((a, b) => (at(a.c) - at(b.c)) || a.i - b.i).map(x => x.c);
+    } else if (['best', 'fast', 'cheap'].includes(pick.mode)) list = resolveAlias(`ik:${pick.mode}`, data, data.settings.pricingOverrides);
+    else if (pick.mode === 'model') list = [...(chain.some(c => c.key.id === pick.keyId) ? [{ key: byId.get(pick.keyId), model: pick.model }] : []), ...chain.filter(c => c.key.id !== pick.keyId && c.model === pick.model)];
+    else if (pick.mode !== 'auto') list = [];
+    const openai = c => !!(c.key.baseUrl || getProvider(c.key.provider)?.openaiBaseUrl);
+    if (route === 'openai') return list.filter(openai);
+    return list.flatMap(c => (getProvider(c.key.provider)?.anthropicBaseUrl ? [{ ...c, dshNative: true }] : openai(c) ? [{ ...c, translate: true }] : []));
+  }
+
   function upstreamFor(route, cand, subPath, clientHeaders) {
     const k = cand.key;
     const provider = getProvider(k.provider) || {};
@@ -532,6 +556,7 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
     const entry = { keyId: cand?.key.id || null, keyName: cand?.key.name || null, provider, model: model || null,
       agent: principal.agent, tokensIn, tokensOut, cost: cost == null ? null : cost, ok, cached, savedCache, savedFree,
       ...(timing ? { firstByteMs: timing.firstByteMs, totalMs: timing.totalMs } : {}) };
+    if (principal.scoped) entry.scoped = true;   // measured for that member too
     if (principal.testPrompt) entry.testPrompt = true;
     try { recordUsage(entry); } catch {}
     appendAudit({ event: 'request', agent: principal.agent, agentLabel: principal.agentLabel, keyId: entry.keyId, keyName: entry.keyName,
@@ -542,6 +567,7 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
       const last = touched.get(principal.scoped.id) || 0;
       if (now() - last > 60_000) { touched.set(principal.scoped.id, now()); vault.touchScopedKey(principal.scoped.id); }
     }
+    if (principal.onUsage) { try { principal.onUsage({ keyId: entry.keyId, cached, provider, model: entry.model, tokensIn, tokensOut, cost: cost ?? null, estimated: !!usage?.estimated, firstMs: timing?.firstByteMs ?? null, totalMs: timing?.totalMs ?? null }); } catch {} }
     if (ok && !cached) announce(settings, principal, entry.keyId);
   }
 
@@ -557,6 +583,12 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
       return json(res, status, { error: { type, message } });
     };
 
+    const ws = sk ? workspaces.get(sk.id) || null : null;
+    if (sk?.client === 'agent-workspace' && (!ws || !isLoopbackAddress(req.socket.remoteAddress) || !(route === 'openai' || dsh))) {
+      return deny(403, 'infinitykeys_workspace_closed', 'This key belongs to the Agent Workspace and only works while InfinityKeys is running a chat with it.');
+    }
+
+    if (ws?.onUsage) principal = { ...principal, onUsage: ws.onUsage };
     const raw = req.method === 'GET' ? null : await readBody(req);
     let parsed = null;
     if (raw && raw.length) { try { parsed = JSON.parse(raw.toString('utf8')); } catch {} }
@@ -583,13 +615,25 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
         if (g.changed) { parsed = g.body; rewritten = true; }
       }
     }
+    let wsNeeds = null;
+    if (ws) {
+      // The page chooses the model, never the harness, and the model only sees the tools InfinityKeys runs itself.
+      parsed = { ...parsed, model: 'auto' }; rewritten = true;
+      if (Array.isArray(parsed.tools) && ws.allowTool) {
+        parsed.tools = parsed.tools.filter(t => ws.allowTool(t?.function?.name || t?.name || ''));
+        if (!parsed.tools.length) { delete parsed.tools; delete parsed.tool_choice; }
+      }
+      const images = /"type":"(image|image_url|input_image)"/.test(JSON.stringify(parsed.messages || []));
+      const { max_tokens: _a, max_completion_tokens: _b, max_output_tokens: _c, ...prompt } = parsed;
+      wsNeeds = { tools: !!parsed.tools?.length, images, context: images ? 0 : contextRequirement(prompt) };
+    }
     // Gemini names the model and streaming in the path, not the body.
     const gem = route === 'gemini' ? parseGeminiPath(subPath) : null;
     const requested = gem ? gem.model : parsed?.model || '';
     const wantStream = gem ? gem.stream : !!parsed?.stream;
     const gemSse = !!(gem?.stream && gem.sse);   // streamed as events; a stream without alt=sse is one JSON array
     // A tier key's "auto" (or no model) goes through its tier's smart-routing alias.
-    const tierAlias = sk?.tier && (!requested || requested === 'auto') ? TIERS[sk.tier]?.alias || null : null;
+    const tierAlias = !ws && sk?.tier && (!requested || requested === 'auto') ? TIERS[sk.tier]?.alias || null : null;
     const alias = tierAlias || (isAlias(requested) ? requested.toLowerCase() : null);
     if (alias && !ALIASES.includes(alias)) return json(res, 400, { error: { type: 'infinitykeys_alias', message: `Unknown alias ${requested}. Use ${ALIASES.join(', ')}.` } });
     if (alias === EXPLICIT_ALIAS && !isModelRequest(route, req.method, subPath)) {
@@ -621,6 +665,7 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
     let anthropicModel = null;
     let list;
     if (pinnedTest) list = data.keys.filter(k => k.id === pinnedTest.keyId && !isRetired(k) && !isTokenKey(k) && !isDirectNonChatCredential(k) && canTestPrompt(k)).map(key => ({ key, model: pinnedTest.model }));
+    else if (ws) list = workspaceCandidates(ws, data, route);
     else if (combo) list = comboState.order(combo, comboCandidates(combo, data, dsh ? 'deepseek' : route), { overrides: settings.pricingOverrides });
     else if (alias === EXPLICIT_ALIAS) {
       // Translate exclusively through the explicitly selected OpenAI-compatible targets.
@@ -669,7 +714,8 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
     // Tier keys reach only models whose price label the tier allows (a $0 override never counts as free).
     if (sk?.tier && list.length) {
       const name = { free: 'Free', cheap: 'Cheap', paid: 'Paid' }[sk.tier];
-      const allowed = name ? list.filter(c => tierAllows(sk.tier, tierClass(c.key.provider, effModel(c), settings.pricingOverrides, { trustedModel: c.model }))) : [];
+      // The workspace shows a pinned paid model with its price, so there pinning a model doesn't make it free.
+      const allowed = name ? list.filter(c => tierAllows(sk.tier, tierClass(c.key.provider, effModel(c), settings.pricingOverrides, { trustedModel: ws ? null : c.model }))) : [];
       if (!allowed.length) return deny(403, 'infinitykeys_tier', `${name || 'Tier'} key "${sk.label}" has no ${(name || 'allowed').toLowerCase()} model for this request.`);
       list = allowed;
     }
@@ -680,6 +726,19 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
       if (!list.length) return deny(403, 'infinitykeys_budget_unpriced', `No price is known for this model, so unique key "${sk.label}" (which has a budget) can't use it. Pick a priced model, or add its price in InfinityKeys → Usage.`);
     }
     if (freeOnly) list = list.filter(c => isFree(c.key.provider, effModel(c), settings.pricingOverrides));
+    // Agent Workspace: skip models known to lack what this request needs. Unknown stays in, so nothing is ruled out by a gap in the catalog.
+    if (ws?.capabilities && list.length) {
+      const lacks = new Set();
+      const fits = list.filter(c => {
+        const can = ws.capabilities(c.key.provider, effModel(c), c.key) || {};
+        const why = wsNeeds.tools && can.tools === false ? 'tools' : wsNeeds.images && can.images === false ? 'images' : can.context > 0 && wsNeeds.context > can.context ? 'context' : '';
+        if (why) lacks.add(why);
+        return !why;
+      });
+      if (!fits.length) return deny(400, 'infinitykeys_capability', lacks.has('images') ? 'None of the models you can use here reads pictures.'
+        : lacks.has('tools') ? 'None of the models you can use here supports tools.' : 'This chat is too long for the models you can use here. Start a new chat.', { kind: [...lacks].join(',') });
+      list = fits;
+    }
     // Size screening is opt-in. Check only already-authorized and priced candidates, before cache and dispatch.
     const contextFit = combo?.strategy === 'context-fit';
     if (contextFit && list.length) {
@@ -702,7 +761,7 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
 
     if (!list.length) {
       stats.failed++;
-      if (freeOnly) return deny(429, 'infinitykeys_cap', 'Usage cap reached and no free-tier key is available. Add a free provider or raise the cap.');
+      if (freeOnly) return deny(429, 'infinitykeys_cap', 'Usage cap reached, and no model known to be free is available. Add a free model or raise the cap.');
       if (before) return deny(403, 'infinitykeys_scope', 'No key is allowed for this request (key limits or per-key usage caps).');
       if (alias === EXPLICIT_ALIAS) return deny(503, 'infinitykeys_no_keys',
         'No configured targets for ik:uncensored are available. Choose a saved key and model in Universal Key → Smart routing.');
@@ -716,7 +775,7 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
 
     // Response cache (opt-in)
     const cacheCfg = settings.cache || {};
-    const useCache = !pinnedTest && alias !== EXPLICIT_ALIAS && !contextFit && !!cacheCfg.enabled && cacheable({ method: req.method, headers: req.headers, body: gem?.stream && parsed ? { ...parsed, stream: true } : parsed });
+    const useCache = !pinnedTest && !ws && alias !== EXPLICIT_ALIAS && !contextFit && !!cacheCfg.enabled && cacheable({ method: req.method, headers: req.headers, body: gem?.stream && parsed ? { ...parsed, stream: true } : parsed });
     const ck = useCache ? cacheKey({ scope: principal.agent, route: dsh ? 'deepseek' : route, path: subPath, body: parsed }) : null;
     if (useCache) {
       const hit = cacheGet(ck, Number(cacheCfg.ttlSeconds) || 3600, now());
@@ -759,7 +818,10 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
     }
 
     const abort = new AbortController();
-    res.on('close', () => { if (!res.writableFinished) abort.abort(); });
+    let timing = null;   // the attempt being timed (performance.js); it only watches and never throws
+    res.on('close', () => { if (!res.writableFinished) { timing?.finish(pinnedTest?.speed?.stopped || 'cancelled'); abort.abort(); } });
+    const timed = req.method === 'POST' && !!TEXT_PATHS[route]?.test(subPath.split('?')[0]) && (!pinnedTest || !!pinnedTest.speed);
+    const keyUnchanged = ({ k, g }) => { if (pinnedTest?.speed?.discard) return false; const key = vault.read().keys.find(x => x.id === k); return !!key && keyGeneration(key) === g; };
     const attempts = [];
     let last = null;
 
@@ -827,6 +889,8 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
       }
       try {
         let tFirst = 0;
+        timing = timed ? startAttempt({ key: cand.key, model, source: pinnedTest ? 'benchmark' : 'passive', clock, stillCurrent: keyUnchanged, onSample: pinnedTest?.speed?.onSample }) : null;
+        const track = timing;
         const upRes = await fetchImpl(up.url, { method: req.method, headers: up.headers, body: body && body.length ? body : undefined,
           redirect: 'error',   // never replay a prompt to wherever a 3xx points
           signal: AbortSignal.any([abort.signal, firstByte.signal, AbortSignal.timeout(TOTAL_MS)]) });
@@ -841,8 +905,9 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
           // Nothing has been sent to the client yet, so a stream that dies (or opens with an error
           // event) before its first byte can still fall over to the next key.
           reader = upRes.body.getReader();
-          try { first = await reader.read(); clearTimeout(fbTimer); tFirst = now(); } catch (e) {
+          try { first = await reader.read(); clearTimeout(fbTimer); tFirst = now(); if (first.value) track?.chunk(first.value); } catch (e) {
             clearTimeout(fbTimer);
+            track?.finish(e?.name === 'TimeoutError' || firstByte.signal.aborted ? 'timeout' : 'error', { stream: true });
             if (abort.signal.aborted) return;
             if (!pinnedTest) penalize(cand, 0); note(false);
             attempts.push({ key: cand.key.name, provider: cand.key.provider, error: `stream failed before the first byte (${e.cause?.code || e.message})` });
@@ -851,8 +916,9 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
           }
           const firstText = first.value ? Buffer.from(first.value).toString('utf8') : '';
           if (!first.done && sseStartsWithError(firstText)) {
+            track?.finish('error', { status: upRes.status, stream: true });
             reader.cancel().catch(() => {});
-            penalize(cand, 503); note(false);
+            if (!pinnedTest) penalize(cand, 503); note(false);
             attempts.push({ key: cand.key.name, provider: cand.key.provider, error: 'stream opened with an error event' });
             last = { status: 502, text: JSON.stringify({ error: { type: 'infinitykeys_stream', message: `The provider stream opened with an error: ${firstText.slice(0, 300)}` } }), type: 'application/json', cand, idx: attempts.length - 1 };
             continue;
@@ -871,6 +937,7 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
           if (useCache) headers['x-infinitykeys-cache'] = 'miss';
           stats.served++;
           if (attempts.length) stats.failovers++;
+          if (ws?.onServed) { try { ws.onServed({ provider: cand.key.provider, keyName: cand.key.name, model, attempts: attempts.length + 1 }); } catch {} }
           note(true);
           cooldown.delete(cand.key.id);
           resilience.success(cand.key, model);
@@ -880,35 +947,52 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
           log({ type: pinnedTest ? 'test_prompt' : attempts.length ? 'failover_served' : 'served', route, path: subPath, key: cand.key.name, provider: cand.key.provider, attempts,
             ...(principal.scoped || principal.onCompletion ? { agent: principal.agentLabel } : {}) });
           const firstByteMs = (tFirst || tHead) - tAttempt;
-          const done = (usage, hasOutput = false) => {
-            meter({ principal, cand, route, subPath, status: upRes.status, ok: true, usage, timing: { firstByteMs, totalMs: now() - tAttempt },
+          let recorded = false;
+          const done = (usage, hasOutput = false, { ok = true, timed = true } = {}) => {
+            if (recorded) return; recorded = true;
+            meter({ principal, cand, route, subPath, status: upRes.status, ok, usage, timing: timed ? { firstByteMs, totalMs: now() - tAttempt } : null,
               model: usage?.model || model, attempts, latencyMs: now() - t0, settings });
             if (hasOutput) principal.onCompletion?.();
           };
           if (reader) {
             const sse = new SseUsage();
-            const pc = promptChars(parsed);
+            const pc = promptChars(parsed); let broke = false;
             const tr = cand.translate ? (route === 'gemini' ? new OpenAIToGeminiStream(shownModel) : new OpenAIToAnthropicStream(shownModel)) : rx ? new ChatToResponsesStream(shownModel, rx.custom) : null;
             const tap = new Transform({
               transform(chunk, _enc, cb) {
                 try { sse.feed(chunk); if (!res.destroyed && (sse.chars > 0 || sse.tokensOut > 0)) principal.onCompletion?.(); } catch {}
-                if (!tr) return cb(null, chunk);
-                const o = tr.feed(chunk); cb(null, o ? Buffer.from(o) : undefined);
+                const o = tr ? tr.feed(chunk) : chunk;
+                if (o && ws?.onChunk) { try { ws.onChunk(o); } catch {} }
+                cb(null, o ? Buffer.from(o) : undefined);
               },
               flush(cb) { try { done(sse.result(pc), sse.chars > 0 || sse.tokensOut > 0); } catch {} if (tr) { const o = tr.end(); if (o) this.push(Buffer.from(o)); } cb(); }
             });
             res.writeHead(upRes.status, headers);
             async function* rest() {
               if (first.value) yield Buffer.from(first.value);
-              if (first.done) return;
-              for (;;) { const r = await reader.read(); if (r.done) return; yield Buffer.from(r.value); }
+              if (first.done) { track?.end({ status: upRes.status, stream: true }); return; }
+              for (;;) {
+                let r;
+                try { r = await reader.read(); } catch (e) { broke = !abort.signal.aborted; track?.finish(e?.name === 'TimeoutError' ? 'timeout' : 'error', { stream: true }); throw e; }
+                if (r.done) { track?.end({ status: upRes.status, stream: true }); return; }
+                track?.chunk(r.value);
+                yield Buffer.from(r.value);
+              }
             }
-            res.on('close', () => { if (!res.writableFinished) reader.cancel().catch(() => {}); });
+            res.on('close', () => {
+              if (res.writableFinished) return;
+              reader.cancel().catch(() => {});
+              // The client left first (Codex and Hermes do, right after the last event) or the provider died. It still used
+              // the key, so it counts. Only a reply whose final usage arrived is complete enough to be a response time.
+              try { done(sse.result(pc), false, { ok: !broke, timed: !broke && sse.real }); } catch {}
+            });
             Readable.from(rest()).on('error', () => res.destroy()).pipe(tap).pipe(res);
           } else {
             let buf = upRes.body ? Buffer.from(await upRes.arrayBuffer()) : Buffer.alloc(0);
-            let usage = null;
-            try { usage = usageFromJson(JSON.parse(buf.toString('utf8'))); } catch {}
+            let usage = null; let refused = false;
+            const tDone = clock();
+            try { const j = JSON.parse(buf.toString('utf8')); usage = usageFromJson(j); refused = !!j?.error && !j.choices; } catch {}
+            track?.end({ status: upRes.status, tokens: usage?.tokensOut || null, failed: refused, at: tDone });
             if (cand.translate && route === 'gemini') {
               // A Gemini stream asked for with alt=sse gets events; without it, Google answers with a JSON array.
               try {
@@ -945,6 +1029,7 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
           }
           return;
         }
+        track?.finish(outcomeFor(upRes.status), { status: upRes.status });
         const text = await upRes.text().catch(() => '');
         if (!pinnedTest) penalize(cand, upRes.status, upRes.headers.get('retry-after'), text, model); note(false);
         attempts.push({ key: cand.key.name, provider: cand.key.provider, status: upRes.status, ...(classifyFailure(upRes.status, text) === 'no_credits' ? { reason: 'out_of_credits' } : modelUnavailable(upRes.status, text) ? { reason: 'model_unavailable' } : {}) });
@@ -954,6 +1039,7 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
         if (abort.signal.aborted) return;   // client went away
         if (!pinnedTest) penalize(cand, 0); note(false);
         const timedOut = e.name === 'TimeoutError' || firstByte.signal.aborted;
+        timing?.finish(timedOut ? 'timeout' : 'error');
         attempts.push({ key: cand.key.name, provider: cand.key.provider, error: timedOut ? 'timeout' : /redirect/i.test(String(e.cause?.message || e.message)) ? 'redirect refused' : (e.cause?.code || e.message) });
       } finally {
         // A stream is still being piped when this block ends: count it until the response closes.
@@ -1560,11 +1646,14 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
     stats,
     resilience: () => resilience.snapshot(),
     resetResilience: (what) => resilience.reset(what),
+    /** Lets one unique key in for the Agent Workspace: pick = { mode, keyId?, model?, order?, capabilities?, allowTool?, onServed?, onUsage?, onChunk? }. */
+    openWorkspace(keyId, pick) { workspaces.set(keyId, pick); },
+    closeWorkspace(keyId) { workspaces.delete(keyId); },
     onEvent(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     prepareClient(client, keyId, model) {
       if (!['opencode', 'hermes'].includes(client)) throw new Error('This client is not supported for setup confirmation.');
       const key = vault.getKey(keyId);
-      if (!key || key.status?.state !== 'valid' || isRetired(key) || !model || model === 'auto' || isAlias(model)) throw new Error('Test a validated key and select a model first.');
+      if (!key || key.status?.state !== 'valid' || isRetired(key) || isDirectNonChatCredential(key) || !model || model === 'auto' || isAlias(model)) throw new Error('Test a validated key and select a model first.');
       vault.mutate(d => {
         const live = new Set(d.keys.filter(k => !isRetired(k)).map(k => k.id));
         const bindings = d.settings.agentConnections || {};
@@ -1610,6 +1699,40 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
       } catch (e) { return e?.name === 'TimeoutError' ? { timedOut: true } : { gatewayStatus: 'unreachable' }; }
       finally { testTickets.delete(ticket); }
     },
+    /**
+     * One streamed request to one key, for the response speed test. The answer is read and thrown away; only the
+     * sample comes back. signal: the owner cancelled. discard(): the app was locked or the profile changed.
+     */
+    async speedTest(keyId, model, { prompt, maxTokens, timeoutMs, signal, speed = {} }) {
+      if (!server?.listening) return { reason: 'gateway_stopped' };
+      const key = vault.read().keys.find(k => k.id === keyId);
+      if (!model || model === 'auto' || isAlias(model) || findCombo(vault.getSettings().combos, model)) return { reason: 'no_model' };
+      if (!canTestPrompt(key) || isRetired(key)) return { reason: 'not_valid' };
+      const ticket = crypto.randomBytes(32).toString('hex');
+      let sample = null; let got; const arrived = new Promise(r => { got = r; });
+      speed.onSample = s => { sample = s; got(); };
+      testTickets.set(ticket, { keyId: key.id, model, expires: now() + 30000, speed });
+      const stop = new AbortController();
+      const onAbort = () => stop.abort();
+      if (signal?.aborted) stop.abort(); else signal?.addEventListener('abort', onAbort, { once: true });
+      const limit = setTimeout(() => { speed.stopped = 'timeout'; stop.abort(); }, timeoutMs);
+      let sent = false; let reason = '';
+      try {
+        if (stop.signal.aborted) return { reason: 'cancelled' };
+        sent = true;
+        const response = await fetch(`http://127.0.0.1:${server.address().port}/infinitykeys/test-prompt`, {
+          method: 'POST', redirect: 'error', signal: stop.signal,
+          headers: { Authorization: `Bearer ${vault.getSettings().universalKey}`, 'Content-Type': 'application/json', 'x-infinitykeys-test-ticket': ticket },
+          body: JSON.stringify({ model, stream: true, stream_options: { include_usage: true }, [key.provider === 'openai' ? 'max_completion_tokens' : 'max_tokens']: maxTokens, messages: [{ role: 'user', content: prompt }] })
+        });
+        if (response.ok) { for await (const _ of response.body) { /* not kept */ } }
+        else { const j = await response.json().catch(() => ({})); reason = String(j.error?.reason || j.error?.type || ''); }
+      } catch { if (!stop.signal.aborted) reason = 'interrupted'; }
+      finally { clearTimeout(limit); signal?.removeEventListener('abort', onAbort); testTickets.delete(ticket); }
+      // After a cancel the gateway notices the closed connection a moment later.
+      if (sent && !sample && stop.signal.aborted) await Promise.race([arrived, new Promise(r => { setTimeout(r, 1000).unref?.(); })]);
+      return { sample, reason };
+    },
     setApprover(fn) { approver = fn; },
     setUi(u) { ui = u; },
     get port() { return server?.address()?.port ?? null; },
@@ -1634,7 +1757,7 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
       }
       return bound;
     },
-    stop() { const all = servers; servers = []; return Promise.all(all.map(s => new Promise(r => s.server.close(() => r())))).then(() => {}); }
+    stop() { flushPerformance(); const all = servers; servers = []; return Promise.all(all.map(s => new Promise(r => s.server.close(() => r())))).then(() => {}); }
   };
 }
 

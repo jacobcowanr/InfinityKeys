@@ -39,8 +39,22 @@ test('each universal key has its own chain, name and secret', { timeout: 120000 
       await page.locator('#modal button[value="add"], dialog button[value="add"]').first().click();
       await until(async () => (await rows()).length >= names.length, 'keys added');
     };
+    // One key by default; the other two are kept behind an optional button.
+    assert.equal(await page.locator('.uk-pick [data-act="ukSlot"]').count(), 1);
+    await page.locator('[data-act="ukMore"]').click();
     assert.equal(await page.locator('.uk-pick [data-act="ukSlot"]').count(), 3);
     assert.deepEqual(await rows(), ['Alpha']);
+    await pick(1).press('ArrowRight');
+    assert.equal(await pick(2).getAttribute('aria-pressed'), 'true');
+    assert.ok(await pick(2).evaluate(b => b === document.activeElement));
+    await pick(2).press('End');
+    assert.equal(await pick(3).getAttribute('aria-pressed'), 'true');
+    await pick(3).press('Home');
+    assert.deepEqual(await rows(), ['Alpha']);
+    await page.locator('[data-target="guardrailsPanel"]').press('Enter');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'guardrailsPanel');
+    await page.locator('[data-target="ukTop"]').press('Enter');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'ukTop');
     const masks = [await page.locator('#ukey').textContent()];
 
     await pick(2).click();
@@ -53,6 +67,10 @@ test('each universal key has its own chain, name and secret', { timeout: 120000 
     await page.locator('#ukName').fill('Coding'); await page.locator('#ukName').blur();
     await page.locator('.uk-pick').getByRole('button', { name: 'Coding', exact: true }).waitFor();
 
+    await page.locator('[data-act="ukMore"]').click();
+    assert.equal(await page.locator('.uk-pick [data-act="ukSlot"]').count(), 1);
+    assert.match(await page.locator('[data-act="ukMore"]').textContent(), /1 in use/);
+    await page.locator('[data-act="ukMore"]').click();
     await pick(3).click();
     masks.push(await page.locator('#ukey').textContent());
     await add('Gamma');
@@ -68,10 +86,10 @@ test('each universal key has its own chain, name and secret', { timeout: 120000 
     await page.locator('#palQ').press('Enter');
     assert.equal(await page.locator('[data-vault-cat="scrapers"]').getAttribute('aria-selected'), 'true');
 
-    await page.locator('#nav [data-view="agents"]').click();
+    await page.locator('#nav [data-view="agents"]').click(); await page.locator('[role="tab"][data-tab="advanced"]').click();
     assert.equal(await page.locator('#guidedConnect [data-i="3"]').getAttribute('aria-pressed'), 'true');
     await page.locator('#agentsPanel [data-act="agentPick"]').first().waitFor();
-    await page.locator('#mcpPanel [data-act="mcpPick"]').first().waitFor();
+    await page.locator('[role="tab"][data-tab="tools"]').click(); await page.locator('#mcpPanel [data-act="mcpPick"]').first().waitFor(); await page.locator('[role="tab"][data-tab="advanced"]').click();
     await page.locator('[data-act="checkClient"]').click();
     await until(async () => /gateway accepted the key|gateway|chain/i.test(await page.locator('#connectResult').textContent()) && !/Checking/.test(await page.locator('#connectResult').textContent()), 'connection test');
     assert.doesNotMatch(await page.locator('#connectResult').textContent(), /no chat-capable|rejected/i);
@@ -80,6 +98,21 @@ test('each universal key has its own chain, name and secret', { timeout: 120000 
     await pick(2).click(); assert.deepEqual(await rows(), ['Gamma', 'Beta']);
     await pick(1).click(); assert.deepEqual(await rows(), ['Alpha']);
     assert.equal(new Set(masks).size, 3);
+    // Home always shows the first key. Intercept IPC so this test never touches the clipboard.
+    await app.evaluate(({ ipcMain }) => {
+      ipcMain.removeHandler('universal:copy');
+      ipcMain.handle('universal:copy', (_, slot) => {
+        globalThis.copySlot = slot;
+        return { ok: true, data: true };
+      });
+    });
+    await pick(2).click();
+    await page.locator('#nav [data-view="home"]').click();
+    await page.locator('.home-head [data-act="ukCopy"]').click();
+    await until(() => app.evaluate(() => globalThis.copySlot === 1), 'Home copies the displayed key');
+    await page.locator('#nav [data-view="universal"]').click();
+    await page.locator('.uk-conn [data-act="ukCopy"]').click();
+    await until(() => app.evaluate(() => globalThis.copySlot === 2), 'Universal Key copies the selected slot');
     if (process.env.IK_UI_SHOT) { await pick(2).click(); await page.screenshot({ path: process.env.IK_UI_SHOT }); }
   } finally { try { await app?.close(); } catch {} fs.rmSync(dir, { recursive: true, force: true }); }
 });

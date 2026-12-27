@@ -1,0 +1,70 @@
+# Agent Workspace
+
+[← InfinityKeys](../README.md) · [All guides](index.md)
+
+Add a provider key, open **Agent Workspace** and type. The built-in agent uses your Universal Key, so there is no second account, model list or provider setup.
+
+## Choosing a model
+
+| Choice | What it does |
+|---|---|
+| Auto | Follows your fallback order |
+| Balanced, Best, Fastest, Cheapest | The same routing InfinityKeys uses everywhere else |
+| One model | Stays on that model and is never swapped |
+
+Every model shows its price in US dollars per 1 million tokens: **in** is what the agent reads, **out** is what it writes. **Advanced → Model prices** searches the whole catalog.
+
+| Price shown | Meaning |
+|---|---|
+| Free | The free-only rule allows it. "Normally" gives its list price |
+| $1.25 in · $2.50 out | The provider's list price, or your own price if you set one |
+| about $… | Only a similar model's price is known |
+| …unless your free tier covers it | The provider has a free tier, but this model isn't known to be in it |
+| Price varies | A router that picks a model for you |
+
+Under each answer you see the model and key that really answered, how long it took, the tokens and the estimated cost at the price shown. Your provider's bill is what counts. A price InfinityKeys doesn't know is shown as unknown.
+
+The agent starts on **free models only**. To use paid ones, choose **Tools & Permissions → Allow paid models**. That lets this agent use paid models in your fallback chain; your usage caps still apply.
+
+## Files and commands
+
+The agent can't see any file until you open a project folder or attach something.
+
+| Permission | At first | Other choices |
+|---|---|---|
+| Read project files | Ask every time | Off, allow |
+| Change project files | Ask every time | Off, allow |
+| Run commands | Off | Ask every time |
+| Internet for commands | Off | On |
+
+No setting opens the vault, provider keys, other profiles or InfinityKeys' own files. Commands always ask first.
+
+| Computer | Chat and files | Commands | Separate engines |
+|---|---|---|---|
+| macOS | Yes | Yes, confined by Seatbelt | Yes, confined by Seatbelt |
+| Linux | Yes | Only with bubblewrap installed | No |
+| Windows | Yes | No | No |
+
+Where InfinityKeys can't have the operating system enforce a limit, it turns the feature off.
+
+## Its key
+
+The agent has its own local key, listed under **Unique Keys**. The key works only while an answer is being written. Revoking it, locking InfinityKeys, switching profile or quitting stops the agent at once.
+
+Conversations are encrypted on this computer and belong to one profile. Delete one from its header, or all of them under **Advanced**.
+
+## Model catalog
+
+Prices, sizes and abilities come from Models.dev and the public lists of OpenRouter, OpenCode, Nous and Hermes. A copy comes with the app. **Advanced → Model catalog → Refresh** downloads new lists; it never happens by itself, and it sends no key and no prompt.
+
+- The catalog never decides what you can use. **More models** asks the provider with your key.
+- Nous shows its list to anyone, so a model there may still need a plan.
+- Some free OpenCode models only answer inside OpenCode. InfinityKeys leaves them out.
+- OpenRouter's Auto routers can pick a paid model, so they are listed apart from the free ones.
+- A listed price of zero never makes a model count as free. Your own price settings always win.
+
+## Other engines
+
+InfinityKeys' own chat is the default engine. Under **Advanced → Agent engine** you can switch to DeepSeek Harness if you have installed it, or add another one. See [Agent engine interface](agent-harness-adapters.md).
+
+Connections for Claude Code, Codex, Hermes and other apps are under **Advanced**. MCP is under **Tools & Permissions**.

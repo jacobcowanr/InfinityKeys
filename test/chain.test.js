@@ -65,3 +65,11 @@ test('smart-routing overrides only accept providers that have saved keys', async
     [{ provider: 'groq', model: 'llama' }, { provider: 'openrouter', model: '' }]);
   assert.throws(() => cleanRouteEntries([{ provider: 'mistral' }], keys), /No saved key for provider "mistral"/);
 });
+
+test('guided setup calls a key free only when its chosen model is known to be free', () => {
+  const v = new Vault().init(), pro = v.addKey({ name: 'Gemini pro', provider: 'google', secret: 'AIzaFakeFakeFakeFake0009' }).id;
+  const free = () => v.chainOptions().find(g => g.provider === 'google').keys.find(k => k.id === pro).free;
+  assert.equal(free(), true, 'its free-tier model');
+  v.addToChain([pro]); v.setChain(v.read().chain.map(c => (c.keyId === pro ? { ...c, model: 'gemini-2.5-pro' } : c)));
+  assert.equal(free(), false, 'a paid model');
+});

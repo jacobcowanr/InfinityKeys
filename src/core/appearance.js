@@ -35,7 +35,17 @@ export function normalizeAppearance(patch = {}, base = DEFAULT_APPEARANCE) {
   if (patch.fontSize !== undefined) { if (!(patch.fontSize in FONT_SIZES)) throw new Error('Font size must be s, m or l'); out.fontSize = patch.fontSize; }
   if (patch.effects !== undefined) out.effects = !!patch.effects;
   if (patch.radius !== undefined) { if (!RADII.includes(patch.radius)) throw new Error('Roundness must be sharp, normal or round'); out.radius = patch.radius; }
-  for (const k of Object.keys(out)) if (!(k in DEFAULT_APPEARANCE)) delete out[k];
+  // Keep a legacy design available to its owner when they try a standard color mode.
+  const modes = ['system', 'light', 'dark', 'colorblind'];
+  const saved = migrateTheme(base?.theme);
+  const legacy = THEME_IDS.includes(saved) && !modes.includes(saved) ? saved : base?.savedTheme;
+  for (const k of Object.keys(out)) if (!Object.hasOwn(DEFAULT_APPEARANCE, k)) delete out[k];
+  if (THEME_IDS.includes(legacy) && !modes.includes(legacy) && legacy !== out.theme) out.savedTheme = legacy;
+  for (const k of ['buttonColor', 'linkColor']) {
+    const value = patch[k] === undefined ? (base?.[k] ?? (k === 'linkColor' ? base?.accent : null)) : patch[k];
+    if (typeof value === 'string' && /^#[a-f0-9]{6}$/i.test(value)) out[k] = value.toLowerCase();
+    else if (patch[k] != null) throw new Error('Expected a six-digit hex color');
+  }
   return out;
 }
 

@@ -41,12 +41,15 @@ test('vault category tabs filter and count keys by kind, and a tag can refile a 
     const section = (id) => page.locator(`[data-vault-group="${id}"]`);
     const names = (id) => section(id).locator('[data-vault-row]:not([hidden])').evaluateAll(els => els.map(el => el.querySelector('.key-name').textContent));
     const until = async (want, id) => { for (let n = 0; n < 100; n++) { if (JSON.stringify(await names(id)) === JSON.stringify(want)) return; await page.waitForTimeout(100); } assert.deepEqual(await names(id), want); };
+    // A row opens the key's details, which hold its buttons.
+    const edit = async (id, name) => { await section(id).locator('[data-vault-row]', { hasText: name }).locator('[data-act="vaultPick"]').click(); await page.locator('#vaultDetail [data-act="edit"]').click(); };
     const tab = (id) => page.locator(`[data-vault-cat="${id}"], .subtabs [data-goto="${id}"]`).first();
     const countOf = (id) => tab(id).locator('.pill').textContent();
 
     await section('regular').getByRole('heading', { name: 'Regular keys' }).waitFor();
     await until(['Alpha', 'Gamma'], 'regular');
     for (const [id, want] of [['regular', '2'], ['uncensored', '1'], ['scrapers', '1'], ['tokens', '1'], ['secrets', '1'], ['ssh', '1']]) {
+      if (id === 'tokens') { assert.equal(await tab(id).locator('.pill').count(), 0, 'Tokens has no number'); continue; }
       assert.equal(await countOf(id), want, id);
     }
     // The category tabs live in the header, above the health banner and the search box.
@@ -54,9 +57,9 @@ test('vault category tabs filter and count keys by kind, and a tag can refile a 
     const searchBox = await page.locator('#vaultQ').boundingBox();
     assert.ok(tabBox && searchBox && tabBox.y < searchBox.y, 'category tabs sit above the search box');
     const tabLabels = await page.locator('.subtabs button [data-i18n]').allTextContents();
-    assert.deepEqual(tabLabels, ['Providers', 'Regular keys', 'Uncensored keys', 'Web scrapers', 'Tokens', 'Secrets', 'SSH']);
+    assert.deepEqual(tabLabels, ['Regular keys', 'Uncensored keys', 'Web scrapers', 'Tokens', 'Secrets', 'SSH', 'Free Providers']);
     assert.equal(await page.locator('.vault-tabs button svg').count(), 7);
-    assert.equal(await page.locator('.subtabs .pill').count(), 6, 'each populated category tab carries a count');
+    assert.equal(await page.locator('.subtabs .pill').count(), 5, 'each populated category tab except Tokens carries a count');
     await page.locator('#nav [data-view="leaks"]').click();
     await page.getByRole('heading', { name: 'Leak Scan', level: 1 }).waitFor();
     assert.equal(await page.locator('#nav [data-view="leaks"]').getAttribute('aria-current'), 'page');
@@ -74,7 +77,9 @@ test('vault category tabs filter and count keys by kind, and a tag can refile a 
     await tab('providers').click();
     await page.locator('#provQ').waitFor();
     assert.equal(await tab('providers').getAttribute('aria-selected'), 'true');
-    await tab('regular').click();
+    assert.equal(await page.locator('#nav [data-view="providers"]').count(), 0);
+    assert.equal(await page.locator('#nav [data-view="vault"]').getAttribute('aria-current'), 'page');
+    await page.locator('#nav [data-view="vault"]').click();
     await until(['Alpha', 'Gamma'], 'regular');
 
     await tab('scrapers').click();
@@ -82,23 +87,21 @@ test('vault category tabs filter and count keys by kind, and a tag can refile a 
     await section('scrapers').getByRole('heading', { name: 'Web scrapers' }).waitFor();
 
     // Tokens leaves the Keys list for the Tokens page (which also surfaces stray token keys);
-    // its pill still counts those strays. A category tab afterwards brings you back filtered.
+    // A category tab afterwards brings you back filtered.
     await tab('tokens').click();
     await page.locator('#oauthPanel').waitFor();
+    assert.equal(await tab('providers').getAttribute('aria-selected'), 'false');
     assert.equal(await tab('tokens').getAttribute('aria-selected'), 'true');
 
-    // Tokens added on this page are stored apart from keys; the tab counts both, and follows an add and a delete.
-    const tokensBefore = Number(await countOf('tokens') || 0);
+    // Tokens added on this page are stored apart from keys; the tab itself shows no number.
     await page.locator('[data-act="oauthAdd"]').click();
     await page.locator('#oName').fill('Demo login');
     await page.locator('#of_accessToken').fill('fake-access-token-for-ui-test-0001');
     await page.locator('#modal .foot [value="save"]').click();
     await page.locator('#oauthPanel .cloud-item', { hasText: 'Demo login' }).waitFor();
-    assert.equal(Number(await countOf('tokens')), tokensBefore + 1, 'the new token is counted');
     page.once('dialog', d => d.accept());
     await page.locator('#oauthPanel .cloud-item', { hasText: 'Demo login' }).locator('[data-act="oauthDelete"]').click();
     await page.locator('#oauthPanel .cloud-item', { hasText: 'Demo login' }).waitFor({ state: 'detached' });
-    assert.equal(Number(await countOf('tokens') || 0), tokensBefore, 'the deleted token is not');
 
     await tab('secrets').click();
     await until(['deploy_SECRET'], 'secrets');
@@ -113,7 +116,7 @@ test('vault category tabs filter and count keys by kind, and a tag can refile a 
     await until(['Alpha', 'Gamma'], 'regular');
 
     // Tagging a regular key with ssh refiles it under SSH.
-    await section('regular').locator('[data-vault-row]', { hasText: 'Gamma' }).locator('[data-act="edit"]').click();
+    await edit('regular', 'Gamma');
     await page.locator('#fTags').fill('ssh');
     await page.locator('#fSave').click();
     await tab('ssh').click();
@@ -125,7 +128,7 @@ test('vault category tabs filter and count keys by kind, and a tag can refile a 
     // The Edit form files a key by hand: Category beats the name heuristics.
     const window = await app.browserWindow(page);
     await window.evaluate(win => win.setContentSize(1024, 600));
-    await section('regular').locator('[data-vault-row]', { hasText: 'Alpha' }).locator('[data-act="edit"]').click();
+    await edit('regular', 'Alpha');
     await page.locator('#modal summary[data-i18n="Advanced"]').click();
     const actionsVisible = await page.locator('#modal .foot button').evaluateAll(buttons => buttons.every(button => {
       const { left, right, top, bottom } = button.getBoundingClientRect();
@@ -151,19 +154,20 @@ test('vault category tabs filter and count keys by kind, and a tag can refile a 
     assert.deepEqual(apiOpts.slice(0, 2), ['custom', 'tavily']);
     assert.ok(apiOpts.indexOf('custom') < apiOpts.indexOf('typesafe'), 'a used provider precedes an unused one');
     await page.fill('#fSecret', 'fixture-key-only-8');
+    await page.selectOption('#fProvider', 'custom');   // not a recognised shape, so it needs a provider
     await page.fill('#fName', 'HandFiled');
     await page.selectOption('#fCategory', 'secrets');
     await page.locator('#fSave').click();
     await tab('secrets').click();
     await until(['deploy_SECRET', 'HandFiled'], 'secrets');
 
-    await section('secrets').locator('[data-vault-row]', { hasText: 'HandFiled' }).locator('[data-act="edit"]').click();
+    await edit('secrets', 'HandFiled');
     const providerBeforeFiling = await page.locator('#fProvider').inputValue();
     await page.selectOption('#fCategory', 'providers');
     await page.locator('#fSave').click();
     await tab('providers').click();
     await until(['HandFiled'], 'providers');
-    assert.equal(await countOf('providers'), '1');
+    assert.equal(await section('providers').locator('[data-vault-row]').count(), 1);
     await section('providers').locator('[data-act="edit"]').click();
     assert.equal(await page.locator('#fCategory').inputValue(), 'providers');
     assert.equal(await page.locator('#fProvider').inputValue(), providerBeforeFiling);

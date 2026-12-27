@@ -42,7 +42,7 @@ test('a clean desktop restores from the empty vault and reads its keys after res
     let page = await app.firstWindow();
     await page.waitForSelector('#main h1');   // the first page load must be over before reading from it
     assert.equal(await page.evaluate(async () => (await navigator.permissions.query({ name: 'geolocation' })).state), 'denied');
-    await page.locator('#nav [data-view="agents"]').click();
+    await page.locator('#nav [data-view="agents"]').click(); await page.locator('[role="tab"][data-tab="advanced"]').click();
     await page.locator('#agentsPanel [data-act="agentPick"][data-client="opencode"]').waitFor();
     assert.equal(await page.locator('#agentsPanel .codebox, #guidedConnect code').count(), 0);
     await page.locator('#agentsPanel [data-act="agentPick"][data-client="opencode"]').click();
@@ -68,7 +68,7 @@ test('a clean desktop restores from the empty vault and reads its keys after res
     assert.equal(restored.settings.security.autoLockMin, 0);
     assert.equal(restored.settings.security.windowsHello, undefined);
     assert.equal(restored.network.enabled, false);
-    await page.locator('#nav [data-view="agents"]').click();
+    await page.locator('#nav [data-view="agents"]').click(); await page.locator('[role="tab"][data-tab="advanced"]').click();
     await page.getByRole('button', { name: 'Test local connection' }).click();
     await page.locator('#connectResult').filter({ hasText: /no fallback target is marked healthy/ }).waitFor();
     await app.close();

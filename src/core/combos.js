@@ -2,7 +2,7 @@
 // targets (a saved key plus a model) is tried first; the rest follow as fallbacks in the same request.
 // Stored in settings.combos = [{ name, strategy, targets: [{ keyId, model, weight }] }], replaced whole on save.
 import { getProvider, isDirectNonChatCredential } from './providers.js';
-import { priceFor } from './pricing.js';
+import { estimatedPrice } from './pricing.js';
 import { isRetired } from './lifecycle.js';
 import { isTokenKey } from '../renderer/token-kind.js';
 
@@ -162,7 +162,7 @@ export function createComboState({ rand = Math.random } = {}) {
       case 'least-used':
         return list.map((c, i) => ({ c, i, n: uses.get(tagOf(c)) || 0 })).sort((a, b) => a.n - b.n || a.i - b.i).map(x => x.c);
       case 'cost-optimized': {
-        const cost = (c) => { const p = priceFor(c.key.provider, c.model, overrides); return p ? p.in + (p.out || 0) : Infinity; };
+        const cost = (c) => { const p = estimatedPrice(c.key.provider, c.model, overrides); return p ? p.in + (p.out || 0) : Infinity; };
         return list.map((c, i) => ({ c, i, p: cost(c) })).sort((a, b) => a.p - b.p || a.i - b.i).map(x => x.c);
       }
       case 'latency-optimized': {

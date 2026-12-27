@@ -1,5 +1,6 @@
 // Provider registry: bundled data/providers.json, optionally refreshed from a
 // remote feed URL (cached in ~/.infinitykeys/providers-cache.json).
+import { isManagementSecret } from '../renderer/token-kind.js';
 import fs from 'node:fs';
 import { bundledProvidersFile, providersCacheFile, bundledStorageFile } from './paths.js';
 
@@ -87,7 +88,16 @@ export const isTypeSafeCredential = (key) => key?.provider === 'typesafe' || isT
 // Known non-chat credentials are never sent through gateway routing, even if mislabeled or given a custom URL.
 export const isOpenWhisprSecret = (secret = '') => typeof secret === 'string' && /^(?:owk_live_|ow_wks_live_)[A-Za-z0-9_-]+$/.test(secret);
 export const isOpenWhisprCredential = (key) => key?.provider === 'openwhispr' || isOpenWhisprSecret(key?.secret);
-export const isDirectNonChatCredential = (key) => isOpenWhisprCredential(key) || isTypeSafeCredential(key);
+// A general Cloudflare token manages an account (DNS, Workers, R2). Chat goes through the separate Workers AI provider.
+// A Global API Key (cfk_) opens the whole account and is no bearer token, so it is never sent as one, whatever it was filed under.
+export const isDirectNonChatCredential = (key) => isOpenWhisprCredential(key) || isTypeSafeCredential(key) || isManagementCredential(key);
+// Keys that manage an account or organization instead of running a model. They can create keys, move money or read
+// everyone's usage, so they are stored but never sent with a request. Recognised by the prefixes OpenAI (sk-admin-),
+// Anthropic (sk-ant-admin…) and Cloudflare (cfk_) document. Others (xAI, OpenRouter…) look like normal keys: the
+// owner marks those under Edit.
+export { isManagementSecret };
+export const isManagementCredential = (key) => key?.management === true || key?.provider === 'cloudflare-api' || isManagementSecret(key?.secret);
+export const MANAGEMENT_ONLY = 'This is a management key. It is stored, but InfinityKeys never uses it for AI requests and does not check it. No request was sent.';
 export function vaultOnlyNotice(provider) {
   return provider === 'openwhispr' ? OPENWHISPR_VAULT_ONLY : '';
 }

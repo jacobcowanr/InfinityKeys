@@ -1,4 +1,4 @@
-// Copy-ready MCP snippets for each client in Agents & MCP → Connect an agent.
+// Copy-ready MCP snippets for each client in Agent Workspace → Advanced → Connect an agent.
 // Formats verified against each client's docs (Codex/Grok TOML, OpenCode local, Gemini trust, Antigravity, ZCode, DSH plugin).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

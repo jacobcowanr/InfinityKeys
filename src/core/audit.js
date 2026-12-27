@@ -59,3 +59,22 @@ export function searchAudit(filters = {}) {
   }
   return out;
 }
+
+/**
+ * The newest gateway request (answered or refused) of each of these unique keys: { [id]: event }. One pass over the trail.
+ * A refused non-model address (Hermes asks for /props when it starts) only counts when the key has nothing else.
+ */
+export function lastRequests(ids = []) {
+  const want = new Set(ids), out = {}, probes = {};
+  for (const file of [auditFile(), auditFile().replace(/\.jsonl$/, '.1.jsonl')]) {
+    const lines = want.size ? readLines(file) : [];
+    for (let i = lines.length - 1; i >= 0 && want.size; i--) {
+      if (![...want].some(id => lines[i].includes(id))) continue;   // cheaper than parsing every line
+      let e; try { e = JSON.parse(lines[i]); } catch { continue; }
+      if (want.has(e.agent) && (e.event === 'request' || e.event === 'blocked')) {
+        if (e.reason === 'infinitykeys_endpoint') probes[e.agent] ||= e; else { out[e.agent] = e; want.delete(e.agent); }
+      }
+    }
+  }
+  return { ...probes, ...out };
+}

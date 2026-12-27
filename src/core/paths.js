@@ -69,6 +69,7 @@ export const bundledProvidersFile = () => path.join(APP_ROOT, 'data', 'providers
 export const bundledStorageFile = () => path.join(APP_ROOT, 'data', 'storage.json');
 export const mcpServerScript = () => path.join(APP_ROOT, 'src', 'mcp', 'server.js');
 export const usageFile = () => path.join(home(), 'usage.json');
+export const performanceFile = () => path.join(home(), 'performance.json');
 export const auditFile = () => path.join(home(), 'audit.jsonl');
 export const cacheDir = () => { const d = path.join(home(), 'cache'); fs.mkdirSync(d, { recursive: true, mode: 0o700 }); return d; };
 export const cacheStatsFile = () => path.join(home(), 'cache-stats.json');

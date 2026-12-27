@@ -14,7 +14,7 @@ const NAME_HINTS = [
   ['huggingface', /HUGGING|(^|_)HF(_|$)/], ['github', /GITHUB|(^|_)GH_/], ['nvidia', /NVIDIA|NIM_/], ['tavily', /TAVILY/],
   ['brave', /BRAVE/], ['exa', /(^|_)EXA(_|$)/], ['firecrawl', /FIRECRAWL/], ['linkup', /LINKUP/], ['stripe', /STRIPE/],
   ['replicate', /REPLICATE/], ['xai', /(^|_)XAI|GROK/], ['deepseek', /DEEPSEEK/], ['together', /TOGETHER/],
-  ['fireworks', /FIREWORKS/], ['cloudflare', /CLOUDFLARE|(^|_)CF_/], ['zhipu', /ZHIPU|(^|_)ZAI|GLM/], ['ollama', /OLLAMA/], ['llm7', /LLM7/],
+  ['fireworks', /FIREWORKS/], ['cloudflare', /WORKERS?[ _-]?AI|(CLOUDFLARE|(^|_)CF)[ _-]?AI(?![A-Z])/], ['cloudflare-api', /CLOUDFLARE|(^|_)CF_/], ['zhipu', /ZHIPU|(^|_)ZAI|GLM/], ['ollama', /OLLAMA/], ['llm7', /LLM7/],
   ['runpod', /RUN[ _-]?POD/], ['vast', /(^|_)VAST(_|[ .]?AI|$)/], ['akashml', /AKASH_?ML/], ['akash', /AKASH/], ['salad', /(^|_)SALAD(_|CLOUD|$)/],
   ['thundercompute', /THUNDER[ _-]?COMPUTE|(^|_)TNR_/], ['hyperstack', /HYPERSTACK/], ['jarvislabs', /JARVIS[ _-]?LABS/], ['deepinfra', /DEEPINFRA/],
   ['coreweave', /COREWEAVE|(^|_)WANDB_/], ['primeintellect', /PRIME[ _-]?INTELLECT/], ['crusoe', /CRUSOE/]
@@ -169,6 +169,8 @@ export function extractFromText(text, filename = 'pasted text', { ocr = false, k
     let provider = detectProvider(n.value);
     const confidence = provider ? 'high' : 'medium';
     provider = provider || providerFromName(nameHint) || 'custom';
+    // A Workers AI token has the same prefix as any Cloudflare token: only its name tells them apart.
+    if (provider === 'cloudflare-api' && !/^cfk_/.test(n.value) && providerFromName(nameHint) === 'cloudflare') provider = 'cloudflare';
     if (commented) n.warnings.push('Was commented out in the file');
     if (ocr) n.warnings.unshift(OCR_WARNING);
     const tok = classifyToken(nameHint, n.value, { providerKnown: !!detectProvider(n.value) });

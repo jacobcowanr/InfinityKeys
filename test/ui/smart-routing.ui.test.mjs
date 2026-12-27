@@ -132,7 +132,7 @@ test('Smart routing loads models when a provider is picked, grouped by price, ne
     assert.ok(entries[0].keyId);
     await explicit.getByRole('button', { name: 'Disable route' }).click();
     await explicit.getByText('Off until configured').waitFor();
-    await page.getByText('Additional gateway keys', { exact: true }).click();
+    await page.locator('#additionalGatewayKeys summary').getByText('Additional gateway keys', { exact: true }).click();
     await page.locator('#skLabel').fill('UI client A');
     await page.getByRole('button', { name: 'Create key', exact: true }).click();
     await page.getByText('Copy this key now').waitFor();

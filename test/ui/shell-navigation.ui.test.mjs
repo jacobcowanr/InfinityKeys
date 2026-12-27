@@ -18,7 +18,7 @@ const ik = (channel, ...args) => page.evaluate(([c, a]) => window.ik.call(c, ...
 before(async () => {
   home = fs.mkdtempSync(path.join(os.tmpdir(), 'ik-ui-home-'));
   userData = fs.mkdtempSync(path.join(os.tmpdir(), 'ik-ui-ud-'));
-  const env = { ...process.env, IK_UI_BACKGROUND: '1', IK_DEMO_PORT: '19302', INFINITYKEYS_HOME: home, INFINITYKEYS_KEYSTORE: 'file', INFINITYKEYS_NO_STARTUP_CHECK: '1' };
+  const env = { ...process.env, IK_UI_BACKGROUND: '1', INFINITYKEYS_DRY_OPEN: '1', IK_DEMO_PORT: '19302', INFINITYKEYS_HOME: home, INFINITYKEYS_KEYSTORE: 'file', INFINITYKEYS_NO_STARTUP_CHECK: '1' };
   execFileSync('node', [path.join(root, 'test/ui/seed.mjs')], { env, stdio: 'ignore' });
   app = await _electron.launch({ executablePath: electronPath, args: [process.env.IK_UI_APP_ROOT || root, `--user-data-dir=${userData}`], env, timeout: 60000 });
   page = await app.firstWindow();
@@ -63,6 +63,26 @@ test('at the minimum window size every search result can be reached and nothing 
   await size(1280, 840);
 });
 
+test('compact drawer contains focus, closes for Search, and restores the menu button', async () => {
+  await size(400, 560);
+  await page.click('#navMenuBtn');
+  assert.ok(await page.evaluate(() => document.querySelector('#main').inert));
+  for (let i = 0; i < 16; i++) {
+    await page.keyboard.press('Tab');
+    assert.ok(await page.evaluate(() => !!document.activeElement.closest('.sidebar')));
+  }
+  await page.keyboard.press('Escape');
+  assert.equal(await active(), 'navMenuBtn');
+  assert.equal(await page.evaluate(() => document.querySelector('#main').inert), false);
+  await page.click('#navMenuBtn');
+  await page.keyboard.press('Control+k');
+  assert.equal(await active(), 'palQ');
+  assert.equal(await page.getAttribute('#navMenuBtn', 'aria-expanded'), 'false');
+  await page.keyboard.press('Escape');
+  assert.equal(await active(), 'navMenuBtn');
+  await size(1280, 840);
+});
+
 test('Search returns focus to where it was opened, survives a refresh and closes on an outside click', async () => {
   await nav('vault');
   await page.focus('#vaultQ');
@@ -101,6 +121,13 @@ test('tab strips keep keyboard focus and support arrows, Home and End', async ()
   assert.equal(await page.$$eval('.subtabs [role="tab"][tabindex="0"]', t => t.length), 1);
   await nav('vault'); await page.focus('.vault-tabs [aria-selected="true"]');
   await page.keyboard.press('ArrowRight'); assert.equal(await active(), 'uncensored');
+  await page.keyboard.press('End'); assert.equal(await active(), 'providers');
+  await page.keyboard.press('ArrowLeft'); assert.equal(await active(), 'ssh');
+  await page.click('#navPalBtn');
+  await page.fill('#palQ', 'vault free');
+  assert.equal(await page.locator('#palList [data-pal="providers"]').count(), 1);
+  await page.keyboard.press('Enter');
+  await page.locator('.vault-tabs [data-goto="providers"][aria-selected="true"]').waitFor();
   await nav('leaks'); await page.focus('.diagnostics-tabs [aria-selected="true"]');
   await page.keyboard.press('ArrowRight'); assert.equal(await active(), 'diagnostics');
 });
@@ -121,25 +148,64 @@ test('Home shows the fallback order, marks the key that answered last, and can s
   await nav('home');
   const chain = (await page.evaluate(async () => (await window.ik.call('state:get')).chain)).map(k => k.name);
   assert.ok(chain.length > 1);
-  assert.deepEqual(await page.locator('.route-stop .route-name').allTextContents(), chain.slice(0, 5));
+  assert.deepEqual(await page.locator('.route-stop .route-name').allTextContents(), chain);
   const entry = { at: new Date().toISOString(), type: 'served', key: chain[1], provider: 'openrouter' };
   fs.appendFileSync(path.join(home, 'gateway-log.jsonl'), JSON.stringify(entry) + '\n');
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('gateway:event', {}));
   await page.locator('.route-stop.is-last', { hasText: chain[1] }).waitFor();
   assert.equal(await page.locator('.route-stop.is-last').count(), 1);
+  // Swap watches the clipboard. Keep this hidden fixture isolated from the user's clipboard.
+  await app.evaluate(({ clipboard }) => { clipboard.readText = () => ''; });
   await page.locator('.home-row [data-act="swap"]').first().click();
   await page.locator('dialog[open]').waitFor();
+  assert.equal(await page.getAttribute('#sSecret', 'type'), 'password');
+  assert.match(await page.locator('.swap-context').textContent(), /routing settings/);
   await page.keyboard.press('Escape');
+});
+
+test('Home moves the displayed chain immediately by drag and keyboard, independently of the editor slot', async () => {
+  await size(1280, 840);
+  await nav('universal');
+  await page.locator('[data-act="ukMore"]').click();
+  await page.locator('.uk-slots [data-i="2"]').click();
+  await nav('home');
+  const cards = page.locator('.route-stop');
+  const saved = async () => (await ik('state:get')).universals.map(u => u.chain.map(k => [k.keyId, k.model]));
+  const start = await saved();
+  assert.ok(start[0].length >= 3);
+  const waitFirst = key => page.locator(`.route-stop:first-child[data-chain-key="${key}"]`).waitFor();
+  await cards.nth(1).dragTo(cards.first());
+  await waitFirst(start[0][1][0]);
+  const expected = structuredClone(start);
+  [expected[0][0], expected[0][1]] = [expected[0][1], expected[0][0]];
+  assert.deepEqual(await saved(), expected);
+  await nav('vault'); await nav('home');
+  await waitFirst(start[0][1][0]);
+  await cards.first().locator('[data-grip]').press('ArrowRight');
+  await waitFirst(start[0][0][0]);
+  assert.deepEqual(await saved(), start);
+  assert.ok(await cards.nth(1).locator('[data-grip]').evaluate(el => el === document.activeElement));
+  await size(400, 740);
+  // Align both cards within the narrow viewport before initiating a native drag.
+  await cards.first().evaluate(el => el.scrollIntoView({ block: 'start', behavior: 'instant' }));
+  await cards.first().locator('[data-grip]').dragTo(cards.nth(1));
+  await waitFirst(start[0][1][0]);
+  await cards.nth(1).locator('[data-grip]').press('ArrowUp');
+  await waitFirst(start[0][0][0]);
+  assert.deepEqual(await saved(), start);
+  await page.locator('.home-route-footer [data-goto="universal"]').click();
+  assert.equal(await page.locator('.uk-slot[aria-pressed="true"]').getAttribute('data-i'), '1');
+  await page.locator('[data-act="ukMore"]').click();
 });
 
 test('Vault rows keep their status and buttons in straight columns', async () => {
   await size(1280, 840);
   await nav('vault');
   await page.locator('[data-vault-cat="regular"]').first().click();   // an earlier test leaves another tab open
-  await page.locator('.keycard-status').first().waitFor();
-  const lefts = await page.$$eval('.keycard:not([hidden]) .keycard-status', els => [...new Set(els.map(e => Math.round(e.getBoundingClientRect().left)))]);
-  assert.ok(await page.locator('.keycard').count() > 1);
-  assert.equal(lefts.length, 1, `status columns start at ${lefts}`);
+  await page.locator('#vaultList .vrow').first().waitFor();
+  const edges = await page.$$eval('#vaultList .vrow:not([hidden])', els => ['.badge', '.vrow-copy'].map(s => [...new Set(els.map(e => Math.round(e.querySelector(s).getBoundingClientRect().right)))]));
+  assert.ok(await page.locator('#vaultList .vrow').count() > 1);
+  for (const at of edges) assert.equal(at.length, 1, `columns end at ${at}`);
 });
 
 test('Settings offers Open downloads only when a newer release is waiting', async () => {
@@ -178,14 +244,14 @@ test('Search finds a saved key by name, runs its actions, and never lists a secr
   assert.match(asked, /^Delete "/, 'the same confirmation as the Delete button');
   assert.equal(await paletteOpen(), false, 'choosing an action closes Search');
   assert.ok((await page.evaluate(async () => (await window.ik.call('state:get')).keys)).some(k => k.id === key.id), 'the key is still there');
-  // Show in Vault opens the key's own tab with the list narrowed to it.
+  // Show in Vault opens the key's own tab with that key selected and nothing filtered out.
   await page.click('#navPalBtn');
   await page.fill('#palQ', key.name);
   await page.locator(`#palList [data-act="palKey"][data-id="${key.id}"]`).click();
   await page.waitForTimeout(200);
   assert.equal(await page.evaluate(() => document.documentElement.dataset.view), 'vault');
-  assert.equal(await page.inputValue('#vaultQ'), key.name);
-  assert.ok(await page.locator('.keycard:not([hidden]) .key-name', { hasText: key.name }).first().isVisible());
+  assert.equal(await page.inputValue('#vaultQ'), '');
+  assert.equal(await page.locator('#vaultDetailName').textContent(), key.name);
   // Actions are listed only for a typed query, so the opening list stays the page index.
   await page.click('#navPalBtn');
   assert.equal(await page.locator('#palList [data-act]').count(), 0);

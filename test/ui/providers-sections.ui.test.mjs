@@ -37,7 +37,8 @@ test('provider sections separate model providers from API providers', { timeout:
     }, [label, text]);
     const until = async (fn, what) => { for (let n = 0; n < 100; n++) { if (await fn()) return; await page.waitForTimeout(100); } assert.fail(`timed out: ${what}`); };
 
-    await page.locator('#nav [data-view="providers"]').click();
+    await page.locator('#nav [data-view="vault"]').click();
+    await page.locator('.vault-tabs [data-goto="providers"]').click();
     await page.getByRole('heading', { name: 'Model providers' }).waitFor();
     assert.equal(await page.locator('[data-act="providerTab"]').count(), 0, 'Free Providers is one unified view without tab split');
     assert.equal(await inSection('Model providers', 'Groq'), true);

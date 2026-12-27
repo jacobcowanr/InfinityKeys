@@ -54,7 +54,7 @@ test('dismissed, locked and Store states cannot leave a stale blue indicator', (
 test('the sidebar presents the requested order and Local Models has a Settings entry', () => {
   const nav = html.slice(html.indexOf('<nav id="nav"'), html.indexOf('</nav>'));
   assert.deepEqual([...nav.matchAll(/data-view="([a-z]+)"/g)].map(m => m[1]),
-    ['home', 'vault', 'providers', 'universal', 'agentkeys', 'agents', 'leaks', 'activity', 'team']);
+    ['home', 'vault', 'agents', 'universal', 'agentkeys', 'leaks', 'activity', 'team']);
   const settings = js.slice(js.indexOf('  settings() {'), js.indexOf('// Keys the vault holds'));
   assert.ok(settings.includes('data-goto="localmodels"'));
 });

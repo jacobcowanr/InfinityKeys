@@ -14,6 +14,10 @@ const { _electron } = createRequire(import.meta.url)('playwright-core');
 const electronPath = createRequire(import.meta.url)('electron');
 
 let app, page, home, userData, workId;
+async function browseProviders() {
+  await page.locator('#nav [data-view="vault"]').click();
+  await page.locator('.vault-tabs [data-goto="providers"]').click();
+}
 const ik = (channel, ...args) => page.evaluate(([c, a]) => window.ik.call(c, ...a).then(d => ({ ok: true, d }), e => ({ ok: false, e: e.message })), [channel, args]);
 
 before(async () => {
@@ -141,7 +145,7 @@ test('the TypeSafe provider is selectable and cannot be added as a chat fallback
 });
 
 test('OpenWhispr appears in the provider catalog and its keys can be saved without chat routing', async () => {
-  await page.locator('[data-view="providers"]').click();
+  await browseProviders();
   await page.fill('#provQ', 'OpenWhispr');
   await page.locator('[data-act="insert"][data-provider="openwhispr"]').click();
   await page.waitForSelector('#fProvider', { state: 'visible' });
@@ -173,7 +177,7 @@ test('Add Key lists used providers first, then the unused rest, each alphabetica
   await page.locator('[data-view="vault"]').click();
   try {
     await page.locator('[data-act="add"]').first().click();
-    const options = await page.locator('#fProvider option').evaluateAll(nodes =>
+    const options = await page.locator('#fProvider option:not([disabled])').evaluateAll(nodes =>   // without the "choose one" placeholder
       nodes.map(o => ({ id: o.value, name: o.textContent.trim(), group: o.parentElement?.label || '' })));
     assert.ok(options.some(o => o.id === 'nous' && o.name === 'Nous Portal (Hermes)'));
     assert.deepEqual([...new Set(options.map(o => o.group))], ['Model providers', 'API providers']);
@@ -184,7 +188,7 @@ test('Add Key lists used providers first, then the unused rest, each alphabetica
   } finally {
     await page.evaluate(() => document.querySelector('dialog[open]')?.close('cancel'));
   }
-  await page.locator('[data-view="providers"]').click();
+  await browseProviders();
   try {
     await page.uncheck('#provFree');
     await page.fill('#provQ', '');
@@ -209,7 +213,7 @@ test('Add Key lists used providers first, then the unused rest, each alphabetica
 });
 
 test('Hermes is searchable in the catalog and a Nous Portal key can join the chain without a check', async () => {
-  await page.locator('[data-view="providers"]').click();
+  await browseProviders();
   try {
     await page.uncheck('#provFree');
     await page.fill('#provQ', 'Hermes');
@@ -223,10 +227,11 @@ test('Hermes is searchable in the catalog and a Nous Portal key can join the cha
     await page.locator('#toast').filter({ hasText: 'Nous Portal key added' }).waitFor({ state: 'visible' });
     await page.click('[data-view="vault"]');
     const row = page.locator('[data-vault-row]', { hasText: 'Nous Portal UI test' });
-    await row.getByText(/No request was sent/).waitFor();
+    await row.locator('[data-act="vaultPick"]').click();
+    await page.locator('#vaultDetail').getByText(/No request was sent/).waitFor();
   } finally {
     await page.evaluate(() => document.querySelector('dialog[open]')?.close('cancel'));
-    await page.click('[data-view="providers"]');
+    await browseProviders();
     await page.check('#provFree');
     await page.click('[data-view="universal"]');
   }
@@ -277,6 +282,11 @@ test('desktop language switches navigation, survives view changes and preserves 
   const editedPort = originalPort === '24444' ? '24445' : '24444';
   await page.fill('#setPort', editedPort);
   try {
+    await page.selectOption('#desktopLanguage', 'fr-CA');
+    await page.getByRole('heading', { name: 'Paramètres', exact: true }).waitFor();
+    assert.equal(await page.inputValue('#setPort'), editedPort);
+    assert.equal(await page.locator('html').getAttribute('lang'), 'fr-CA');
+    assert.equal(await page.evaluate(() => localStorage.getItem('infinitykeys.desktop-language')), 'fr-CA');
     await page.selectOption('#desktopLanguage', 'es');
     await page.getByRole('heading', { name: 'Configuración', exact: true }).waitFor();
     assert.equal(await page.inputValue('#setPort'), editedPort, 'no rerender loses the edit');
@@ -337,14 +347,15 @@ test('desktop language switches navigation, survives view changes and preserves 
     await page.getByLabel('Tokens de contexto 1', { exact: true }).waitFor();
     assert.equal(await page.inputValue('[data-cmb-context]'), '32768');
     await page.getByRole('button', { name: 'Guardar combinación', exact: true }).waitFor();
-    await page.getByRole('button', { name: 'Cancelar', exact: true }).click();
+    await page.locator('#modalForm').getByRole('button', { name: 'Cancelar', exact: true }).click();
     await page.getByRole('button', { name: 'Claves únicas', exact: true }).click();
     await page.getByRole('heading', { name: 'Nueva clave única', exact: true }).waitFor();
     await page.getByLabel('Periodo del presupuesto', { exact: true }).waitFor();
     assert.equal(await page.inputValue('#skPeriod'), 'monthly');
     assert.equal(await page.locator('#skPeriod option[value="monthly"]').textContent(), 'Mensual');
     assert.equal(await page.isChecked('#skLocalWorkflows'), false);
-    await page.getByRole('button', { name: 'Proveedores gratuitos', exact: true }).click();
+    await page.getByRole('button', { name: 'Bóveda', exact: true }).click();
+    await page.getByRole('tab', { name: 'Proveedores gratuitos', exact: true }).click();
     await page.getByPlaceholder('Buscar proveedores', { exact: true }).fill('OpenWhispr');
     const insert = page.locator('[data-act="insert"][data-provider="openwhispr"]');
     await insert.getByText('Añadir', { exact: true }).click();
@@ -355,16 +366,20 @@ test('desktop language switches navigation, survives view changes and preserves 
     assert.equal(await page.inputValue('#fProvider'), 'openwhispr');
     assert.equal(await page.locator('#fChain').isDisabled(), true);
     assert.equal(await page.locator('#fSave').textContent(), 'Añadir a la bóveda');
-    await page.getByRole('button', { name: 'Cancelar', exact: true }).click();
+    await page.locator('#modalForm').getByRole('button', { name: 'Cancelar', exact: true }).click();
     await page.getByRole('button', { name: 'Bóveda', exact: true }).click();
-    await page.locator('[data-vault-row]', { hasText: 'OpenWhispr UI test' }).locator('[data-act="edit"]').click();
+    await page.locator('[data-vault-row]', { hasText: 'OpenWhispr UI test' }).locator('[data-act="vaultPick"]').click();
+    await page.locator('#vaultDetail [data-act="edit"]').click();
     await page.getByRole('heading', { name: 'Editar clave', exact: true }).waitFor();
     await page.getByRole('button', { name: 'Guardar', exact: true }).waitFor();
-    await page.getByRole('button', { name: 'Cancelar', exact: true }).click();
-    await page.getByRole('button', { name: 'Agentes y MCP', exact: true }).click();
+    await page.locator('#modalForm').getByRole('button', { name: 'Cancelar', exact: true }).click();
+    await page.getByRole('button', { name: 'Espacio del agente', exact: true }).click();
+    await page.locator('[role="tab"][data-tab="tools"]').click();
     await page.getByRole('heading', { name: 'Acceso a secretos sin ocultar', exact: true }).waitFor();
     assert.equal(await page.locator('#secretMode option[value="off"]').textContent(), 'Denegar siempre');
+    await page.locator('[role="tab"][data-tab="advanced"]').click();
     await page.getByRole('heading', { name: 'Conectar un agente', exact: true }).waitFor();
+    await page.locator('[role="tab"][data-tab="tools"]').click();
     await page.locator('#mcpPanel [data-act="mcpPick"][data-client="json"]').click();
     await page.locator('#modal .codebox').waitFor({ state: 'visible' });
     const mcpCopies = await page.locator('#modal [data-copy]').evaluateAll(els => els.map(el => el.getAttribute('data-copy')));

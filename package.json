@@ -70,10 +70,12 @@
     },
     "files": [
       "src/**",
+      "data/models-catalog.json",
       "data/pricing.json",
       "data/providers.json",
       "data/storage.json",
       "package.json",
+      "THIRD_PARTY_NOTICES.md",
       "node_modules/**",
       "!**/*.map",
       "!node_modules/pdfjs-dist/build/*.min.mjs",

@@ -10,7 +10,7 @@ const MARKS = Object.freeze({
 });
 
 // Clients with no bundled artwork get short initials, never a fetched logo.
-const TEXT_MARKS = Object.freeze({ rooCode: 'ROO', kiro: 'KI', lmStudio: 'LM', qwenCode: 'QW', copilotCli: 'GH', amazonQ: 'Q', warp: 'WP', jetbrains: 'JB' });
+const TEXT_MARKS = Object.freeze({ n8n: 'n8n', langgraph: 'LG', crewai: 'CR', 'openai-agents': 'OA', 'google-adk': 'ADK', 'ms-agent-framework': 'MAF', rooCode: 'ROO', kiro: 'KI', lmStudio: 'LM', qwenCode: 'QW', copilotCli: 'GH', amazonQ: 'Q', warp: 'WP', jetbrains: 'JB' });
 
 export function clientBrand(id) {
   if (Object.hasOwn(MARKS, id)) return { src: `assets/clients/${MARKS[id]}.png` };

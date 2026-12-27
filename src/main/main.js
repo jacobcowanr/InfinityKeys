@@ -5,6 +5,10 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Vault, universalSecrets, universalNames, secretAccessMode, SECRET_ACCESS_MODES, newUniversalKey } from '../core/vault.js';
 import { usageSummary, capStatus } from '../core/usage.js';
+import { readSamples, performanceByModel } from '../core/performance.js';
+import { createSpeedTests } from '../core/speed-test.js';
+import { createWorkflowKeys } from './workflow-keys.js';
+import { PLATFORM_RESEARCH } from '../core/platform-research.js';
 import { cacheStats, cacheClear } from '../core/cache.js';
 import { guardrailSettings, GUARD_KINDS, GUARD_MODES } from '../core/guardrails.js';
 import { normalizeAppearance, effectiveTheme, WINDOW_BG, FONT_SIZES, LIGHT_THEMES } from '../core/appearance.js';
@@ -12,9 +16,12 @@ import { previewRoutes, cleanRouteEntries, ALIASES } from '../core/routing.js';
 import { previewCombos, upsertCombo, removeCombo, STRATEGIES } from '../core/combos.js';
 import { dueKeys, reminderText, takeUnnotified } from '../core/reminders.js';
 import { scanForLeaks, publicFinding, defaultRoots, ICLOUD_OBSIDIAN } from '../core/leakscan.js';
-import { searchAudit, appendAudit } from '../core/audit.js';
+import { searchAudit, appendAudit, lastRequests } from '../core/audit.js';
+import { listMembers } from '../core/members.js';
 import { checkAllKeys, checkOne, checkingIds, onCheckingChange } from '../core/checker.js';
-import { loadProviders, loadStorage, detectProvider, updateProvidersFromFeed } from '../core/providers.js';
+import { shownPrice } from '../core/shown-price.js';
+import { loadProviders, loadStorage, detectProvider, getProvider, updateProvidersFromFeed } from '../core/providers.js';
+import { isRetired } from '../core/lifecycle.js';
 import { createGateway, readGatewayLog } from '../core/gateway.js';
 import { checkClientConnection } from '../core/connection-check.js';
 import { testPromptFailure } from '../core/test-prompt-result.js';
@@ -47,11 +54,15 @@ import { installHook } from '../core/hooks.js';
 import { execFileSync, spawnSync } from 'node:child_process';
 import os from 'node:os';
 import QRCode from 'qrcode';
-import { home, profileId, setActiveProfile } from '../core/paths.js';
+import { baseHome, home, profileId, setActiveProfile } from '../core/paths.js';
 import { createServerControl } from '../core/server-control.js';
 import { createUse } from '../core/server-use.js';
 import { canTestPrompt, linkFor, serverDown, uuidFromAddress } from '../core/server-link.js';
-import { priceFor } from '../core/pricing.js';
+import { estimatedPrice, priceFor, useCatalog } from '../core/pricing.js';
+import { createCatalog, accessibleModels, atOwnAddress } from '../core/model-catalog.js';
+import { createAgentWorkspace } from './agent-workspace.js';
+import { readAttachment } from '../agent-workspace/attachments.js';
+import { suggestChain } from '../renderer/chain-setup.js';
 import { createThunder } from '../core/hosts/thunder.js';
 import { ensureIndex, listProfiles, getProfile, createProfile, renameProfile, deleteProfile, switchProfile as recordActiveProfile, noteProfileFacts } from '../core/profiles.js';
 import { scanFiles, scanUploads, publicCandidate, normalizeSecret } from '../core/importer.js';
@@ -321,7 +332,22 @@ function runReminders() {
   return due;
 }
 
+const speedTests = createSpeedTests({ vault: () => vault, gateway: () => gateway, profile: () => profileId(), changed: keyId => { if (!locked) send('performance:changed', { keyId }); } });
+const workflowKeys = createWorkflowKeys({ vault: () => vault, gateway: () => gateway, profile: () => profileId(), portBusy: () => gatewayPortBusy,
+  requireUnlock: reason => requireUnlock(reason), copySecret: async text => { await copyThenClear(text); }, copyText: async text => { await clipboard.writeText(text); },
+  audit: entry => appendAudit(entry), lastRequests,
+  changed: () => send('state:changed', { what: 'workflow' }) });
+const catalog = createCatalog(); useCatalog(catalog);
+let balancedOrder = () => [];   // set in registerIpc, from the same data as the Balanced category
+const agentWorkspace = createAgentWorkspace({ vault: () => vault, gateway: () => gateway, profile: () => profileId(), send: e => send('agentws:event', e), requireUnlock: reason => requireUnlock(reason), audit: entry => appendAudit(entry),
+  balancedOrder: () => balancedOrder(), capabilities: (provider, model, key) => (key && !atOwnAddress(key) ? null : catalog.lookup(provider, model)),
+  modelsFor: async key => (await accessibleModels(key, { catalog, overrides: vault.getSettings().pricingOverrides || {} })),
+  priceOf: (key, model, live) => shownPrice({ provider: key.provider, model, overrides: vault.getSettings().pricingOverrides, catalog, live, official: atOwnAddress(key) }), hidden: () => [baseHome(), app.getPath('userData')] });
+/** Everything that holds a key for a tool or an agent. Called whenever the vault, the gateway or the profile stops being this one. */
+function dropLiveKeys() { agentWorkspace.stopAll(); workflowKeys.dropAll(); attachments.clear(); }
+const attachments = new Map();   // files chosen for the next message; the page only gets their names
 async function startGateway() {
+  dropLiveKeys();
   if (gateway?.running) await gateway.stop();
   if (servicesSealed()) return;
   remoteUi = remoteUi || createRemoteUI({ vault, gatewayInfo: () => ({ port: gateway?.port, hosts: gateway?.hosts, stats: gateway?.stats }),
@@ -649,6 +675,7 @@ function registerIpc() {
     const tok = asKey ? null : classifyKey({ name: input.name, provider: input.provider || 'custom', secret: input.secret });
     if (asKey) input.isApiKey = true;
     if (tok) return { ...vault.addOAuthToken({ provider: tok.provider, name: input.name, fields: { [tok.field]: input.secret }, notes: input.notes || '' }), savedAsToken: true };
+    if (!input.provider) throw new Error('Choose a provider first: the key is sent there to be checked.');
     const k = vault.addKey(input);
     if (addToChain) vault.setChain([...vault.read().chain, { keyId: k.id, model: model || '' }]);
     checkOne(vault, k.id).then(r => { send('keys:checked', r); send('state:changed', { what: 'keys' }); }).catch(() => {});
@@ -670,12 +697,14 @@ function registerIpc() {
     const k = vault.getKey(id);
     const n = normalizeSecret(String(await clipboard.readText() ?? '').slice(0, 4096));
     if (!k || n.placeholder || n.value.length < 16 || n.value === k.secret || /\s/.test(n.value)) return null;
-    const provider = detectProvider(n.value);
+    const found = detectProvider(n.value);
+    // A Workers AI token has the same prefix as any Cloudflare token. A Global API Key (cfk_) never fits there.
+    const provider = found === 'cloudflare-api' && k.provider === 'cloudflare' && !/^cfk_/.test(n.value) ? 'cloudflare' : found;
     if (provider && provider !== k.provider) return null;            // someone else's key
     if (!provider && !(n.fixes.length === 0 && n.value.length >= 24)) return null;
     return { value: n.value, fixes: n.fixes, masked: `${n.value.slice(0, 6)}…${n.value.slice(-4)}` };
   });
-  handle('keys:remove', id => vault.removeKey(id));
+  handle('keys:remove', id => { const gone = vault.removeKey(id); readSamples(vault.read().keys); return gone; });   // its response times go too
   handle('keys:copy', async id => {
     const k = vault.getKey(id); if (!k) throw new Error('Key not found');
     await requireUnlock(`copy ${k.name}`);
@@ -722,9 +751,33 @@ function registerIpc() {
     return listOpenRouterFreeModels();
   });
   // `slot` is the universal key (1, 2 or 3) whose fallback chain is meant; 1 when left out.
-  handle('chain:options', slot => vault.chainOptions(slot ?? 1));
+  // Desktop-only context for guided setup. No catalog lookup or provider call.
+  const setupOptions = slot => {
+    const snapshot = vault.read();
+    const byId = new Map(snapshot.keys.map(k => [k.id, k]));
+    const groups = vault.chainOptions(slot ?? 1, snapshot);
+    const samples = readSamples(snapshot.keys);
+    for (const g of groups) for (const k of g.keys) {
+      k.price = estimatedPrice(g.provider, k.model, snapshot.settings.pricingOverrides);
+      // A provider's free allowance alone says nothing about the account's remaining quota.
+      k.zeroPrice = !!k.model && k.free && ['free model', 'override'].includes(k.price?.source);
+      k.offline = serverDown(byId.get(k.id));
+      const seen = k.model ? performanceByModel(samples, k.id).find(x => x.model === k.model) : null;
+      if (seen) k.perf = { passive: seen.passive, benchmark: seen.benchmark };   // figures only, for the proposal
+    }
+    return groups;
+  };
+  handle('chain:options', setupOptions);
+  balancedOrder = () => suggestChain(setupOptions(1), 'easy').filter(k => k.inChain).map(k => k.id);
   handle('chain:add', ({ keyIds, model, slot } = {}) => { const n = vault.addToChain(Array.isArray(keyIds) ? keyIds.map(String) : [], model, slot ?? 1); updateTray(); return n; });
-  handle('chain:order', ({ keyIds, slot } = {}) => { const n = vault.setChainOrder(Array.isArray(keyIds) ? keyIds.map(String) : [], slot ?? 1); updateTray(); return n; });
+  handle('chain:order', ({ keyIds, slot, freeOnly } = {}) => {
+    const ids = Array.isArray(keyIds) ? keyIds.map(String) : [];
+    if (freeOnly) {
+      const allowed = new Set(setupOptions(slot).flatMap(g => g.keys.filter(k => k.zeroPrice).map(k => k.id)));
+      if (ids.some(id => !allowed.has(id))) throw new Error('Prices changed. Review the free models again.');
+    }
+    const n = vault.setChainOrder(ids, slot ?? 1); updateTray(); return n;
+  });
   handle('chain:remove', what => (what && typeof what === 'object' ? vault.removeFromChain(String(what.keyId), what.slot ?? 1) : vault.removeFromChain(String(what))));
   handle('chain:move', ({ keyId, to, slot } = {}) => vault.moveInChain(String(keyId), Number(to), slot ?? 1));
   handle('chain:model', ({ keyId, model, slot } = {}) => vault.setChainModel(String(keyId), model, slot ?? 1));
@@ -809,6 +862,18 @@ function registerIpc() {
       return { ...x, spentUsd: usageSummary(per).byAgent[x.id]?.cost || 0,
         state: x.revokedAt ? 'revoked' : x.expiresAt && Date.parse(x.expiresAt) <= now ? 'expired' : 'active' };
     });
+  });
+  // Everything with its own unique key in one list: connected agents and workflow tools, other unique keys, and people.
+  handle('members:list', () => {
+    const { running, baseUrl, tools, connections } = workflowKeys.list(), data = vault.read();
+    const live = data.scopedKeys.filter(s => !s.revokedAt).map(s => s.id);
+    return { running, baseUrl, connections, tools: tools.map(({ id, name, kind, needs, docs }) => ({ id, name, kind, needs, docs })), platforms: PLATFORM_RESEARCH,
+      ...listMembers({ data, connections, tools, last: lastRequests(live), today: usageSummary('today'), month: usageSummary('month'), all: usageSummary('all') }) };
+  });
+  handle('members:limits', ({ keyId, limits } = {}) => {
+    const r = vault.updateScopedKey(keyId, limits);
+    appendAudit({ event: 'scoped_key_changed', agent: 'app', agentLabel: 'InfinityKeys app', scopedKeyId: r.id, label: r.label, ok: true });
+    return r;
   });
   // Honey tokens: canary keys for catching leaks (Leak Scan tab manages them).
   handle('honey:list', () => vault.listHoneyTokens());
@@ -953,10 +1018,16 @@ function registerIpc() {
   };
   handle('agents:testPrompt', ({ keyId, model } = {}) => testKeyPrompt(keyId, model));
   // One quiz request to one key, for the fallback setup. Only the time and the score go back to the window.
-  const quizKey = async ({ keyId, slot }, deadline) => {
+  const quizKey = async ({ keyId, slot, model, freeOnly }, deadline) => {
     const left = () => Math.max(1, deadline - Date.now());
     const id = String(keyId || '');
-    const find = () => vault.chainOptions(slot ?? 1).flatMap(g => g.keys).find(k => k.id === id);
+    const find = () => {
+      const key = setupOptions(slot).flatMap(g => g.keys).find(k => k.id === id);
+      if ((freeOnly && !key?.zeroPrice) || (model !== undefined && key?.model !== model)) {
+        throw new Error('The model or price changed. Review the selection again.');
+      }
+      return key;
+    };
     let key = find();
     if (!key) throw new Error('That key can\'t be used in the chain.');
     if (!key.model) return { code: 'no_model', message: 'No model is set for this key.' };
@@ -980,11 +1051,29 @@ function registerIpc() {
     return { ms: result.latencyMs, score, total: QUIZ_TOTAL, sale: live?.sale || null, cheap: classifyPrice({ price }) === 'cheap',
       cost: !price ? null : !price.input && !price.output ? 0 : tokensIn + tokensOut ? (tokensIn * price.input + tokensOut * price.output) / 1e6 : null };
   };
+  const quizzing = new Set();
   handle('chain:test', async (what = {}) => {
+    const one = `${profileId()}|${what?.keyId}|${what?.model}`;
+    if (quizzing.has(one)) return { code: 'busy', message: 'This model is already being tested.' };
+    quizzing.add(one);
     let timer;
     const late = new Promise(done => { timer = setTimeout(() => done({ code: 'timeout', message: 'No reply in time.' }), QUIZ_LIMIT_MS); });
-    try { return await Promise.race([quizKey(what || {}, Date.now() + QUIZ_LIMIT_MS), late]); } finally { clearTimeout(timer); }
+    try { return await Promise.race([quizKey(what || {}, Date.now() + QUIZ_LIMIT_MS), late]); } finally { clearTimeout(timer); quizzing.delete(one); }
   });
+  // Response times for one key: figures per model, the models it can be tested with, and any test under way.
+  const performanceOf = keyId => {
+    const d = vault.read();
+    const key = d.keys.find(k => k.id === keyId);
+    if (!key) return null;
+    const models = performanceByModel(readSamples(d.keys), key.id);
+    const routed = vault.listUniversals(d).flatMap(u => u.chain).filter(c => c.keyId === key.id).map(c => c.model);
+    const known = [...new Set([...models.map(m => m.model), ...routed, getProvider(key.provider)?.defaultModel].filter(Boolean))];
+    return { models, known, routed: routed.filter(Boolean), testable: !isRetired(key) && canTestPrompt(key) && !serverDown(key), tests: speedTests.status(key.id) };
+  };
+  handle('performance:get', keyId => performanceOf(String(keyId || '')));
+  handle('performance:review', (what = {}) => speedTests.review({ keyId: String(what.keyId || ''), model: what.model, freeOnly: what.freeOnly === true }));
+  handle('performance:start', consent => speedTests.start(String(consent || '')));
+  handle('performance:cancel', (what = {}) => speedTests.cancel(String(what.keyId || ''), String(what.model || '')));
   handle('gateway:restart', () => startGateway());
   handle('mcp:info', () => ({ snippets: mcpSnippets(), configPath: writeMcpConfig(), hermes: findHermes(), tools: MONITOR_TOOLS }));
   handle('monitor:run', () => doMonitor());
@@ -1062,7 +1151,7 @@ app.on('window-all-closed', () => {
   if (process.platform === 'darwin' || (process.platform === 'win32' && tray && !tray.isDestroyed())) return;
   app.quit();
 });
-app.on('before-quit', () => { gateway?.stop(); });
+app.on('before-quit', () => { dropLiveKeys(); gateway?.stop(); });
 
 // ======================= network, remote UI, cloud, security, tray, watcher =======================
 let tray = null;
@@ -1071,7 +1160,7 @@ let authOkUntil = 0;   // OS authentication or passcode verified for this lock r
 let lockRevision = 0;
 let switchingProfile = false;
 let helloPending = false;
-function lockApp() { locked = true; authOkUntil = 0; lockRevision++; }
+function lockApp() { locked = true; authOkUntil = 0; lockRevision++; speedTests.stopAll(); dropLiveKeys(); }
 async function confirmWindowsHello(reason) {
   if (helloPending) throw new Error('Windows Hello is already checking.');
   if (switchingProfile) return false;
@@ -1468,6 +1557,14 @@ function registerUpgradeIpc() {
     return true;
   });
 
+  // ---- workflow tools: each gets its own unique key, shown masked and copied once (workflow-keys.js)
+  handle('workflow:list', () => workflowKeys.list());
+  handle('workflow:connect', opts => workflowKeys.connect(opts));
+  handle('workflow:copy', opts => workflowKeys.copy(opts));
+  handle('workflow:test', opts => workflowKeys.test(opts));
+  handle('workflow:status', ({ id } = {}) => workflowKeys.status(id));
+  handle('workflow:revoke', opts => workflowKeys.revoke(opts));
+
   // ---- agents: copy-ready setup with the real key filled in only on the clipboard
   const preparedClients = new Map();
   handle('agents:prepare', ({ client, keyId, model }) => {
@@ -1572,6 +1669,7 @@ function registerUpgradeIpc() {
     const r = await dialog.showOpenDialog(owner, { title: translate(locale, 'Restore InfinityKeys backup'), defaultPath: defaultBackupDir(), properties: ['openFile'], filters: [{ name: translate(locale, 'InfinityKeys backup'), extensions: ['ikbackup', 'json'] }] });
     if (r.canceled || r.filePaths.length !== 1) return null;
     assertSameUnlockedContext(owner, id, revision);
+    dropLiveKeys();
     const out = restoreBackup(vault, fs.readFileSync(r.filePaths[0], 'utf8'), passphrase, { mode });
     appendAudit({ event: 'backup_restored', agent: 'app', agentLabel: 'InfinityKeys app', ok: true, mode: out.mode });
     noteFacts();
@@ -1609,6 +1707,7 @@ function registerUpgradeIpc() {
   // Touch ID / app-passcode gate in authorize() (see policy.js), needs the typed phrase, and is audited.
   handle('data:removePreview', () => ({ ...previewRemoveAll(vault), phrase: CONFIRM_PHRASE, profile: getProfile(profileId())?.name || profileId() }));
   handle('data:removeAll', async (opts = {}) => {
+    dropLiveKeys();
     const r = removeAllData(vault, { confirm: opts.confirm, keepSafetyCopy: opts.keepSafetyCopy !== false, scopedKeys: !!opts.scopedKeys, history: !!opts.history });
     scans.clear(); leakScans.clear(); clipPending = null;   // import / leak scans can hold secrets
     appendAudit({ event: 'remove_all', agent: 'app', agentLabel: 'InfinityKeys app', ok: true, keys: r.removed.keys, credentials: r.removed.credentials, oauthTokens: r.removed.oauthTokens,
@@ -1650,6 +1749,61 @@ function registerUpgradeIpc() {
     if (!k) throw new Error('Key not found');
     return listModels(k, { withPricing: withPricing === true, overrides: vault.getSettings().pricingOverrides || {} });
   });
+
+  // ---- model catalog: public facts about models. Refreshing asks the public lists only, without any key.
+  handle('catalog:status', () => catalog.status());
+  handle('catalog:refresh', () => catalog.refresh());
+  handle('catalog:search', query => {
+    const d = vault.read(), r = catalog.search(String(query || '').slice(0, 100), { mine: [...new Set(d.keys.map(k => k.provider))] });
+    return { total: r.total, items: r.items.map(m => ({ ...m, providerName: getProvider(m.provider)?.name || m.provider, cost: shownPrice({ provider: m.provider, model: m.id, overrides: d.settings.pricingOverrides, catalog }) })) };
+  });
+
+  // ---- Agent Workspace (src/main/agent-workspace.js)
+  handle('agentws:state', () => agentWorkspace.state());
+  handle('agentws:refresh', () => agentWorkspace.refresh());
+  handle('agentws:chats', () => agentWorkspace.chats());
+  handle('agentws:chat', id => agentWorkspace.chat(id));
+  handle('agentws:rename', (id, title) => agentWorkspace.renameChat(id, title));
+  handle('agentws:remove', id => agentWorkspace.removeChat(id));
+  handle('agentws:clear', () => agentWorkspace.clearChats());
+  handle('agentws:models', keyId => agentWorkspace.models(keyId));
+  handle('agentws:send', ({ chatId, text, pick, files, folder } = {}) => {
+    const chosen = (Array.isArray(files) ? files : []).slice(0, 8).map(id => attachments.get(id)).filter(Boolean);
+    return agentWorkspace.send({ chatId, text, pick, folder, files: chosen }).then(r => { for (const id of files || []) attachments.delete(id); return r; });
+  });
+  handle('agentws:stop', () => agentWorkspace.stop());
+  handle('agentws:answer', ({ id, answer } = {}) => agentWorkspace.answer({ id, answer }));
+  const testPick = name => !app.isPackaged && process.env[name];   // UI tests can't click a native dialog; an installed app ignores these
+  handle('agentws:attach', async locale => {
+    const owner = win, id = profileId(), revision = lockRevision;
+    const r = testPick('INFINITYKEYS_PICK_FILES') ? { filePaths: JSON.parse(process.env.INFINITYKEYS_PICK_FILES) } : await dialog.showOpenDialog(owner, { title: translate(locale, 'Attach files'), properties: ['openFile', 'multiSelections'] });
+    assertSameUnlockedContext(owner, id, revision);
+    if (r.canceled) return { files: [], refused: [] };
+    const files = [], refused = [];
+    for (const f of r.filePaths.slice(0, 8)) {
+      try { const a = readAttachment(f, [baseHome(), app.getPath('userData')]), ref = crypto.randomUUID(); attachments.set(ref, a); files.push({ id: ref, name: a.name, kind: a.kind }); } catch (e) { refused.push({ name: path.basename(f), why: e.message }); }
+    }
+    return { files, refused };
+  });
+  handle('agentws:detach', id => { attachments.delete(id); });
+  handle('agentws:folder', async (chatId, locale) => {
+    const owner = win, id = profileId(), revision = lockRevision;
+    const r = testPick('INFINITYKEYS_PICK_FOLDER') ? { filePaths: [process.env.INFINITYKEYS_PICK_FOLDER] } : await dialog.showOpenDialog(owner, { title: translate(locale, 'Choose a project folder'), properties: ['openDirectory', 'createDirectory'] });
+    assertSameUnlockedContext(owner, id, revision);
+    return r.canceled || !r.filePaths[0] ? null : agentWorkspace.setFolder(chatId || null, r.filePaths[0]);
+  });
+  handle('agentws:closeFolder', chatId => agentWorkspace.setFolder(chatId, null));
+  handle('agentws:policy', patch => { agentWorkspace.setPolicy(patch); return agentWorkspace.state(); });
+  handle('agentws:access', opts => agentWorkspace.setAccess(opts || {}));
+  handle('agentws:reconnect', () => agentWorkspace.reconnect());
+  handle('agentws:harness', id => agentWorkspace.setHarness(id));
+  handle('agentws:addHarness', async locale => {
+    const owner = win, id = profileId(), revision = lockRevision;
+    const r = await dialog.showOpenDialog(owner, { title: translate(locale, 'Choose the agent engine\'s folder'), properties: ['openDirectory'] });
+    assertSameUnlockedContext(owner, id, revision);
+    return r.canceled || !r.filePaths[0] ? null : agentWorkspace.addHarness(r.filePaths[0]);
+  });
+  handle('agentws:removeHarness', id => agentWorkspace.removeHarness(id));
 
   // ---- git pre-commit hook
   handle('hooks:install', async locale => {

@@ -122,7 +122,7 @@ server.registerTool('get_secret', {
   const k = find(key);
   if (!k) return fail(`No key named or with id "${key}"`);
   const audit = (ok, why) => appendAudit({ event: 'secret_access', agent: 'mcp', agentLabel: 'MCP agent', keyId: k.id, keyName: k.name, provider: k.provider, ok, mode, reason: why });
-  if (mode === 'off') { audit(false, 'mode off'); return fail('Raw secret access is off in InfinityKeys (Agents & MCP). Use get_universal_endpoint or a unique key instead.'); }
+  if (mode === 'off') { audit(false, 'mode off'); return fail('Raw secret access is off in InfinityKeys (Agent Workspace → Tools & Permissions). Use get_universal_endpoint or a unique key instead.'); }
   if (mode === 'ask') {
     const d = await requestApproval({ port: s.gatewayPort,
       info: { keyId: k.id, keyName: k.name, provider: k.provider, requester: reason ? `MCP agent: ${reason}` : 'MCP agent' } });
@@ -146,7 +146,7 @@ server.registerTool('get_cloud_credential', {
   const c = vault.getCredential(credential);
   if (!c) return fail(`No cloud credential named or with id "${credential}"`);
   const audit = (ok, why) => appendAudit({ event: 'secret_access', agent: 'mcp', agentLabel: 'MCP agent', keyId: c.id, keyName: c.name, provider: c.provider, ok, mode, reason: why });
-  if (mode === 'off') { audit(false, 'mode off'); return fail('Raw secret access is off in InfinityKeys (Agents & MCP).'); }
+  if (mode === 'off') { audit(false, 'mode off'); return fail('Raw secret access is off in InfinityKeys (Agent Workspace → Tools & Permissions).'); }
   if (mode === 'ask') {
     const d = await requestApproval({ port: s.gatewayPort,
       info: { keyId: c.id, keyName: c.name, provider: c.provider, requester: reason ? `MCP agent: ${reason}` : 'MCP agent' } });
@@ -561,7 +561,7 @@ server.registerTool('search_audit', {
 
 // ---- linked GPU servers (Thunder Compute / RunPod) ------------------------------------------
 // Listing is read-only and always available. Starting and stopping are gated by Settings →
-// Agents & MCP's "Let agents start and stop linked servers" (agentServerControl, default off):
+// Agent Workspace's "Let agents start and stop linked servers" (agentServerControl, default off):
 // Stop deletes a Thunder instance, so an agent must never be able to do that uninvited. This
 // controller never arms the idle auto-stop — only the app's gateway counts use, so an idle tick
 // here would stop a server the app is actively using. Tests can inject fake hosts and a fake
@@ -583,7 +583,7 @@ const servers = () => (serverControl ||= createServerControl({
 const publicServer = (k) => ({ keyId: k.id, register: regLabel(k.regNo) || null, name: k.name, host: k.server.host,
   state: k.server.state, idleMinutes: k.server.idleMinutes ?? 0, message: k.server.message || '', busy: servers().busy(k.id) });
 const serverGate = () => vault.getSettings().agentServerControl === true ? null
-  : fail('Starting and stopping servers from agents is off. Turn on "Let agents start and stop linked servers" in InfinityKeys → Agents & MCP.');
+  : fail('Starting and stopping servers from agents is off. Turn on "Let agents start and stop linked servers" in InfinityKeys → Agent Workspace → Tools & Permissions.');
 
 server.registerTool('list_servers', {
   description: 'List the GPU servers linked to keys (Thunder Compute / RunPod): each one\'s state (stopped, starting, running, stopping, failed), idle auto-stop minutes, last message, and whether an operation is running. Read-only; no switch needed.',
@@ -591,7 +591,7 @@ server.registerTool('list_servers', {
 }, async () => ok(vault.listKeys().filter(k => k.server).map(publicServer)));
 
 server.registerTool('server_start', {
-  description: 'Start the GPU server linked to a key (Thunder Compute or RunPod). Needs "Let agents start and stop linked servers" in InfinityKeys → Agents & MCP. Returns at once with the state "starting"; poll list_servers until it says running (or failed, with the host\'s reason). Thunder needs a ready snapshot of the linked name; a RunPod pod whose machine is full may be recreated on another machine at a different price (it is stopped at once if dearer).',
+  description: 'Start the GPU server linked to a key (Thunder Compute or RunPod). Needs "Let agents start and stop linked servers" in InfinityKeys → Agent Workspace → Tools & Permissions. Returns at once with the state "starting"; poll list_servers until it says running (or failed, with the host\'s reason). Thunder needs a ready snapshot of the linked name; a RunPod pod whose machine is full may be recreated on another machine at a different price (it is stopped at once if dearer).',
   inputSchema: { key: z.string().describe('Key id or name whose server to start') }
 }, async ({ key }) => {
   const gate = serverGate(); if (gate) return gate;
@@ -606,7 +606,7 @@ server.registerTool('server_start', {
 });
 
 server.registerTool('server_stop', {
-  description: 'Stop the GPU server linked to a key. Needs "Let agents start and stop linked servers" in InfinityKeys → Agents & MCP. Thunder Compute is stopped by deleting the instance, and only when a ready snapshot of the linked name exists (changes after that snapshot are lost); a stopped RunPod pod still bills for its disk. Returns at once with the state "stopping"; poll list_servers until it says stopped.',
+  description: 'Stop the GPU server linked to a key. Needs "Let agents start and stop linked servers" in InfinityKeys → Agent Workspace → Tools & Permissions. Thunder Compute is stopped by deleting the instance, and only when a ready snapshot of the linked name exists (changes after that snapshot are lost); a stopped RunPod pod still bills for its disk. Returns at once with the state "stopping"; poll list_servers until it says stopped.',
   inputSchema: { key: z.string().describe('Key id or name whose server to stop') }
 }, async ({ key }) => {
   const gate = serverGate(); if (gate) return gate;

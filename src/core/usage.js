@@ -169,6 +169,9 @@ export function recordUsage(e) {
     // firstByte: until the provider started answering (what you wait before text appears). total: the whole answer.
     const lat = b.latency || (b.latency = { firstByte: {}, total: {} });
     addLatency(lat.firstByte, e.provider, e.firstByteMs); addLatency(lat.total, e.provider, e.totalMs);
+    if (e.scoped && e.agent) {   // a member's own key: the same two times, for that member
+      addLatency(lat.agentFirstByte || (lat.agentFirstByte = {}), e.agent, e.firstByteMs); addLatency(lat.agentTotal || (lat.agentTotal = {}), e.agent, e.totalMs);
+    }
   }
   d.totals.byAgent = d.totals.byAgent || {};
   addTo(d.totals.byAgent, e.agent || 'master', e);
@@ -190,20 +193,21 @@ function merge(into, from) {
 export function usageSummary(period = 'today', { ledger = readLedger(), now = Date.now() } = {}) {
   const want = period === 'today' ? localDay(now) : period === 'month' ? localMonth(now) : period === 'all' ? '' : String(period);
   const out = { period, total: emptyBucket(), byKey: {}, byProvider: {}, byModel: {}, byAgent: {}, days: [] };
-  const fb = {}; const tot = {};
+  const fb = {}; const tot = {}; const afb = {}; const atot = {};
   for (const [day, b] of Object.entries(ledger.days).sort()) {
     if (want && !day.startsWith(want)) continue;
     merge(out, { total: b.total }); merge(out.byKey, b.byKey); merge(out.byProvider, b.byProvider);
     merge(out.byModel, b.byModel); merge(out.byAgent, b.byAgent);
     mergeHist(fb, b.latency?.firstByte); mergeHist(tot, b.latency?.total);
+    mergeHist(afb, b.latency?.agentFirstByte); mergeHist(atot, b.latency?.agentTotal);
     out.days.push({ day, ...b.total });
   }
   // Response times per provider, busiest first. "measured" counts the answers that were timed.
-  out.speed = [...new Set([...Object.keys(fb), ...Object.keys(tot)])].map(provider => ({
-    provider, measured: (tot[provider] || fb[provider] || []).reduce((a, c) => a + c, 0),
-    firstByteMs: { p50: percentile(fb[provider], 0.5), p95: percentile(fb[provider], 0.95) },
-    totalMs: { p50: percentile(tot[provider], 0.5), p95: percentile(tot[provider], 0.95) }
-  })).sort((a, b) => b.measured - a.measured || a.provider.localeCompare(b.provider));
+  const speedOf = (first, total, id) => ({ measured: (total[id] || first[id] || []).reduce((a, c) => a + c, 0),
+    firstByteMs: { p50: percentile(first[id], 0.5), p95: percentile(first[id], 0.95) },
+    totalMs: { p50: percentile(total[id], 0.5), p95: percentile(total[id], 0.95) } });
+  out.speedByAgent = Object.fromEntries([...new Set([...Object.keys(afb), ...Object.keys(atot)])].map(id => [id, speedOf(afb, atot, id)]));
+  out.speed = [...new Set([...Object.keys(fb), ...Object.keys(tot)])].map(provider => ({ provider, ...speedOf(fb, tot, provider) })).sort((a, b) => b.measured - a.measured || a.provider.localeCompare(b.provider));
   out.saved = { cache: out.total.savedCache, freeTier: out.total.savedFree, total: out.total.savedCache + out.total.savedFree };
   return out;
 }

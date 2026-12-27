@@ -322,7 +322,7 @@ test('the sidebar settings gear is custom 3D artwork, not a font glyph', () => {
 test('honey tokens are wired in the app: Leak Scan panel, gated IPC, owner alert', () => {
   const app = read('src/renderer/app.js');
   const main = read('src/main/main.js');
-  assert.match(app, /<h2>Honey tokens<\/h2>/, 'the Leak Scan tab manages honey tokens');
+  assert.match(app, /<h2>\$\{esc\(tr\("Honey tokens"\)\)\}<\/h2>/, 'the Leak Scan tab manages honey tokens');
   assert.match(app, /call\('honey:add'/);
   assert.match(app, /call\('honey:remove'/);
   assert.match(app, /honeyMinted = \{ label: r\.honey\.label, token: r\.token \}/, 'the token is shown once');

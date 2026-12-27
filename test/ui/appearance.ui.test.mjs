@@ -11,7 +11,7 @@ const require = createRequire(import.meta.url);
 const { _electron } = require('playwright-core');
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
-test('Onyx applies from Settings and survives relaunch', { timeout: 90_000 }, async () => {
+test('Settings preserves saved designs, custom colors, keyboard focus and reset across relaunch', { timeout: 90_000 }, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ik-onyx-ui-'));
   const env = { ...process.env, INFINITYKEYS_HOME: path.join(dir, 'vault'), INFINITYKEYS_USER_DATA: path.join(dir, 'electron'), INFINITYKEYS_KEYSTORE: 'file', INFINITYKEYS_GATEWAY_PORT: '19298', INFINITYKEYS_NO_STARTUP_CHECK: '1' };
   delete env.INFINITYKEYS_PROFILE;
@@ -21,14 +21,31 @@ test('Onyx applies from Settings and survives relaunch', { timeout: 90_000 }, as
   try {
     app = await launch();
     let page = await app.firstWindow();
+    await page.evaluate(async () => window.IKTheme.apply(await window.ik.call('appearance:set', { theme: 'onyx' })));
     await page.locator('.nav-bottom [data-view="settings"]').click();
-    await page.getByRole('radio', { name: 'Onyx theme' }).click();
-    await page.waitForFunction(() => document.documentElement.dataset.theme === 'onyx');
-    assert.equal(await page.getByRole('radio', { name: 'Onyx theme' }).getAttribute('aria-checked'), 'true');
-    assert.equal(await page.evaluate(async () => (await window.ik.call('appearance:get')).theme), 'onyx');
+    assert.equal(await page.locator('.theme-card').count(), 0);
+    assert.equal(await page.locator('#appMode').inputValue(), 'onyx');
+    await page.locator('#appMode').selectOption('dark');
+    await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
+    await page.locator('#buttonColor').fill('#ffffff');
+    await page.waitForFunction(() => window.IKTheme.current().buttonColor === '#ffffff');
+    await page.locator('#linkColor').fill('#000000');
+    await page.waitForFunction(() => window.IKTheme.current().linkColor === '#000000');
+    assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--on-accent').trim()), '#000000');
+    assert.equal(await page.evaluate(() => document.documentElement.style.getPropertyValue('--link').startsWith('rgb(0,0,0)')), false);
+    await page.locator('#app-radius-round').press('Space');
+    await page.waitForFunction(() => window.IKTheme.current().radius === 'round');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'app-radius-round');
     await app.close();
     app = await launch();
     page = await app.firstWindow();
+    await page.waitForFunction(() => window.IKTheme.current().linkColor === '#000000');
+    await page.locator('.nav-bottom [data-view="settings"]').click();
+    assert.equal(await page.locator('#buttonColor').inputValue(), '#ffffff');
+    await page.locator('#resetAppearance').click();
+    await page.waitForFunction(() => window.IKTheme.current().theme === 'system' && !window.IKTheme.current().buttonColor);
+    assert.equal(await page.evaluate(() => document.documentElement.style.getPropertyValue('--link')), '');
+    await page.locator('#appMode').selectOption('onyx');
     await page.waitForFunction(() => document.documentElement.dataset.theme === 'onyx');
     assert.equal(await page.evaluate(async () => (await window.ik.call('appearance:get')).theme), 'onyx');
   } finally {

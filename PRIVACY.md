@@ -1,6 +1,6 @@
 # InfinityKeys Privacy Policy
 
-Last updated: 2026-12-10
+Last updated: 2026-12-27
 
 InfinityKeys is a local, encrypted API key vault that runs on your own
 computer. This policy describes what the app does with your data.
@@ -27,6 +27,12 @@ InfinityKeys only talks to third parties at your direction, plus one version che
   calls that host's API (`api.thundercompute.com` or `api.runpod.io`) with the
   account key you chose, to show the server's state and to start, stop or
   snapshot it. It checks while the app is open, and only for linked servers.
+- **Agent Workspace.** Your message, the conversation so far, and any file you
+  attach or let the agent read go to the provider that answers. Conversations
+  are stored encrypted on your device.
+- **Model catalog.** Only when you choose Refresh, the app downloads public
+  model lists from Models.dev, OpenRouter, OpenCode, Nous Research and Hermes
+  Agent. No keys or vault data are sent.
 - **New-version check.** Once a day the app asks GitHub's public releases
   page for the latest InfinityKeys version number, so it can tell you when a
   newer one is out. No keys, vault data or usage are sent; GitHub sees an

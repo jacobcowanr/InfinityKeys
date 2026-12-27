@@ -1,5 +1,5 @@
 // Model picker: ask a key's provider which models it serves (GET <base>/models).
-import { getProvider, isTypeSafeCredential } from './providers.js';
+import { getProvider, isTypeSafeCredential, isDirectNonChatCredential } from './providers.js';
 import { secretSafeUrl, fetchSameOrigin } from './net.js';
 import { LOW_COST_PER_MILLION, PRICE_CLASSES, priceClassFor } from './price-class.js';
 import { tierClass } from './tiers.js';
@@ -62,6 +62,7 @@ export async function modelPriceNow(key, model, { fetchImpl = fetch, timeoutMs =
 
 export async function listModels(key, { fetchImpl = fetch, timeoutMs = 15000, withPricing = false, overrides = {} } = {}) {
   if (isTypeSafeCredential(key)) throw new Error('TypeSafe uses a decision API, not a chat model list.');
+  if (isDirectNonChatCredential(key)) throw new Error('This key is not used for AI requests, so it has no model list.');
   const p = getProvider(key.provider) || {};
   const base = (key.baseUrl || p.openaiBaseUrl || '').replace(/\/$/, '');
   if (!base) throw new Error('This provider has no chat /v1 endpoint');

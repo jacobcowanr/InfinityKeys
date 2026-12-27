@@ -28,10 +28,10 @@ Routed responses can include `x-infinitykeys-key`, `x-infinitykeys-provider`, an
 
 | Alias | Behaviour |
 |---|---|
-| `ik:free` | Only keys whose provider or model costs $0 |
-| `ik:cheap` | Lowest estimated price first (free tiers first) |
-| `ik:fast` | Free tiers first, then low-latency providers (Groq, Cerebras, SambaNova, Gemini…) |
-| `ik:best` | Strong-model heuristic first (Opus, GPT-5, o3, Gemini 2.5 Pro, Sonnet…); free tiers win ties |
+| `ik:free` | Only models known to be free, also when you set the list yourself |
+| `ik:cheap` | Models known to be free first, then the lowest list price; unknown prices last |
+| `ik:fast` | Free models first, then low-latency providers (Groq, Cerebras, SambaNova, Gemini…) |
+| `ik:best` | Strong-model heuristic first (Opus, GPT-5, o3, Gemini 2.5 Pro, Sonnet…); free models win ties |
 
 Override any alias in **Universal Key → Smart routing** or via MCP `set_model_routes`. Picking a provider loads the models it reports for a saved key; **Refresh models** loads them again. Click **Choose model** to open or load the list for the current provider. Select a model, enter an ID manually, or leave it blank for the chain/provider default, then click **Add**. Models are grouped by price label (see Tier keys below). **Free only** shows only the Free group. The OpenRouter and Nous Portal catalogs also show input/output USD rates per million tokens. **Cheap** means no listed per-request fee and base rates of at most $0.50 input and $2 output per million tokens; it is not a sale or a quality score. Optional tools, caching, or media can cost extra. In this picker, the labels and filter do not change routing or enforce a spending limit; tier keys do.
 
@@ -48,10 +48,12 @@ When you create a unique key (**Unique Keys → New unique key**), pick a tier. 
 
 | Tier | `auto` uses | May reach |
 |---|---|---|
-| Free | `ik:free` | Models InfinityKeys counts as $0: OpenRouter `:free` models, and on a free-tier provider its default model or the model you pinned in the fallback chain |
+| Free | `ik:free` | Models InfinityKeys counts as $0: OpenRouter `:free` models, and on a free-tier provider its default model. `auto` stops there; an app that asks by name can also use the model you pinned in the fallback chain. The Agent Workspace can't |
 | Cheap | `ik:cheap` | Free models, plus models at most $0.50 input and $2.00 output per 1M tokens |
 | Paid | `ik:best` | Any model |
 | Custom (default) | the fallback chain | Whatever the provider and model limits allow (how unique keys worked before tiers) |
+
+Usage, caps, budgets, `ik:free` and `ik:cheap` count a model at its list price unless it is known to be free: an OpenRouter `:free` model, the default model of a provider with a free tier, or a model you priced at $0 yourself. If your free tier covers another model, set its price to 0 under **Usage → Price overrides**: `{"groq/openai/gpt-oss-120b": {"in": 0, "out": 0}}` for one model, or `{"groq/": {"in": 0, "out": 0}}` for all of a provider's. A $0 price you set doesn't open the Agent Workspace's free-only mode; allow paid models there instead. Once a cap is reached in fallback mode, only models known to be free still answer.
 
 Limits (an estimated budget per day, month or in total, and an expiry date) work on any key, whatever its tier. A model with no known price counts as neither free nor cheap. Tier keys use InfinityKeys' own price list: a listed price covers that model and its dated versions (`gpt-4o-mini-2024-07-18`), not longer IDs (`gpt-4o-mini-search-preview` is unknown). A price override can only make a listed model stricter; a $0 override never makes a model free, and local models count as unknown, so use Custom or Paid for them. MCP agents can set the tier with `create_scoped_key`'s `tier` option.
 
@@ -115,4 +117,4 @@ If one of your keys points at a model you host on a rented GPU, InfinityKeys can
 - **Thunder Compute has no pause.** Stop deletes the instance, and only when a ready snapshot of the linked name exists. Changes made after that snapshot are lost. Snapshots bill monthly until you delete them on Thunder's website.
 - **A stopped RunPod pod still bills for its disk**, and may not get its GPU back at once.
 - **Idle stop** is 20 minutes by default (0 turns it off). Only requests through InfinityKeys count as use, and it needs the app open on that profile and your computer awake. Restoring a backup turns it off; set the minutes again under **Edit link**.
-- **From DSH (or any MCP agent):** the MCP server exposes `list_servers`, `server_start` and `server_stop`. They are off until you turn on **Let agents start and stop linked servers** in Agents & MCP; listing is always allowed and every start or stop is audited. The agent cannot change the idle auto-stop or save snapshots, and starting and stopping stay out of the CLI and the phone dashboard.
+- **From DSH (or any MCP agent):** the MCP server exposes `list_servers`, `server_start` and `server_stop`. They are off until you turn on **Let agents start and stop linked servers** in Agent Workspace → Tools & Permissions; listing is always allowed and every start or stop is audited. The agent cannot change the idle auto-stop or save snapshots, and starting and stopping stay out of the CLI and the phone dashboard.

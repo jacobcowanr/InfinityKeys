@@ -9,7 +9,7 @@ Real screenshots from a throwaway demo vault using fake keys (`scripts/make-scre
 | | |
 |---|---|
 | <img src="screenshots/vault.png" alt="Vault"><br>**Vault** — health at a glance, keys to swap, import, paste, lock | <img src="screenshots/universal-key.png" alt="Universal key"><br>**Universal Key** — gateway endpoints and fallback chain |
-| <img src="screenshots/connect-agent.png" alt="Agents and MCP"><br>**Agents & MCP** — approval mode and ready-made snippets | <img src="screenshots/free-providers.png" alt="Free providers"><br>**Free Providers** — free-tier signup links and one-click insert |
+| <img src="screenshots/connect-agent.png" alt="Agents and MCP"><br>**Agent connections** (now under Agent Workspace) — approval mode and ready-made snippets | <img src="screenshots/free-providers.png" alt="Free providers"><br>**Free Providers** — free-tier signup links and one-click insert |
 | <img src="screenshots/agent-review.png" alt="Agent Monitor"><br>**Agent Monitor** — secret-free snapshot reviewed by your chosen agent | <img src="screenshots/appearance.png" alt="Appearance"><br>**Appearance** — 13 themes including Colorblind, Pro Terminal, and Graphite |
 
 ### Now on Windows and Linux (0:45)
