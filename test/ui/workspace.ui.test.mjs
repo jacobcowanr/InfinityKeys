@@ -14,7 +14,7 @@ const electron = createRequire(import.meta.url)('electron');
 
 let app, page, dir, up, project;
 const errors = [], wait = ms => new Promise(r => setTimeout(r, ms));
-const until = async (fn, what, ms = 5000) => { for (const t = Date.now(); Date.now() - t < ms;) { if (await fn()) return; await wait(40); } assert.fail(what); };
+const until = async (fn, what, ms = 15000) => { for (const t = Date.now(); Date.now() - t < ms;) { if (await fn()) return; await wait(40); } assert.fail(what); };
 const sse = (...parts) => ({ headers: { 'Content-Type': 'text/event-stream' }, stream: [...parts.map(t => `data: ${JSON.stringify({ choices: [{ delta: { content: t } }] })}\n\n`), `data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: 'stop' }], usage: { prompt_tokens: 7, completion_tokens: 3 } })}\n\n`, 'data: [DONE]\n\n'] });
 const tool = (name, args) => ({ headers: { 'Content-Type': 'text/event-stream' }, stream: [`data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [{ index: 0, id: 'c1', function: { name, arguments: JSON.stringify(args) } }] } }] })}\n\n`, 'data: [DONE]\n\n'] });
 function reply(req, raw) {
@@ -41,7 +41,12 @@ before(async () => {
   delete env.INFINITYKEYS_PROFILE; delete env.INFINITYKEYS_SMOKE_DIR;
   execFileSync(process.execPath, ['--input-type=module', '-e', "import { Vault } from './src/core/vault.js'; new Vault().init();"], { env, cwd: root });
   app = await _electron.launch({ executablePath: electron, args: [process.env.IK_UI_APP_ROOT || root], env });
-  page = await app.firstWindow(); page.setDefaultTimeout(4000); page.on('pageerror', e => errors.push(e.message));
+  // No test may reach a real provider: anything that isn't this computer is refused, and recorded.
+  await app.evaluate(() => { const real = globalThis.fetch; globalThis.outside = []; globalThis.fetch = (url, opts) => { const to = String(url?.url || url); if (/^http:\/\/127\.0\.0\.1[:/]/.test(to)) return real(url, opts); globalThis.outside.push(to); return Promise.reject(new Error('refused by the test')); }; });
+  // A hidden window on a CI machine draws about once a second, and a click waits for two drawings.
+  page = await app.firstWindow(); page.setDefaultTimeout(15000); page.on('pageerror', e => errors.push(e.message));
+  // A small screen clamps the window, which folds the conversation list away. Lay out at the default size.
+  await page.setViewportSize({ width: 1280, height: 840 });
   await page.locator('.home-agent [data-workspace="chat"]').click();
 });
 after(async () => { await app?.close().catch(() => {}); await up?.close(); fs.rmSync(dir, { recursive: true, force: true }); });
@@ -51,13 +56,15 @@ test('a new user is led to add a key, then gets an answer with nothing else to s
   await page.locator('#wsLog [data-act="add"]').waitFor(); assert.equal(await page.locator('#wsText').isDisabled(), true);
   await page.evaluate(async url => {
     const keys = [['Groq main', 'groq', 'llama-3.3-70b-versatile'], ['Router', 'openrouter', 'openrouter/free'], ['Paid', 'openai', 'gpt-4o']];
-    for (const [name, provider, model] of keys) await window.ik.call('keys:add', { name, provider, model, addToChain: true, secret: `fake-${provider}-0000000000000000`, baseUrl: url });
+    // The key check goes to the mock too: without `check` it asks the real provider, which refuses the fake key.
+    for (const [name, provider, model] of keys) await window.ik.call('keys:add', { name, provider, model, addToChain: true, secret: `fake-${provider}-0000000000000000`, baseUrl: url, check: { method: 'GET', url: url + '/models', auth: 'bearer' } });
   }, up.url); await page.locator('#nav [data-view="agents"]').click();
   await until(async () => !await page.locator('#wsText').isDisabled(), 'the message box opens once there is a key');
   await ask('What is 2+2?'); await idle();
   assert.match(await lastAnswer(), /Hello 1/); assert.match(await lastAnswer(), /llama-3\.3-70b-versatile/); assert.match(await lastAnswer(), /Groq main/); assert.match(await lastAnswer(), /10 tokens/);
   assert.equal(await page.inputValue('#wsText'), ''); assert.equal(await page.locator('.ws-chat-item').count(), 1);
   assert.doesNotMatch(await page.content(), /ik-[\w-]{20}|fake-groq/);
+  assert.deepEqual(await app.evaluate(() => globalThis.outside), [], 'no request leaves this computer');
 });
 
 test('the conversation goes on, and a fallback is named', async () => {
@@ -148,12 +155,12 @@ test('Home opens the correct workspace tab and keeps a draft', async () => {
 });
 
 test('no window size scrolls sideways or gets a second scrollbar, and the newest message stays in view', async () => {
-  await page.evaluate(() => window.ik.call('agentws:reconnect')); await page.locator('#nav [data-view="agents"]').click(); await tab('chat'); await until(async () => !await page.locator('#wsText').isDisabled(), 'reconnected'); const win = await app.browserWindow(page);
-  for (const w of [1280, 700, 400]) { await win.evaluate((x, w) => { x.setMinimumSize(300, 300); x.setContentSize(w, 800); }, w); for (const t of ['chat', 'tools', 'advanced']) { await tab(t); await wait(150); assert.ok(await page.evaluate(() => { const m = document.querySelector('main'); return m.scrollWidth - m.clientWidth; }) <= 0, `${t} at ${w}`); assert.ok(await page.evaluate(() => document.scrollingElement.scrollHeight - innerHeight) <= 0, `${t} at ${w}: the page itself scrolls`); } }
+  await page.evaluate(() => window.ik.call('agentws:reconnect')); await page.locator('#nav [data-view="agents"]').click(); await tab('chat'); await until(async () => !await page.locator('#wsText').isDisabled(), 'reconnected');
+  for (const w of [1280, 700, 400]) { await page.setViewportSize({ width: w, height: 800 }); for (const t of ['chat', 'tools', 'advanced']) { await tab(t); await wait(150); assert.ok(await page.evaluate(() => { const m = document.querySelector('main'); return m.scrollWidth - m.clientWidth; }) <= 0, `${t} at ${w}`); assert.ok(await page.evaluate(() => document.scrollingElement.scrollHeight - innerHeight) <= 0, `${t} at ${w}: the page itself scrolls`); } }
 });
 
 test('locking stops the answer, empties the page and closes every door until it is unlocked', async () => {
-  await (await app.browserWindow(page)).evaluate(x => x.setContentSize(1280, 800)); await wait(200); await tab('chat'); await page.locator('[data-ws="new"]').first().click(); await ask('slow secret plan'); await until(async () => /w3 /.test(await page.locator('.ws-msg.live').innerText().catch(() => '')), 'it is answering');
+  await page.setViewportSize({ width: 1280, height: 800 }); await wait(200); await tab('chat'); await page.locator('[data-ws="new"]').first().click(); await ask('slow secret plan'); await until(async () => /w3 /.test(await page.locator('.ws-msg.live').innerText().catch(() => '')), 'it is answering');
   await page.evaluate(() => window.ik.call('lock:now')); await until(async () => !await page.locator('#wsLog').count(), 'the page is gone');
   assert.doesNotMatch(await page.evaluate(() => document.body.innerHTML), /secret plan|w3 /);
   for (const c of [['agentws:state'], ['agentws:chats'], ['agentws:send', { text: 'x' }], ['agentws:policy', { read: 'allow' }], ['agentws:folder', null], ['catalog:refresh']]) await assert.rejects(page.evaluate(c => window.ik.call(...c), c), undefined, c[0]);

@@ -36,6 +36,8 @@ test('vault category tabs filter and count keys by kind, and a tag can refile a 
     app = await _electron.launch({ executablePath: require('electron'), args: [process.env.IK_UI_APP_ROOT || root], env });
     const page = await app.firstWindow();
     page.setDefaultTimeout(10000);
+    // A small screen (CI's) clamps the window; the layout checked here is the one at the default size.
+    await page.setViewportSize({ width: 1280, height: 840 });
     // The app opens on Home; this test works in the Vault.
     await page.locator('#nav [data-view="vault"]').click();
     const section = (id) => page.locator(`[data-vault-group="${id}"]`);

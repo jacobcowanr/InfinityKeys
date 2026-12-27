@@ -148,7 +148,8 @@ test('the fallback setup tests keys in the app and orders them by category', { t
     await assert.rejects(page.evaluate(keyId => window.ik.call('chain:order', { keyIds: [keyId], freeOnly: true }), paid), /Prices changed/);
     await page.locator('#modal button[value="use"]').click();
     await page.locator('dialog.pass-dialog[open] button').last().click();   // names the keys that leave
-    await page.waitForFunction(async () => (await window.ik.call('state:get')).chain.length === 1);
+    // Not waitForFunction: it takes an async check's promise for a yes and doesn't wait.
+    for (let n = 0; n < 200 && await page.evaluate(async () => (await window.ik.call('state:get')).chain.length) !== 1; n++) await page.waitForTimeout(50);
     assert.deepEqual(await page.evaluate(async () => (await window.ik.call('state:get')).chain.map(k => k.model)), ['smart-model']);
     assert.equal(asked.length, 4, 'review, re-ranking, cancellation and saving do not run a test');
   } finally {

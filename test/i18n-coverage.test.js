@@ -7,7 +7,8 @@ import { WORKFLOW_TOOLS, workflowSnippet } from '../src/core/workflow-connection
 import { PLATFORM_RESEARCH } from '../src/core/platform-research.js';
 import { KINDS, MEMBER_STATES, REFUSALS } from '../src/renderer/member-cards.js';
 
-const read = f => fs.readFileSync(new URL(`../src/renderer/${f}`, import.meta.url), 'utf8');
+// Windows checks files out with CRLF, and the table check below looks for `;` at the end of a line.
+const read = f => fs.readFileSync(new URL(`../src/renderer/${f}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const plain = s => s.replace(/\\n/g, '\n').replace(/\\(.)/g, '$1');
 
 test('every tr() text in the app has Spanish', () => {

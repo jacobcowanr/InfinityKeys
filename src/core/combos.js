@@ -1,6 +1,7 @@
 // Combos: named model lists you send as the "model". Each combo has a routing strategy that decides which of its
 // targets (a saved key plus a model) is tried first; the rest follow as fallbacks in the same request.
 // Stored in settings.combos = [{ name, strategy, targets: [{ keyId, model, weight }] }], replaced whole on save.
+import { randomInt } from 'node:crypto';
 import { getProvider, isDirectNonChatCredential } from './providers.js';
 import { estimatedPrice } from './pricing.js';
 import { isRetired } from './lifecycle.js';
@@ -118,7 +119,9 @@ export function previewCombos(data) {
 }
 
 /** In-memory strategy state for one gateway: turn counters, decks, last good target, use counts and timings. */
-export function createComboState({ rand = Math.random } = {}) {
+// Picking an order needs no secrecy, but this list feeds the tier checks, so draw it from the secure generator.
+const secureRand = () => randomInt(0x100000000) / 0x100000000;
+export function createComboState({ rand = secureRand } = {}) {
   const rr = new Map(); const deck = new Map(); const lkg = new Map();
   const uses = new Map(); const perf = new Map();   // tag -> { ok, fail, ms (moving average) }
   const tagOf = (c) => `${c.key.id}|${c.model}`;
