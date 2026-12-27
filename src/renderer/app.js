@@ -315,7 +315,7 @@ const fmtInt = (n) => Number(n || 0).toLocaleString(locale);
 const dateOnly = (iso) => (iso ? new Date(iso).toLocaleDateString(locale) : '—');
 // When a key, token or credential was added to the vault (stamped by the vault itself at that moment): "Nov 19, 2026, 3:42 PM".
 const stamp = (iso) => { const d = new Date(iso); return iso && !isNaN(d) ? d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : ''; };
-const addedLine = (iso) => stamp(iso) ? `<div class="small muted added-line" title="${esc(new Date(iso).toLocaleString())}">Added ${esc(stamp(iso))}</div>` : '';
+const addedLine = (iso) => stamp(iso) ? `<div class="small muted added-line" title="${esc(new Date(iso).toLocaleString())}">Added ${esc(new Date(iso).toLocaleDateString(undefined, { dateStyle: 'medium' }))}<span class="added-time">, ${esc(new Date(iso).toLocaleTimeString(undefined, { timeStyle: 'short' }))}</span></div>` : '';
 
 const BAD = ['invalid', 'no_credits', 'provider_down', 'error'];
 // Register lifecycle: superseded / revoked keys are "retired" (never used, never checked, never "to swap").
@@ -441,8 +441,8 @@ function vaultHealth(c) {
 
 const vaultKeySearchText = (k) => [k.name, k.provider, provName(k.provider), k.notes, k.purpose, k.environment, k.lifecycle, regLabel(k.regNo), ...(k.tags || [])].join('\n').toLowerCase();
 function vaultKeyGroup(id, keys, heading, q = '') {
-  // One full-width card per key, in up to three bands: who it is, its server (with the server's buttons),
-  // and the key itself (masked secret and status, with the key's buttons).
+  // One row per key, in aligned columns: who it is, how its last check went, and its buttons. A linked server gets a
+  // strip of its own underneath, with the server's buttons.
   const cardOf = (k) => {
     const txt = vaultKeySearchText(k);
     const hide = q && !txt.includes(q);
@@ -452,36 +452,35 @@ function vaultKeyGroup(id, keys, heading, q = '') {
       <div class="keycard-no">${k.regNo ? `<span class="regno">${esc(regLabel(k.regNo))}</span>` : ''}</div>
       <div class="keycard-main">
       <div class="keycard-top"><span class="key-name">${esc(k.name)}</span>${keyMeta(k.name, k.provider, k)}${isRetired(k) ? lifeBadge(k.lifecycle) : ''}
-        <div class="row actions">
-          <button class="btn sm" data-act="edit" data-id="${esc(k.id)}" data-i18n="Edit">Edit</button>
-          <details class="row-more"><summary aria-label="${esc(tr('More actions'))}: ${esc(k.name)}" title="${esc(tr('More actions'))}">⋯</summary>
-            <div class="row-more-menu"><button class="btn sm danger" data-act="delete" data-id="${esc(k.id)}">Delete</button></div></details>
-        </div></div>
+        </div>
       <div class="keycard-body">
-        ${addedLine(k.createdAt)}
+        ${isRetired(k) ? '' : `<span class="mono small muted" data-secret="${esc(k.id)}">${esc(k.masked)}</span>`}
         ${k.purpose ? `<div class="small purpose-line" title="Purpose">↳ ${esc(noteSnippet(k.purpose, 70))}</div>` : ''}
         ${noteLine(k.notes)}
+        ${addedLine(k.createdAt)}
         ${isBad(k) && looksOAuth(k.name) ? `<a href="#" class="keylink small" data-act="oauthFromKey" data-provider="${esc(oauthProviderFor(k.provider))}" data-name="${esc(k.name)}">Where to get a new token ↗</a>` : isBad(k) && k.keyPage ? `<a href="#" class="keylink small" data-open="${esc(k.keyPage)}">Get a new ${esc(provShort(k.provider))} key ↗</a>` : ''}
       </div>
       ${srv.panel}
       <div class="keycard-foot">
-        ${k.token ? `<div class="keycard-status"><span class="mono small muted" data-secret="${esc(k.id)}">${esc(k.masked)}</span><span class="badge s-token">Token</span><span class="small muted status-msg">Not an API key, so it is not health-checked.</span><a href="#" class="keylink small" data-act="moveTokens" data-ids="${esc(k.id)}">Move to Tokens</a></div>`
+        ${k.token ? `<div class="keycard-status"><span class="badge s-token">Token</span><span class="small muted status-msg">Not an API key, so it is not health-checked.</span><a href="#" class="keylink small" data-act="moveTokens" data-ids="${esc(k.id)}">Move to Tokens</a></div>`
         : isRetired(k) ? `<div class="keycard-status"><span class="small muted status-msg">Not used or checked${k.lifecycleAt ? ` since ${esc(dateOnly(k.lifecycleAt))}` : ''}</span></div>`
-        : `<div class="keycard-status"><span class="mono" data-secret="${esc(k.id)}">${esc(k.masked)}</span>${badge(k.status?.state, k.id)}${!checking.has(k.id) && statusLine(k.status?.message) ? `<span class="small muted status-msg">${esc(statusLine(k.status?.message))}</span>` : ''}
-        <span class="small muted">${esc(ago(k.status?.checkedAt))}${k.status?.latencyMs ? ` · ${k.status.latencyMs}ms` : ''}</span></div>`}
+        : `<div class="keycard-status">${badge(k.status?.state, k.id)}<span class="small muted">${esc(ago(k.status?.checkedAt))}${k.status?.latencyMs ? ` · ${k.status.latencyMs}ms` : ''}</span>${!checking.has(k.id) && statusLine(k.status?.message) ? `<span class="small muted status-msg">${esc(statusLine(k.status?.message))}</span>` : ''}</div>`}
         <div class="row actions">
           ${srv.link}
           ${isBad(k) && !k.token ? `<button class="btn sm swap" data-act="swap" data-id="${esc(k.id)}">Swap ↗</button>` : ''}
           ${isBad(k) && !k.token ? '' : `<button class="btn sm" data-act="copy" data-id="${esc(k.id)}">Copy</button>
           <button class="btn sm" data-act="reveal" data-id="${esc(k.id)}">Show</button>`}
           ${k.token ? '' : `<button class="btn sm" data-act="check" data-id="${esc(k.id)}" ${checking.has(k.id) ? 'disabled' : ''}>${checking.has(k.id) ? 'Checking…' : 'Check'}</button>`}
+          <button class="btn sm" data-act="edit" data-id="${esc(k.id)}" data-i18n="Edit">Edit</button>
+          <details class="row-more"><summary aria-label="${esc(tr('More actions'))}: ${esc(k.name)}" title="${esc(tr('More actions'))}">⋯</summary>
+            <div class="row-more-menu"><button class="btn sm danger" data-act="delete" data-id="${esc(k.id)}">Delete</button></div></details>
         </div>
       </div>
       </div>
     </div>`;
   };
   return keys.length ? `<section data-vault-group="${id}"${keys.some(k => !q || vaultKeySearchText(k).includes(q)) ? '' : ' hidden'}>
-      <h2 class="vault-group-h"><span>${esc(tr(heading))}</span><span class="count">${keys.length} ${esc(tr(keys.length === 1 ? 'key' : 'keys'))}</span></h2>
+      <h2 class="vault-group-h sr-only"><span>${esc(tr(heading))}</span><span class="count">${keys.length} ${esc(tr(keys.length === 1 ? 'key' : 'keys'))}</span></h2>
       <div class="keycards">${keys.map(cardOf).join('')}</div></section>` : '';
 }
 
@@ -499,32 +498,41 @@ const views = {
   home() {
     const h = state.health; const c = h.counts;
     const broken = h.brokenKeys; const due = h.reminders || [];
-    const first = ukNow()?.chain?.[0];
+    const main = state.universals?.find(u => u.slot === 1) || state.universals?.[0];
+    const chain = main?.chain || []; const shown = chain.slice(0, 5);
+    const segs = HEALTH_SEGS.filter(([k]) => c[k] > 0);
     return `
-      <div class="head"><div><h1 data-i18n="Home">Home</h1><p class="sub" data-i18n="How the gateway, your keys and today's usage stand right now.">How the gateway, your keys and today's usage stand right now.</p></div></div>
+      <div class="head"><h1 data-i18n="Home">Home</h1></div>
       ${state.keys.length ? '' : `<section class="panel home-start" aria-labelledby="homeStart"><h2 id="homeStart" data-i18n="Your vault is empty">Your vault is empty</h2>
         <p class="small muted">Keys you add are encrypted on ${thisMachine()}. Add one, import a file, or restore a recovery backup to begin.</p>
         <div class="row"><button class="btn primary" data-act="add" data-i18n="Add key">Add key</button><button class="btn" data-act="import" data-i18n="Import files">Import files</button><button class="btn" data-act="paste" data-i18n="Paste keys">Paste keys</button><button class="btn" data-goto="providers" data-i18n="Browse free providers">Browse free providers</button><button class="btn" data-act="backupOpen" data-i18n="Restore a recovery backup">Restore a recovery backup</button></div></section>`}
-      <div class="home-grid">
-        <section class="panel home-card" aria-labelledby="homeGw"><h2 id="homeGw" data-i18n="Gateway">Gateway</h2>
-          <p class="home-lead">${gatewayStatusHTML(state.gateway)}</p>
-          <p class="small muted">${esc(tr('Gateway listening on'))} <span class="mono">${esc((state.network?.bound?.length ? state.network.bound : ['127.0.0.1']).map(x => `${x}:${state.gateway.port}`).join(' · '))}</span></p>
-          <div class="row home-foot"><button class="btn sm" data-goto="universal" data-i18n="Universal Key">Universal Key</button><button class="btn sm" data-act="gwRestart" data-i18n="Restart gateway">Restart gateway</button></div></section>
-        <section class="panel home-card" aria-labelledby="homeAns"><h2 id="homeAns" data-i18n="Last answered by">Last answered by</h2>
-          <div id="homeAnswer"><p class="small muted" data-i18n="Loading…">Loading…</p></div>
-          <p class="small muted">${first ? `${esc(tr('First in the chain'))}: <b>${esc(first.name)}</b>${first.model ? ` · <span class="mono">${esc(first.model)}</span>` : ''}` : esc(tr('The chain is empty.'))}</p></section>
-        <section class="panel home-card" aria-labelledby="homeKeys"><h2 id="homeKeys" data-i18n="Keys needing attention">Keys needing attention</h2>
-          <p class="home-lead">${broken.length ? `<span class="s-invalid">${broken.length}</span> ${esc(tr(broken.length === 1 ? 'key to swap' : 'keys to swap'))}` : `<span class="s-valid">✓</span> ${esc(tr('No key needs swapping'))}`}${due.length ? ` · ${due.length} ${esc(tr(due.length === 1 ? 'reminder' : 'reminders'))}` : ''}</p>
-          ${broken.slice(0, 3).map(b => `<div class="home-row"><span class="grow">${esc(b.name)}</span>${badge(b.state, b.id)}</div>`).join('')}
-          ${broken.length > 3 ? `<p class="small muted">+ ${broken.length - 3}</p>` : ''}
-          <p class="small muted">${c.total || 0} ${esc(tr((c.total || 0) === 1 ? 'key' : 'keys'))} · ${c.valid || 0} ${esc(tr('Valid').toLowerCase())}${c.unchecked ? ` · ${c.unchecked} ${esc(tr('Unchecked').toLowerCase())}` : ''}</p>
+      <section class="panel home-route" aria-labelledby="homeGw">
+        <div class="home-gw"><div class="home-gw-state"><h2 id="homeGw" class="sr-only" data-i18n="Gateway">Gateway</h2><p class="home-lead">${gatewayStatusHTML(state.gateway)}</p></div>
+          <div class="row">${shown.length ? '<button class="btn sm" data-goto="universal" data-i18n="Edit fallback order">Edit fallback order</button>' : ''}<button class="btn sm" data-act="gwRestart" data-i18n="Restart gateway">Restart gateway</button></div></div>
+        ${shown.length ? `<p class="small muted">${esc(tr('Requests try these keys in order.'))}</p>
+        <ol class="route">${shown.map((k, i) => `<li class="route-stop${isBad(k) ? ' is-bad' : ''}" data-route-key="${esc(k.name)}">
+          <span class="route-no" aria-hidden="true">${i + 1}</span>
+          <span class="route-name">${esc(k.name)}</span>
+          <span class="route-model small muted" title="${esc(k.model || '')}">${esc(k.model || tr('Default model'))}</span>
+          <span class="route-state">${badge(k.state, k.keyId)}</span></li>`).join('')}</ol>
+        ${chain.length > shown.length ? `<p class="small muted">+ ${chain.length - shown.length} ${esc(tr('more'))}</p>` : ''}`
+        : `<div class="home-nochain"><p>${esc(tr('No fallback order yet. Pick the keys your apps should use.'))}</p>${state.keys.length ? `<button class="btn sm primary" data-goto="universal" data-i18n="Set it up">Set it up</button>` : ''}</div>`}
+        <div id="homeAnswer" class="home-answer"><p class="small muted" data-i18n="Loading…">Loading…</p></div></section>
+      ${state.keys.length ? `<div class="home-grid">
+        <section class="panel home-card" aria-labelledby="homeKeys"><h2 id="homeKeys" data-i18n="Keys">Keys</h2>
+          <p class="home-lead">${broken.length ? `${broken.length} ${esc(tr(broken.length === 1 ? 'key to swap' : 'keys to swap'))}` : esc(tr('No key needs swapping'))}</p>
+          <div class="vh-bar" aria-hidden="true">${segs.map(([k]) => `<i class="seg-${k}" data-style="flex:${c[k]} 1 0"></i>`).join('')}</div>
+          <ul class="home-legend small">${segs.map(([k, l]) => `<li class="seg-${k}"><b>${c[k]}</b> ${esc(tr(l))}</li>`).join('')}</ul>
+          ${broken.slice(0, 3).map(b => `<div class="home-row"><span class="grow">${esc(b.name)}</span>${badge(b.state, b.id)}<button class="btn sm" data-act="swap" data-id="${esc(b.id)}" aria-label="${esc(tr('Swap key'))}: ${esc(b.name)}">${esc(tr('Swap key'))}</button></div>`).join('')}
+          ${broken.length > 3 ? `<p class="small muted">+ ${broken.length - 3} ${esc(tr('more'))}</p>` : ''}
+          ${due.length ? `<p class="small muted">${due.length} ${esc(tr(due.length === 1 ? 'reminder' : 'reminders'))}</p>` : ''}
           <div class="row home-foot"><button class="btn sm" data-goto="vault" data-i18n="Open Vault">Open Vault</button><button class="btn sm" data-act="checkAll" ${checking.size ? 'disabled' : ''}>${checking.size ? `Checking ${checking.size}…` : esc(tr('Check all'))}</button></div></section>
         <section class="panel home-card" aria-labelledby="homeSpend"><h2 id="homeSpend" data-i18n="Today">Today</h2>
           <div id="homeSpendBody"><p class="small muted" data-i18n="Loading…">Loading…</p></div>
           <div class="row home-foot"><button class="btn sm" data-goto="spend" data-i18n="Usage">Usage</button></div></section>
         <section class="panel home-card home-wide" aria-labelledby="homeFail"><h2 id="homeFail" data-i18n="Recent failovers">Recent failovers</h2>
-          <div id="homeFailovers" class="log"><p class="small muted" data-i18n="Loading…">Loading…</p></div></section>
-      </div>`;
+          <div id="homeFailovers"><p class="small muted" data-i18n="Loading…">Loading…</p></div></section>
+      </div>` : ''}`;
   },
 
   vault() {
@@ -1810,28 +1818,34 @@ async function loadHome() {
   const [log, usage] = await Promise.all([call('gateway:log', 200), call('usage:summary', 'today')]);
   // The profile may have been switched or locked while this was loading; its numbers belong to that profile only.
   if (view !== 'home' || state?.locked || state?.sealed || state?.profile?.id !== profile) return;
-  const time = (e) => esc(new Date(e.at).toLocaleTimeString());
+  // Today's entries need only the time; older ones say which day.
+  const time = (e) => { const d = new Date(e.at); return esc(d.toLocaleString(locale, { ...(d.toDateString() === new Date().toDateString() ? {} : { month: 'short', day: 'numeric' }), hour: 'numeric', minute: '2-digit' })); };
   const answer = $('#homeAnswer');
+  const last = log.find(e => e.type === 'served' || e.type === 'failover_served');
   if (answer) {
-    const last = log.find(e => e.type === 'served' || e.type === 'failover_served');
     answer.innerHTML = last
-      ? `<p class="home-lead"><b>${esc(last.key)}</b></p><p class="small muted">${last.provider ? `${esc(provName(last.provider))} · ` : ''}${time(last)}${last.type === 'failover_served' ? ` · ${esc(tr('after a failover'))}` : ''}</p>`
+      ? `<p class="small"><span class="muted">${esc(tr('Last answered by'))}</span> <b>${esc(last.key)}</b>${last.provider && providerBit(last.key, provName(last.provider)) ? ` (${esc(provName(last.provider))})` : ''} <span class="muted">${esc(tr('at'))} ${time(last)}${last.type === 'failover_served' ? `, ${esc(tr('after a failover'))}` : ''}</span></p>`
       : `<p class="small muted">${esc(tr('No request has been answered yet in this log.'))}</p>`;
+    document.querySelectorAll('.route-stop').forEach(x => x.classList.toggle('is-last', x.dataset.routeKey === last?.key));
   }
   const spend = $('#homeSpendBody');
   if (spend) {
     const t = usage.summary.total;
+    const keys = Object.entries(usage.summary.byKey).map(([id, b]) => ({ name: usage.keyNames[id] || id, n: b.requests })).filter(k => k.n > 0).sort((a, b) => b.n - a.n);
+    const top = keys.slice(0, 4);
     spend.innerHTML = `<p class="home-lead">${money(t.cost)} <span class="small muted">${esc(tr('Est. cost'))}</span></p>
-      <p class="small muted">${fmtInt(t.requests)} ${esc(tr('Requests').toLowerCase())} · <span class="${t.errors ? 's-invalid' : ''}">${fmtInt(t.errors)} ${esc(tr('Failed').toLowerCase())}</span></p>`;
+      <p class="small muted">${fmtInt(t.requests)} ${esc(tr('Requests').toLowerCase())}, <span class="${t.errors ? 's-invalid' : ''}">${fmtInt(t.errors)} ${esc(tr('Failed').toLowerCase())}</span></p>
+      ${top.length ? `<ul class="home-bars small" aria-label="${esc(tr('Requests by key'))}">${top.map(k => `<li><span class="home-bar-name">${esc(k.name)}</span><span class="home-bar" aria-hidden="true"><i data-style="width:${Math.max(2, Math.round(k.n / top[0].n * 100))}%"></i></span><span class="home-bar-n">${fmtInt(k.n)}</span></li>`).join('')}</ul>
+      ${keys.length > top.length ? `<p class="small muted">+ ${keys.length - top.length} ${esc(tr('more'))}</p>` : ''}` : ''}`;
   }
   const fail = $('#homeFailovers');
   if (fail) {
     const tried = (e) => (e.attempts || []).map(a => `${esc(a.key)} (${esc(a.status ?? a.error)})`).join(', ');
-    const rows = log.filter(e => e.type === 'failover_served' || e.type === 'circuit_open' || (e.type === 'all_failed' && !e.probe)).slice(0, 6);
-    fail.innerHTML = rows.length ? rows.map(e => `<div><span class="muted">${time(e)}</span> ${
-      e.type === 'failover_served' ? `<span class="s-rate_limited">failover</span> → <b>${esc(e.key)}</b> after ${tried(e)}`
-      : e.type === 'circuit_open' ? `<span class="s-rate_limited">provider paused</span> <b>${esc(provName(e.provider))}</b> for ${esc(secs(e.seconds))}`
-      : `<span class="s-invalid">all keys failed</span>: ${tried(e)}`}</div>`).join('')
+    const rows = log.filter(e => e.type === 'failover_served' || e.type === 'circuit_open' || (e.type === 'all_failed' && !e.probe)).slice(0, 5);
+    fail.innerHTML = rows.length ? `<ul class="home-events">${rows.map(e => `<li class="${e.type === 'all_failed' ? 'ev-bad' : 'ev-warn'}"><time class="small muted" datetime="${esc(e.at)}">${time(e)}</time><span>${
+      e.type === 'failover_served' ? `<b>${esc(e.key)}</b> ${esc(tr('answered after'))} ${tried(e)}`
+      : e.type === 'circuit_open' ? `<b>${esc(provName(e.provider))}</b> ${esc(tr('paused for'))} ${esc(secs(e.seconds))}`
+      : `<b>${esc(tr('Every key failed'))}</b>: ${tried(e)}`}</span></li>`).join('')}</ul>`
       : `<p class="small muted">${esc(tr('No failovers in the recent log.'))}</p>`;
   }
 }

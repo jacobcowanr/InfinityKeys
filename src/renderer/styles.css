@@ -1317,19 +1317,88 @@ details.vault-other > .panel { margin-bottom: 12px; }
 .danger-zone { margin-top: 32px; }
 
 /* ---------- Home ---------- */
+/* The fallback chain is the page's centerpiece: one stop per key, joined in the order requests try them. */
+.home-route { display: grid; gap: 12px; margin-bottom: 16px; }
+.home-route p { margin: 0; }
+.home-gw { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; }
+.route { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); margin: 4px 0; padding: 0; list-style: none; }
+.route-stop { position: relative; display: grid; justify-items: start; align-content: start; gap: 2px; min-width: 0; padding-inline-end: 16px; }
+.route-no { position: relative; z-index: 1; display: grid; place-items: center; box-sizing: border-box; width: 28px; height: 28px; margin-bottom: 6px; border: 2px solid var(--link); border-radius: 50%;
+  background: var(--panel-solid); color: var(--link); font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.route-stop:not(:last-child)::before { content: ""; position: absolute; top: 13px; inset-inline: 28px 0; height: 2px; background: var(--route-line); }
+.route-stop.is-last .route-no { background: var(--link); color: var(--panel-solid); outline: 4px solid var(--selected-bg); }
+.route-stop.is-bad .route-no { border-style: dashed; border-color: var(--bad); color: var(--bad); }
+.route-name { font-weight: 650; line-height: 20px; color: var(--hi); overflow-wrap: anywhere; }
+.route-model { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.route-state { margin-top: 4px; }
+.home-answer { padding-top: 10px; border-top: 1px solid var(--divider); }
+.home-nochain { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+@container pane (max-width: 700px) {
+  .route { grid-auto-flow: row; gap: 14px; }
+  .route-stop { grid-template-columns: 28px minmax(0, 1fr) auto; column-gap: 12px; padding: 0; }
+  .route-no { grid-row: 1 / span 2; margin: 0; }
+  .route-name, .route-model { grid-column: 2; }
+  .route-state { grid-column: 3; grid-row: 1 / span 2; align-self: center; margin: 0; }
+  .route-stop:not(:last-child)::before { top: 28px; bottom: -14px; inset-inline: 13px auto; width: 2px; height: auto; }
+}
 .home-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 @container pane (max-width: 700px) { .home-grid { grid-template-columns: minmax(0, 1fr); } }
 .home-grid > .panel { display: flex; flex-direction: column; gap: 6px; min-width: 0; margin: 0; }
-.home-card h2 { margin: 0 0 4px; font-size: 13px; line-height: 18px; font-weight: 650; color: var(--muted); }
+.home-card h2 { margin: 0; font-size: 15px; line-height: 20px; font-weight: 650; }
 .home-card p { margin: 0; overflow-wrap: anywhere; }
 .home-lead { font-size: 17px; line-height: 24px; font-weight: 650; color: var(--hi); font-variant-numeric: tabular-nums; }
-.home-row { display: flex; align-items: center; gap: 8px; padding: 4px 0; border-top: 1px solid var(--divider); }
-.home-foot { margin-top: auto; padding-top: 8px; }
+.home-card .vh-bar { margin: 4px 0 2px; }
+.home-legend { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 0 0 4px; padding: 0; list-style: none; color: var(--muted); }
+.home-legend li::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-inline-end: 6px; border-radius: 2px; background: rgb(var(--t)); }
+.home-legend b { color: var(--text); font-variant-numeric: tabular-nums; }
+.home-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 8px 0 2px; border-top: 1px solid var(--divider); }
+.home-row .grow { overflow-wrap: anywhere; }
+.home-bars { display: grid; gap: 8px; margin: 8px 0 0; padding: 0; list-style: none; }
+.home-bars li { display: grid; grid-template-columns: minmax(0, 7.5em) minmax(0, 1fr) auto; align-items: center; gap: 10px; }
+.home-bar-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-bar { height: 8px; }
+.home-bar i { display: block; height: 100%; border-radius: 2px 4px 4px 2px; background: var(--link); }
+.home-bar-n { color: var(--muted); font-variant-numeric: tabular-nums; text-align: end; }
+.home-foot { margin-top: auto; padding-top: 10px; }
 .home-wide { grid-column: 1 / -1; }
+.home-events { margin: 0; padding: 0; list-style: none; }
+.home-events li { display: grid; grid-template-columns: 8.5em minmax(0, 1fr); align-items: baseline; gap: 12px; padding: 7px 0; border-top: 1px solid var(--divider); overflow-wrap: anywhere; }
+.home-events li:first-child { border-top: 0; }
+.home-events time { font-variant-numeric: tabular-nums; }
+.home-events time::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-inline-end: 8px; border-radius: 50%; background: var(--warn); }
+.home-events .ev-bad time::before { background: var(--bad); }
+@container pane (max-width: 480px) { .home-events li { grid-template-columns: minmax(0, 1fr); gap: 0; } }
 .home-start { margin-bottom: 16px; }
 .home-start h2 { margin-bottom: 4px; }
 .home-start p { margin: 0 0 12px; }
-.home-card .log { max-height: 220px; }
+
+/* ---------- Vault: one row per key in aligned columns (who, last check, buttons) ---------- */
+.keycard { grid-template-columns: 60px minmax(0, 1fr); }
+.keycard-main { display: grid; grid-template-columns: minmax(0, 1fr) 208px 272px; align-items: center; gap: 0 16px; padding: 10px 14px; }
+.keycard-top { grid-column: 1; align-self: end; min-height: 24px; }
+.keycard-body { grid-column: 1; align-self: start; flex-flow: row wrap; align-items: baseline; gap: 0 12px; margin-top: 2px; }
+.keycard-body > * { margin: 0; }
+.keycard-body [data-secret] { overflow-wrap: anywhere; }
+.keycard-body .added-time { display: none; }   /* the full time is in its tooltip */
+.keycard-foot { display: contents; }
+.keycard-status { grid-column: 2; grid-row: 1 / span 2; column-gap: 8px; row-gap: 2px; }
+.keycard-status .status-msg { flex-basis: 100%; overflow-wrap: anywhere; }
+.keycard-foot > .actions { grid-column: 3; grid-row: 1 / span 2; flex-wrap: wrap; margin: 0; }
+.keycard-server { grid-column: 1 / -1; grid-row: 3; }
+@container pane (max-width: 860px) {
+  .keycard-main { grid-template-columns: minmax(0, 1fr); row-gap: 6px; }
+  .keycard-status, .keycard-foot > .actions, .keycard-server { grid-column: 1; grid-row: auto; }
+  .keycard-foot > .actions { flex-wrap: wrap; justify-content: flex-start; }
+  .keycard-status .status-msg { flex-basis: auto; }
+}
+@container pane (max-width: 560px) { .keycard { grid-template-columns: minmax(0, 1fr); } .keycard-main { padding-top: 4px; } }
+/* The status counts read as one line of filters, so the keys start higher on the page. */
+.cards-vault .stat { flex-flow: row wrap; align-items: baseline; justify-content: center; gap: 0 6px; min-height: 36px; }
+.cards-vault .stat .n { font-size: 15px; line-height: 22px; }
+@container pane (max-width: 860px) { .cards-vault .stat { flex-flow: column; align-items: center; justify-content: flex-start; } }
+[data-vault-group] { margin-bottom: 16px; }
+.swap-panel.exception .exception-h { margin-bottom: 2px; }
+.swap-panel.exception .exception-h + .swap-row { border-top: 0; }
 
 /* ---------- page tab strips (Activity, Security & Diagnostics): equal cells in one bordered strip ---------- */
 .subtabs:not(.vault-tabs) { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 1px; border: 1px solid var(--divider); border-radius: var(--radius); overflow: hidden; background: var(--panel-solid); }

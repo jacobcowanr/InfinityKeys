@@ -116,6 +116,32 @@ test('Home shows a new request by itself, without reopening the page', async () 
   assert.match(await page.locator('#homeFailovers').textContent(), /First key \(429\)/);
 });
 
+test('Home shows the fallback order, marks the key that answered last, and can swap a broken key', async () => {
+  await size(1280, 840);
+  await nav('home');
+  const chain = (await page.evaluate(async () => (await window.ik.call('state:get')).chain)).map(k => k.name);
+  assert.ok(chain.length > 1);
+  assert.deepEqual(await page.locator('.route-stop .route-name').allTextContents(), chain.slice(0, 5));
+  const entry = { at: new Date().toISOString(), type: 'served', key: chain[1], provider: 'openrouter' };
+  fs.appendFileSync(path.join(home, 'gateway-log.jsonl'), JSON.stringify(entry) + '\n');
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('gateway:event', {}));
+  await page.locator('.route-stop.is-last', { hasText: chain[1] }).waitFor();
+  assert.equal(await page.locator('.route-stop.is-last').count(), 1);
+  await page.locator('.home-row [data-act="swap"]').first().click();
+  await page.locator('dialog[open]').waitFor();
+  await page.keyboard.press('Escape');
+});
+
+test('Vault rows keep their status and buttons in straight columns', async () => {
+  await size(1280, 840);
+  await nav('vault');
+  await page.locator('[data-vault-cat="regular"]').first().click();   // an earlier test leaves another tab open
+  await page.locator('.keycard-status').first().waitFor();
+  const lefts = await page.$$eval('.keycard:not([hidden]) .keycard-status', els => [...new Set(els.map(e => Math.round(e.getBoundingClientRect().left)))]);
+  assert.ok(await page.locator('.keycard').count() > 1);
+  assert.equal(lefts.length, 1, `status columns start at ${lefts}`);
+});
+
 test('Settings offers Open downloads only when a newer release is waiting', async () => {
   await page.evaluate(() => document.querySelector('.nav-bottom [data-view="settings"]').click());
   const button = page.locator('#updDownloads');
