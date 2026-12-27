@@ -40,6 +40,7 @@ test('a clean desktop restores from the empty vault and reads its keys after res
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [backupPath] });
     }, file);
     let page = await app.firstWindow();
+    await page.waitForSelector('#main h1');   // the first page load must be over before reading from it
     assert.equal(await page.evaluate(async () => (await navigator.permissions.query({ name: 'geolocation' })).state), 'denied');
     await page.locator('#nav [data-view="agents"]').click();
     await page.locator('#agentsPanel [data-act="agentPick"][data-client="opencode"]').waitFor();
