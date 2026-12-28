@@ -4,13 +4,15 @@
 
 ## Screenshots
 
-Real screenshots from a throwaway demo vault using fake keys (`scripts/make-screenshots.sh`):
+Taken from the 3.14.0 app with a throwaway demo vault and fake keys:
 
 | | |
 |---|---|
-| <img src="screenshots/vault.png" alt="Vault"><br>**Vault** — health at a glance, keys to swap, import, paste, lock | <img src="screenshots/universal-key.png" alt="Universal key"><br>**Universal Key** — gateway endpoints and fallback chain |
-| <img src="screenshots/connect-agent.png" alt="Agents and MCP"><br>**Agent connections** (now under Agent Workspace) — approval mode and ready-made snippets | <img src="screenshots/free-providers.png" alt="Free providers"><br>**Free Providers** — free-tier signup links and one-click insert |
-| <img src="screenshots/agent-review.png" alt="Agent Monitor"><br>**Agent Monitor** — secret-free snapshot reviewed by your chosen agent | <img src="screenshots/appearance.png" alt="Appearance"><br>**Appearance** — 13 themes including Colorblind, Pro Terminal, and Graphite |
+| <img src="screenshots/home.png" alt="Home"><br>**Home**: gateway, fallback order, key health and today's estimated cost | <img src="screenshots/agent-workspace.png" alt="Agent Workspace"><br>**Agent Workspace**: a built-in agent that asks before it reads or changes a file |
+| <img src="screenshots/vault.png" alt="Vault"><br>**Vault**: key health at a glance, keys to swap, import, paste, lock | <img src="screenshots/universal-key.png" alt="Universal Key"><br>**Universal Key**: fallback order and suggested routing |
+| <img src="screenshots/team-members.png" alt="Team Members"><br>**Team Members**: a key, limits and usage for each agent, workflow and person | <img src="screenshots/connect-agent.png" alt="Connect an agent"><br>**Connect an agent**: under Agent Workspace → Advanced |
+| <img src="screenshots/free-providers.png" alt="Free Providers"><br>**Free Providers**: free-tier signup links and one-click insert | <img src="screenshots/agent-review.png" alt="Agent Monitor"><br>**Agent Monitor**: a snapshot with no secrets, reviewed by the agent you choose |
+| <img src="screenshots/appearance.png" alt="Appearance settings"><br>**Appearance**: light, dark, your own colors and a colorblind palette |  |
 
 ### Now on Windows and Linux (0:45)
 

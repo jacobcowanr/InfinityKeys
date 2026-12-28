@@ -20,7 +20,7 @@ InfinityKeys keeps your AI provider keys in an encrypted vault and gives your to
 <a name="screenshots"></a>
 
 <p align="center">
-  <img src="docs/assets/readme/vault.webp" alt="The InfinityKeys vault, showing key health and one key that needs attention. The keys shown are fake." width="100%">
+  <img src="docs/assets/readme/vault.webp" alt="The InfinityKeys vault: a list of saved keys with their health, and the details of one key beside it. The keys shown are fake." width="100%">
 </p>
 
 ## Download
