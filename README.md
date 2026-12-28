@@ -85,7 +85,7 @@ Your provider may charge for requests. To avoid that, use a local Ollama model.
 ## See it working
 
 <p align="center">
-  <a href="https://youtu.be/qgYy3T_0Lcw"><img src="docs/assets/readme/tour.webp" alt="Watch the full InfinityKeys 3.13.5 tour on YouTube" width="100%"></a>
+  <a href="https://youtu.be/XWmflGV7_p8"><img src="docs/assets/readme/tour.webp" alt="Watch the full InfinityKeys 3.14.0 tour on YouTube" width="100%"></a>
 </p>
 
 **Failover demo (1:12):** a revoked key fails, the next provider answers, and OpenCode keeps working.

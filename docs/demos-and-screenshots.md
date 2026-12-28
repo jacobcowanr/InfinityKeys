@@ -20,9 +20,9 @@ https://github.com/user-attachments/assets/51a73109-e0da-4495-97c2-5a6f71c16b9e
 
 ### Full tour of 3.14.0 (2:56)
 
-[Download the InfinityKeys 3.14.0 tour (MP4)](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.14.0/InfinityKeys-3.14.0-tour.mp4). It was recorded with a demo vault, fake keys and a small model running on the same Mac.
+[Watch the InfinityKeys 3.14.0 tour on YouTube](https://youtu.be/XWmflGV7_p8), or [download the MP4](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.14.0/InfinityKeys-3.14.0-tour.mp4). It was recorded with a demo vault, fake keys and a small model running on the same Mac.
 
-Earlier: [the 3.13.3 walkthrough on YouTube (3:09)](https://youtu.be/OEvqp2kealY).
+Earlier: [the 3.13.5 tour (3:05)](https://youtu.be/qgYy3T_0Lcw) and [the 3.13.3 walkthrough (3:09)](https://youtu.be/OEvqp2kealY).
 
 The [72-second OpenCode recording](https://infinitykeys.app/how-it-works#walkthrough) shows the important part: a revoked Groq key fails, the next provider answers, and OpenCode gets an answer without restarting the request or seeing a provider secret. This is one verified example, not a guarantee that every request has a working fallback.
 
