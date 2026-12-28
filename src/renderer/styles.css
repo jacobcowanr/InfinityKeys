@@ -2491,7 +2491,7 @@ main > .ws-chat.ws-with-project.ws-split { grid-template-columns: minmax(0,1fr) 
 .ws-msg.assistant { position: relative; padding-inline-start: 45px; }
 .ws-msg.assistant::before { content: ''; position: absolute; inset: 0 auto auto 0; background: var(--ws-tint); width: 34px; height: 34px; border-radius: 10px; }
 .ws-msg.assistant > .ws-author { display: flex; align-items: center; margin: 0 0 8px; min-height: 34px; font-size: 15px; color: var(--hi); }
-.ws-author svg { position: absolute; inset: 7px auto auto 7px; color: var(--link); }
+.ws-author svg { position: absolute; inset: 9px auto auto 4px; width: 26px; height: 16px; }
 .ws-chat .ws-compose { border-radius: calc(17px * var(--rf,1)); background: var(--panel-solid); padding: 14px; flex: none; }
 .ws-chat .ws-compose textarea { font-size: 15px; }
 .ws-bar { gap: 5px; margin-top: 13px; }

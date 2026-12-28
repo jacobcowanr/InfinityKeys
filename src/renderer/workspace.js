@@ -163,7 +163,7 @@ export function createWorkspace(ctx) {
     return `<div class="ws-error" role="alert"><p>${esc(tier ? tr('This model isn’t free, and paid models are off for the agent.') : tr(e.message))}</p><div class="row">${tier ? btn('paid', 'shield', tr('Allow paid models')) : ''}<button type="button" class="btn sm" data-ws="retry">${esc(tr('Try again'))}</button></div></div>`;
   }
   const userMsg = m => `<article class="ws-msg user"><h3 class="sr-only">${esc(tr('You'))}</h3><div class="ws-bubble">${esc(m.shown ?? m.text)}</div>${m.files?.length ? `<p class="ws-meta">${icon('clip', 13)}${esc(m.files.join(', '))}</p>` : ''}</article>`;
-  const author = () => `<h3 class="ws-author">${icon('layers', 20)}InfinityKeys</h3>`;
+  const author = () => `<h3 class="ws-author">${ctx.ikMark('ws-author-mark')}InfinityKeys</h3>`;
   const answer = m => `<article class="ws-msg assistant">${author()}${used(m.tools)}<div class="ws-text">${markdown(m.text, tr('Copy'))}</div>${notes(m.notes)}${m.stopped ? `<p class="ws-note">${esc(tr('Stopped.'))}</p>` : ''}${m.error ? errorBox(m.error) : ''}${meta(m)}</article>`;
   const liveMsg = () => `<article class="ws-msg assistant live" id="wsLive">${author()}${liveBody()}</article>`;
   const liveBody = () => `${used(s.live.tools)}<div class="ws-text">${s.live.text ? markdown(s.live.text, tr('Copy')) : ''}</div>${notes(s.live.notes)}<p class="ws-meta ws-busy"><span class="ws-dot" aria-hidden="true"></span>${s.live.served ? `<b>${esc(s.live.served.model)}</b><i aria-hidden="true">·</i>${esc(s.live.served.keyName)}` : esc(tr('Choosing a model…'))}</p>`;
