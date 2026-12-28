@@ -26,12 +26,12 @@ InfinityKeys keeps your AI provider keys in an encrypted vault and gives your to
 ## Download
 
 <p align="center">
-  <a href="https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.5/InfinityKeys-3.13.5-arm64.dmg"><img src="docs/assets/readme/download-macos.webp" alt="Download for macOS: Apple silicon DMG" width="32%"></a>
-  <a href="https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.5/InfinityKeys.Setup.3.13.5.exe"><img src="docs/assets/readme/download-windows.webp" alt="Download for Windows: x64 and Arm64 installer" width="32%"></a>
-  <a href="https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.5/InfinityKeys-3.13.5.AppImage"><img src="docs/assets/readme/download-linux.webp" alt="Download for Linux: x64 AppImage" width="32%"></a>
+  <a href="https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.14.0/InfinityKeys-3.14.0-arm64.dmg"><img src="docs/assets/readme/download-macos.webp" alt="Download for macOS: Apple silicon DMG" width="32%"></a>
+  <a href="https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.14.0/InfinityKeys.Setup.3.14.0.exe"><img src="docs/assets/readme/download-windows.webp" alt="Download for Windows: x64 and Arm64 installer" width="32%"></a>
+  <a href="https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.14.0/InfinityKeys-3.14.0.AppImage"><img src="docs/assets/readme/download-linux.webp" alt="Download for Linux: x64 AppImage" width="32%"></a>
 </p>
 
-These builds are version 3.13.5 and are unsigned. Compare your file with the [SHA-256 checksums](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.5/SHA256SUMS.txt), then follow the [first-launch notes](https://infinitykeys.app/download).
+These builds are version 3.14.0 and are unsigned. Compare your file with the [SHA-256 checksums](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.14.0/SHA256SUMS.txt), then follow the [first-launch notes](https://infinitykeys.app/download).
 
 <details>
 <summary><b>All downloads</b>: Microsoft Store, ZIP, DEB, Arm64 and Arch</summary>
@@ -39,9 +39,9 @@ These builds are version 3.13.5 and are unsigned. Compare your file with the [SH
 
 | Platform | Apple silicon / Arm64 | x64 |
 |---|---|---|
-| **macOS** | [DMG](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.5/InfinityKeys-3.13.5-arm64.dmg) · [ZIP](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.5/InfinityKeys-3.13.5-arm64-mac.zip) | Not available |
-| **Windows** | [Installer](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.5/InfinityKeys.Setup.3.13.5.exe) · [Portable ZIP](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.5/InfinityKeys-3.13.5-arm64-win.zip) | [Microsoft Store](https://apps.microsoft.com/detail/9N3FQNF6026R) · [Installer](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.5/InfinityKeys.Setup.3.13.5.exe) · [Portable ZIP](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.5/InfinityKeys-3.13.5-win.zip) |
-| **Linux** | [AppImage](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.5/InfinityKeys-3.13.5-arm64.AppImage) · [DEB](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.5/infinitykeys_3.13.5_arm64.deb) | [AppImage](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.5/InfinityKeys-3.13.5.AppImage) · [DEB](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.5/infinitykeys_3.13.5_amd64.deb) |
+| **macOS** | [DMG](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.14.0/InfinityKeys-3.14.0-arm64.dmg) · [ZIP](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.14.0/InfinityKeys-3.14.0-arm64-mac.zip) | Not available |
+| **Windows** | [Installer](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.14.0/InfinityKeys.Setup.3.14.0.exe) · [Portable ZIP](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.14.0/InfinityKeys-3.14.0-arm64-win.zip) | [Microsoft Store](https://apps.microsoft.com/detail/9N3FQNF6026R) · [Installer](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.14.0/InfinityKeys.Setup.3.14.0.exe) · [Portable ZIP](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.14.0/InfinityKeys-3.14.0-win.zip) |
+| **Linux** | [AppImage](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.14.0/InfinityKeys-3.14.0-arm64.AppImage) · [DEB](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.14.0/infinitykeys_3.14.0_arm64.deb) | [AppImage](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.14.0/InfinityKeys-3.14.0.AppImage) · [DEB](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.14.0/infinitykeys_3.14.0_amd64.deb) |
 
 The Windows installer covers both x64 and Arm64. Microsoft Store updates go through a separate certification process, so they can arrive later.
 

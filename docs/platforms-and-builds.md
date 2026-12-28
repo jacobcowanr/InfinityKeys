@@ -6,13 +6,13 @@
 
 This README also describes development features on `main`. For what you can download today, see the published release notes.
 
-Direct links below are for **InfinityKeys 3.13.5**. See the [latest release](https://github.com/jacobcowanr/InfinityKeys/releases/latest), [SHA-256 checksums](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.5/SHA256SUMS.txt) and [first-launch notes](https://infinitykeys.app/download).
+Direct links below are for **InfinityKeys 3.14.0**. See the [latest release](https://github.com/jacobcowanr/InfinityKeys/releases/latest), [SHA-256 checksums](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.14.0/SHA256SUMS.txt) and [first-launch notes](https://infinitykeys.app/download).
 
 | Platform | Downloads | Platform-specific features |
 |---|---|---|
-| **macOS** | **Apple Silicon:** [DMG](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.5/InfinityKeys-3.13.5-arm64.dmg) · [ZIP](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.5/InfinityKeys-3.13.5-arm64-mac.zip) | Touch ID when available, macOS Keychain, system-voice WAV, Apple Vision image text/labels and video-frame text, and offline English transcription with a separately installed Whisper model |
-| **Windows** | **x64:** [Microsoft Store](https://apps.microsoft.com/detail/9N3FQNF6026R)<br>**x64 + Arm64:** [Setup EXE](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.5/InfinityKeys.Setup.3.13.5.exe)<br>**Portable:** [x64 ZIP](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.5/InfinityKeys-3.13.5-win.zip) · [Arm64 ZIP](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.5/InfinityKeys-3.13.5-arm64-win.zip) | Windows Hello on Windows 11 for unlock and sensitive approvals; gateway stays active when the window closes to the tray; manual update check; system-voice WAV |
-| **Linux** | **x64:** [AppImage](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.5/InfinityKeys-3.13.5.AppImage) · [DEB](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.5/infinitykeys_3.13.5_amd64.deb)<br>**Arm64:** [AppImage](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.5/InfinityKeys-3.13.5-arm64.AppImage) · [DEB](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.13.5/infinitykeys_3.13.5_arm64.deb) | App-passcode lock; the Mac-specific media tools and system-voice speech are not available |
+| **macOS** | **Apple Silicon:** [DMG](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.14.0/InfinityKeys-3.14.0-arm64.dmg) · [ZIP](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.14.0/InfinityKeys-3.14.0-arm64-mac.zip) | Touch ID when available, macOS Keychain, system-voice WAV, Apple Vision image text/labels and video-frame text, and offline English transcription with a separately installed Whisper model |
+| **Windows** | **x64:** [Microsoft Store](https://apps.microsoft.com/detail/9N3FQNF6026R)<br>**x64 + Arm64:** [Setup EXE](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.14.0/InfinityKeys.Setup.3.14.0.exe)<br>**Portable:** [x64 ZIP](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.14.0/InfinityKeys-3.14.0-win.zip) · [Arm64 ZIP](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.14.0/InfinityKeys-3.14.0-arm64-win.zip) | Windows Hello on Windows 11 for unlock and sensitive approvals; gateway stays active when the window closes to the tray; manual update check; system-voice WAV |
+| **Linux** | **x64:** [AppImage](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.14.0/InfinityKeys-3.14.0.AppImage) · [DEB](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.14.0/infinitykeys_3.14.0_amd64.deb)<br>**Arm64:** [AppImage](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.14.0/InfinityKeys-3.14.0-arm64.AppImage) · [DEB](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.14.0/infinitykeys_3.14.0_arm64.deb) | App-passcode lock; the Mac-specific media tools and system-voice speech are not available |
 | **Arch Linux / Omarchy** | [Build from source](https://github.com/jacobcowanr/InfinityKeys/tree/omarchy-0.3.9/packaging/arch) · No published binary | Omarchy theme following and an optional Hyprland screen-sharing rule |
 
 > [!NOTE]
@@ -22,12 +22,12 @@ Direct links below are for **InfinityKeys 3.13.5**. See the [latest release](htt
 
 ## Run from source
 
-To reproduce a published release rather than build the default branch, check out its tag. The example below builds v3.13.5. The release source requires Node.js 24 or newer.
+To reproduce a published release rather than build the default branch, check out its tag. The example below builds v3.14.0. The release source requires Node.js 24 or newer.
 
 ```bash
 git clone https://github.com/jacobcowanr/InfinityKeys.git
 cd InfinityKeys
-git checkout v3.13.5
+git checkout v3.14.0
 npm ci
 npm start
 ```

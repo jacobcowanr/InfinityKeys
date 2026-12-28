@@ -2,12 +2,12 @@
 
 User-facing changes, newest first.
 
-### 3.14.0 (local candidate)
+### 3.14.0
 
 - **New desktop layout:** The app opens on a new Home page with gateway status, your fallback order, key health, today's cost and recent failovers. The Vault is a list with details beside it, with response times and speed tests. Search finds saved keys by name and runs actions, and there is a new Dark and Light palette.
 - **Agent Workspace:** A built-in chat replaces the Agents & MCP page. Add a key and start typing: it uses your Universal Key, streams answers, and shows which model answered, how fast and at what cost. It starts on free models only and asks before it reads or changes a file. Your agent connections are under Advanced and MCP is under Tools & Permissions.
 - **Team Members:** One place for agents, workflows and people, each with its own key, limits, usage and speed.
-- **Easier fallback setup:** "Set it up for me" proposes an order for you to look over. "Test my keys" sends the keys you tick a few short questions and ranks them; paid keys may be charged a small amount. Drag and drop to reorder.
+- **Easier fallback setup:** "Set it up for me" proposes an order for you to look over. "Review & test" sends the keys you tick a few short questions and ranks them; paid keys may be charged a small amount. Drag and drop to reorder.
 - **Spanish and Canadian French:** For the app window, with a language selector on the lock screen. Some system prompts and messages are still in English, and no native speaker has checked either language.
 - **Free and Cheap tier keys are stricter:** Pinning a model in your fallback order no longer makes it free. A Cheap key now judges it by its list price, and a model with no known price is refused. Check any tier key that relied on a pinned model.
 - **Free tiers and cost:** Usage, caps, budgets and Cheapest now count a model at its list price unless it is known to be free. Before, every model from a provider with a free tier counted as $0, so a budget couldn't stop paid ones. A model with no known price shows as unpriced, and a key with a budget can't use it. Usage already recorded isn't changed. `ik:free` now uses only models known to be free, also from a list you set yourself. If your free tier covers another model, set its price to 0 under Usage.

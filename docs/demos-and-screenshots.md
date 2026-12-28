@@ -18,9 +18,11 @@ https://github.com/user-attachments/assets/51a73109-e0da-4495-97c2-5a6f71c16b9e
 
 <p align="center"><sub>A 0:45 look at an earlier Windows 11 Arm64 build: installer, vault, gateway answering from PowerShell, and Tailscale settings. Linux ships as <code>.AppImage</code> and <code>.deb</code> for x64 and Arm64. <a href="https://infinitykeys.app/download">Get the current installers</a></sub></p>
 
-### Full walkthrough (3:09)
+### Full tour of 3.14.0 (2:56)
 
-[Watch the InfinityKeys 3.13.3 tour](https://youtu.be/OEvqp2kealY).
+[Download the InfinityKeys 3.14.0 tour (MP4)](https://github.com/jacobcowanr/InfinityKeys/releases/download/v3.14.0/InfinityKeys-3.14.0-tour.mp4). It was recorded with a demo vault, fake keys and a small model running on the same Mac.
+
+Earlier: [the 3.13.3 walkthrough on YouTube (3:09)](https://youtu.be/OEvqp2kealY).
 
 The [72-second OpenCode recording](https://infinitykeys.app/how-it-works#walkthrough) shows the important part: a revoked Groq key fails, the next provider answers, and OpenCode gets an answer without restarting the request or seeing a provider secret. This is one verified example, not a guarantee that every request has a working fallback.
 
