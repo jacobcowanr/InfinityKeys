@@ -30,8 +30,8 @@ export const saveTokens = (vault, id, tokens) => vault.mutate(d => putTokens(fin
 export const setState = (vault, id, state) => vault.mutate(d => { find(d, id).state = state; });
 export const setActive = (vault, id) => vault.mutate(d => { find(d, id); room(d).activeId = id; });
 export const setWelcomed = (vault, id) => vault.mutate(d => { find(d, id).welcomed = true; });
-/** state 'out': the person signed out. 'signin': OpenAI ended it. Who it was stays, so signing in again is one step. */
-export const clearTokens = (vault, id, state = 'out') => vault.mutate(d => { Object.assign(find(d, id), { accessToken: '', refreshToken: '', expiresAt: 0, state }); });
+/** state 'out': the person signed out, so every token goes. 'signin': OpenAI ended it, and the ID token stays as the hint for signing in again. Who it was always stays. */
+export const clearTokens = (vault, id, state = 'out') => vault.mutate(d => { Object.assign(find(d, id), { accessToken: '', refreshToken: '', expiresAt: 0, state, ...(state === 'out' && { idToken: '' }) }); });
 
 /** What the page may see. */
 export function publicAccounts(vault) {

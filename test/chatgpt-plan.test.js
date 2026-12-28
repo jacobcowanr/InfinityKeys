@@ -3,6 +3,7 @@ import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { tempHome } from './helpers.js';
 import { fakeOpenAI } from './fixtures/fake-openai.js';
+import { appendAudit } from '../src/core/audit.js';
 import { Vault } from '../src/core/vault.js';
 import { createChatgptPlan } from '../src/main/chatgpt-plan.js';
 
@@ -13,7 +14,7 @@ const saved = (i = 0) => vault.read().chatgptPlan.accounts[i];
 beforeEach(() => {
   tempHome(); vault = new Vault().init(); ai = fakeOpenAI(); clock = Date.now(); audits = []; unlocks = []; waits = [];
   browse = async url => { const q = new URL(url).searchParams; ai.nonce = q.get('nonce'); await fetch(`${q.get('redirect_uri')}?${new URLSearchParams({ code: 'c', state: q.get('state'), client_id: ai.clientId })}`); };
-  plan = createChatgptPlan({ vault, openBrowser: url => browse(url), requireUnlock: async why => { unlocks.push(why); }, audit: (...a) => audits.push(a), fetchImpl: ai.fetch, now: () => clock, sleep: async ms => { waits.push(ms); } });
+  plan = createChatgptPlan({ vault, openBrowser: url => browse(url), requireUnlock: async why => { unlocks.push(why); }, audit: e => audits.push(appendAudit(e)), fetchImpl: ai.fetch, now: () => clock, sleep: async ms => { waits.push(ms); } });
 });
 const connected = async () => { const list = await plan.connect(); ai.forget(); return list.find(a => a.active).id; };
 const gate = () => { let open; const shut = new Promise(r => { open = r; }); return { shut, open }; };
@@ -21,7 +22,7 @@ const gate = () => { let open; const shut = new Promise(r => { open = r; }); ret
 test('connecting asks to unlock first, then saves the account', async () => {
   const list = await plan.connect();
   assert.deepEqual(unlocks, ['use your ChatGPT plan']); assert.equal(list.length, 1); assert.equal(list[0].state, 'connected'); assert.deepEqual(plan.state(), { accounts: list, connecting: false });
-  assert.deepEqual(audits.map(a => a[0]), ['chatgpt_connected']); assert.doesNotMatch(JSON.stringify([audits, list]), /fake-|oaiapp_|user-1/); assert.doesNotMatch(JSON.stringify(audits), /example\.com/);
+  assert.deepEqual(audits.map(a => a.event), ['chatgpt_connected']); assert.doesNotMatch(JSON.stringify([audits, list]), /fake-|oaiapp_|user-1/); assert.doesNotMatch(JSON.stringify(audits), /example\.com/);
 });
 
 test('a refused unlock opens no browser', async () => {
@@ -78,7 +79,7 @@ test('a rejected token is renewed once for the model list', async () => {
 test('signing out tells OpenAI, then drops the tokens', async () => {
   const id = await connected(); assert.deepEqual(await plan.signOut(id), { revoked: true });
   assert.equal(ai.seen[0].body.token, 'fake-refresh-1'); assert.equal(saved().state, 'out'); assert.equal(saved().accessToken, '');
-  assert.equal(audits.at(-1)[0], 'chatgpt_signed_out'); assert.doesNotMatch(JSON.stringify(audits), /fake-|example\.com/);
+  assert.equal(audits.at(-1).event, 'chatgpt_signed_out'); assert.doesNotMatch(JSON.stringify(audits), /fake-|example\.com/);
 });
 
 test('signing out still works here when OpenAI cannot be reached', async () => {

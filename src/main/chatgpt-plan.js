@@ -26,7 +26,7 @@ export function createChatgptPlan({ vault, openBrowser, requireUnlock, audit, fe
         if (mine.signal.aborted || profile !== vaultFile()) throw new PlanError('cancelled');
         saveSignIn(vault, r, { expectId: accountId });
       } catch (e) { drop(r.clientId, r.tokens.refreshToken); throw e; }
-      audit('chatgpt_connected');
+      audit({ event: 'chatgpt_connected' });
       return publicAccounts(vault);
     } finally { if (attempt === mine) attempt = null; }
   }
@@ -75,7 +75,7 @@ export function createChatgptPlan({ vault, openBrowser, requireUnlock, audit, fe
     if (a.refreshToken) clearTokens(vault, id);
     lists.delete(id); let revoked = !a.refreshToken;
     for (let i = 0; !revoked && i < 3; i++) { if (i) await sleep(500 * i); revoked = await drop(a.clientId, a.refreshToken); }
-    audit('chatgpt_signed_out', { revoked });
+    audit({ event: 'chatgpt_signed_out', ok: revoked });
     return { revoked };
   }
   async function signOutAll() {

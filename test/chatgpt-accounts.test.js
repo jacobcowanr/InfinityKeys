@@ -56,8 +56,9 @@ test('renewed tokens replace all the old ones in one write', () => {
 
 test('signing out drops the tokens and keeps who it was', () => {
   const a = saveSignIn(vault, signedIn()); clearTokens(vault, a.id); const b = plan().accounts[0];
-  assert.deepEqual([b.accessToken, b.refreshToken, b.expiresAt, b.state], ['', '', 0, 'out']); assert.deepEqual([b.email, b.subject, b.clientId], ['a@example.com', 'user-1', 'oaiapp_1']);
-  clearTokens(vault, a.id, 'signin'); assert.equal(plan().accounts[0].state, 'signin');
+  assert.deepEqual([b.accessToken, b.refreshToken, b.idToken, b.expiresAt, b.state], ['', '', '', 0, 'out']); assert.deepEqual([b.email, b.subject, b.clientId], ['a@example.com', 'user-1', 'oaiapp_1']);
+  saveSignIn(vault, signedIn()); clearTokens(vault, a.id, 'signin'); const c = plan().accounts[0];
+  assert.equal(c.state, 'signin'); assert.equal(c.refreshToken, ''); assert.equal(c.idToken, 'fake-id-1', 'a sign-in OpenAI ended can be renewed with one step');
 });
 
 test('the page gets names and states only', () => {
