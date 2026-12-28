@@ -64,9 +64,11 @@ test('locking while signing in adds no account', async () => {
 
 test('with no key at all: continue with ChatGPT, one welcome, then an answer from the plan', async () => {
   await pass();
-  await page.locator(`#wsLog ${connect}`).click(); const hello = page.locator('dialog[open]'); await hello.waitFor();
+  ai.on[MODELS] = async () => { await wait(500); return { json: { models: [{ slug: 'gpt-b', display_name: 'GPT B', visibility: 'list' }, { slug: 'gpt-a', display_name: 'GPT A', visibility: 'list' }] } }; };   // OpenAI is slow, and the app refreshes meanwhile
+  await page.locator('#wsPick').click(); await page.locator(`#wsPicker ${connect}`).click(); const hello = page.locator('dialog[open]'); await hello.waitFor();
   assert.match(await hello.innerText(), /You’re using your ChatGPT plan/); assert.match(await hello.innerText(), /manage usage in ChatGPT settings/); assert.equal(await hello.locator('button').count(), 1);
-  await hello.locator('button').click(); await until(async () => !await page.locator('#wsText').isDisabled(), 'ready without a key');
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('state:changed', { what: 'keys' })); await wait(150);
+  await hello.locator('button').click(); await until(async () => !await page.locator('#wsText').isDisabled(), 'ready without a key'); delete ai.on[MODELS];
   await page.keyboard.press('Escape'); assert.match(await text('#wsPick'), /gpt-b/); assert.match(await text('#wsBar'), /Using ChatGPT plan/); assert.doesNotMatch(await text('#wsBar'), /Free models only/);
   await page.locator('#wsBar [data-open]').click(); await until(async () => (await app.evaluate(() => globalThis.opened)).length === 1, 'opens'); assert.deepEqual(await app.evaluate(() => globalThis.opened), ['https://chatgpt.com/settings/usage']);
   await ask('hi'); await idle(); const a = await last(); assert.match(a, /Hello/); assert.match(a, /gpt-b/); assert.match(a, /ChatGPT plan/); assert.match(a, /15 tokens/); assert.doesNotMatch(a, /Free|\$|Price unknown/);
@@ -140,6 +142,20 @@ test('nothing is cut off in any language, theme or size', async () => {
     }
   }
   await page.setViewportSize({ width: 1280, height: 840 }); await page.evaluate(() => document.querySelector('[data-view="settings"]').click()); await shown('#desktopLanguage'); await page.selectOption('#desktopLanguage', 'en'); await page.locator('#nav [data-view="agents"]').click(); await tab('chat'); await shown('#wsChat');
+});
+
+test('the button can be read, and stands out, in every theme', async () => {
+  await pass();
+  const boot = fs.readFileSync(path.join(root, 'src/renderer/theme-boot.js'), 'utf8'), themes = [...boot.match(/THEMES = \[(.*?)\]/)[1].matchAll(/'([\w-]+)'/g)].map(m => m[1]).filter(t => t !== 'system'); assert.ok(themes.length > 10);
+  await tab('tools'); await shown('#wsChatgpt');
+  const bad = await page.evaluate(async themes => {
+    const lum = c => { const [r, g, b] = c.match(/[\d.]+/g).map(Number).map(v => (v /= 255) <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4); return .2126 * r + .7152 * g + .0722 * b; }, ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x + .05) / (y + .05); };
+    const h = document.documentElement, was = h.dataset.theme, out = [], b = document.createElement('button'); b.className = 'btn ws-gpt'; b.style.transition = 'none'; b.textContent = 'x'; document.querySelector('#wsChatgpt').append(b);
+    for (const t of themes) { h.dataset.theme = t; await new Promise(r => setTimeout(r, 30)); const s = getComputedStyle(b), page = getComputedStyle(document.body).getPropertyValue('--hi').trim(), probe = document.createElement('i'); probe.style.color = page; document.body.append(probe); const ink = getComputedStyle(probe).color; probe.remove();
+      if (ratio(s.color, s.backgroundColor) < 4.5 || s.backgroundImage !== 'none') out.push(`${t}: text`); if (ratio(s.backgroundColor, ink) > 4) out.push(`${t}: fades into the page`); }   // the button matches the page's own ink: dark on light pages, light on dark ones
+    b.remove(); h.dataset.theme = was; return out;
+  }, themes);
+  assert.deepEqual(bad, []); await tab('chat');
 });
 
 test('switching profile while signing in adds no account to either', async () => {

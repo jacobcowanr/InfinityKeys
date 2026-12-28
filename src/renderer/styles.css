@@ -2546,7 +2546,7 @@ main > .ws-chat.ws-with-project.ws-split { grid-template-columns: minmax(0,1fr) 
 #wsProject .ws-tier { display: inline-block; }
 /* The owner's ChatGPT plan: the button is black or white, as OpenAI asks. Text only until its logo is approved for us. */
 .btn.ws-gpt, .btn.ws-gpt:hover { background: #000; color: #fff; border-color: #000; box-shadow: none; }
-[data-theme="dark"] .btn.ws-gpt, [data-theme="dark"] .btn.ws-gpt:hover { background: #fff; color: #000; border-color: #fff; }
+:is([data-theme="dark"], [data-theme="dark-red"], [data-theme="pro-terminal"], [data-theme="colorblind"], [data-theme="lagoon"], [data-theme="graphite"], [data-theme="onyx"]) .btn.ws-gpt { background: #fff; color: #000; border-color: #fff; }
 .btn.ws-gpt:hover { opacity: .88; }
 .ws-plan { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 4px; padding-inline-start: 6px; }
 .ws-plan b { font-weight: 550; color: var(--text); }

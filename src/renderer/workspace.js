@@ -168,9 +168,13 @@ export function createWorkspace(ctx) {
         ${list.length ? `<div class="ws-perms">${list.map(row).join('')}</div>` : ''}<div class="row ws-gpt-foot">${list.length && !gpt().connecting ? `<button type="button" class="btn sm" data-ws="gptConnect">${esc(tr('Add another account'))}</button>` : gptWayIn('btn')}${list.length ? usageLink('btn link sm') : ''}</div></section>`;
   }
   /** The active account's models. The pick follows the account, so a chat never waits on one that isn't in use. */
-  async function gptModels() {
-    const a = account(); if (a?.state !== 'connected' || (s.gpt?.id === a.id && !s.gpt.error)) return;
-    const ok = guard(), mine = s.gpt = { id: a.id, list: null };
+  function gptModels() {
+    const a = account(); if (a?.state !== 'connected') return Promise.resolve();
+    if (s.gpt?.id !== a.id || s.gpt.error) { s.gpt = { id: a.id, list: null }; s.gpt.loaded = loadGptModels(a, s.gpt); }
+    return s.gpt.loaded;   // whoever asks while they are on their way waits for the same answer
+  }
+  async function loadGptModels(a, mine) {
+    const ok = guard();
     try { mine.list = await call('chatgpt:models'); } catch (e) { mine.error = e.message; const st = await call('agentws:state').catch(() => null); if (ok() && st) s.state = st; }
     if (!ok() || s.gpt !== mine) return;
     const p = pick(); if (p.mode === 'plan' && p.accountId !== a.id && mine.list?.length) s.pick = { mode: 'plan', accountId: a.id, model: (mine.list.find(m => m.id === p.model) || mine.list[0]).id };
