@@ -40,7 +40,7 @@ const ICON = {
 const icon = (name, size = 16) => `<svg class="btn-ic" viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICON[name]}"/></svg>`;
 const $ = (s, el = document) => el.querySelector(s);
 
-/** ctx: { tr, esc, call, safely, toast, confirm, askText, ago, money, render, active() } */
+/** ctx: { tr, esc, call, safely, toast, confirm, askText, ago, money, ikMark, render, active() } */
 export function createWorkspace(ctx) {
   const { tr, esc, call, toast, money, ago } = ctx;
   const fill = (text, values) => Object.entries(values).reduce((s, [k, v]) => s.replaceAll(`{${k}}`, v), text);
@@ -168,7 +168,7 @@ export function createWorkspace(ctx) {
   const liveMsg = () => `<article class="ws-msg assistant live" id="wsLive">${author()}${liveBody()}</article>`;
   const liveBody = () => `${used(s.live.tools)}<div class="ws-text">${s.live.text ? markdown(s.live.text, tr('Copy')) : ''}</div>${notes(s.live.notes)}<p class="ws-meta ws-busy"><span class="ws-dot" aria-hidden="true"></span>${s.live.served ? `<b>${esc(s.live.served.model)}</b><i aria-hidden="true">·</i>${esc(s.live.served.keyName)}` : esc(tr('Choosing a model…'))}</p>`;
   function empty() {
-    const why = blocked(), box = (title, text, actions = '') => `<div class="ws-empty"><span class="agent-mark">${icon(why === 'revoked' ? 'shield' : 'layers')}</span><h3>${esc(title)}</h3><p>${esc(text)}</p>${actions ? `<div class="row">${actions}</div>` : ''}</div>`;
+    const why = blocked(), box = (title, text, actions = '') => `<div class="ws-empty">${why === 'revoked' ? `<span class="agent-mark">${icon('shield')}</span>` : ctx.ikMark('ik-mark ws-mark')}<h3>${esc(title)}</h3><p>${esc(text)}</p>${actions ? `<div class="row">${actions}</div>` : ''}</div>`;
     if (why === 'loading') return s.loadError ? '' : `<p class="muted small ws-empty">${esc(tr('Loading…'))}</p>`;
     if (why === 'no-key') return box(tr('Add a key to start'), tr('The agent works through your Universal Key. Add one provider key and it is ready; free ones work too.'), `<button type="button" class="btn primary" data-act="add">${icon('plus')}${esc(tr('Add key'))}</button><button type="button" class="btn" data-goto="providers">${esc(tr('Free Providers'))}</button><button type="button" class="btn" data-goto="universal">${esc(tr('Universal Key'))}</button>`);
     if (why === 'revoked') return box(tr('The agent is disconnected'), tr('Its key was revoked or has expired, so it can’t send anything. Your conversations are still here.'), `<button type="button" class="btn primary" data-ws="reconnect">${esc(tr('Reconnect'))}</button>`);

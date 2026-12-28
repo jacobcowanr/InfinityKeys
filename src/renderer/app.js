@@ -741,7 +741,7 @@ const activityTabs = (cur) => `<div class="subtabs workspace-tabs" role="tablist
 // Settings is one scrolling form; this index only scrolls to a section and never saves anything.
 const SETTINGS_INDEX = [['languagePanel', 'Language'], ['appearancePanel', 'Appearance'], ['generalPanel', 'General'], ['networkPanel', 'Tailscale Settings'], ['profilesPanel', 'Profiles'],
   ['securityPanel', 'Security'], ['exportPanel', 'Export & Import Keys'], ['recoveryBackup', 'Recovery Backup'], ['gitHookPanel', 'Git Pre-commit Hook'], ['dangerPanel', 'Danger zone']];
-const workspace = createWorkspace({ tr, esc, call, safely, toast, confirm: confirmModal, askText, ago, money, render: () => render(), locale: () => locale, active: () => view === 'agents' && !!state && !state.locked && !state.sealed });
+const workspace = createWorkspace({ tr, esc, call, safely, toast, confirm: confirmModal, askText, ago, money, ikMark: cls => ikMark(cls), render: () => render(), locale: () => locale, active: () => view === 'agents' && !!state && !state.locked && !state.sealed });
 window.ik.on('agentws:event', e => { if (state && !state.locked && !state.sealed) workspace.event(e); });
 const views = {
   // One screen that answers "is everything working?". It only reads what other pages already show.

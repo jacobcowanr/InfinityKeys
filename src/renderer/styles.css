@@ -2111,6 +2111,7 @@ html[data-view="agents"] .wm-logo { opacity: 0; }
 .agent-mark svg { width:24px; height:24px; }
 .ws-empty .agent-mark { width:54px; height:54px; margin-bottom:6px; }
 .ws-empty .agent-mark svg { width:28px; height:28px; }
+.ws-empty .ws-mark { width:92px; margin-bottom:8px; filter:none; }
 .ws-picker { width:min(490px,100%); container-type:inline-size; }
 .ws-goals .ws-opt { padding:6px 10px; align-items:baseline; }
 @container (min-width:380px) {
@@ -2139,7 +2140,7 @@ html[data-view="agents"] .wm-logo { opacity: 0; }
   main:has(.ws-chat) { padding-bottom:10px; }
   .ws-log { padding-block:10px; }
   .ws-empty { gap:4px; }
-  .ws-empty .agent-mark { display:none; }
+  .ws-empty :is(.agent-mark, .ws-mark) { display:none; }
   .ws-empty h3 { font-size:17px; line-height:22px; }
   .ws-empty p { font-size:13px; line-height:1.4; }
   .ws-compose textarea { max-height:80px; }
