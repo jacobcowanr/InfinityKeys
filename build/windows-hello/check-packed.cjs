@@ -23,7 +23,7 @@ for (const dir of payloads) {
   const exe = path.resolve(dir, 'InfinityKeys.exe');
   const electron = fs.readFileSync(exe);
   assert.equal(machine, electron.readUInt16LE(electron.readUInt32LE(0x3c) + 4), 'addon matches executable architecture');
-  assert.deepEqual(fs.readdirSync(path.join(resources, 'app', 'data')).sort(), ['pricing.json','providers.json','storage.json']);
+  assert.deepEqual(fs.readdirSync(path.join(resources, 'app', 'data')).sort(), ['models-catalog.json','pricing.json','providers.json','storage.json']);
   machines.set(machine, { exe, addon });
 }
 assert.equal(machines.size, 2, 'Windows build must contain x64 and ARM64 Hello addons');
