@@ -5,7 +5,7 @@
 <p align="center">
   <a href="https://github.com/jacobcowanr/InfinityKeys/releases/latest"><img src="https://img.shields.io/github/v/release/jacobcowanr/InfinityKeys?style=flat-square&label=release&labelColor=17163a&color=4f5be6" alt="Latest release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-6d3be0?style=flat-square&labelColor=17163a" alt="MIT license"></a>
-  <a href="https://discord.gg/B5VYZBbZa"><img src="https://img.shields.io/badge/Discord-join-5865f2?style=flat-square&labelColor=17163a&logo=discord&logoColor=white" alt="Join the Discord"></a>
+  <a href="https://discord.gg/4MSMJr9qT3"><img src="https://img.shields.io/badge/Discord-join-5865f2?style=flat-square&labelColor=17163a&logo=discord&logoColor=white" alt="Join the Discord"></a>
 </p>
 
 <p align="center">
@@ -104,6 +104,6 @@ https://github.com/user-attachments/assets/8c8f3964-a2ce-4b0d-bd94-8e690dba1e51
 | [Vault and security](docs/vault-and-security.md) | Encryption, key limits, backups and the threat model |
 | [Platforms and source builds](docs/platforms-and-builds.md) | Platform differences and building from source |
 
-Found a security problem? Follow the [security policy](SECURITY.md). To help out, read the [contributing guide](CONTRIBUTING.md) or ask on [Discord](https://discord.gg/B5VYZBbZa).
+Found a security problem? Follow the [security policy](SECURITY.md). To help out, read the [contributing guide](CONTRIBUTING.md) or ask on [Discord](https://discord.gg/4MSMJr9qT3).
 
 InfinityKeys is released under the [MIT License](LICENSE).
