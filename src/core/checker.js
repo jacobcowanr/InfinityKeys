@@ -2,7 +2,7 @@
 // HTTP status tells us whether the key is good. Secrets never appear in output.
 import { serverDown, stoppedStatus, serverControlled, serverUncensoredStatus, SERVER_ACCOUNT_PROVIDERS, isRunPodAccountKey } from './server-link.js';
 import { isUncensored } from '../renderer/uncensored.js';
-import { getProvider, isTypeSafeCredential, isOpenWhisprCredential, isDirectNonChatCredential, vaultOnlyNotice, noCheckNotice } from './providers.js';
+import { getProvider, isTypeSafeCredential, isOpenWhisprCredential, isDirectNonChatCredential, isManagementCredential, MANAGEMENT_ONLY, vaultOnlyNotice, noCheckNotice } from './providers.js';
 import { secretSafeUrl, fetchSameOrigin, REDIRECT_REFUSED } from './net.js';
 import { isRetired } from './lifecycle.js';
 import { statusLine } from '../renderer/status-line.js';
@@ -43,10 +43,60 @@ const MESSAGES = {
   error: 'Provider returned an unexpected response'
 };
 
+// Cloudflare has three kinds of credential and a different way to verify each (developers.cloudflare.com, "Token formats"):
+// a user token at /user/tokens/verify, an account token only at its own account's address, and the Global API Key only
+// together with the owner's email. The wrong address calls a good token invalid, so it is never used for a verdict.
+const CLOUDFLARE_API = 'https://api.cloudflare.com/client/v4';
+const CLOUDFLARE_GLOBAL = 'This is a Global API Key. Cloudflare only accepts it with your account email, so it is not checked. No request was sent.';
+const CLOUDFLARE_AT_ACCOUNT = 'Cloudflare did not accept this token at this account. Check the Account ID under Edit; if it is right, the token is revoked, expired or wrong.';
+// The prefix says Global API Key under any provider; the older bare-hex shape only means it under a Cloudflare one.
+const isGlobalKey = (key) => /^cfk_/.test(key.secret || '') || (['cloudflare', 'cloudflare-api'].includes(key.provider) && /^[0-9a-f]{37,45}$/.test(key.secret || ''));
+
+/** Read Cloudflare's verify reply: { state, message? }. A 200 is only good when the token says it is active. */
+function judgeCloudflare(state, body) {
+  let reply = null;
+  try { reply = JSON.parse(body); } catch { /* not JSON */ }
+  if (state === 'valid') {
+    const token = reply?.success === false ? null : reply?.result;
+    if (token?.status === 'expired') return { state: 'invalid', message: 'Cloudflare says this token has expired.' };
+    if (token?.status === 'disabled') return { state: 'invalid', message: 'Cloudflare says this token is disabled.' };
+    if (token?.status !== 'active') return { state: 'error' };
+    if (Date.parse(token.not_before) > Date.now()) return { state: 'unchecked', message: 'Cloudflare says this token is not active yet. Check again after its start date.' };
+    return { state };
+  }
+  // Cloudflare's own refusals are JSON with success:false. A 401/403 without that came from something in between (firewall, proxy).
+  if (state === 'invalid' && reply?.success !== false) return { state: 'error' };
+  if (state === 'rate_limited') return { state, message: 'Cloudflare is limiting requests, so the key was not verified. Try again in a few minutes.' };
+  return { state };
+}
+
+async function checkCloudflare(key, opts) {
+  const secret = String(key.secret || '');
+  const account = (String(key.baseUrl || '').match(/^https:\/\/api\.cloudflare\.com\/client\/v4\/accounts\/([0-9a-f]{32})(?:\/|$)/i) || [])[1];
+  const at = (where) => checkKey({ ...key, check: { method: 'GET', url: `${CLOUDFLARE_API}/${where}/tokens/verify`, auth: 'bearer' } }, { ...opts, judge: judgeCloudflare });
+  // A refusal here may only mean the Account ID is wrong. Workers AI keys need that ID to work at all, so they stay "invalid".
+  const atAccount = async () => {
+    const r = await at(`accounts/${account}`);
+    if (r.state !== 'invalid' || r.httpStatus < 300) return r;
+    return { ...r, state: key.provider === 'cloudflare' ? 'invalid' : 'error', message: CLOUDFLARE_AT_ACCOUNT };
+  };
+  const skip = (message) => ({ state: 'unchecked', checkedAt: new Date().toISOString(), httpStatus: null, latencyMs: null, message });
+  if (/^cfat_/.test(secret)) return account ? atAccount() : skip('This token belongs to an account. Add the Account ID under Edit to check it. No request was sent.');
+  const user = await at('user');
+  // A 200 that names the token disabled or expired is final: only a refusal leaves the kind of token open.
+  if (user.state !== 'invalid' || user.httpStatus < 300 || /^cfut_/.test(secret)) return user;
+  // An older token without a prefix could be either kind.
+  return account ? atAccount() : { ...user, state: 'unchecked', message: 'Cloudflare does not know this as a user token. If it belongs to an account, add the Account ID under Edit and check again.' };
+}
+
 /** key = full vault record (with secret). Returns a status object. */
-export async function checkKey(key, { fetchImpl = fetch, timeoutMs = 15000 } = {}) {
-  const provider = getProvider(key.provider);
+export async function checkKey(key, { fetchImpl = fetch, timeoutMs = 15000, judge = null } = {}) {
+  if (isGlobalKey(key)) return { state: 'unchecked', checkedAt: new Date().toISOString(), httpStatus: null, latencyMs: null, message: CLOUDFLARE_GLOBAL };
+  // The plain Cloudflare provider ignores custom check addresses; a Workers AI key keeps one you set.
+  if (!judge && (key.provider === 'cloudflare-api' || (key.provider === 'cloudflare' && !key.check?.url))) return checkCloudflare(key, { fetchImpl, timeoutMs });
   const checkedAt = new Date().toISOString();
+  if (!judge && isManagementCredential(key)) return { state: 'unchecked', checkedAt, httpStatus: null, latencyMs: null, message: MANAGEMENT_ONLY };
+  const provider = getProvider(key.provider);
   const notice = vaultOnlyNotice(key.provider);
   if (notice || isOpenWhisprCredential(key)) {
     const message = notice || 'This looks like an OpenWhispr key. Edit it and select OpenWhispr. No request was sent.';
@@ -85,12 +135,14 @@ export async function checkKey(key, { fetchImpl = fetch, timeoutMs = 15000 } = {
     const res = await fetchSameOrigin(fetchImpl, url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
     const latencyMs = Date.now() - t0;
     const body = await res.text().catch(() => '');
-    const state = classify(res.status, check, body);
+    const verdict = judge ? judge(classify(res.status, check, body), body) : { state: classify(res.status, check, body) };
+    const { state } = verdict;
     // The provider body is only used to classify. It is not stored: it often echoes the key and a help URL.
-    let message = MESSAGES[state];
+    let message = verdict.message || MESSAGES[state];
     if (state === 'error' && res.status) message = `${message} (HTTP ${res.status})`;
     return { state, checkedAt, httpStatus: res.status, latencyMs, message: statusLine(message) };
   } catch (e) {
+    if (e.code === REDIRECT_REFUSED && judge) return { state: 'error', checkedAt, httpStatus: null, latencyMs: Date.now() - t0, message: 'Cloudflare redirected the check to another address (not followed). Try again later.' };
     if (e.code === REDIRECT_REFUSED) return { state: 'error', checkedAt, httpStatus: null, latencyMs: Date.now() - t0, message: 'The check was redirected to another address (not followed). Set the final URL under Edit → Advanced.' };
     const why = (e.name === 'TimeoutError' || e.name === 'AbortError') ? 'timeout' : (typeof e.cause?.code === 'string' ? e.cause.code : 'network error');
     return { state: 'error', checkedAt, httpStatus: null, latencyMs: Date.now() - t0,

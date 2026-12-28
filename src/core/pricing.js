@@ -1,5 +1,5 @@
 // Spend estimates. Prices are approximate list prices (USD per 1M tokens) from
-// data/pricing.json, overridable in settings. Free-tier providers count as $0.
+// data/pricing.json, overridable in settings. A provider's free tier makes only its default model $0.
 import fs from 'node:fs';
 import { pricingFile } from './paths.js';
 import { getProvider } from './providers.js';
@@ -23,6 +23,7 @@ function longestPrefix(table, model) {
 
 /**
  * Price for a provider/model in USD per 1M tokens: { in, out, source } or null when unknown.
+ * $0 only for a model known to be free: a provider's other models keep their list price, because its free tier may not cover them.
  * overrides: { "<model prefix>" or "<provider>/<model prefix>": { in, out } }
  */
 export function priceFor(provider, model, overrides = {}) {
@@ -38,21 +39,32 @@ export function priceFor(provider, model, overrides = {}) {
   if (o) return { in: Number(o.in) || 0, out: Number(o.out) || 0, source: 'override' };
   if (provider === 'openrouter') {
     if (m === 'openrouter/free' || m.endsWith(':free')) return { in: 0, out: 0, source: 'free model' };
-  } else if (getProvider(provider)?.free) {
+  } else if (m && getProvider(provider)?.free && norm(getProvider(provider).defaultModel || '') === m) {
     return { in: 0, out: 0, source: 'free tier' };
   }
   const b = longestPrefix(bundledPricing().models, bare) || longestPrefix(bundledPricing().models, m);
   return b ? { in: b.in, out: b.out, source: 'list price (approx.)' } : null;
 }
 
+// Prices from the model catalog (model-catalog.js), for estimates only. priceFor doesn't use them, so a downloaded
+// list can't make a model count as free, cheap or affordable for a limited key.
+let catalog = null;
+export function useCatalog(c) { catalog = c; }
+
+/** priceFor, but with the catalog's exact price before data/pricing.json's similar model. For estimates and for sorting by price. */
+export function estimatedPrice(provider, model, overrides) {
+  const rough = priceFor(provider, model, overrides);
+  return (!rough || rough.source.startsWith('list price') ? catalog?.price(provider, model) : null) || rough;
+}
+
 /** Estimated cost in USD, or null when the model has no known price. */
 export function estimateCost({ provider, model, tokensIn = 0, tokensOut = 0 }, overrides) {
-  const p = priceFor(provider, model, overrides);
+  const p = estimatedPrice(provider, model, overrides);
   if (!p) return null;
   return (tokensIn * p.in + tokensOut * p.out) / 1e6;
 }
 
-/** True when requests to this provider/model are expected to cost nothing. */
+/** True for a model known to cost nothing. ik:free uses only these, and only these still answer once a usage cap is reached. */
 export function isFree(provider, model, overrides) {
   const p = priceFor(provider, model, overrides);
   return !!p && p.in === 0 && p.out === 0;

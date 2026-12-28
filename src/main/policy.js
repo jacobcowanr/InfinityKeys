@@ -68,6 +68,12 @@ export function securityLowering(channel, args = [], settings = {}) {
     case 'security:clearAppPasscode': return 'remove the app passcode';
     case 'profiles:delete': return 'delete a profile';
     case 'data:removeAll': return 'remove ALL keys and credentials';
+    case 'agentws:policy': {
+      const cur = settings.agentWorkspace?.policy || {};
+      if (['read', 'write'].some(k => a[k] === 'allow' && cur[k] !== 'allow')) return 'let the agent use project files without asking';
+      return a.network === 'on' && cur.network !== 'on' ? 'let the agent\'s commands use the internet' : null;
+    }
+    case 'agentws:addHarness': return 'add another agent engine';
     case 'scoped:create': return null;
     default: return null;
   }

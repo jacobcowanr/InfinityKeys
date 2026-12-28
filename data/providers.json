@@ -139,6 +139,27 @@
       ]
     },
     {
+      "id": "cloudflare-api",
+      "name": "Cloudflare",
+      "category": "other",
+      "free": false,
+      "freeTier": "API tokens for your Cloudflare account: DNS, Workers, R2, Pages and the rest. Not a chat provider; for models pick Cloudflare Workers AI.",
+      "signupUrl": "https://dash.cloudflare.com/profile/api-tokens",
+      "docsUrl": "https://developers.cloudflare.com/fundamentals/api/get-started/create-token/",
+      "keyPrefixes": [
+        "cfut_",
+        "cfat_",
+        "cfk_"
+      ],
+      "accountBaseUrl": "https://api.cloudflare.com/client/v4/accounts/{accountId}",
+      "accountIdHint": "Optional. Only needed to check a token owned by an account (cfat_...). It is the 32-character ID in your Cloudflare dashboard address.",
+      "check": {
+        "method": "GET",
+        "url": "https://api.cloudflare.com/client/v4/user/tokens/verify",
+        "auth": "bearer"
+      }
+    },
+    {
       "id": "typesafe",
       "name": "TypeSafe (Jev)",
       "category": "other",
@@ -281,7 +302,7 @@
     },
     {
       "id": "cloudflare",
-      "name": "Cloudflare (Workers AI / API token)",
+      "name": "Cloudflare Workers AI",
       "category": "llm",
       "free": true,
       "freeTier": "Daily free Workers AI allocation",
@@ -1375,6 +1396,24 @@
       "check": {
         "method": "GET",
         "url": "https://opencode.ai/inference/openai/v1/models",
+        "auth": "bearer"
+      }
+    },
+    {
+      "id": "opencode-go",
+      "name": "OpenCode (Go)",
+      "category": "llm",
+      "free": false,
+      "freeTier": "Needs an OpenCode Go subscription. Requests use the subscription's allowance.",
+      "keyless": false,
+      "signupUrl": "https://opencode.ai/auth",
+      "docsUrl": "https://opencode.ai/docs/console/api/inference",
+      "keyPrefixes": [],
+      "openaiBaseUrl": "https://opencode.ai/inference/go/openai/v1",
+      "defaultModel": "deepseek-v4.1-flash",
+      "check": {
+        "method": "GET",
+        "url": "https://opencode.ai/inference/go/openai/v1/models",
         "auth": "bearer"
       }
     },

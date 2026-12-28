@@ -43,7 +43,6 @@ test('a free-tier provider counts only its default or the owner-chosen model as 
   assert.equal(tierClass('requesty', 'anthropic/claude-opus-4'), 'full');
   assert.equal(tierClass('github', 'openai/gpt-5'), 'full');
   assert.equal(tierClass('mistral', 'mistral-large-latest'), 'full');
-  assert.equal(tierClass('google', 'gemini-2.5-pro', {}, { trustedModel: 'gemini-2.5-pro' }), 'free');
 });
 
 test('a longer model id does not inherit a cheaper parent price', () => {

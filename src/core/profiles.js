@@ -5,6 +5,7 @@
 // Migration from a single-vault install is non-destructive: the first run writes profiles.json with a
 // "Default" profile whose folder IS the existing data root. Nothing is moved, renamed or re-encrypted,
 // and the existing Keychain item keeps working.
+import { forgetPerformance } from './performance.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -125,6 +126,7 @@ export function deleteProfile(id, { active } = {}) {
   const trash = path.join(baseHome(), 'deleted-profiles');
   fs.mkdirSync(trash, { recursive: true, mode: 0o700 });
   const dest = path.join(trash, `${id}-${Date.now()}`);
+  forgetPerformance(path.join(profileDir(id), 'performance.json'));   // response times don't follow a profile into the bin
   if (fs.existsSync(profileDir(id))) fs.renameSync(profileDir(id), dest);
   idx.profiles = idx.profiles.filter(x => x.id !== id);
   writeIndex(idx);

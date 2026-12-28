@@ -32,6 +32,9 @@ async function unlock() {
   await ik('auth:passcode', 'default-pass-1');
   await ik('lock:unlock');
   await page.reload();
+  await page.waitForSelector('#main h1');
+  // The app opens on Home; these tests work in the Vault.
+  await page.evaluate(() => document.querySelector('#nav [data-view="vault"]').click());
   await page.waitForSelector('[data-act="add"]');
 }
 const openDialogs = () => page.$$eval('dialog[open]', d => d.length);
@@ -41,11 +44,41 @@ test('locking closes the Add key dialog and discards the typed secret', async ()
   await unlock();
   await page.click('[data-act="add"]');
   await page.fill('#fSecret', DRAFT);
+  assert.equal(await page.getAttribute('#fSecret', 'type'), 'password');
+  await page.click('#fToggleSecret');
+  assert.equal(await page.getAttribute('#fSecret', 'type'), 'text');
   await ik('lock:now');
   await page.waitForSelector('#lockVeil');
   assert.equal(await openDialogs(), 0, 'no dialog stays above the lock screen');
   const left = await page.$$eval('input, textarea', (els, d) => els.filter(e => e.value === d).length, DRAFT);
   assert.equal(left, 0, 'the draft is gone from the page');
+});
+
+test('locking clears saved-key search results and makes the workspace inert', async () => {
+  await unlock();
+  await page.click('#navPalBtn');
+  await page.fill('#palQ', 'Groq');
+  await page.waitForSelector('#palList [data-id]');
+  await ik('lock:now');
+  await page.waitForSelector('#lockVeil');
+  assert.equal(await page.inputValue('#palQ'), '');
+  assert.equal(await page.locator('#palList > *').count(), 0);
+  assert.ok(await page.evaluate(() => document.querySelector('.app').inert));
+  await page.keyboard.press('Control+k');
+  assert.equal(await page.isVisible('#palette'), false);
+});
+
+test('locking during test review cancels both dialogs', async () => {
+  await unlock();
+  await page.click('#nav [data-view="universal"]');
+  await page.locator('.uk-chain-head [data-act="chainSetup"]').click();
+  await page.click('[data-act="chainSetupTest"]');
+  await page.waitForSelector('#testReview');
+  await ik('lock:now');
+  await page.waitForSelector('#lockVeil');
+  await page.waitForSelector('#testReview', { state: 'detached' });
+  assert.equal(await openDialogs(), 0);
+  assert.equal(await page.locator('#chainSetup').count(), 0);
 });
 
 test('locking closes the Paste keys dialog', async () => {
@@ -85,8 +118,14 @@ test('Vault search text does not carry over to another profile', async () => {
   await page.click('#nav [data-view="vault"]');
   await page.fill('#vaultQ', 'FAKE-FILTER');
   const st = await ik('state:get');
+  await page.click('#navPalBtn');
+  await page.fill('#palQ', 'Groq');
+  await page.waitForSelector('#palList [data-id]');
   await ik('profiles:switch', st.profiles.find(p => p.id !== st.profile.id).id);
   await page.waitForSelector('#lockVeil');
+  assert.equal(await page.inputValue('#palQ'), '');
+  assert.equal(await page.locator('#palList [data-id]').count(), 0);
+  assert.equal(await page.locator('#main').textContent(), '');
   await ik('profiles:switch', st.profile.id);
   await page.waitForTimeout(300);
   await ik('auth:passcode', 'default-pass-1'); await ik('lock:unlock');

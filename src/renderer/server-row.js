@@ -19,10 +19,11 @@ export function serverCardParts(key, esc, tr) {
   if (!server) return { panel: '', link: button('serverLink', 'Link server') };
   const { state, host, idleMinutes, message } = server;
   const idle = idleMinutes > 0 ? `${tr('stops after')} ${Number(idleMinutes)} ${tr('idle min')}` : tr('auto-stop off');
-  const label = state === 'running' ? `<span class="badge server-on">${esc(tr('Running'))}</span>` : `<span class="srv-state">${esc(tr('Server'))}: ${esc(tr(STATE_LABEL[state] || 'Unknown'))}</span>`;
+  const label = state === 'running' ? `<span class="badge server-on">${esc(tr('Running'))}</span>` : `<span class="srv-state">${esc(tr('Server'))}${tr(': ')}${esc(tr(STATE_LABEL[state] || 'Unknown'))}</span>`;
   return {
     panel: `<div class="keycard-server srv-${STATE_LABEL[state] ? state : 'unknown'}">
       <div class="srv-info small">${label}<span class="muted">${esc(idle)}</span></div>
+      ${state === 'running' ? `<strong class="small review-warning">${esc(tr('This server is running and may incur charges.'))}</strong>` : ''}
       <div class="row srv-btns">
         ${['stopped', 'unknown', 'failed'].includes(state) ? button('serverStart', 'Start', 'srv-go') : ''}
         ${['running', 'starting', 'failed'].includes(state) ? button('serverStop', 'Stop', 'srv-halt') : ''}
@@ -30,7 +31,7 @@ export function serverCardParts(key, esc, tr) {
         ${button('serverLink', 'Edit link', 'quiet')}
         ${button('serverUnlink', 'Unlink', 'quiet')}
       </div>
-      ${message ? `<div class="small muted server-msg">${esc(message)}</div>` : ''}
+      ${message ? `<div class="small muted server-msg">${esc(tr(message))}</div>` : ''}
     </div>`,
     link: ''
   };

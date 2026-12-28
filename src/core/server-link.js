@@ -1,6 +1,7 @@
 // A server link: how InfinityKeys starts and stops the rented GPU server behind a saved key.
 // Stored as key.server in the vault. It holds no secret: the account key is referenced by its id.
 import { isPodKey } from '../renderer/pod-key.js';
+import { isUncensored } from '../renderer/uncensored.js';
 
 export const IDLE_DEFAULT = 20;   // minutes; 0 turns auto-stop off
 export const SERVER_HOSTS = {
@@ -41,6 +42,13 @@ export const serverUncensoredStatus = () => ({
   state: 'unchecked', checkedAt: new Date().toISOString(), httpStatus: null, latencyMs: null,
   message: 'Uncensored model on your own server, so it was not checked. It is used only while that server is running.'
 });
+
+/**
+ * May a test prompt be sent to this key? A checked, working key, or an uncensored model on your own server, which is
+ * left unchecked on purpose. Never one whose server is known to be down.
+ */
+export const canTestPrompt = (key) => !!key && !serverDown(key)
+  && (key.status?.state === 'valid' || ((key.status?.state || 'unchecked') === 'unchecked' && isUncensored(key) && serverControlled(key)));
 
 export const thunderAddress = (uuid, port) => `https://${uuid}-${port}.thundercompute.net/v1`;
 

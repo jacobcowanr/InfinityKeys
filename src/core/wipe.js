@@ -12,6 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { vaultFile, home, usageFile, auditFile, gatewayLogFile, cacheStatsFile, remindersStateFile } from './paths.js';
 import { cacheClear } from './cache.js';
+import { forgetPerformance } from './performance.js';
 
 export const CONFIRM_PHRASE = 'REMOVE ALL';
 
@@ -25,7 +26,7 @@ export function previewRemoveAll(vault) {
     chain: d.chain.length,
     scopedKeys: (d.scopedKeys || []).length,
     reports: (d.reports || []).length,
-    history: ['usage.json', 'audit.jsonl', 'audit.1.jsonl', 'gateway-log.jsonl'].filter(f => fs.existsSync(path.join(home(), f))).length > 0
+    history: ['usage.json', 'audit.jsonl', 'audit.1.jsonl', 'gateway-log.jsonl', 'agent-chats'].filter(f => fs.existsSync(path.join(home(), f))).length > 0
       || (d.reports || []).length > 0
   };
 }
@@ -74,11 +75,15 @@ export function removeAllData(vault, { confirm, keepSafetyCopy = true, scopedKey
     if (history) d.reports = [];
   });
 
+  // The response times belong to the removed keys, so they always go with them.
+  forgetPerformance();
+
   // 3. Optional history files.
   if (history) {
     for (const f of [usageFile(), auditFile(), auditFile().replace(/\.jsonl$/, '.1.jsonl'), gatewayLogFile(), remindersStateFile(), cacheStatsFile()]) {
       try { fs.rmSync(f, { force: true }); } catch {}
     }
+    try { fs.rmSync(path.join(home(), 'agent-chats'), { recursive: true, force: true }); } catch {}   // Agent Workspace conversations
     try { cacheClear({ resetStats: true }); } catch {}
   }
 

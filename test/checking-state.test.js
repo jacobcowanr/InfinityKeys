@@ -38,6 +38,6 @@ test('wiring: main pushes keys:checking, the preload allows it, and the vault sh
   assert.match(rd('../src/main/main.js'), /onCheckingChange\(ids => send\('keys:checking', ids\)\)/);
   assert.match(rd('../src/main/preload.cjs'), /'keys:checking'/);
   const app = rd('../src/renderer/app.js');
-  assert.match(app, /Checking…<\/span>/);
+  assert.match(app, /\$\{esc\(tr\('Checking…'\)\)\}<\/span>/);
   assert.match(app, /badge\(k\.status\?\.state, k\.id\)/);
 });

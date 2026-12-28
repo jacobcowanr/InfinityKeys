@@ -1,0 +1,2 @@
+{ "apiVersion": 1, "id": "fake", "name": "Fake Harness", "version": "9.9", "protocol": "acp",
+  "command": ["node", "agent.mjs"], "env": { "MY_URL": "${gateway}/v1", "MY_KEY": "${key}", "MY_HOME": "${home}" } }

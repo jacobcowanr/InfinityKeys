@@ -14,6 +14,10 @@ const { _electron } = createRequire(import.meta.url)('playwright-core');
 const electronPath = createRequire(import.meta.url)('electron');
 
 let app, page, home, userData, workId;
+async function browseProviders() {
+  await page.locator('#nav [data-view="vault"]').click();
+  await page.locator('.vault-tabs [data-goto="providers"]').click();
+}
 const ik = (channel, ...args) => page.evaluate(([c, a]) => window.ik.call(c, ...a).then(d => ({ ok: true, d }), e => ({ ok: false, e: e.message })), [channel, args]);
 
 before(async () => {
@@ -89,7 +93,27 @@ test('deleting a profile needs the exact typed name and that profile\'s own pass
   assert.equal(r.ok, false); assert.match(r.e, /locked/i);
 });
 
+test('Guardrails panel saves tightened modes through the protected IPC', async () => {
+  assert.equal((await ik('profiles:switch', workId)).ok, true);
+  assert.equal((await ik('lock:now')).ok, true);
+  await page.locator('#lockVeil').waitFor({ state: 'visible', timeout: 10000 });
+  assert.equal((await ik('auth:passcode', 'work-pass-1')).ok, true);
+  await page.locator('#lockVeil [data-act="unlock"]').click({ timeout: 10000 });
+  await page.locator('#lockVeil').waitFor({ state: 'hidden', timeout: 10000 });
+  await page.locator('[data-view="universal"]').click({ timeout: 10000 });
+  await page.waitForSelector('#guardrailsPanel');
+  assert.equal(await page.inputValue('#guard-secrets'), 'log');
+  assert.equal(await page.locator('#guard-injection option[value="redact"]').count(), 0);
+  await page.selectOption('#guard-secrets', 'block');
+  await page.selectOption('#guard-pii', 'redact');
+  await page.click('[data-act="saveGuardrails"]');
+  await page.locator('#toast').filter({ hasText: 'Guardrails saved' }).waitFor({ state: 'visible' });
+  assert.deepEqual((await ik('guardrails:get')).d, { secrets: 'block', pii: 'redact', injection: 'log' });
+});
+
 test('Cloudflare: the Account ID field builds the base URL; a pasted dashboard address works, a wrong ID warns', async () => {
+  await page.locator('#nav [data-view="universal"]').click();
+  await page.locator('#ukGuided').waitFor();
   await page.evaluate(() => {
     const b = document.createElement('button'); b.dataset.act = 'insert'; b.dataset.provider = 'cloudflare';
     document.body.appendChild(b); b.click(); b.remove();
@@ -109,25 +133,9 @@ test('Cloudflare: the Account ID field builds the base URL; a pasted dashboard a
   await page.evaluate(() => document.querySelector('dialog[open]')?.close('cancel'));
 });
 
-test('Guardrails panel saves tightened modes through the protected IPC', async () => {
-  assert.equal((await ik('profiles:switch', workId)).ok, true);
-  assert.equal((await ik('lock:now')).ok, true);
-  await page.locator('#lockVeil').waitFor({ state: 'visible', timeout: 10000 });
-  assert.equal((await ik('auth:passcode', 'work-pass-1')).ok, true);
-  await page.locator('#lockVeil [data-act="unlock"]').click({ timeout: 10000 });
-  await page.locator('#lockVeil').waitFor({ state: 'hidden', timeout: 10000 });
-  await page.locator('[data-view="universal"]').click({ timeout: 10000 });
-  await page.waitForSelector('#guardrailsPanel');
-  assert.equal(await page.inputValue('#guard-secrets'), 'log');
-  assert.equal(await page.locator('#guard-injection option[value="redact"]').count(), 0);
-  await page.selectOption('#guard-secrets', 'block');
-  await page.selectOption('#guard-pii', 'redact');
-  await page.click('[data-act="saveGuardrails"]');
-  await page.locator('#toast').filter({ hasText: 'Guardrails saved' }).waitFor({ state: 'visible' });
-  assert.deepEqual((await ik('guardrails:get')).d, { secrets: 'block', pii: 'redact', injection: 'log' });
-});
-
 test('the TypeSafe provider is selectable and cannot be added as a chat fallback', async () => {
+  await page.locator('#nav [data-view="universal"]').click();
+  await page.locator('#ukGuided').waitFor();
   await page.evaluate(() => {
     const b = document.createElement('button'); b.dataset.act = 'insert'; b.dataset.provider = 'openrouter';
     document.body.appendChild(b); b.click(); b.remove();
@@ -141,14 +149,14 @@ test('the TypeSafe provider is selectable and cannot be added as a chat fallback
 });
 
 test('OpenWhispr appears in the provider catalog and its keys can be saved without chat routing', async () => {
-  await page.locator('[data-view="providers"]').click();
+  await browseProviders();
   await page.fill('#provQ', 'OpenWhispr');
   await page.locator('[data-act="insert"][data-provider="openwhispr"]').click();
   await page.waitForSelector('#fProvider', { state: 'visible' });
   assert.equal(await page.inputValue('#fProvider'), 'openwhispr');
   await page.fill('#fSecret', 'owk_live_' + 'ui-synthetic-openwhispr-test-only');
   await page.fill('#fName', 'OpenWhispr UI test');
-  assert.equal(await page.locator('#fChain').isDisabled(), true);
+  assert.equal(await page.locator('#fChain').count(), 0);
   assert.equal(await page.locator('#fCheck').isDisabled(), true);
   assert.equal(await page.locator('#fSave').textContent(), 'Add to vault');
   await page.click('#fSave');
@@ -173,7 +181,7 @@ test('Add Key lists used providers first, then the unused rest, each alphabetica
   await page.locator('[data-view="vault"]').click();
   try {
     await page.locator('[data-act="add"]').first().click();
-    const options = await page.locator('#fProvider option').evaluateAll(nodes =>
+    const options = await page.locator('#fProvider option:not([disabled])').evaluateAll(nodes =>   // without the "choose one" placeholder
       nodes.map(o => ({ id: o.value, name: o.textContent.trim(), group: o.parentElement?.label || '' })));
     assert.ok(options.some(o => o.id === 'nous' && o.name === 'Nous Portal (Hermes)'));
     assert.deepEqual([...new Set(options.map(o => o.group))], ['Model providers', 'API providers']);
@@ -184,7 +192,7 @@ test('Add Key lists used providers first, then the unused rest, each alphabetica
   } finally {
     await page.evaluate(() => document.querySelector('dialog[open]')?.close('cancel'));
   }
-  await page.locator('[data-view="providers"]').click();
+  await browseProviders();
   try {
     await page.uncheck('#provFree');
     await page.fill('#provQ', '');
@@ -208,8 +216,8 @@ test('Add Key lists used providers first, then the unused rest, each alphabetica
   }
 });
 
-test('Hermes is searchable in the catalog and a Nous Portal key can join the chain without a check', async () => {
-  await page.locator('[data-view="providers"]').click();
+test('Hermes is searchable and saving a Nous Portal key leaves routing unchanged', async () => {
+  await browseProviders();
   try {
     await page.uncheck('#provFree');
     await page.fill('#provQ', 'Hermes');
@@ -217,16 +225,19 @@ test('Hermes is searchable in the catalog and a Nous Portal key can join the cha
     assert.equal(await page.locator('#fProvider option:checked').textContent(), 'Nous Portal (Hermes)');
     await page.fill('#fSecret', 'ik-fixture-nous-ui-not-a-credential');
     await page.fill('#fName', 'Nous Portal UI test');
-    assert.equal(await page.locator('#fChain').isDisabled(), false, 'Nous Portal serves chat, so it may join the chain');
-    await page.uncheck('#fChain');   // keep the shared test vault's chain as it was
+    assert.equal(await page.locator('#fChain').count(), 0, 'catalog intake cannot append a route');
+    const chains = async () => (await ik('state:get')).d.universals.map(u => u.chain.map(c => c.keyId));
+    const before = await chains();
     await page.getByRole('button', { name: 'Add & check', exact: true }).click();
     await page.locator('#toast').filter({ hasText: 'Nous Portal key added' }).waitFor({ state: 'visible' });
     await page.click('[data-view="vault"]');
+    assert.deepEqual(await chains(), before);
     const row = page.locator('[data-vault-row]', { hasText: 'Nous Portal UI test' });
-    await row.getByText(/No request was sent/).waitFor();
+    await row.locator('[data-act="vaultPick"]').click();
+    await page.locator('#vaultDetail').getByText(/No request was sent/).waitFor();
   } finally {
     await page.evaluate(() => document.querySelector('dialog[open]')?.close('cancel'));
-    await page.click('[data-view="providers"]');
+    await browseProviders();
     await page.check('#provFree');
     await page.click('[data-view="universal"]');
   }
@@ -277,6 +288,11 @@ test('desktop language switches navigation, survives view changes and preserves 
   const editedPort = originalPort === '24444' ? '24445' : '24444';
   await page.fill('#setPort', editedPort);
   try {
+    await page.selectOption('#desktopLanguage', 'fr-CA');
+    await page.getByRole('heading', { name: 'Paramètres', exact: true }).waitFor();
+    assert.equal(await page.inputValue('#setPort'), editedPort);
+    assert.equal(await page.locator('html').getAttribute('lang'), 'fr-CA');
+    assert.equal(await page.evaluate(() => localStorage.getItem('infinitykeys.desktop-language')), 'fr-CA');
     await page.selectOption('#desktopLanguage', 'es');
     await page.getByRole('heading', { name: 'Configuración', exact: true }).waitFor();
     assert.equal(await page.inputValue('#setPort'), editedPort, 'no rerender loses the edit');
@@ -337,14 +353,15 @@ test('desktop language switches navigation, survives view changes and preserves 
     await page.getByLabel('Tokens de contexto 1', { exact: true }).waitFor();
     assert.equal(await page.inputValue('[data-cmb-context]'), '32768');
     await page.getByRole('button', { name: 'Guardar combinación', exact: true }).waitFor();
-    await page.getByRole('button', { name: 'Cancelar', exact: true }).click();
+    await page.locator('#modalForm').getByRole('button', { name: 'Cancelar', exact: true }).click();
     await page.getByRole('button', { name: 'Claves únicas', exact: true }).click();
     await page.getByRole('heading', { name: 'Nueva clave única', exact: true }).waitFor();
     await page.getByLabel('Periodo del presupuesto', { exact: true }).waitFor();
     assert.equal(await page.inputValue('#skPeriod'), 'monthly');
     assert.equal(await page.locator('#skPeriod option[value="monthly"]').textContent(), 'Mensual');
     assert.equal(await page.isChecked('#skLocalWorkflows'), false);
-    await page.getByRole('button', { name: 'Proveedores gratuitos', exact: true }).click();
+    await page.getByRole('button', { name: 'Bóveda', exact: true }).click();
+    await page.getByRole('tab', { name: 'Proveedores gratuitos', exact: true }).click();
     await page.getByPlaceholder('Buscar proveedores', { exact: true }).fill('OpenWhispr');
     const insert = page.locator('[data-act="insert"][data-provider="openwhispr"]');
     await insert.getByText('Añadir', { exact: true }).click();
@@ -353,18 +370,22 @@ test('desktop language switches navigation, survives view changes and preserves 
     await page.getByText('Rotación', { exact: true }).click();
     await page.getByLabel('Caduca el', { exact: true }).waitFor();
     assert.equal(await page.inputValue('#fProvider'), 'openwhispr');
-    assert.equal(await page.locator('#fChain').isDisabled(), true);
+    assert.equal(await page.locator('#fChain').count(), 0);
     assert.equal(await page.locator('#fSave').textContent(), 'Añadir a la bóveda');
-    await page.getByRole('button', { name: 'Cancelar', exact: true }).click();
+    await page.locator('#modalForm').getByRole('button', { name: 'Cancelar', exact: true }).click();
     await page.getByRole('button', { name: 'Bóveda', exact: true }).click();
-    await page.locator('[data-vault-row]', { hasText: 'OpenWhispr UI test' }).locator('[data-act="edit"]').click();
+    await page.locator('[data-vault-row]', { hasText: 'OpenWhispr UI test' }).locator('[data-act="vaultPick"]').click();
+    await page.locator('#vaultDetail [data-act="edit"]').click();
     await page.getByRole('heading', { name: 'Editar clave', exact: true }).waitFor();
     await page.getByRole('button', { name: 'Guardar', exact: true }).waitFor();
-    await page.getByRole('button', { name: 'Cancelar', exact: true }).click();
-    await page.getByRole('button', { name: 'Agentes y MCP', exact: true }).click();
+    await page.locator('#modalForm').getByRole('button', { name: 'Cancelar', exact: true }).click();
+    await page.getByRole('button', { name: 'Espacio del agente', exact: true }).click();
+    await page.locator('[role="tab"][data-tab="tools"]').click();
     await page.getByRole('heading', { name: 'Acceso a secretos sin ocultar', exact: true }).waitFor();
     assert.equal(await page.locator('#secretMode option[value="off"]').textContent(), 'Denegar siempre');
+    await page.locator('[role="tab"][data-tab="advanced"]').click();
     await page.getByRole('heading', { name: 'Conectar un agente', exact: true }).waitFor();
+    await page.locator('[role="tab"][data-tab="tools"]').click();
     await page.locator('#mcpPanel [data-act="mcpPick"][data-client="json"]').click();
     await page.locator('#modal .codebox').waitFor({ state: 'visible' });
     const mcpCopies = await page.locator('#modal [data-copy]').evaluateAll(els => els.map(el => el.getAttribute('data-copy')));

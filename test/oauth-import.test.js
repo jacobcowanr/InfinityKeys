@@ -68,8 +68,10 @@ test('app wiring: panel, dialog, actions, IPC with unlock-checked copy, commit b
 
 test('the Paste keys box shows every format as ghost text, and the dialog says how OAuth tokens are recognised', () => {
   const app = fs.readFileSync(path.join(import.meta.dirname, '..', 'src/renderer/app.js'), 'utf8');
-  const ph = (app.match(/id="pasteBox"[^>]*placeholder="([^"]*)"/) || [])[1] || '';
+  const template = (app.match(/id="pasteBox"[^>]*placeholder="([^"]*)"/) || [])[1] || '';
+  // Interpolated section headings fall back to the source text in English.
+  const ph = template.replace(/\$\{esc\(tr\('([^']+)'\)\)\}/g, '$1');
   for (const line of ['# API keys', 'OPENAI_API_KEY=sk-...', 'GROQ_API_KEY=gsk_...', '# Tokens', 'CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-...', 'DISCORD_BOT_TOKEN=...', 'GITHUB_OAUTH_TOKEN=gho_...', '# Cloud storage', 'CLOUDFLARE_R2_SECRET_ACCESS_KEY=...']) assert.ok(ph.includes(line), `ghost text has "${line}"`);
-  assert.match(app, /<b>Tokens<\/b> go to the Tokens tab[\s\S]{0,420}ending in <span class="mono">_TOKEN<\/span>/);
+  assert.match(app, /Tokens go to the Tokens tab[\s\S]{0,420}ending in _TOKEN/);
   for (const f of ['accessToken', 'refreshToken', 'clientId', 'clientSecret', 'scopes']) assert.match(app, new RegExp(`OAUTH_HINTS = \\{[\\s\\S]*${f}:`), `${f} has a format hint`);
 });

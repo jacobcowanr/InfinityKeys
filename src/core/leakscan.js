@@ -30,7 +30,8 @@ export const ICLOUD_OBSIDIAN = (h = os.homedir()) => path.join(h, 'Library', 'Mo
  */
 export function defaultRoots(opts = {}, { home = os.homedir(), exists = (p) => fs.existsSync(p) } = {}) {
   const added = (Array.isArray(opts.folders) ? opts.folders : []).filter(r => r && (typeof r === 'string' || r.path))
-    .map(r => (typeof r === 'string' ? { path: r } : { path: String(r.path), ...(r.dotfilesOnly ? { dotfilesOnly: true } : {}) }));
+    .map(r => (typeof r === 'string' ? { path: r } : { path: String(r.path), ...(r.dotfilesOnly ? { dotfilesOnly: true } : {}) }))
+    .filter(r => path.resolve(r.path) !== ICLOUD_OBSIDIAN(home));   // only the checkbox adds it; an earlier build also saved it here
   const out = [{ path: path.join(home, 'Projects') }, ...added];
   const ic = ICLOUD_OBSIDIAN(home);
   if (opts.includeICloud && exists(ic)) out.push({ path: ic });
@@ -38,19 +39,47 @@ export function defaultRoots(opts = {}, { home = os.homedir(), exists = (p) => f
   return out.filter(r => { const k = `${r.path}|${!!r.dotfilesOnly}`; if (seen.has(k)) return false; seen.add(k); return true; });
 }
 
-function normRoots(roots) {
-  return (roots?.length ? roots : defaultRoots()).map(r => (typeof r === 'string' ? { path: r.replace(/^~(?=$|[\\/])/, os.homedir()) } : r))
-    .filter(r => r?.path).map(r => ({ ...r, path: path.resolve(r.path) }));
+const NO_FOLDERS = 'Choose at least one folder to scan';
+
+/** Strings and objects alike: expand a leading ~, resolve, drop blanks and repeats. */
+function cleanRoots(roots, home = os.homedir()) {
+  const seen = new Set(); const out = [];
+  for (const r of Array.isArray(roots) ? roots : []) {
+    const raw = String((typeof r === 'string' ? r : r?.path) ?? '').trim();
+    if (!raw) continue;
+    const p = path.resolve(raw.replace(/^~(?=$|[\\/])/, () => home));
+    const dot = !!r?.dotfilesOnly;
+    if (!seen.has(`${p}|${dot}`)) { seen.add(`${p}|${dot}`); out.push({ path: p, ...(dot ? { dotfilesOnly: true } : {}) }); }
+  }
+  return out;
+}
+
+/** The folder list shown for editing. The iCloud folder is left out: only its checkbox adds it. */
+export function editableRoots(saved, { home = os.homedir() } = {}) {
+  return cleanRoots(defaultRoots({ folders: saved?.folders }, { home }), home);
+}
+
+/**
+ * What one scan from the app covers, and what to remember for next time.
+ * roots left out means the defaults; an empty list is the user's own empty choice.
+ */
+export function scanScope({ roots, includeICloud } = {}, saved, { home = os.homedir(), exists = (p) => fs.existsSync(p) } = {}) {
+  const chosen = roots === undefined ? editableRoots(saved, { home }) : cleanRoots(roots, home);
+  const ic = ICLOUD_OBSIDIAN(home);
+  const effective = includeICloud && exists(ic) ? cleanRoots([...chosen, ic], home) : chosen;
+  if (!effective.length) throw new Error(NO_FOLDERS);
+  const projects = path.join(home, 'Projects');
+  const folders = chosen.filter(r => r.path !== projects && r.path !== ic && r.path.length <= 1000).slice(0, 50);
+  return { roots: effective, save: { folders, includeICloud: !!includeICloud } };
 }
 
 /** Files to scan under one root. dotfilesOnly: only top-level dotfiles and .env* files in that folder. */
-async function listFiles(root, { maxFiles, repos, exclude }) {
+async function listFiles(root, { maxFiles, repos, exclude, cover }) {
   const out = [];
   const walk = async (dir, depth) => {
-    if (out.length >= maxFiles || depth > 25) return;
-    let ents; try { ents = await fs.promises.readdir(dir, { withFileTypes: true }); } catch { return; }
+    if (depth > 25) { cover.truncated = true; return; }
+    let ents; try { ents = await fs.promises.readdir(dir, { withFileTypes: true }); } catch (e) { cover.unreadable.push({ path: dir, reason: e.code || 'error' }); return; }
     for (const e of ents) {
-      if (out.length >= maxFiles) return;
       const p = path.join(dir, e.name);
       if (exclude.some(x => p === x || p.startsWith(x + path.sep))) continue;
       if (e.isSymbolicLink()) continue;
@@ -61,12 +90,15 @@ async function listFiles(root, { maxFiles, repos, exclude }) {
       } else if (e.isFile()) {
         if (root.dotfilesOnly && !e.name.startsWith('.')) continue;
         if (SKIP_EXT.test(e.name) || e.name === '.DS_Store' || /^\._/.test(e.name)) continue;
+        if (out.length >= maxFiles) { cover.truncated = true; return; }
         out.push(p);
       }
     }
   };
-  let st; try { st = await fs.promises.stat(root.path); } catch { return out; }
-  if (st.isFile()) out.push(root.path); else await walk(root.path, 0);
+  let st; try { st = await fs.promises.stat(root.path); } catch (e) { cover.unreadable.push({ path: root.path, reason: e.code || 'error' }); return out; }
+  if (!st.isFile()) await walk(root.path, 0);
+  else if (maxFiles > 0) out.push(root.path);
+  else cover.truncated = true;
   return out;
 }
 
@@ -103,7 +135,8 @@ function findingsFromText(text, displayFile, vaultHashes, extra = {}) {
 function gitLog(repo, maxCommits) {
   return new Promise(resolve => {
     execFile('git', ['-C', repo, 'log', '--all', '-p', '--no-color', '--no-ext-diff', '-U0', `--max-count=${maxCommits}`, '--format=commit %H'],
-      { maxBuffer: 64 * 1024 * 1024, timeout: 60_000 }, (err, stdout) => resolve(err && !stdout ? '' : String(stdout || '')));
+      { maxBuffer: 64 * 1024 * 1024, timeout: 60_000 }, (err, stdout) => resolve({ patch: String(stdout || ''),
+        failure: !err ? null : err.killed ? 'timed out' : err.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' ? 'history too large' : err.code === 'ENOENT' ? 'git not found' : 'git failed' }));
   });
 }
 
@@ -125,11 +158,13 @@ export function parseGitPatch(patch) {
 export async function scanForLeaks({ roots, includeGitHistory = false, maxCommits = 300, maxFiles = 50_000, vault, exclude = [] } = {}) {
   const t0 = Date.now();
   const vaultHashes = new Map((vault ? vault.read().keys : []).map(k => [sha(k.secret), k.name]));
-  const rootsN = normRoots(roots);
+  const rootsN = cleanRoots(roots === undefined ? defaultRoots() : roots);
+  if (!rootsN.length) throw new Error(NO_FOLDERS);
+  const cover = { unreadable: [], truncated: false, gitFailures: [] };
   const excl = [ikHome(), ...exclude].map(p => path.resolve(p));
   const repos = new Set();
   const files = [];
-  for (const r of rootsN) files.push(...await listFiles(r, { maxFiles: maxFiles - files.length, repos, exclude: excl }));
+  for (const r of rootsN) files.push(...await listFiles(r, { maxFiles: maxFiles - files.length, repos, exclude: excl, cover }));
   const findings = []; let scanned = 0; let skipped = 0;
   for (const f of [...new Set(files)]) {
     let st; try { st = await fs.promises.stat(f); } catch { skipped++; continue; }
@@ -141,7 +176,9 @@ export async function scanForLeaks({ roots, includeGitHistory = false, maxCommit
   let commitsScanned = 0;
   if (includeGitHistory) {
     for (const repo of repos) {
-      const added = parseGitPatch(await gitLog(repo, maxCommits));
+      const { patch, failure } = await gitLog(repo, maxCommits);
+      if (failure) cover.gitFailures.push({ repo, reason: failure });
+      const added = parseGitPatch(patch);
       commitsScanned += new Set(added.map(a => a.commit)).size;
       for (const a of added) findings.push(...findingsFromText(a.text, path.join(repo, a.file), vaultHashes, { line: `commit ${a.commit}`, inGitHistory: true, commit: a.commit }));
     }
@@ -151,7 +188,36 @@ export async function scanForLeaks({ roots, includeGitHistory = false, maxCommit
   for (const f of findings) { const k = `${f.hash}|${f.file}|${f.line}`; if (!uniq.has(k)) uniq.set(k, f); }
   const list = [...uniq.values()].map((f, i) => ({ id: i + 1, ...f }));
   return { findings: list, stats: { roots: rootsN.map(r => r.path), filesScanned: scanned, filesSkipped: skipped, repos: repos.size, commitsScanned,
-    findings: list.length, inVault: list.filter(f => f.vaultKey).length, durationMs: Date.now() - t0 } };
+    findings: list.length, inVault: list.filter(f => f.vaultKey).length, durationMs: Date.now() - t0,
+    unreadable: cover.unreadable.slice(0, 50), unreadableCount: cover.unreadable.length, truncated: cover.truncated, gitFailures: cover.gitFailures.slice(0, 50),
+    incomplete: !!(cover.unreadable.length || cover.truncated || cover.gitFailures.length) } };
+}
+
+/**
+ * Add the chosen findings to the vault and say what happened to each. Marks every copy of a stored value.
+ * `added` holds the new keys for the caller's follow-up work; the rest is safe to send to the window.
+ */
+export function importFindings(vault, findings, ids, { nameFor = (p) => p, canChain = () => false, addToChain = false } = {}) {
+  const added = []; const imported = []; const failed = []; const stored = new Map();
+  for (const id of new Set(ids || [])) {
+    const f = findings.find(x => x.id === id);
+    if (!f) { failed.push({ id, error: 'That finding is no longer in this scan' }); continue; }
+    if (f.vaultKey) { imported.push({ id, vaultKey: f.vaultKey }); continue; }
+    const provider = f.provider || 'custom';
+    let k;
+    try {
+      k = vault.addKey({ name: `${nameFor(provider)} · ${path.basename(f.file)}`, provider, secret: f.value,
+        tags: ['imported', 'leak-scan'], notes: `Found by leak scan in ${f.file} (${typeof f.line === 'number' ? `line ${f.line}` : f.line})` });
+    } catch (e) { failed.push({ id, error: String(e.message).split(f.value).join('[key]').slice(0, 200) }); continue; }
+    added.push(k); stored.set(f.hash, k.name);
+    imported.push({ id, vaultKey: k.name });
+    // The key is stored by now: a chain problem must not report the import as failed.
+    if (addToChain && canChain(provider)) { try { vault.setChain([...vault.read().chain, { keyId: k.id, model: '' }]); } catch { /* left out of the chain */ } }
+  }
+  const updated = [];
+  for (const f of findings) if (!f.vaultKey && stored.has(f.hash)) { f.vaultKey = stored.get(f.hash); updated.push({ id: f.id, vaultKey: f.vaultKey }); }
+  const inVault = findings.filter(f => f.vaultKey).length;
+  return { added, imported, failed, updated, counts: { findings: findings.length, inVault, notInVault: findings.length - inVault } };
 }
 
 /** What may leave the scanning process: no raw value, no hash. */

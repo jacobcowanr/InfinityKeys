@@ -221,7 +221,7 @@ test('app wiring: switching locks, drops secret-holding scans, restarts gateway 
   const main = fs.readFileSync(path.join(ROOT, 'src/main/main.js'), 'utf8');
   const sw = main.slice(main.indexOf('async function switchToProfile'), main.indexOf('let remoteUi = null', main.indexOf('async function switchToProfile')));
   assert.match(sw, /lockApp\(\);/);
-  assert.match(main, /function lockApp\(\) \{ locked = true; authOkUntil = 0; lockRevision\+\+; \}/);
+  assert.match(main, /function lockApp\(\) \{ locked = true; authOkUntil = 0; lockRevision\+\+; speedTests\.stopAll\(\); dropLiveKeys\(\); \}/);
   assert.match(sw, /if \(switchingProfile\) throw[\s\S]*?finally \{ switchingProfile = false; \}/);
   assert.match(sw, /scans\.clear\(\); leakScans\.clear\(\);/);
   assert.match(sw, /recordActiveProfile\(id\); resetKeyCache\(\); vault = initializeVault\(\);/);
@@ -250,4 +250,13 @@ test('MCP snippets and the monitor config pin a non-default profile', async () =
   use(alice.id);
   assert.deepEqual(mcpLaunch().args.slice(1), ['--profile', alice.id]);
   use('default');
+});
+
+test('loosening what the built-in agent may do needs a fresh check, and nothing of it works while locked', async () => {
+  const { LOCKED_ALLOWED, securityLowering } = await import('../src/main/policy.js');
+  const s = { agentWorkspace: { policy: { read: 'ask', network: 'off' } } };
+  assert.ok(securityLowering('agentws:policy', [{ read: 'allow' }], s)); assert.ok(securityLowering('agentws:policy', [{ write: 'allow' }], s)); assert.ok(securityLowering('agentws:policy', [{ network: 'on' }], s)); assert.ok(securityLowering('agentws:addHarness', [], s));
+  for (const p of [{ read: 'off' }, { read: 'ask' }, { network: 'off' }, { run: 'ask' }]) assert.equal(securityLowering('agentws:policy', [p], s), null);
+  assert.equal(securityLowering('agentws:policy', [{ read: 'allow' }], { agentWorkspace: { policy: { read: 'allow' } } }), null, 'already allowed');
+  assert.ok(![...LOCKED_ALLOWED].some(c => /^(agentws|catalog):/.test(c)));
 });

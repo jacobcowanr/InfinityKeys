@@ -13,7 +13,7 @@ No key yet? **Free Providers** lists providers with a free tier. You still need 
 
 ## 2. Test the provider first
 
-Open **Agents & MCP → Connect an agent**. Under **Test your provider**, choose your key and a model, then click **Send a test prompt**.
+Open **Agent Workspace → Advanced → Connect an agent**. Under **Test your provider**, choose your key and a model, then click **Send a test prompt**.
 
 Wait for a line starting with `Reply:`. It names the provider and model that answered. If this step fails, fix the key or model before you touch Codex. A test on a paid provider may be billed.
 

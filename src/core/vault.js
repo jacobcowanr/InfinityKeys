@@ -6,8 +6,9 @@ import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { vaultFile, lockFile } from './paths.js';
 import { getDataKey, encrypt, decrypt } from './crypto.js';
-import { keyPageFor, getProvider, isDirectNonChatCredential, vaultOnlyNotice } from './providers.js';
+import { keyPageFor, getProvider, isDirectNonChatCredential, isManagementCredential, isManagementSecret, vaultOnlyNotice } from './providers.js';
 import { newCredential, normalizeCredential, publicCredential, CLOUD_FIELDS } from './cloud.js';
+import { isFree } from './pricing.js';
 import { newOAuthToken, normalizeOAuth, publicOAuth, OAUTH_FIELDS } from './oauth.js';
 import { LIFECYCLES, ENVIRONMENT_SUGGESTIONS, isRetired, regLabel } from './lifecycle.js';
 import { statusLine } from '../renderer/status-line.js';
@@ -173,8 +174,8 @@ export class Vault {
     const settings = { ...d.settings, ...data.settings };
     for (const k of NESTED_SETTINGS) if (d.settings[k] && data.settings?.[k] && typeof data.settings[k] === 'object') settings[k] = { ...d.settings[k], ...data.settings[k] };
     const out = { ...d, ...data, settings, scopedKeys: data.scopedKeys || [], honeyTokens: data.honeyTokens || [], credentials: data.credentials || [], oauthTokens: data.oauthTokens || [] };
-    // A token is never part of the fallback chain, even one chained before it was recognised: nothing reading the vault sees it there, and the next write drops it.
-    const tokenIds = new Set((out.keys || []).filter(isTokenKey).map(k => k.id));
+    // Neither a token nor a management key is ever part of the fallback chain, even one chained before it was recognised: nothing reading the vault sees it there, and the next write drops it.
+    const tokenIds = new Set((out.keys || []).filter(k => isTokenKey(k) || isManagementCredential(k)).map(k => k.id));
     if (tokenIds.size) for (const h of allChains(out)) h.chain = (h.chain || []).filter(c => !tokenIds.has(c.keyId));
     return out;
   }
@@ -207,6 +208,7 @@ export class Vault {
     const status = rest.status ? { ...rest.status, message: statusLine(rest.status.message) } : rest.status;
     const pub = { ...rest, status, masked: maskSecret(secret), inChain: pos >= 0, chainPosition: pos >= 0 ? pos + 1 : null, keyPage: keyPageFor(k) };
     const tok = classifyKey(k);
+    if (isManagementCredential(k)) pub.managementKey = isManagementSecret(secret) || k.provider === 'cloudflare-api' ? 'detected' : 'marked';
     if (tok) pub.token = { kind: tok.kind, provider: tok.provider };   // looks like a token, not an API key
     // History goes out masked only — raw earlier secrets never leave the vault process.
     if (history?.length) pub.history = history.map(h => ({ at: h.at, masked: maskSecret(h.secret) }));
@@ -223,7 +225,7 @@ export class Vault {
   }
 
   addKey({ name, provider = 'custom', secret, tags = [], notes = '', baseUrl = '', check = null, keyPageUrl = '', expiresAt = null, rotateEveryDays = 0,
-    purpose = '', environment = '', issuedAt = null, lifecycle = 'active', isApiKey = false, category = '' }) {
+    purpose = '', environment = '', issuedAt = null, lifecycle = 'active', isApiKey = false, category = '', management = false }) {
     if (!secret || typeof secret !== 'string') throw new Error('secret is required');
     if (!LIFECYCLES.includes(lifecycle)) throw new Error(`Status must be one of: ${LIFECYCLES.join(', ')}`);
     if (!FILEABLE_CATEGORIES.includes(category)) category = '';   // '' = Automatic: the renderer's heuristics file the key
@@ -239,6 +241,7 @@ export class Vault {
       category,   // a filing set by hand; '' = Automatic
       createdAt: now, updatedAt: now, rotatedAt: now,
       ...(isApiKey ? { isApiKey: true } : {}),   // the user said it is an API key: never treat it as a token
+      ...(management === true ? { management: true } : {}),   // marked by hand: stored, never used for requests
       status: { state: 'unchecked', checkedAt: null, httpStatus: null, message: notice || 'Not checked yet', latencyMs: null }
     };
     return this.mutate(d => {
@@ -251,6 +254,7 @@ export class Vault {
 
   updateKey(id, patch) {
     const allowed = ['name', 'provider', 'secret', 'tags', 'notes', 'baseUrl', 'check', 'checkScanAt', 'keyPageUrl', 'expiresAt', 'rotateEveryDays', 'category'];
+    if (patch.management !== undefined) patch = { ...patch, management: patch.management === true };
     return this.mutate(d => {
       const k = d.keys.find(x => x.id === id);
       if (!k) throw new Error('Key not found');
@@ -279,6 +283,7 @@ export class Vault {
         if (switchingToVaultOnly) k.keyPageUrl = '';
         k.status = { state: 'unchecked', checkedAt: null, httpStatus: null, message: notice, latencyMs: null };
       }
+      if (patch.management === true) k.management = true; else if (patch.management === false) delete k.management;
       if (isDirectNonChatCredential(k)) dropFromChains(d, k.id);
       if (patch.rotateEveryDays !== undefined) k.rotateEveryDays = Math.max(0, Number(patch.rotateEveryDays) || 0);
       if (patch.expiresAt !== undefined) k.expiresAt = patch.expiresAt || null;
@@ -445,15 +450,18 @@ export class Vault {
    * Chain picker data: only providers that have at least one saved chainable key, grouped by
    * provider, with each key's name, masked secret, health and chain position. No secrets.
    */
-  chainOptions(slot = 1) {
-    const d = this.read();
-    const pos = new Map(chainHolder(d, slot).chain.map((c, i) => [c.keyId, i + 1]));
+  chainOptions(slot = 1, d = this.read()) {
+    const { chain } = chainHolder(d, slot);
+    const pos = new Map(chain.map((c, i) => [c.keyId, i + 1]));
+    const chosen = new Map(chain.map(c => [c.keyId, c.model]));
     const groups = new Map();
     for (const k of d.keys) {
       if (!Vault.chainable(k) || isRetired(k)) continue;
       const p = getProvider(k.provider);
       if (!groups.has(k.provider)) groups.set(k.provider, { provider: k.provider, providerName: p?.name || k.provider, free: !!p?.free, keys: [] });
-      groups.get(k.provider).keys.push({ id: k.id, name: k.name, masked: maskSecret(k.secret), state: k.status?.state || 'unchecked',
+      const model = chosen.get(k.id) || p?.defaultModel || '';
+      const free = model ? isFree(k.provider, model, d.settings.pricingOverrides) : !!p?.free;
+      groups.get(k.provider).keys.push({ model, free, id: k.id, name: k.name, masked: maskSecret(k.secret), state: k.status?.state || 'unchecked',
         notes: k.notes || '', inChain: pos.has(k.id), chainPosition: pos.get(k.id) || null });
     }
     return [...groups.values()].sort((a, b) => a.providerName.localeCompare(b.providerName));
@@ -468,6 +476,7 @@ export class Vault {
         const k = d.keys.find(x => x.id === id);
         if (!k) throw new Error(`Unknown key id "${id}". Pick a saved key.`);
         if (isTokenKey(k)) throw new Error(`"${k.name}" is a token, not an API key, so it can't be in the chain. Move it to Tokens.`);
+        if (isManagementCredential(k)) throw new Error(`"${k.name}" is a management key. It is stored, but never used for AI requests, so it can't be in the chain.`);
         if (!Vault.chainable(k)) throw new Error(`"${k.name}" is not a chain-ready key (its provider has no chat /v1 endpoint), so it can't be in the chain.`);
         if (isRetired(k)) throw new Error(`"${k.name}" is ${k.lifecycle}, so it can't be in the chain. Set its status back to active first.`);
         if (have.has(id)) continue;
@@ -475,6 +484,12 @@ export class Vault {
       }
       return h.chain.length;
     });
+  }
+
+  /** Replace the chain with these keys in this order. A key already in the chain keeps the model chosen for it. */
+  setChainOrder(keyIds = [], slot = 1) {
+    const models = new Map(chainHolder(this.read(), slot).chain.map(c => [c.keyId, c.model]));
+    return this.setChain(keyIds.map(id => ({ keyId: id, model: models.get(id) || '' })), slot).length;
   }
 
   removeFromChain(keyId, slot = 1) {
@@ -515,6 +530,8 @@ export class Vault {
   // ---- settings / reports -------------------------------------------------
   getSettings() { return this.read().settings; }
   updateSettings(patch) { return this.mutate(d => mergeSettings(d.settings, patch)); }
+  /** Replaced whole, unlike updateSettings' merge: a cleared color override must not survive. */
+  setAppearance(appearance) { return this.mutate(d => { d.settings.appearance = appearance; return appearance; }); }
   rotateUniversalKey(slot = 1) {
     return this.mutate(d => { const h = chainHolder(d, slot); return h === d ? (d.settings.universalKey = newUniversalKey()) : (h.key = newUniversalKey()); });
   }
@@ -536,14 +553,38 @@ export class Vault {
   // ---- per-agent unique keys --------------------------------------------
   static publicScoped(s) { const { hash, ...rest } = s; return rest; }
 
-  /** Mint a scoped key. Returns { scoped, key }; the plaintext key is only returned here, once. */
-  createScopedKey({ label, providers = [], models = [], budgetUsd = 0, budgetPeriod = 'monthly', expiresAt = null, kind = 'agent', allowLocalWorkflows = false, tier = null }) {
-    // A tier locks the key to a price tier (see tiers.js); none (null or '') keeps today's limits-only key.
+  /** What a scoped key may do, checked and cleaned. tier null = no price limit. Throws on anything it can't enforce. */
+  static scopedLimits({ providers = [], models = [], budgetUsd = 0, budgetPeriod = 'monthly', expiresAt = null, tier = null } = {}) {
+    // A tier locks the key to a price tier (see tiers.js); none (null or '') keeps a limits-only key.
     if (tier !== null && tier !== undefined && tier !== '' && !TIER_IDS.includes(tier)) throw new Error('tier must be free, cheap or paid');
-    if (!['agent', 'member'].includes(kind)) throw new Error('kind must be "agent" or "member"');
-    if (!label || !String(label).trim()) throw new Error('label is required');
+    if (!Array.isArray(providers) || !Array.isArray(models)) throw new Error('providers and models must be lists');
     if (!['daily', 'monthly', 'total'].includes(budgetPeriod)) throw new Error('budgetPeriod must be daily, monthly or total');
     if (expiresAt && Number.isNaN(Date.parse(expiresAt))) throw new Error('expiresAt is not a valid date');
+    const list = v => [...new Set(v.map(x => String(x).trim()).filter(Boolean))];
+    return { providers: list(providers), models: list(models), budgetUsd: Math.max(0, Number(budgetUsd) || 0), budgetPeriod,
+      expiresAt: expiresAt ? new Date(expiresAt).toISOString() : null, tier: tier || null };
+  }
+
+  /** Change what an active key may do. The key itself, its name and its history stay. The next request follows the new limits. */
+  updateScopedKey(id, input) {
+    const limits = Vault.scopedLimits(input);
+    return this.mutate(d => {
+      const s = d.scopedKeys.find(x => x.id === id);
+      if (!s) throw new Error('That key no longer exists.');
+      if (s.revokedAt) throw new Error('A revoked key can\'t be changed. Make a new one.');
+      if (s.allowLocalWorkflows) throw new Error('A local workflow key can\'t be changed. Revoke it and make a new one.');
+      const { tier, ...rest } = limits;
+      Object.assign(s, rest);
+      if (tier) s.tier = tier; else delete s.tier;
+      return Vault.publicScoped(s);
+    });
+  }
+
+  /** Mint a scoped key. Returns { scoped, key }; the plaintext key is only returned here, once. */
+  createScopedKey({ label, providers = [], models = [], budgetUsd = 0, budgetPeriod = 'monthly', expiresAt = null, kind = 'agent', allowLocalWorkflows = false, tier = null, client = '' }) {
+    const limits = Vault.scopedLimits({ providers, models, budgetUsd, budgetPeriod, expiresAt, tier });
+    if (!['agent', 'member'].includes(kind)) throw new Error('kind must be "agent" or "member"');
+    if (!label || !String(label).trim()) throw new Error('label is required');
     if (allowLocalWorkflows === true && (kind !== 'agent' || providers.length !== 1 || providers[0] !== 'ollama'
         || !models.length || !models.every(m => typeof m === 'string' && /^[A-Za-z0-9][A-Za-z0-9._/-]*:[A-Za-z0-9][A-Za-z0-9._-]*$/.test(m)))) {
       throw new Error('Local workflows require an agent key limited to Ollama and explicit tagged model IDs (no wildcards).');
@@ -551,16 +592,28 @@ export class Vault {
     const key = newUniversalKey();
     const scoped = {
       id: crypto.randomUUID(), kind, label: String(label).trim().slice(0, 80), hash: hashToken(key), hint: `${key.slice(0, 5)}…${key.slice(-4)}`,
-      providers: [...new Set(providers.map(String).filter(Boolean))], models: [...new Set(models.map(String).filter(Boolean))],
-      budgetUsd: Math.max(0, Number(budgetUsd) || 0), budgetPeriod, expiresAt: expiresAt ? new Date(expiresAt).toISOString() : null,
+      providers: limits.providers, models: limits.models, budgetUsd: limits.budgetUsd, budgetPeriod: limits.budgetPeriod, expiresAt: limits.expiresAt,
       ...(allowLocalWorkflows === true ? { allowLocalWorkflows: true } : {}),
-      ...(tier ? { tier } : {}),
+      ...(limits.tier ? { tier: limits.tier } : {}),
+      ...(/^[a-z0-9-]{1,40}$/.test(client) ? { client } : {}),   // which preset made it, so a member keeps its identity after it is revoked
       revokedAt: null, createdAt: new Date().toISOString(), lastUsedAt: null
     };
     return this.mutate(d => {
       if (d.scopedKeys.some(x => !x.revokedAt && x.label.toLowerCase() === scoped.label.toLowerCase())) throw new Error(`An active unique key named "${scoped.label}" already exists`);
       d.scopedKeys.push(scoped);
       return { scoped: Vault.publicScoped(scoped), key };
+    });
+  }
+
+  /** A new secret for an active unique key: the old one stops working at once. Its name, limits and history stay. Returns { scoped, key }. */
+  rotateScopedKey(id) {
+    const key = newUniversalKey();
+    return this.mutate(d => {
+      const s = d.scopedKeys.find(x => x.id === id);
+      if (!s) throw new Error('That key no longer exists.');
+      if (s.revokedAt) throw new Error('This key was revoked.');
+      s.hash = hashToken(key); s.hint = `${key.slice(0, 5)}…${key.slice(-4)}`;
+      return { scoped: Vault.publicScoped(s), key };
     });
   }
 

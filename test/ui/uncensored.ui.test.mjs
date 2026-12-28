@@ -26,10 +26,12 @@ test('uncensored keys have their own section, and the checkbox moves a key into 
     app = await _electron.launch({ executablePath: require('electron'), args: [process.env.IK_UI_APP_ROOT || root], env });
     const page = await app.firstWindow();
     page.setDefaultTimeout(10000);
+    // The app opens on Home; this test works in the Vault.
+    await page.locator('#nav [data-view="vault"]').click();
     const section = (id) => page.locator(`[data-vault-group="${id}"]`);
     const names = (id) => section(id).locator('[data-vault-row]:not([hidden])').evaluateAll(els => els.map(el => el.querySelector('.key-name').textContent));
     const until = async (want, id) => { for (let n = 0; n < 100; n++) { if (JSON.stringify(await names(id)) === JSON.stringify(want)) return; await page.waitForTimeout(100); } assert.deepEqual(await names(id), want); };
-    const edit = (id, name) => section(id).locator('[data-vault-row]', { hasText: name }).locator('[data-act="edit"]').click();
+    const edit = async (id, name) => { await section(id).locator('[data-vault-row]', { hasText: name }).locator('[data-act="vaultPick"]').click(); await page.locator('#vaultDetail [data-act="edit"]').click(); };
     const tab = (id) => page.locator(`[data-vault-cat="${id}"]`).click();
 
     await tab('uncensored');

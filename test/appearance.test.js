@@ -54,7 +54,7 @@ test('appearance validation', () => {
   assert.throws(() => normalizeAppearance({ theme: 'neon' }), /Unknown theme/);
   assert.throws(() => normalizeAppearance({ fontSize: 'xl' }), /Font size/);
   assert.throws(() => normalizeAppearance({ radius: 'blob' }), /Roundness/);
-  // The accent-colour option was removed: an old saved or incoming accent is dropped, never kept or validated.
+  // Saved legacy accents are migrated to a link color. Only the new fields are writable.
   assert.ok(!('accent' in DEFAULT_APPEARANCE));
   assert.ok(!('accent' in normalizeAppearance({ accent: '#12ab34' })), 'incoming accent is ignored');
   assert.ok(!('accent' in normalizeAppearance({}, { theme: 'dark', accent: '#12ab34' })), 'a saved accent drops out on read');
@@ -80,16 +80,30 @@ test('appearance persists in the vault settings and old vaults get the default',
   assert.equal(new Vault().getSettings().appearance.radius, 'round');
 });
 
-test('renderer loads the theme before first paint and previews every theme', () => {
+test('renderer loads all saved themes before first paint without preset previews', () => {
   const html = fs.readFileSync(path.join(import.meta.dirname, '..', 'src', 'renderer', 'index.html'), 'utf8');
   const head = html.slice(0, html.indexOf('</head>'));
   assert.ok(head.includes('themes.css') && head.includes('<script src="theme-boot.js"></script>'), 'theme boot runs synchronously in <head>');
   const app = fs.readFileSync(path.join(import.meta.dirname, '..', 'src', 'renderer', 'app.js'), 'utf8');
-  const themes = app.slice(app.indexOf('const THEME_INFO = ['), app.indexOf('function themeShot'));
-  const cards = [...themes.matchAll(/\['([a-z-]+)',/g)].map(match => match[1]);
-  assert.deepEqual(cards, THEME_IDS, 'renderer cards and the main-process validator must agree');
-  for (const id of THEME_IDS) assert.ok(app.includes(`['${id}',`), `preview card for ${id}`);
-  assert.ok(app.includes('role="radiogroup"') && app.includes('aria-checked'), 'cards are an accessible radio group');
+  const boot = fs.readFileSync(path.join(import.meta.dirname, '..', 'src', 'renderer', 'theme-boot.js'), 'utf8');
+  for (const id of THEME_IDS) assert.ok(boot.includes(`'${id}'`), `saved theme ${id}`);
+  assert.doesNotMatch(app, /class="theme-card"/);
+  assert.match(app, /aria-labelledby="label-/);
   const remote = fs.readFileSync(path.join(import.meta.dirname, '..', 'src', 'remote', 'index.html'), 'utf8');
   assert.ok(remote.includes('/ui/themes.css') && remote.includes('/ui/theme-boot.js'), 'phone dashboard uses the same themes');
+});
+
+
+test('appearance preserves legacy colors and designs and rejects arbitrary CSS', () => {
+  const migrated = normalizeAppearance({ theme: 'light' }, { theme: 'onyx', accent: '#FFCC12' });
+  assert.equal(migrated.linkColor, '#ffcc12');
+  assert.equal(migrated.savedTheme, 'onyx');
+  assert.throws(() => normalizeAppearance({ buttonColor: 'url(https://example.com)' }), /hex color/);
+  assert.throws(() => normalizeAppearance({ linkColor: ['#ff00ff'] }), /hex color/);
+  const both = normalizeAppearance({ buttonColor: '#abcdff' }, migrated);
+  assert.equal(both.linkColor, '#ffcc12');
+  assert.equal(both.buttonColor, '#abcdff');
+  assert.equal(both.savedTheme, 'onyx');
+  const cleared = normalizeAppearance({ linkColor: null, buttonColor: null, theme: 'onyx' }, both);
+  assert.deepEqual(cleared, { ...DEFAULT_APPEARANCE, theme: 'onyx' });
 });

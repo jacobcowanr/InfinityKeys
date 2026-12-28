@@ -288,3 +288,10 @@ test('context fit skips undersized targets, honors scoped keys, and refuses an o
   assert.equal((await r.json()).error.type, 'infinitykeys_context_window');
   assert.deepEqual(seen.map(x => x.model), ['small-fixture', 'big-fixture']);
 });
+
+test('random strategies draw from the secure generator, not Math.random', t => {
+  t.mock.method(Math, 'random', () => { throw new Error('Math.random was used'); });
+  const list = [cand('a', 'm1'), cand('b', 'm2'), cand('c', 'm3')];
+  for (const strategy of ['random', 'weighted', 'p2c', 'strict-random'])
+    assert.equal(createComboState().order({ name: strategy, strategy }, list).length, 3, strategy);
+});

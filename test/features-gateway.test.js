@@ -99,6 +99,29 @@ test('scoped keys: allowed providers and models, budget, revoke, expiry; master 
   resetUsage();
 });
 
+test('once a cap is reached, only models known to be free still answer', async () => {
+  resetUsage();
+  await (await post('/v1/chat/completions', { messages: [] })).json();          // costs $0.75 on the paid key
+  vault.updateSettings({ caps: { dailyUsd: 0.5, monthlyUsd: 0, warnAtPct: 80, action: 'fallback', perKey: {} } });
+  const { key } = vault.createScopedKey({ label: 'after-cap', providers: ['groq'] });
+  const ask = model => post('/v1/chat/completions', { model, messages: [] }, key);
+  const paidModel = await ask('gpt-4o-mini'); assert.equal(paidModel.status, 429); assert.equal((await paidModel.json()).error.type, 'infinitykeys_cap');
+  assert.equal((await ask('llama-3.3-70b-versatile')).status, 200);
+  vault.revokeScopedKey('after-cap'); resetUsage();
+});
+
+test('a budget stops spending on a paid model from a provider with a free tier', async () => {
+  resetUsage();
+  const { key, scoped } = vault.createScopedKey({ label: 'free-tier-paid-model', providers: ['groq'], budgetUsd: 0.000005, budgetPeriod: 'daily' });   // the free server reports 10 tokens each way
+  const ask = model => post('/v1/chat/completions', { model, messages: [] }, key);
+  assert.equal((await ask('llama-3.3-70b-versatile')).status, 200); assert.equal(usage.usageSummary('today').byAgent[scoped.id].cost, 0, 'known free');
+  assert.equal((await ask('gpt-4o-mini')).status, 200); assert.ok(usage.usageSummary('today').byAgent[scoped.id].cost > 0.000005, 'counted at list price');
+  const over = await ask('gpt-4o-mini'); assert.equal(over.status, 429); assert.equal((await over.json()).error.type, 'infinitykeys_budget');
+  const { key: other } = vault.createScopedKey({ label: 'unlisted', providers: ['groq'], budgetUsd: 0.5 });
+  const no = await post('/v1/chat/completions', { model: 'who-knows', messages: [] }, other); assert.equal(no.status, 403); assert.equal((await no.json()).error.type, 'infinitykeys_budget_unpriced');
+  vault.revokeScopedKey('free-tier-paid-model'); vault.revokeScopedKey('unlisted'); resetUsage();
+});
+
 test('ik: aliases pick healthy keys and rewrite the model', async () => {
   const r = await post('/v1/chat/completions', { model: 'ik:free', messages: [] });
   const j = await r.json();

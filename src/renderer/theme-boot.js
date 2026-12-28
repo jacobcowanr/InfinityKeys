@@ -24,6 +24,35 @@
     if (RF[a.radius]) el.style.setProperty('--rf', String(RF[a.radius]));
   }
 
+  // Preserve the chosen hue across light/dark switches. Adjust only the rendered
+  // color when it would disappear against the current page or panel.
+  function customColors(a, eff) {
+    ['--grad-btn', '--on-accent', '--link', '--accent-text', '--focus', '--nav-edge', '--selected-bg'].forEach(function (k) { html.style.removeProperty(k); });
+    html.removeAttribute('data-custom-buttons');
+    if (!a.buttonColor && !a.linkColor) return;
+    var style = getComputedStyle(html);
+    var backgrounds = ['--void', '--panel-solid'].map(function (k) { return hexRgb(style.getPropertyValue(k).trim()); }).filter(Boolean);
+    var end = LIGHT[eff] ? 0 : 255;
+    function adjust(color, minimum) {
+      var start = hexRgb(color), rgb = start;
+      for (var step = 1; step <= 100 && backgrounds.some(function (bg) { return contrast(rgb, bg) < minimum; }); step++) {
+        rgb = start.map(function (v) { return Math.round(v + (end - v) * step / 100); });
+      }
+      return rgb;
+    }
+    if (a.buttonColor) {
+      var btn = adjust(a.buttonColor, 3);
+      html.setAttribute('data-custom-buttons', '');
+      html.style.setProperty('--grad-btn', 'rgb(' + btn.join(',') + ')');
+      html.style.setProperty('--on-accent', contrast(btn, [255,255,255]) >= 4.5 ? '#ffffff' : '#000000');
+    }
+    if (a.linkColor) {
+      var link = adjust(a.linkColor, 6);
+      ['--link', '--accent-text', '--focus', '--nav-edge'].forEach(function (k) { html.style.setProperty(k, 'rgb(' + link.join(',') + ')'); });
+      html.style.setProperty('--selected-bg', 'rgba(' + link.join(',') + ',0.10)');
+    }
+  }
+
   function apply(a) {
     a = a || {};
     if (a.theme === 'yellow-white') a = Object.assign({}, a, { theme: 'modern-galaxy' });   // renamed theme
@@ -33,12 +62,17 @@
       effects: a.effects !== false,
       radius: { sharp: 1, normal: 1, round: 1 }[a.radius] ? a.radius : 'normal'
     };
+    if (THEMES.indexOf(a.savedTheme) >= 0) current.savedTheme = a.savedTheme;
+    ['buttonColor', 'linkColor'].forEach(function (k) {
+      if (typeof a[k] === 'string' && hexRgb(a[k])) current[k] = a[k];
+    });
     var eff = resolve(current.theme);
     html.setAttribute('data-theme', eff);
     html.setAttribute('data-theme-pref', current.theme);
     html.setAttribute('data-effects', current.effects ? 'on' : 'off');
     html.setAttribute('data-font', current.fontSize);
     decorate(html, eff, current);
+    customColors(current, eff);
     try { localStorage.setItem('ik-appearance', JSON.stringify(current)); } catch (e) {}
     listeners.forEach(function (fn) { try { fn(current, eff); } catch (e) {} });
     return eff;

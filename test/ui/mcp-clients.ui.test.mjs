@@ -29,7 +29,7 @@ test('Agent setup and MCP show client-specific snippets only in dialogs', { time
     await page.locator('#nav [data-view="vault"]').waitFor();
     // Local Models is reachable in Settings, not a duplicate sidebar item.
     const navOrder = await page.locator('#nav button[data-view]').evaluateAll(els => els.map(e => e.dataset.view));
-    assert.deepEqual(navOrder, ['vault', 'providers', 'universal', 'agentkeys', 'agents', 'leaks', 'activity', 'team']);
+    assert.deepEqual(navOrder, ['home', 'vault', 'agents', 'universal', 'agentkeys', 'leaks', 'activity', 'team']);
     await app.evaluate(({ ipcMain }) => {
       ipcMain.removeHandler('local-models:list');
       ipcMain.handle('local-models:list', () => ({
@@ -56,41 +56,42 @@ test('Agent setup and MCP show client-specific snippets only in dialogs', { time
     const content = page.locator('#main');
     await content.evaluate(el => { el.scrollTop = 460; });
     assert.ok(await content.evaluate(el => el.scrollTop > 100));
-    const freeProviders = page.locator('#nav [data-view="providers"]');
+    await page.locator('#nav [data-view="vault"]').click();
+    assert.equal(await content.evaluate(el => el.scrollTop), 0, 'a different sidebar page starts at the top');
+    const freeProviders = page.locator('.vault-tabs [data-goto="providers"]');
     await freeProviders.click();
     await page.getByRole('heading', { name: 'Free Providers', exact: true }).waitFor();
-    assert.equal(await content.evaluate(el => el.scrollTop), 0, 'a different sidebar page starts at the top');
     await content.evaluate(el => { el.scrollTop = 460; });
     assert.ok(await content.evaluate(el => el.scrollTop > 100));
     await freeProviders.press('Enter');
-    assert.equal(await content.evaluate(el => el.scrollTop), 0, 'choosing the current sidebar page with the keyboard resets too');
+    assert.equal(await content.evaluate(el => el.scrollTop), 0, 'choosing the current catalog tab with the keyboard resets too');
 
-    await page.locator('#nav [data-view="agents"]').click();
+    await page.locator('#nav [data-view="agents"]').click(); await page.locator('[role="tab"][data-tab="tools"]').click();
     await page.locator('#mcpPanel [data-act="mcpPick"]').first().waitFor();
+    await page.locator('[role="tab"][data-tab="advanced"]').click();
     const comparison = page.getByRole('region', { name: 'Connect an Agent routes AI requests. MCP adds tools.' });
     await comparison.waitFor();
     assert.match(await comparison.textContent(), /try a configured backup/);
     assert.match(await comparison.textContent(), /does not redirect the client’s AI requests/);
     assert.match(await comparison.textContent(), /Raw secret access is controlled separately/);
     assert.match(await comparison.textContent(), /either connection on its own/);
+    await page.locator('[role="tab"][data-tab="tools"]').click();
     assert.equal(await page.getByRole('heading', { name: 'Connect via MCP', exact: true }).count(), 1);
     assert.equal(await page.locator('#mcpPanel .codebox').count(), 0, 'MCP code stays in the popup, not dumped on the page');
+    // MCP is under Tools & Permissions, agent connections under Advanced: the same checks run on both.
+    const icons = page.locator('.mcp-client-grid img');
+    const iconsReady = async () => {   // Electron's production CSP rejects string evaluation in waitForFunction on some runners.
+      const deadline = Date.now() + 5000; let loaded = false;
+      do { loaded = await icons.evaluateAll(imgs => imgs.length > 0 && imgs.every(img => img.complete && img.naturalWidth > 0)); if (!loaded) await new Promise(resolve => setTimeout(resolve, 50)); } while (!loaded && Date.now() < deadline);
+      assert.ok(loaded, 'bundled client logos loaded successfully');
+      assert.equal(await page.locator('.mcp-client-grid button[data-client="opencode"] img').getAttribute('src'), 'assets/clients/opencode.png');
+    };
+    assert.equal(await page.locator('#mcpPanel .mcp-client-grid').count(), 1); await iconsReady();
+    await page.locator('[role="tab"][data-tab="advanced"]').click();
+    await page.locator('#agentsPanel .mcp-client-grid').waitFor(); await iconsReady();
     assert.equal(await page.locator('#agentsPanel .codebox, #guidedConnect code').count(), 0, 'gateway setup is absent until a selection');
-    assert.equal(await page.locator('#agentsPanel .mcp-client-grid, #mcpPanel .mcp-client-grid').count(), 2);
     assert.equal(await page.locator('#agentClientSelect, #mcpClientSelect').count(), 0);
     assert.equal(await page.locator('#agentBase').count(), 0, 'one local address needs no selector');
-    // Electron's production CSP rejects string evaluation in waitForFunction on some runners.
-    const icons = page.locator('.mcp-client-grid img');
-    const deadline = Date.now() + 5000;
-    let iconsLoaded = false;
-    do {
-      iconsLoaded = await icons.evaluateAll(imgs => imgs.length > 0 && imgs.every(img => img.complete && img.naturalWidth > 0));
-      if (!iconsLoaded) await new Promise(resolve => setTimeout(resolve, 50));
-    } while (!iconsLoaded && Date.now() < deadline);
-    assert.ok(iconsLoaded, 'bundled client logos loaded successfully');
-    const bothOpenCode = page.locator('.mcp-client-grid button[data-client="opencode"] img');
-    assert.deepEqual(await bothOpenCode.evaluateAll(imgs => imgs.map(img => img.getAttribute('src'))),
-      ['assets/clients/opencode.png', 'assets/clients/opencode.png']);
     assert.equal(await page.locator('#modal .codebox').count(), 0);
     await page.locator('#agentsPanel [data-act="agentPick"][data-client="hermes"]').click();
     const hermes = page.getByRole('dialog', { name: 'Hermes Agent · Agent setup' });
@@ -107,6 +108,7 @@ test('Agent setup and MCP show client-specific snippets only in dialogs', { time
       await page.locator('#modal .codebox').waitFor({ state: 'detached' });
     }
 
+    await page.locator('[role="tab"][data-tab="tools"]').click();
     for (const label of ['Codex CLI', 'OpenCode', 'Gemini CLI', 'Grok Build', 'DeepSeek Harness', 'Antigravity', 'ZCode']) {
       await page.locator('#mcpPanel .mcp-client-btn', { hasText: label }).first().waitFor();
     }
@@ -117,6 +119,7 @@ test('Agent setup and MCP show client-specific snippets only in dialogs', { time
       await page.getByRole('button', { name: 'Close', exact: true }).click();
       await page.locator('#modal .codebox').waitFor({ state: 'detached' });
     };
+    await page.locator('[role="tab"][data-tab="advanced"]').click();
     const clawAgent = page.locator('#agentsPanel [data-act="agentPick"][data-client="openclaw"]');
     assert.equal(await clawAgent.locator('img').getAttribute('src'), 'assets/clients/openclaw.png');
     await clawAgent.click();
@@ -127,18 +130,23 @@ test('Agent setup and MCP show client-specific snippets only in dialogs', { time
     assert.match(provider.apiKey, /…/);
     await claw.getByRole('button', { name: 'Close' }).click();
     await page.locator('#modal .codebox').waitFor({ state: 'detached' });
+    await page.locator('[role="tab"][data-tab="tools"]').click();
     await checkPopup('openclaw', /"mcp"/);
     // Codex and Grok Build share the TOML shape; OpenCode and ZCode carry their own keys.
     await checkPopup('codexToml', /\[mcp_servers\.infinitykeys\]/);
     await checkPopup('grokToml', /\[mcp_servers\.infinitykeys\]/);
     await checkPopup('opencode', /"type": "local"/);
     await checkPopup('zcode', /"servers"/);
-    // Twelve branded choices stay in the grid; the generic setup gets its own row.
+    // Twenty-two named choices stay in the grid; the generic setup gets its own row.
     const specificMcp = page.locator('#mcpPanel .mcp-client-grid .mcp-client-btn');
-    assert.equal(await specificMcp.count(), 12);
+    assert.equal(await specificMcp.count(), 22);
+    // The ten clients added on 2026-12-26 read Claude Desktop's mcpServers JSON, so each reuses that snippet.
+    for (const id of ['cline', 'rooCode', 'continue', 'kiro', 'lmStudio', 'qwenCode', 'copilotCli', 'amazonQ', 'warp', 'jetbrains']) await checkPopup(id, /mcpServers/);
     const mcpNames = await specificMcp.locator('b').allTextContents();
     assert.deepEqual(mcpNames, [...mcpNames].sort((a, b) => a.localeCompare(b, 'en')));
     assert.equal(mcpNames[mcpNames.indexOf('Claude Code') + 1], 'Claude Desktop');
+    await page.locator('[role="tab"][data-tab="advanced"]').click();
+    await page.locator('#agentsPanel .mcp-client-grid').waitFor();
     const agentNames = await page.locator('#agentsPanel .mcp-client-grid .mcp-client-btn b').allTextContents();
     assert.deepEqual(agentNames, [...agentNames].sort((a, b) => a.localeCompare(b, 'en')));
     assert.ok(!agentNames.includes('Aider'));
@@ -160,6 +168,8 @@ test('Agent setup and MCP show client-specific snippets only in dialogs', { time
     assert.match(await anyDialog.locator('.codebox').textContent(), /127\.0\.0\.1:19296\/v1/);
     await anyDialog.getByRole('button', { name: 'Close' }).click();
     await page.locator('#modal .codebox').waitFor({ state: 'detached' });
+    await page.locator('[role="tab"][data-tab="tools"]').click();
+    await page.locator('#mcpPanel .mcp-client-grid').waitFor();
     assert.equal(await page.locator('#mcpPanel [data-client="windsurfJson"]').count(), 0);
     const other = page.getByRole('button', { name: 'Connect another MCP client', exact: true });
     assert.match(await other.locator('.mcp-other-description').textContent(), /Windsurf/);

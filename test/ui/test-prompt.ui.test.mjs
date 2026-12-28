@@ -13,7 +13,9 @@ const { _electron } = require('playwright-core');
 
 test('clean hidden desktop sends a pinned test and confirms separate Hermes and OpenCode replies', { timeout: 60000 }, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ik-onboarding-'));
+  let sent = 0;
   const provider = http.createServer((req, res) => {
+    if (req.method === 'POST') sent++;
     req.resume(); req.on('end', () => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ model: 'fixture-model', choices: [{ message: { role: 'assistant', content: 'ready' } }], usage: { prompt_tokens: 8, completion_tokens: 1 } })); });
   });
   await new Promise(r => provider.listen(0, '127.0.0.1', r));
@@ -25,7 +27,7 @@ test('clean hidden desktop sends a pinned test and confirms separate Hermes and 
     app = await _electron.launch({ executablePath: require('electron'), args: [root], env });
     const page = await app.firstWindow(); page.setDefaultTimeout(10000);
     assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().some(w => w.isVisible())), false);
-    await page.locator('#nav [data-view="agents"]').click();
+    await page.locator('#nav [data-view="agents"]').click(); await page.locator('[role="tab"][data-tab="advanced"]').click();
     const added = await page.evaluate(async base => window.ik.call('keys:add', { name: 'Added through onboarding', provider: 'custom', secret: 'fixture-new-key', baseUrl: base, check: { method: 'GET', url: base + '/models', auth: 'bearer' } }), `http://127.0.0.1:${provider.address().port}/v1`);
     const deadline = Date.now() + 10000;
     let checked = false;
@@ -41,6 +43,16 @@ test('clean hidden desktop sends a pinned test and confirms separate Hermes and 
     await page.locator('#agentTestKey').selectOption(id);
     await page.locator('#agentTestModel').fill('fixture-model');
     await page.locator('[data-act="agentTestPrompt"]').click();
+    const review = page.locator('#testReview');
+    await review.waitFor();
+    assert.match(await review.innerText(), /fixture-model/);
+    assert.match(await review.innerText(), /127\.0\.0\.1/);
+    assert.equal(sent, 0);
+    await review.locator('[value="cancel"]').click();
+    await review.waitFor({ state: 'detached' });
+    assert.equal(sent, 0);
+    await page.locator('[data-act="agentTestPrompt"]').click();
+    await review.locator('[value="send"]').click();
     const feedback = page.locator('#agentTestFeedback');
     await feedback.getByRole('status').filter({ hasText: 'Reply: ready' }).waitFor();
     // Editing the tested model must remove both the old reply and the shortcut.
@@ -48,6 +60,9 @@ test('clean hidden desktop sends a pinned test and confirms separate Hermes and 
     await feedback.waitFor({ state: 'detached' });
     await page.locator('#agentTestModel').fill('fixture-model');
     await page.locator('[data-act="agentTestPrompt"]').click();
+    await review.waitFor();
+    assert.equal(sent, 1, 'retry needs fresh consent');
+    await review.locator('[value="send"]').click();
     const continueHermes = feedback.getByRole('button', { name: 'Continue to Hermes setup' });
     await continueHermes.click();
     const hermesDialog = page.getByRole('dialog', { name: 'Hermes Agent · Agent setup' });
@@ -78,7 +93,7 @@ test('clean hidden desktop sends a pinned test and confirms separate Hermes and 
     await app.close(); app = null;
     app = await _electron.launch({ executablePath: require('electron'), args: [root], env });
     const restartedPage = await app.firstWindow(); restartedPage.setDefaultTimeout(10000);
-    await restartedPage.locator('#nav [data-view="agents"]').click();
+    await restartedPage.locator('#nav [data-view="agents"]').click(); await restartedPage.locator('[role="tab"][data-tab="advanced"]').click();
     const saved = restartedPage.locator('#agentsPanel details').filter({ hasText: 'Saved agent setups' });
     await saved.locator('summary').click();
     await saved.locator('[data-act="agentDisconnect"]').click();

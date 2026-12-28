@@ -27,7 +27,8 @@ test('a key does not repeat its provider or carry capability stamps', () => {
 
 test('the vault row uses the short status and does not put the raw provider reply in a tooltip', () => {
   const app = fs.readFileSync(path.join(import.meta.dirname, '..', 'src/renderer/app.js'), 'utf8');
-  assert.match(app, /statusLine\(k\.status\?\.message\)/);
+  assert.match(app, /statusText\(k\.status\?\.message\)/);
+  assert.match(app, /const statusText = \(message\) => tr\(statusLine\(/);
   assert.match(app, /providerBit\(name, provName\(providerId\)\)/);
   assert.match(app, /keyMeta\(k\.name, k\.provider, k\)/);
   assert.doesNotMatch(app, /title="\$\{esc\(k\.status\?\.message\)\}"/);

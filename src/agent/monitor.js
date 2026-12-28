@@ -6,6 +6,7 @@
 //   - cli:<agent>     a subscription CLI that is already signed in on this Mac (Claude Code, Codex, Hermes, Grok Build).
 //                     InfinityKeys only runs the CLI; it never reads, copies or stores that CLI's login.
 import fs from 'node:fs';
+import crypto from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, execFileSync } from 'node:child_process';
@@ -14,7 +15,7 @@ import { healthReport } from '../core/health.js';
 import { readGatewayLog, errorCategory } from '../core/gateway.js';
 import { usageSummary, capStatus } from '../core/usage.js';
 import { dueKeys } from '../core/reminders.js';
-import { loadProviders, isTypeSafeCredential } from '../core/providers.js';
+import { loadProviders, isTypeSafeCredential, isDirectNonChatCredential } from '../core/providers.js';
 
 export const MONITOR_AGENT = 'Agent Monitor';
 
@@ -172,7 +173,7 @@ export function mcpSnippets() {
       `    command: ${JSON.stringify(l.command)}`, `    args: ${JSON.stringify(l.args)}`,
       ...(hasEnv ? ['    env:', ...Object.entries(l.env).map(([k, v]) => `      ${k}: ${JSON.stringify(v)}`)] : []),
       '# This one entry carries every InfinityKeys MCP tool, including list_servers. With "Let agents',
-      '# start and stop linked servers" on (Agents & MCP), DSH can also start and stop the GPU servers',
+      '# start and stop linked servers" on (Agent Workspace → Tools & Permissions), DSH can also start and stop the GPU servers',
       '# behind your uncensored models with server_start / server_stop.'].join('\n')
   };
 }
@@ -271,11 +272,13 @@ export async function runMonitor({ vault, choice, prompt = MONITOR_PROMPT, timeo
       const k = vault.getKey(c.agent.slice(4));
       if (!k) return done({ ok: false, output: 'The key picked for the monitor is no longer saved. Pick another agent.' });
       if (isTypeSafeCredential(k)) return done({ ok: false, output: 'TypeSafe is a decision API, not a chat provider for Agent Monitor. Pick a different key.' });
+      if (isDirectNonChatCredential(k)) return done({ ok: false, output: 'That key is stored only, never used for AI requests. Pick a different key.' });
       const p = loadProviders().providers.find(x => x.id === k.provider);
       const base = (k.baseUrl || p?.openaiBaseUrl || '').replace(/\/$/, '');
       label = `${p?.name || k.provider} · ${k.name}`;
       if (!/^https:\/\//.test(base)) return done({ ok: false, output: `${label} has no HTTPS chat /v1 endpoint.` });
-      const r = await runChat({ url: `${base}/chat/completions`, key: k.secret, model: c.model || p?.defaultModel || '', query, fetchImpl, timeoutMs });
+      const r = await runChat({ url: `${base}/chat/completions`, key: k.secret, model: c.model || p?.defaultModel || '', query, fetchImpl, timeoutMs,
+        ...(k.provider === 'opencode-go' ? { extraHeaders: { 'x-opencode-session': `ses_${crypto.randomUUID().replace(/-/g, '')}` } } : {}) });
       if (r.ok) onOutput?.(r.output);
       return done(r);
     }

@@ -61,5 +61,5 @@ test('the desktop alert, the health count and the activity log skip or label pro
   const health = fs.readFileSync(path.join(root, 'src/core/health.js'), 'utf8');
   assert.match(health, /allFailed: recent\.filter\(e => e\.type === 'all_failed' && !e\.probe\)/);
   const app = fs.readFileSync(path.join(root, 'src/renderer/app.js'), 'utf8');
-  assert.match(app, /e\.type === 'all_failed' && e\.probe \? `<span class="muted">not served<\/span>/);
+  assert.match(app, /e\.type === 'all_failed' && e\.probe \? `<span class="muted">\$\{esc\(tr\("not served"\)\)\}<\/span>/);
 });

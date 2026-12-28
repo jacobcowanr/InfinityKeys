@@ -101,7 +101,7 @@ test('Settings has bold section headings, including "Tailscale Settings" and exp
   const app = read('src/renderer/app.js'); const css = read('src/renderer/styles.css');
   for (const t of ['Appearance', 'General', 'Tailscale Settings', 'Security', 'Export &amp; Import Keys', 'Recovery Backup', 'Git Pre-commit Hook']) assert.ok(app.includes(`'${t}')`), t);
   assert.match(css, /\.settings-sec \.sec-h \{[^}]*font-weight: 800/);
-  assert.match(app, /if \(view === 'settings'\) \{ decoratePreviews\(\); loadNetwork\(\); \}/);
+  assert.match(app, /if \(view === 'settings'\) loadNetwork\(\);/);
 });
 
 test('logo watermark sits behind every page, tilted in 3D, and takes its colors from the theme', () => {
@@ -122,12 +122,11 @@ test('logo watermark sits behind every page, tilted in 3D, and takes its colors 
   assert.match(read('src/renderer/app.js'), /document\.documentElement\.setAttribute\('data-view', view\)/);
 });
 
-test('theme previews are full-window screenshots bundled with the app', () => {
+test('Appearance uses custom colors in place of the bundle of preview cards', () => {
   const app = read('src/renderer/app.js');
-  assert.match(app, /assets\/themes\/\$\{id\}\.jpg/);
-  for (const id of ['system-light', 'system-dark', 'dark', 'light', 'dark-red', 'modern-galaxy', 'pro-terminal', 'colorblind', 'cotton-candy', 'lagoon', 'matcha', 'blue-hour', 'daybreak', 'graphite', 'onyx', 'california-coast']) {
-    assert.ok(fs.existsSync(path.join(root, 'src/renderer/assets/themes', `${id}.jpg`)), `missing preview ${id}.jpg`);
-  }
+  assert.doesNotMatch(app, /assets\/themes\/|theme-card|theme-grid/);
+  assert.match(app, /type="color"/);
+  assert.match(app, /resetAppearance/);
 });
 
 test('"Yellow & White" is now "Modern Galaxy", and a saved yellow-white choice migrates', async () => {
@@ -139,7 +138,7 @@ test('"Yellow & White" is now "Modern Galaxy", and a saved yellow-white choice m
   assert.ok(ap.LIGHT_THEMES.includes('modern-galaxy'));
   assert.ok(ap.WINDOW_BG['modern-galaxy']);
   const app = read('src/renderer/app.js'); const boot = read('src/renderer/theme-boot.js'); const themes = read('src/renderer/themes.css');
-  assert.match(app, /\['modern-galaxy', 'Modern Galaxy'/); assert.doesNotMatch(app, /Yellow & White/);
+  assert.match(app, /a\.savedTheme/); assert.doesNotMatch(app, /Yellow & White/);
   assert.match(boot, /'yellow-white'\) a = Object\.assign\(\{\}, a, \{ theme: 'modern-galaxy' \}\)/);
   assert.match(themes, /\[data-theme="modern-galaxy"\] \{/);
 });

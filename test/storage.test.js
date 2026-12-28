@@ -79,7 +79,10 @@ test('provider/storage card buttons wrap instead of running off the card', () =>
 
 test('empty vault: the Vault page explains itself and points to Import, Paste, Add and the free providers', () => {
   const app = fs.readFileSync(path.join(ROOT, 'src/renderer/app.js'), 'utf8');
-  const i = app.indexOf('Your vault is empty');
+  // Home has its own empty-state heading. Check the Vault's controls specifically.
+  const start = app.indexOf('  vault() {');
+  assert.ok(start > 0);
+  const i = app.indexOf('Your vault is empty', start);
   assert.ok(i > 0);
   const block = app.slice(i, i + 900);
   for (const act of ['data-act="import"', 'data-act="paste"', 'data-act="add"', 'data-goto="providers"']) assert.ok(block.includes(act), act);

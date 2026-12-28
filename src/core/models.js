@@ -1,9 +1,10 @@
 // Model picker: ask a key's provider which models it serves (GET <base>/models).
-import { getProvider, isTypeSafeCredential } from './providers.js';
+import { getProvider, isTypeSafeCredential, isDirectNonChatCredential } from './providers.js';
 import { secretSafeUrl, fetchSameOrigin } from './net.js';
 import { LOW_COST_PER_MILLION, PRICE_CLASSES, priceClassFor } from './price-class.js';
 import { tierClass } from './tiers.js';
 import { strictListPriceFor } from './pricing.js';
+import { livePrice } from './sale.js';
 
 // Only explicit zero prices count. A name suffix, missing fields, a free account
 // tier or InfinityKeys' cost estimates do not establish this model's price.
@@ -45,8 +46,23 @@ function tierLabel(provider, id, overrides) {
   return { priceClass: discounted ? 'discounted' : priceClass, listPrice: strictList(id) };
 }
 
+/**
+ * What this key's provider charges for one model right now: { price, sale } from its live catalog, or null when the
+ * provider doesn't publish prices in a known unit. Only OpenRouter and Nous do, so nobody else is asked.
+ */
+export async function modelPriceNow(key, model, { fetchImpl = fetch, timeoutMs = 15000, now = new Date() } = {}) {
+  const base = (key.baseUrl || getProvider(key.provider)?.openaiBaseUrl || '').replace(/\/$/, '');
+  let url; try { url = new URL(`${base}/models`); } catch { return null; }
+  if (!TOKEN_PRICE_ORIGINS.has(url.origin) || !/^\/(?:api\/)?v1\/models$/.test(url.pathname)) return null;
+  const r = await fetchSameOrigin(fetchImpl, url.href, { headers: { Accept: 'application/json', Authorization: `Bearer ${key.secret}` }, cache: 'no-store', signal: AbortSignal.timeout(timeoutMs) });
+  if (!r.ok) return null;
+  const found = ((await r.json().catch(() => null))?.data || []).filter(m => m?.id === model);
+  return found.length === 1 ? livePrice(found[0].pricing, strictListPriceFor(model), now) : null;
+}
+
 export async function listModels(key, { fetchImpl = fetch, timeoutMs = 15000, withPricing = false, overrides = {} } = {}) {
   if (isTypeSafeCredential(key)) throw new Error('TypeSafe uses a decision API, not a chat model list.');
+  if (isDirectNonChatCredential(key)) throw new Error('This key is not used for AI requests, so it has no model list.');
   const p = getProvider(key.provider) || {};
   const base = (key.baseUrl || p.openaiBaseUrl || '').replace(/\/$/, '');
   if (!base) throw new Error('This provider has no chat /v1 endpoint');

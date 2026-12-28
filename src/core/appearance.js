@@ -25,6 +25,8 @@ export const RADII = ['sharp', 'normal', 'round'];
 export const LEGACY_THEMES = { 'yellow-white': 'modern-galaxy' };
 export const migrateTheme = (t) => LEGACY_THEMES[t] || t;
 export const DEFAULT_APPEARANCE = { theme: 'system', fontSize: 'm', effects: true, radius: 'normal' };
+/** Optional color overrides. Absent means the theme's own color; null in a patch clears one. */
+export const COLOR_KEYS = ['buttonColor', 'linkColor', 'backgroundColor', 'sidebarColor', 'panelColor', 'textColor', 'borderColor'];
 
 /** Clean an appearance patch (merged onto `base`). Throws on values that aren't allowed. */
 export function normalizeAppearance(patch = {}, base = DEFAULT_APPEARANCE) {
@@ -35,7 +37,19 @@ export function normalizeAppearance(patch = {}, base = DEFAULT_APPEARANCE) {
   if (patch.fontSize !== undefined) { if (!(patch.fontSize in FONT_SIZES)) throw new Error('Font size must be s, m or l'); out.fontSize = patch.fontSize; }
   if (patch.effects !== undefined) out.effects = !!patch.effects;
   if (patch.radius !== undefined) { if (!RADII.includes(patch.radius)) throw new Error('Roundness must be sharp, normal or round'); out.radius = patch.radius; }
-  for (const k of Object.keys(out)) if (!(k in DEFAULT_APPEARANCE)) delete out[k];
+  // Keep a legacy design available to its owner when they try a standard color mode.
+  const modes = ['system', 'light', 'dark', 'colorblind'];
+  const saved = migrateTheme(base?.theme);
+  const legacy = THEME_IDS.includes(saved) && !modes.includes(saved) ? saved : base?.savedTheme;
+  for (const k of Object.keys(out)) if (!Object.hasOwn(DEFAULT_APPEARANCE, k)) delete out[k];
+  if (THEME_IDS.includes(legacy) && !modes.includes(legacy) && legacy !== out.theme) out.savedTheme = legacy;
+  // Accessibility palette, separate from the base mode so turning it off returns to that mode.
+  if (patch.colorblind === undefined ? base?.colorblind === true : !!patch.colorblind) out.colorblind = true;
+  for (const k of COLOR_KEYS) {
+    const value = patch[k] === undefined ? (base?.[k] ?? (k === 'linkColor' ? base?.accent : null)) : patch[k];
+    if (typeof value === 'string' && /^#[a-f0-9]{6}$/i.test(value)) out[k] = value.toLowerCase();
+    else if (patch[k] != null) throw new Error('Expected a six-digit hex color');
+  }
   return out;
 }
 
@@ -43,4 +57,4 @@ export function normalizeAppearance(patch = {}, base = DEFAULT_APPEARANCE) {
 export const effectiveTheme = (a, systemDark) => ((a?.theme || 'system') === 'system' ? (systemDark ? 'dark' : 'light') : a.theme);
 
 /** Window background before the page paints (avoids a flash). */
-export const WINDOW_BG = { dark: '#04050b', light: '#f4f5fb', 'dark-red': '#000000', 'modern-galaxy': '#fffdf6', 'pro-terminal': '#1e1e1e', colorblind: '#05060a' , 'cotton-candy': '#fff8fc', 'lagoon': '#081c23', 'matcha': '#cbd7c1', 'blue-hour': '#f8f9fc', 'daybreak': '#fff6eb', 'graphite': '#111315', onyx: '#131110', 'california-coast': '#faf6ee' };
+export const WINDOW_BG = { dark: '#0d1020', light: '#f5f7fc', 'dark-red': '#000000', 'modern-galaxy': '#fffdf6', 'pro-terminal': '#1e1e1e', colorblind: '#05060a' , 'cotton-candy': '#fff8fc', 'lagoon': '#081c23', 'matcha': '#cbd7c1', 'blue-hour': '#f8f9fc', 'daybreak': '#fff6eb', 'graphite': '#111315', onyx: '#131110', 'california-coast': '#faf6ee' };

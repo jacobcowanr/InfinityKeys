@@ -19,6 +19,13 @@ test('only Custom and RunPod keys offer to link a server', () => {
   assert.equal(row({ id: 'k1', provider: 'custom', token: { kind: 'x' } }), '');
 });
 
+test('billing warning remains beside Stop while the server runs', () => {
+  const html = row(linked('running'));
+  assert.match(html, /may incur charges/);
+  assert.ok(acts(html).includes('serverStop'));
+  assert.doesNotMatch(row(linked('stopped')), /is running and may incur charges/);
+});
+
 test('the buttons follow the server state', () => {
   assert.deepEqual(acts(row(linked('stopped'))), ['serverStart', 'serverLink', 'serverUnlink']);
   assert.deepEqual(acts(row(linked('running'))), ['serverStop', 'serverSnapshot', 'serverLink', 'serverUnlink']);

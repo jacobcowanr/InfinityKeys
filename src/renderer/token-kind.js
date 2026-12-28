@@ -13,6 +13,9 @@
 //   5. a plain token: a name that ends in TOKEN (DISCORD_BOT_TOKEN, SLACK_BOT_TOKEN, ..._TOKEN_PROD, botToken), when the value is NOT recognised as a
 //      key for a known API provider. HF_TOKEN and REPLICATE_API_TOKEN stay keys: those services take them as API keys.
 
+/** A key that manages an account or organization instead of running a model, by the prefix its provider documents. */
+export const isManagementSecret = (secret = '') => typeof secret === 'string' && /^(?:sk-admin-|sk-ant-admin|cfk_)/.test(secret);
+
 const OAUTH_NAME = /OAUTH/i, OAUTH_TOKENISH = /TOKEN|ACCESS|REFRESH/i;
 // ..._TOKEN, optionally followed by a number or environment word (DISCORD_BOT_TOKEN_2, _PROD), and camelCase (botToken).
 const TOKEN_NAME = /(^|[_\-\s.])TOKEN([_\-](\d+|PROD|PRODUCTION|DEV|STAGING|STAGE|TEST|LOCAL|OLD|NEW|BACKUP|PRIMARY|SECONDARY))*$/i;
@@ -69,7 +72,7 @@ export function classifyToken(name = '', value = '', { providerKnown = false } =
 }
 
 // Shapes that are API keys whatever the key is called.
-const API_KEY_VALUE = /^(sk-|AIza|gsk_|csk-|xai-|r8_|hf_|nvapi-|pplx-|fw_|tvly-|owk_live_|ow_wks_live_)/;
+const API_KEY_VALUE = /^(sk-|AIza|gsk_|csk-|xai-|r8_|hf_|nvapi-|pplx-|fw_|tvly-|owk_live_|ow_wks_live_|cf(ut|at|k)_)/;
 // A bot, session or webhook token is never an API key, whatever provider it was filed under.
 const NEVER_A_KEY = /(BOT|SESSION|WEBHOOK)[_\-]?TOKEN/i;
 
