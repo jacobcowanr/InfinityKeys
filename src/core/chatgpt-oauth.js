@@ -14,6 +14,7 @@ const LEEWAY = 60, WAIT = 20_000;
 const SAY = {
   denied: 'ChatGPT plan use was not approved.', state: 'That sign-in did not belong to this attempt. Try again.', client: 'OpenAI did not accept this app\'s registration. Sign in again.',
   identity: 'The ChatGPT account could not be confirmed.', signin: 'The ChatGPT sign-in did not finish. Try again.', 'signin-again': 'Sign in to ChatGPT again.', network: 'OpenAI could not be reached. Try again.',
+  cancelled: 'The ChatGPT sign-in was stopped.', timeout: 'The ChatGPT sign-in took too long. Try again.', browser: 'Your browser could not be opened. Try again.',
 };
 export class PlanError extends Error {
   constructor(code, message = SAY[code] || SAY.signin, requestId = '') { super(message); this.name = 'PlanError'; this.code = code; this.requestId = requestId; }
