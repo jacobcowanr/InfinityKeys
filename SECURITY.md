@@ -16,7 +16,7 @@ Local-only API-key vault for one computer. No cloud account, no telemetry of sec
 
 On every platform the **vault passphrase** (below) wraps the data key, so the stored key alone no longer opens the vault. Most sections below name macOS features (Touch ID, the Keychain, Gatekeeper). Where a section says "Mac", read "this computer" for Windows and Linux, unless it names a macOS-only feature.
 
-**What this document covers:** the desktop app, its local gateway, the CLI and the MCP server in this repository. **Not covered:** the web vault and website at infinitykeys.app (a separate code base and backend), and any agent or provider you connect.
+**What this document covers:** the desktop app, its local gateway, the CLI and the MCP server in this repository. **Not covered:** the website at infinitykeys.app (a separate code base and backend), and any agent or provider you connect.
 
 **Before you add keys, know the main limit:** the app lock with Touch ID, Windows Hello, or an app passcode, and MCP approval dialogs, limit agents that use only the gateway or the MCP tools. They do **not** stop an agent that can run shell commands as you. Only the vault passphrase protects the key at rest from such an agent (see **Keychain** and **Vault passphrase**).
 
