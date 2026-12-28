@@ -33,44 +33,47 @@ async function ask(ctx, messages, tools, emit, signal) {
   return { text, calls: calls.filter(Boolean) };
 }
 
+/** One conversation: asks the model, runs the tools it calls, and asks again. ask() may return items, the model's own output, to be sent back unchanged. */
+export function toolSession({ ctx, ask, capabilities }) {
+  let alive = true; const life = new AbortController();
+  return {
+    get alive() { return alive; }, capabilities,
+    async stop() { alive = false; life.abort(); },
+    async prompt({ history, text, images = [], system, emit, signal }) {
+      if (!alive) throw new HarnessError('stopped', 'The agent was stopped.');
+      const stop = AbortSignal.any([life.signal, ...(signal ? [signal] : [])]);
+      const messages = [...(system ? [{ role: 'system', content: system }] : []), ...history.map(m => ({ role: m.role, content: content(m.text, m.role === 'user' ? m.images : []) })), { role: 'user', content: content(text, images) }];
+      let tools = ctx.broker.definitions().map(d => ({ type: 'function', function: { name: d.name, description: d.description, parameters: d.inputSchema } })), all = '';
+      for (let round = 0; round < ROUNDS; round++) {
+        let r;
+        try { r = await ask(ctx, messages, tools, emit, stop); } catch (e) {
+          if (stop.aborted) return { text: all, stopped: true };
+          if (e.code === 'infinitykeys_capability' && /tools/.test(e.kind || '') && round === 0 && tools.length) { tools = []; emit({ type: 'note', code: 'no-tools' }); continue; }
+          throw e instanceof HarnessError ? e : new HarnessError('gateway', 'The local gateway did not answer.');
+        }
+        all += (all && r.text ? '\n\n' : '') + r.text;
+        if (r.stopped || stop.aborted) return { text: all, stopped: true };
+        if (!r.calls.length) return { text: all, stopped: false };
+        const calls = r.calls.map((c, i) => ({ id: c.id || `call_${round}_${i}`, type: 'function', function: { name: c.function?.name || '', arguments: c.function?.arguments || '{}' } }));
+        messages.push({ role: 'assistant', content: r.text || null, tool_calls: calls, ...(r.items && { items: r.items }) });
+        for (const c of calls) {
+          let args = null; try { args = JSON.parse(c.function.arguments); } catch {}
+          const out = args ? await ctx.broker.call(c.function.name, args, { signal: stop }) : { text: 'The tool request was not valid JSON.' };
+          messages.push({ role: 'tool', tool_call_id: c.id, content: out.text });
+        }
+        if (stop.aborted) return { text: all, stopped: true };
+        if (all) emit({ type: 'text', text: '\n\n' });
+      }
+      throw new HarnessError('too_many_steps', 'The agent took too many steps without finishing. Try a smaller request.');
+    },
+  };
+}
+
 export function chatAdapter() {
   const capabilities = { streaming: true, tools: true, images: true };
   return {
     api: 1, id: 'chat', name: 'InfinityKeys chat', capabilities,
     async check() { return { state: 'ready', code: 'built-in', version: null, detail: '' }; },
-    async start(ctx) {
-      let alive = true; const life = new AbortController();
-      return {
-        get alive() { return alive; }, capabilities,
-        async stop() { alive = false; life.abort(); },
-        async prompt({ history, text, images = [], system, emit, signal }) {
-          if (!alive) throw new HarnessError('stopped', 'The agent was stopped.');
-          const stop = AbortSignal.any([life.signal, ...(signal ? [signal] : [])]);
-          const messages = [...(system ? [{ role: 'system', content: system }] : []), ...history.map(m => ({ role: m.role, content: content(m.text, m.role === 'user' ? m.images : []) })), { role: 'user', content: content(text, images) }];
-          let tools = ctx.broker.definitions().map(d => ({ type: 'function', function: { name: d.name, description: d.description, parameters: d.inputSchema } })), all = '';
-          for (let round = 0; round < ROUNDS; round++) {
-            let r;
-            try { r = await ask(ctx, messages, tools, emit, stop); } catch (e) {
-              if (stop.aborted) return { text: all, stopped: true };
-              if (e.code === 'infinitykeys_capability' && /tools/.test(e.kind || '') && round === 0 && tools.length) { tools = []; emit({ type: 'note', code: 'no-tools' }); continue; }
-              throw e instanceof HarnessError ? e : new HarnessError('gateway', 'The local gateway did not answer.');
-            }
-            all += (all && r.text ? '\n\n' : '') + r.text;
-            if (r.stopped || stop.aborted) return { text: all, stopped: true };
-            if (!r.calls.length) return { text: all, stopped: false };
-            const calls = r.calls.map((c, i) => ({ id: c.id || `call_${round}_${i}`, type: 'function', function: { name: c.function?.name || '', arguments: c.function?.arguments || '{}' } }));
-            messages.push({ role: 'assistant', content: r.text || null, tool_calls: calls });
-            for (const c of calls) {
-              let args = null; try { args = JSON.parse(c.function.arguments); } catch {}
-              const out = args ? await ctx.broker.call(c.function.name, args, { signal: stop }) : { text: 'The tool request was not valid JSON.' };
-              messages.push({ role: 'tool', tool_call_id: c.id, content: out.text });
-            }
-            if (stop.aborted) return { text: all, stopped: true };
-            if (all) emit({ type: 'text', text: '\n\n' });
-          }
-          throw new HarnessError('too_many_steps', 'The agent took too many steps without finishing. Try a smaller request.');
-        },
-      };
-    },
+    async start(ctx) { return toolSession({ ctx, ask, capabilities }); },
   };
 }
