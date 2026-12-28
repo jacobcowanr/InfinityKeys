@@ -1,7 +1,7 @@
 // The person's own ChatGPT plan, for Agent Workspace: sign in, keep the token fresh, list the models, sign out.
 // Everything here stays in the main process and talks to OpenAI directly. The gateway, MCP and CLI never see it.
 import { responseFailure } from '../agent-workspace/chatgpt-errors.js';
-import { clearTokens, hostId, publicAccounts, saveSignIn, saveTokens, setActive, setWelcomed } from '../core/chatgpt-accounts.js';
+import { clearTokens, hostId, publicAccounts, removeAccount, saveSignIn, saveTokens, setActive, setWelcomed } from '../core/chatgpt-accounts.js';
 import { PlanError, refreshTokens, revoke } from '../core/chatgpt-oauth.js';
 import { vaultFile } from '../core/paths.js';
 import { signIn } from './chatgpt-signin.js';
@@ -14,14 +14,15 @@ export function createChatgptPlan({ vault, openBrowser, requireUnlock, audit, fe
   const active = () => { const p = stored(); return p.accounts.find(a => a.id === p.activeId); };
   const drop = (clientId, refreshToken) => refreshToken && revoke({ clientId, refreshToken, fetchImpl });
 
-  async function connect(accountId = null) {
+  /** say: puts the words on the browser's last page in the app's language. */
+  async function connect(accountId = null, { say } = {}) {
     attempt?.abort(); const mine = attempt = new AbortController(), profile = vaultFile();
     try {
       await requireUnlock('use your ChatGPT plan');
       if (mine.signal.aborted) throw new PlanError('cancelled');
       const account = accountId ? stored().accounts.find(a => a.id === accountId) : null;
       if (accountId && !account) throw new Error('ChatGPT account not found');
-      const r = await signIn({ hostId: hostId(vault), account, openBrowser, fetchImpl, signal: mine.signal });
+      const r = await signIn({ hostId: hostId(vault), account, openBrowser, fetchImpl, signal: mine.signal, say });
       try {
         if (mine.signal.aborted || profile !== vaultFile()) throw new PlanError('cancelled');
         saveSignIn(vault, r, { expectId: accountId });
@@ -85,7 +86,8 @@ export function createChatgptPlan({ vault, openBrowser, requireUnlock, audit, fe
 
   return {
     connect, token, models, signOut, signOutAll, fetch: fetchImpl,
-    use: id => setActive(vault, id), welcomed: id => setWelcomed(vault, id),
+    cancel() { attempt?.abort(); attempt = null; },
+    use: id => setActive(vault, id), remove: id => removeAccount(vault, id), welcomed: id => setWelcomed(vault, id),
     state: () => ({ accounts: publicAccounts(vault), connecting: !!attempt }),
     /** Lock, quit, profile switch. Resolves once a refresh already on its way is saved, so wait for it before switching profile. */
     async stopAll() { attempt?.abort(); attempt = null; lists.clear(); await Promise.allSettled([...refreshing.values()]); },

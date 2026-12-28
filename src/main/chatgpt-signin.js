@@ -5,12 +5,12 @@ import { PlanError, authorizeUrl, exchangeCode, newAttempt, readCallback, revoke
 
 const PATH = '/auth/callback';
 const page = text => `<!doctype html><meta charset="utf-8"><title>InfinityKeys</title><body style="font:16px system-ui;margin:15vh auto;max-width:28em;text-align:center;color-scheme:light dark"><p>${text}</p>`;
-const answer = (res, status, text) => res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'", Connection: 'close' }).end(page(text));
+const reply = (res, status, text) => res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'", Connection: 'close' }).end(page(text));
 
 /** account: a saved { clientId, email, idToken } to sign in again, or null. Resolves with { clientId, subject, email, tokens }. */
-export async function signIn({ hostId, account = null, openBrowser, fetchImpl = fetch, signal, timeoutMs = 300_000 }) {
+export async function signIn({ hostId, account = null, openBrowser, fetchImpl = fetch, signal, timeoutMs = 300_000, say = t => t }) {
   if (signal?.aborted) throw new PlanError('cancelled');
-  const attempt = newAttempt(), server = http.createServer(); let timer, onAbort, stopped = null;
+  const answer = (res, status, text) => reply(res, status, say(text)), attempt = newAttempt(), server = http.createServer(); let timer, onAbort, stopped = null;
   try {
     await new Promise((ok, bad) => { server.once('error', bad); server.listen(0, '127.0.0.1', ok); }).catch(() => { throw new PlanError('signin'); });
     const host = `127.0.0.1:${server.address().port}`, redirectUri = `http://${host}${PATH}`;

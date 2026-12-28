@@ -1,5 +1,6 @@
 // A stand-in for auth.openai.com and api.openai.com. Every token is fake and nothing leaves this computer.
 import crypto from 'node:crypto';
+import http from 'node:http';
 
 export const SCOPES = 'openid profile email offline_access resource.invoke chatgpt.tokens.use.direct';
 const b64 = v => Buffer.from(typeof v === 'string' ? v : JSON.stringify(v)).toString('base64url');
@@ -35,4 +36,26 @@ export function fakeOpenAI() {
     },
   };
   return o;
+}
+
+/** The same stand-in as a server, for the real app in UI tests: /auth and /api are the two hosts, /browser is the person's browser. ai.browse: false leaves the sign-in page open; a function changes what comes back. */
+export async function serveOpenAI(ai) {
+  const srv = http.createServer(async (req, res) => {
+    const chunks = []; for await (const c of req) chunks.push(c); const body = Buffer.concat(chunks).toString();
+    if (req.url === '/browser') {
+      res.end(); if (ai.browse === false) return;
+      const q = new URL(body).searchParams; ai.nonce = q.get('nonce');
+      return void fetch(`${q.get('redirect_uri')}?${new URLSearchParams({ state: q.get('state'), client_id: ai.clientId, ...(ai.browse?.() || { code: 'c' }) })}`).catch(() => {});
+    }
+    const gone = new AbortController(); res.on('close', () => gone.abort());
+    try {
+      const [, host, rest] = req.url.match(/^\/(auth|api)(\/.*)$/);
+      const r = await ai.fetch(`https://${host}.openai.com${rest}`, { method: req.method, headers: req.headers, signal: gone.signal, ...(body && { body }) });
+      res.writeHead(r.status, { 'Content-Type': r.headers.get('content-type') || 'application/json' });
+      for await (const part of r.body || []) res.write(part);
+      res.end();
+    } catch { res.destroy(); }
+  });
+  await new Promise(r => srv.listen(0, '127.0.0.1', r));
+  return { url: `http://127.0.0.1:${srv.address().port}`, close: () => new Promise(r => { srv.close(r); srv.closeAllConnections(); }) };
 }

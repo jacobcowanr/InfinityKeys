@@ -136,3 +136,19 @@ test('renewing as somebody else leaves the saved account alone and drops the new
 });
 
 test('the welcome is remembered', async () => { const id = await connected(); plan.welcomed(id); assert.equal(plan.state().accounts[0].welcomed, true); });
+
+test('cancel ends a sign-in that is waiting, and leaves everything else alone', async () => {
+  const id = await connected(); browse = async () => {};
+  const waiting = assert.rejects(plan.connect(), code('cancelled')); await new Promise(r => setTimeout(r, 30)); assert.equal(plan.state().connecting, true);
+  try { plan.cancel(); assert.equal(plan.state().connecting, false); } finally { await plan.stopAll(); await waiting; }
+  assert.equal(plan.state().accounts[0].id, id);
+});
+
+test('a signed-out account can be taken off the list', async () => {
+  const id = await connected(); assert.throws(() => plan.remove(id), /Sign out first/); await plan.signOut(id); plan.remove(id); assert.deepEqual(plan.state().accounts, []);
+});
+
+test('the page in the browser speaks the app\'s language', async () => {
+  let page; browse = async url => { const q = new URL(url).searchParams; ai.nonce = q.get('nonce'); page = fetch(`${q.get('redirect_uri')}?${new URLSearchParams({ code: 'c', state: q.get('state'), client_id: ai.clientId })}`).then(r => r.text()); };
+  await plan.connect(null, { say: t => `[${t}]` }); assert.match(await page, /\[You can close this tab and go back to InfinityKeys\.\]/);
+});

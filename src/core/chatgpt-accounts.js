@@ -33,6 +33,12 @@ export const setWelcomed = (vault, id) => vault.mutate(d => { find(d, id).welcom
 /** state 'out': the person signed out, so every token goes. 'signin': OpenAI ended it, and the ID token stays as the hint for signing in again. Who it was always stays. */
 export const clearTokens = (vault, id, state = 'out') => vault.mutate(d => { Object.assign(find(d, id), { accessToken: '', refreshToken: '', expiresAt: 0, state, ...(state === 'out' && { idToken: '' }) }); });
 
+/** Takes a signed-out account off the list. One that still has a sign-in must be signed out first, so OpenAI hears about it. */
+export const removeAccount = (vault, id) => vault.mutate(d => {
+  if (find(d, id).refreshToken) throw new Error('Sign out first.');
+  const p = room(d); p.accounts = p.accounts.filter(a => a.id !== id); if (p.activeId === id) p.activeId = p.accounts.find(a => a.refreshToken)?.id || '';
+});
+
 /** What the page may see. */
 export function publicAccounts(vault) {
   const p = vault.read().chatgptPlan || emptyPlan(), used = new Map();

@@ -61,6 +61,7 @@ import { canTestPrompt, linkFor, serverDown, uuidFromAddress } from '../core/ser
 import { estimatedPrice, priceFor, useCatalog } from '../core/pricing.js';
 import { createCatalog, accessibleModels, atOwnAddress } from '../core/model-catalog.js';
 import { createAgentWorkspace } from './agent-workspace.js';
+import { createChatgptPlan } from './chatgpt-plan.js';
 import { readAttachment } from '../agent-workspace/attachments.js';
 import { suggestChain } from '../renderer/chain-setup.js';
 import { createThunder } from '../core/hosts/thunder.js';
@@ -338,11 +339,16 @@ const workflowKeys = createWorkflowKeys({ vault: () => vault, gateway: () => gat
   audit: entry => appendAudit(entry), lastRequests,
   changed: () => send('state:changed', { what: 'workflow' }) });
 const catalog = createCatalog(); useCatalog(catalog);
+// UI tests stand in for OpenAI with a server on this computer. An installed app ignores this.
+const testOpenAI = !app.isPackaged && /^http:\/\/127\.0\.0\.1:\d+$/.test(process.env.INFINITYKEYS_TEST_OPENAI || '') ? process.env.INFINITYKEYS_TEST_OPENAI : '';
+const chatgpt = createChatgptPlan({ vault: { read: () => vault.read(), mutate: fn => vault.mutate(fn) }, requireUnlock: reason => requireUnlock(reason), audit: entry => appendAudit({ agent: 'app', agentLabel: 'InfinityKeys app', ok: true, ...entry }),
+  ...(testOpenAI ? { fetchImpl: (url, opts) => fetch(String(url).replace(/^https:\/\/(auth|api)\.openai\.com/, `${testOpenAI}/$1`), opts), openBrowser: url => fetch(`${testOpenAI}/browser`, { method: 'POST', body: url }) }
+    : { openBrowser: url => shell.openExternal(url) }) });
 let balancedOrder = () => [];   // set in registerIpc, from the same data as the Balanced category
 const agentWorkspace = createAgentWorkspace({ vault: () => vault, gateway: () => gateway, profile: () => profileId(), send: e => send('agentws:event', e), requireUnlock: reason => requireUnlock(reason), audit: entry => appendAudit(entry),
   balancedOrder: () => balancedOrder(), capabilities: (provider, model, key) => (key && !atOwnAddress(key) ? null : catalog.lookup(provider, model)),
   modelsFor: async key => (await accessibleModels(key, { catalog, overrides: vault.getSettings().pricingOverrides || {} })),
-  priceOf: (key, model, live) => shownPrice({ provider: key.provider, model, overrides: vault.getSettings().pricingOverrides, catalog, live, official: atOwnAddress(key) }), hidden: () => [baseHome(), app.getPath('userData')] });
+  priceOf: (key, model, live) => shownPrice({ provider: key.provider, model, overrides: vault.getSettings().pricingOverrides, catalog, live, official: atOwnAddress(key) }), hidden: () => [baseHome(), app.getPath('userData')], chatgpt });
 /** Everything that holds a key for a tool or an agent. Called whenever the vault, the gateway or the profile stops being this one. */
 function dropLiveKeys() { agentWorkspace.stopAll(); workflowKeys.dropAll(); attachments.clear(); }
 const attachments = new Map();   // files chosen for the next message; the page only gets their names
@@ -822,7 +828,7 @@ function registerIpc() {
     const d = vault.read();
     return { summary: usageSummary(period || 'today'), caps: capStatus(d.settings.caps), capsConfig: d.settings.caps,
       keyNames: Object.fromEntries(d.keys.map(k => [k.id, k.name])),
-      agentNames: { ...universalNames(d), ...Object.fromEntries(d.scopedKeys.map(x => [x.id, x.label])) } };
+      agentNames: { 'agent-workspace': 'Agent Workspace', ...universalNames(d), ...Object.fromEntries(d.scopedKeys.map(x => [x.id, x.label])) } };
   });
   handle('caps:set', caps => {
     const num = (v) => Math.max(0, Number(v) || 0);
@@ -1224,6 +1230,7 @@ async function switchToProfile(id) {
 async function changeProfile(id) {
   if (!getProfile(id)) throw new Error('Profile not found');
   lockApp();
+  await agentWorkspace.stopAll();   // a renewed ChatGPT sign-in is saved in its own profile first
   scans.clear(); leakScans.clear(); clipPending = null;
   if (id === profileId()) { send('state:changed', { what: 'lock' }); updateTray(); return listProfiles(); }
   const prev = profileId();
@@ -1695,6 +1702,11 @@ function registerUpgradeIpc() {
   // Touch ID / app-passcode gate in authorize() (see policy.js), needs the typed phrase, and is audited.
   handle('data:removePreview', () => ({ ...previewRemoveAll(vault), phrase: CONFIRM_PHRASE, profile: getProfile(profileId())?.name || profileId() }));
   handle('data:removeAll', async (opts = {}) => {
+    if (opts.confirm === CONFIRM_PHRASE && chatgpt.state().accounts.length) {   // OpenAI is told while there is still something to tell it with; the removal never waits long for it
+      const owner = win, id = profileId(), revision = lockRevision;
+      await Promise.race([chatgpt.signOutAll().catch(() => {}), new Promise(r => setTimeout(r, 8000))]);
+      assertSameUnlockedContext(owner, id, revision);
+    }
     dropLiveKeys();
     const r = removeAllData(vault, { confirm: opts.confirm, keepSafetyCopy: opts.keepSafetyCopy !== false, scopedKeys: !!opts.scopedKeys, history: !!opts.history });
     scans.clear(); leakScans.clear(); clipPending = null;   // import / leak scans can hold secrets
@@ -1760,6 +1772,14 @@ function registerUpgradeIpc() {
     return agentWorkspace.send({ chatId, text, pick, folder, files: chosen }).then(r => { for (const id of files || []) attachments.delete(id); return r; });
   });
   handle('agentws:stop', () => agentWorkspace.stop());
+  // ---- the owner's own ChatGPT plan. The page gets account names and states, never a token.
+  handle('chatgpt:connect', async (id, locale) => { await chatgpt.connect(id || null, { say: text => translate(locale, text) }); return chatgpt.state(); });
+  handle('chatgpt:cancel', () => { chatgpt.cancel(); return chatgpt.state(); });
+  handle('chatgpt:models', () => chatgpt.models());
+  handle('chatgpt:use', id => { chatgpt.use(id); return chatgpt.state(); });
+  handle('chatgpt:signOut', async id => ({ ...await chatgpt.signOut(id), ...chatgpt.state() }));
+  handle('chatgpt:remove', id => { chatgpt.remove(id); return chatgpt.state(); });
+  handle('chatgpt:welcomed', id => { chatgpt.welcomed(id); return chatgpt.state(); });
   handle('agentws:answer', ({ id, answer } = {}) => agentWorkspace.answer({ id, answer }));
   const testPick = name => !app.isPackaged && process.env[name];   // UI tests can't click a native dialog; an installed app ignores these
   handle('agentws:attach', async locale => {

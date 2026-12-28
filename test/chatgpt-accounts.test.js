@@ -7,7 +7,7 @@ import { Vault } from '../src/core/vault.js';
 import { vaultFile } from '../src/core/paths.js';
 import { decryptBackup, encryptBackup, restoreBackup } from '../src/core/backup.js';
 import { CONFIRM_PHRASE, removeAllData } from '../src/core/wipe.js';
-import { clearTokens, hostId, publicAccounts, saveSignIn, saveTokens, setActive, setState, setWelcomed } from '../src/core/chatgpt-accounts.js';
+import { clearTokens, hostId, publicAccounts, removeAccount, saveSignIn, saveTokens, setActive, setState, setWelcomed } from '../src/core/chatgpt-accounts.js';
 
 const PASS = 'a long passphrase', SECRETS = /fake-access|fake-refresh|fake-id|oaiapp_|user-1|urn:uuid/;
 const ALL = ['openid', 'chatgpt.tokens.use.direct'];
@@ -87,4 +87,10 @@ test('restoring keeps this computer\'s accounts and ignores any in the file', ()
 test('Remove all takes the accounts and keeps the computer ID', () => {
   const id = hostId(vault); saveSignIn(vault, signedIn()); removeAllData(vault, { confirm: CONFIRM_PHRASE, keepSafetyCopy: false });
   assert.deepEqual(plan(), { hostId: id, activeId: '', accounts: [] });
+});
+
+test('only an account with no sign-in left can be taken off the list', () => {
+  const a = saveSignIn(vault, signedIn()); assert.throws(() => removeAccount(vault, a.id), /Sign out first/); assert.equal(plan().accounts.length, 1);
+  clearTokens(vault, a.id); removeAccount(vault, a.id); assert.deepEqual([plan().accounts, plan().activeId], [[], '']);
+  assert.throws(() => removeAccount(vault, a.id), /not found/);
 });
