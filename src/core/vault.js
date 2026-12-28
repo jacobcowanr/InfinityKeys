@@ -58,6 +58,9 @@ const dropFromChains = (d, keyId) => { for (const h of allChains(d)) h.chain = (
 
 /** Every universal key's secret, so it can be recognised and kept from leaving. */
 export const universalSecrets = (d) => [d.settings?.universalKey, ...(d.universals || []).map(u => u.key)].filter(Boolean);
+/** Every key in this vault with a label, for the guardrails: none of them may leave inside a message. */
+export const vaultSecrets = (d) => [...d.keys.filter(k => k.secret).map(k => ({ value: k.secret, label: k.provider })),
+  ...universalSecrets(d).map(value => ({ value, label: 'InfinityKeys' })), { value: d.settings.network?.accessKey, label: 'InfinityKeys' }];
 
 /** Usage-report names for the universal keys, by the agent id the gateway records. */
 export const universalNames = (d) => ({ master: d.settings?.universalName || 'Universal key', ...Object.fromEntries((d.universals || []).map(u => [`universal-${u.slot}`, u.name || `Universal key ${u.slot}`])) });

@@ -84,7 +84,7 @@ export function createChatgptPlan({ vault, openBrowser, requireUnlock, audit, fe
   }
 
   return {
-    connect, token, models, signOut, signOutAll,
+    connect, token, models, signOut, signOutAll, fetch: fetchImpl,
     use: id => setActive(vault, id), welcomed: id => setWelcomed(vault, id),
     state: () => ({ accounts: publicAccounts(vault), connecting: !!attempt }),
     /** Lock, quit, profile switch. Resolves once a refresh already on its way is saved, so wait for it before switching profile. */
