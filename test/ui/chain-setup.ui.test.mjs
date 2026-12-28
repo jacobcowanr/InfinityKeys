@@ -16,7 +16,10 @@ const { _electron } = require('playwright-core');
 const RIGHT = ['391', '3', 'tenalp', '42', '7', 'no', 'Wednesday', '3.2'];
 const lines = a => a.map((x, i) => `${i + 1}: ${x}`).join('\n');
 
-test('the fallback setup tests keys in the app and orders them by category', { timeout: 90000 }, async () => {
+// Linux and Windows CI draw a hidden window slowly, so each click takes seconds there: the limit is generous,
+// and the progress lines show how far a run got if it is ever hit.
+test('the fallback setup tests keys in the app and orders them by category', { timeout: 300000 }, async () => {
+  const started = Date.now(), reached = step => console.log(`  chain setup: ${step} at ${Math.round((Date.now() - started) / 1000)} s`);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ik-ui-chain-setup-'));
   const asked = [];
   const provider = http.createServer((req, res) => {
@@ -54,6 +57,7 @@ test('the fallback setup tests keys in the app and orders them by category', { t
     const names = () => page.locator('#chainSetup .setup-row b').allTextContents();
     const mode = id => page.locator(`#chainSetup [data-mode="${id}"]`);
     await row('Quick').waitFor();
+    reached('setup open');
     assert.deepEqual(asked, [], 'opening the setup sends nothing');
     await mode('fast').click();
     assert.match(await page.locator('.setup-reason').textContent(), /No results/);
@@ -82,6 +86,7 @@ test('the fallback setup tests keys in the app and orders them by category', { t
     await review.locator('[value="send"]').click();
     await page.getByRole('button', { name: 'Test again' }).waitFor({ timeout: 40000 });
     const took = Date.now() - began;
+    reached('keys tested');
     assert.ok(took > 28000 && took < 40000, `the whole run is cut off at about 30 seconds (took ${took} ms)`);
     assert.match(await row('Silent').textContent(), /Test failed: No reply in time/);
     assert.equal(await row('Silent').locator('input').isChecked(), true, 'a key that was only silent once stays, behind the ones that answered');
@@ -111,6 +116,7 @@ test('the fallback setup tests keys in the app and orders them by category', { t
     await page.getByRole('button', { name: 'Save chain · 3 keys' }).click();
     await page.locator('dialog.pass-dialog[open] button').last().click();   // names the keys that leave
     await page.locator('#modal').waitFor({ state: 'hidden' });
+    reached('chain saved');
     for (let n = 0; n < 100 && await page.locator('.chain-item').count() !== 3; n++) await page.waitForTimeout(50);
     const saved = await page.evaluate(async () => ({ chain: (await window.ik.call('state:get')).chain, routes: await window.ik.call('routes:get') }));
     assert.deepEqual(saved.chain.map(c => [c.name, c.model]), [['Smart Heretic', 'smart-model'], ['Quick', 'quick-model'], ['Silent', 'silent-model']], 'the order and the chosen models are kept');
@@ -130,6 +136,7 @@ test('the fallback setup tests keys in the app and orders them by category', { t
     assert.deepEqual(await names(), [], 'a conflicting positive measured price is excluded');
     await page.keyboard.press('Escape');
     await page.reload(); // clear the in-session measurements
+    reached('window reloaded');
     await page.locator('main h1').waitFor();
     if (await page.locator('#navMenuBtn').isVisible()) await page.locator('#navMenuBtn').click();
     await page.locator('#nav [data-view="universal"]').click();
@@ -152,6 +159,7 @@ test('the fallback setup tests keys in the app and orders them by category', { t
     for (let n = 0; n < 200 && await page.evaluate(async () => (await window.ik.call('state:get')).chain.length) !== 1; n++) await page.waitForTimeout(50);
     assert.deepEqual(await page.evaluate(async () => (await window.ik.call('state:get')).chain.map(k => k.model)), ['smart-model']);
     assert.equal(asked.length, 4, 'review, re-ranking, cancellation and saving do not run a test');
+    reached('done');
   } finally {
     try { await app?.close(); } catch {}
     provider.closeAllConnections?.(); provider.close();

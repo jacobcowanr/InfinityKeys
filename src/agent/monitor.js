@@ -6,6 +6,7 @@
 //   - cli:<agent>     a subscription CLI that is already signed in on this Mac (Claude Code, Codex, Hermes, Grok Build).
 //                     InfinityKeys only runs the CLI; it never reads, copies or stores that CLI's login.
 import fs from 'node:fs';
+import crypto from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, execFileSync } from 'node:child_process';
@@ -276,7 +277,8 @@ export async function runMonitor({ vault, choice, prompt = MONITOR_PROMPT, timeo
       const base = (k.baseUrl || p?.openaiBaseUrl || '').replace(/\/$/, '');
       label = `${p?.name || k.provider} · ${k.name}`;
       if (!/^https:\/\//.test(base)) return done({ ok: false, output: `${label} has no HTTPS chat /v1 endpoint.` });
-      const r = await runChat({ url: `${base}/chat/completions`, key: k.secret, model: c.model || p?.defaultModel || '', query, fetchImpl, timeoutMs });
+      const r = await runChat({ url: `${base}/chat/completions`, key: k.secret, model: c.model || p?.defaultModel || '', query, fetchImpl, timeoutMs,
+        ...(k.provider === 'opencode-go' ? { extraHeaders: { 'x-opencode-session': `ses_${crypto.randomUUID().replace(/-/g, '')}` } } : {}) });
       if (r.ok) onOutput?.(r.output);
       return done(r);
     }

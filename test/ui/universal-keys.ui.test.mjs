@@ -98,7 +98,7 @@ test('each universal key has its own chain, name and secret', { timeout: 120000 
     await pick(2).click(); assert.deepEqual(await rows(), ['Gamma', 'Beta']);
     await pick(1).click(); assert.deepEqual(await rows(), ['Alpha']);
     assert.equal(new Set(masks).size, 3);
-    // Home always shows the first key. Intercept IPC so this test never touches the clipboard.
+    // Copying is confined to the dedicated page. Intercept IPC so this test never touches the clipboard.
     await app.evaluate(({ ipcMain }) => {
       ipcMain.removeHandler('universal:copy');
       ipcMain.handle('universal:copy', (_, slot) => {
@@ -108,9 +108,12 @@ test('each universal key has its own chain, name and secret', { timeout: 120000 
     });
     await pick(2).click();
     await page.locator('#nav [data-view="home"]').click();
-    await page.locator('.home-head [data-act="ukCopy"]').click();
-    await until(() => app.evaluate(() => globalThis.copySlot === 1), 'Home copies the displayed key');
-    await page.locator('#nav [data-view="universal"]').click();
+    assert.equal(await page.locator('main [data-act="ukCopy"]').count(), 0);
+    await page.locator('.home-head [data-goto="universal"]').click();
+    assert.equal(await app.evaluate(() => globalThis.copySlot), undefined);
+    await page.locator('.uk-conn [data-act="ukCopy"]').click();
+    await until(() => app.evaluate(() => globalThis.copySlot === 1), 'Home opens slot one for copying');
+    await pick(2).click();
     await page.locator('.uk-conn [data-act="ukCopy"]').click();
     await until(() => app.evaluate(() => globalThis.copySlot === 2), 'Universal Key copies the selected slot');
     if (process.env.IK_UI_SHOT) { await pick(2).click(); await page.screenshot({ path: process.env.IK_UI_SHOT }); }

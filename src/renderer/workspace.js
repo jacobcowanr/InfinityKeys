@@ -29,6 +29,9 @@ export const ENGINE_CODES = {
   'no-sandbox': 'It can’t be confined on this computer, so InfinityKeys doesn’t start it.', untested: 'This version has not been tested with InfinityKeys.',
 };
 const ICON = {
+  layers: 'M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5',
+  settings: 'M3 7h4m4 0h10M3 17h10m4 0h4M7 5h4v4H7zM13 15h4v4h-4z',
+  arrow: 'M4 12h16m-6-6 6 6-6 6',
   chat: 'M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-9l-6 4v-4a2 2 0 0 1-1-2V6a2 2 0 0 1 2-2zM8 9h8m-8 4h5',
   plus: 'M12 5v14M5 12h14', send: 'M12 19V5M6 11l6-6 6 6', stop: 'M7 7h10v10H7z', folder: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
   clip: 'm20 11-8.500 8.500a5 5 0 0 1-7-7L13 4a3.500 3.500 0 0 1 5 5l-8.500 8.500a2 2 0 0 1-3-3L14 7', chats: 'M4 6h16M4 12h16M4 18h10', down: 'm6 9 6 6 6-6', x: 'M6 6l12 12M18 6 6 18',
@@ -42,13 +45,15 @@ export function createWorkspace(ctx) {
   const { tr, esc, call, toast, money, ago } = ctx;
   const fill = (text, values) => Object.entries(values).reduce((s, [k, v]) => s.replaceAll(`{${k}}`, v), text);
   const act = fn => ctx.safely(fn).catch(() => undefined);   // the message is on screen already
-  let s, epoch = 0, tab = 'chat';
-  const fresh = () => ({ state: null, loadError: false, chats: [], open: null, draft: '', files: [], folder: null, pick: null, live: null, sending: false, picker: false, more: null, query: '', side: false, catalog: null, prices: null, priceQuery: '', checked: false, busy: '', stick: true });
+  let s, epoch = 0, tab = 'chat', focusChat = false;
+  const fresh = () => ({ state: null, loadError: false, chats: [], open: null, draft: '', files: [], folder: null, pick: null, live: null, sending: false, picker: false, more: null, query: '', side: false, projectOpen: null, catalog: null, prices: null, priceQuery: '', checked: false, busy: '', stick: true });
   s = fresh();
   const current = () => s.open?.id || null;
+  const folder = () => s.open ? s.open.folder : s.folder;
+  const starting = () => !current() && !liveHere() && !s.sending && !folder();
   const pick = () => s.pick || s.state?.pick || { mode: 'auto' };
   const running = () => s.sending || !!s.live;
-  const blocked = () => (!s.state ? 'loading' : !s.state.models.length ? 'no-key' : ['revoked', 'expired'].includes(s.state.access.state) ? 'revoked' : !s.state.gateway ? 'gateway' : '');
+  const blocked = (st = s.state) => (!st ? 'loading' : !st.models.length ? 'no-key' : ['revoked', 'expired'].includes(st.access.state) ? 'revoked' : !st.gateway ? 'gateway' : '');
   const liveHere = () => s.live && (s.live.chatId === current() || (!s.live.chatId && s.live.from === current()));
   const btn = (action, name, label, extra = '') => `<button type="button" class="btn sm" data-ws="${action}" ${extra}>${icon(name)}<span>${esc(label)}</span></button>`;
   const iconBtn = (action, name, label, extra = '') => `<button type="button" class="ws-icon" data-ws="${action}" title="${esc(label)}" aria-label="${esc(label)}" ${extra}>${icon(name)}</button>`;
@@ -57,16 +62,20 @@ export function createWorkspace(ctx) {
 
   // ---------------------------------------------------------------- page
   function html({ tools, external }) {
-    const tabs = [['chat', tr('Chat')], ['tools', tr('Tools & Permissions')], ['advanced', tr('Advanced')]];
-    return `<div class="head"><h1>${esc(tr('Agent Workspace'))}</h1></div>
-      <div class="subtabs workspace-tabs" role="tablist" aria-label="${esc(tr('Agent Workspace sections'))}">${tabs.map(([id, label]) => `<button type="button" role="tab" data-ws="tab" data-tab="${id}" aria-selected="${tab === id}">${esc(label)}</button>`).join('')}</div>
+    const tabs = [['chat', tr('Chat'), 'chat'], ['tools', tr('Tools & Permissions'), 'shield'], ['advanced', tr('Advanced'), 'settings']];
+    return `<div class="head ws-head"><h1>${esc(tr('Agent Workspace'))}</h1>
+      ${tab === 'chat' ? `<div id="wsNewSlot"><button type="button" class="btn primary ws-new" data-ws="new">${icon('plus')}${esc(tr('New chat'))}</button></div>` : ''}
+      <div class="ws-tabs" role="tablist" aria-label="${esc(tr('Agent Workspace sections'))}">${tabs.map(([id, label, glyph]) => `<button type="button" role="tab" data-ws="tab" data-tab="${id}" aria-selected="${tab === id}">${icon(glyph)}${esc(label)}</button>`).join('')}</div></div>
       <div id="wsLoadError" role="alert">${loadError()}</div>
       ${tab === 'chat' ? chatShell() : tab === 'tools' ? `<div id="wsTools">${toolsPanel()}</div><h2 class="ws-section">${esc(tr('Tools for other agents (MCP)'))}</h2>${tools}`
         : `<div id="wsAdvanced">${advancedPanels()}</div><h2 class="ws-section">${esc(tr('External agents'))}</h2><p class="small muted ws-lead">${esc(tr('Optional. Connect Hermes, OpenCode, Claude Code or another client to the same Universal Key.'))}</p>${external}`}`;
   }
   const loadError = () => s.loadError ? `<div class="row warnline">${esc(tr('Could not load this. Try again.'))}<button type="button" class="btn sm" data-ws="reloadWorkspace">${esc(tr('Retry'))}</button></div>` : '';
-  const chatShell = () => `<div class="ws-chat ${s.side ? 'side-open' : ''}" id="wsChat">
-      <aside class="ws-side" aria-label="${esc(tr('Conversations'))}"><button type="button" class="btn ws-new" data-ws="new">${icon('plus')}<span>${esc(tr('New chat'))}</span></button><div id="wsChats">${chatList()}</div></aside>
+  const chatShell = () => `<div class="ws-chat" id="wsChat">
+      <aside class="ws-side" id="wsHistory" aria-label="${esc(tr('Conversations'))}">
+        <div class="ws-side-head"><h2>${esc(tr('Conversations'))}</h2>${iconBtn('side', 'x', tr('Close'), 'id="wsHistoryClose"')}</div>
+        <div id="wsChats">${chatList()}</div>
+      </aside>
       <section class="ws-main" aria-label="${esc(tr('Conversation'))}">
         <header class="ws-top" id="wsTop">${topBar()}</header>
         <div class="ws-log" id="wsLog" tabindex="0" role="region" aria-label="${esc(tr('Messages'))}">${log()}</div>
@@ -78,10 +87,45 @@ export function createWorkspace(ctx) {
           <div class="ws-bar" id="wsBar">${bar()}</div>
           <div id="wsPickerBox">${picker()}</div>
         </form>
+        <div id="wsRecent">${recent()}</div>
         <p class="sr-only" id="wsSay" role="status"></p>
-      </section></div>`;
+      </section>
+      <aside id="wsProject" aria-label="${esc(tr('Project folder'))}">${projectPanel()}</aside>
+    </div>`;
   const chatList = () => (s.chats.length ? `<ul>${s.chats.map(c => `<li class="ws-chat-item ${c.id === current() ? 'on' : ''}"><button type="button" data-ws="open" data-id="${esc(c.id)}" ${c.id === current() ? 'aria-current="true"' : ''}><b>${esc(c.title)}</b><span>${s.live?.chatId === c.id ? esc(tr('Answering…')) : esc(ago(new Date(c.updated).toISOString()))}</span></button></li>`).join('')}</ul>` : `<p class="small muted">${esc(tr('Your conversations will be listed here. They are encrypted on this computer.'))}</p>`);
-  const topBar = () => `${iconBtn('side', 'chats', tr('Conversations'), `id="wsSideBtn" aria-expanded="${s.side}"`)}<h2>${esc(s.open?.title || tr('New chat'))}</h2>${s.open ? iconBtn('rename', 'edit', tr('Rename')) + iconBtn('remove', 'trash', tr('Delete conversation')) : ''}`;
+  const topBar = () => `${iconBtn('side', 'chats', tr('Conversations'), 'id="wsSideBtn" aria-controls="wsHistory"')}
+    <h2>${esc(s.open?.title || tr('New chat'))}</h2>
+    ${s.open ? iconBtn('rename', 'edit', tr('Rename')) + iconBtn('remove', 'trash', tr('Delete conversation')) : ''}
+    ${folder() ? btn('project', 'shield', tr('Project'), 'id="wsProjectBtn" aria-controls="wsProject"') : ''}`;
+  function recent() {
+    if (!starting() || !s.chats.length) return '';
+    return `<div class="row"><h2 class="grow">${esc(tr('Recent chats'))}</h2>
+      <button type="button" class="btn link" data-ws="side" aria-controls="wsHistory">${esc(tr('View all'))}${icon('arrow')}</button></div>
+      ${s.chats.slice(0, 3).map(c => `<button type="button" class="ws-resume" data-ws="open" data-id="${esc(c.id)}">${icon('chat')}<b>${esc(c.title)}</b>
+        <span>${s.live?.chatId === c.id ? esc(tr('Answering…')) : esc(ago(new Date(c.updated).toISOString()))}</span></button>`).join('')}`;
+  }
+  // Summarize the saved policy. One-off grants and tool requests stay in the conversation.
+  function projectPanel() {
+    const st = s.state, path = folder();
+    if (!path || !st) return '';
+    const policy = st.policy, canRun = st.sandbox.commands && policy.run !== 'off';
+    return `<section><div class="row"><h2 class="grow">${icon('folder')}${esc(tr('Project folder'))}</h2>
+      ${iconBtn('project', 'x', tr('Close project panel'), 'id="wsProjectClose"')}</div>
+      <strong>${esc(base(path))}</strong><p class="small muted">${esc(tr('Only inside the folder you open for a conversation.'))}</p>
+      ${btn('changeFolder','folder',tr('Change folder'), running() || blocked() ? 'disabled' : '')}</section>
+      <section><h2>${icon('shield')}${esc(tr('Tool permissions'))}</h2>
+        <dl>${PERMISSIONS.map(([k,label]) => {
+          const setting = (k === 'run' || k === 'network') && !canRun ? 'off' : policy[k];
+          return `<div><dt>${esc(tr(label))}</dt><dd>${esc(tr(CHOICES[setting]))}</dd></div>`;
+        }).join('')}</dl>
+        <button class="btn link" type="button" data-ws="tab" data-tab="tools">${esc(tr('Manage permissions'))}${icon('arrow')}</button>
+      </section>
+      <section><h2>${icon('layers')}${esc(tr('Model & routing'))}</h2>
+        <dl><div><dt>${esc(tr('Model'))}</dt><dd>${esc(pickLabel())}</dd></div>
+        <div><dt>${esc(tr('Gateway'))}</dt><dd>${esc(tr(st.gateway ? 'On' : 'Off'))}</dd></div></dl>
+        <span class="ws-tier ${st.access.paid ? 'warn' : 'ok'}">${esc(tr(st.access.paid ? 'Paid models allowed' : 'Free models only'))}</span>
+      </section>`;
+  }
   const fileChips = () => s.files.map(f => `<span class="ws-file">${esc(f.name)}<button type="button" data-ws="detach" data-id="${esc(f.id)}" aria-label="${esc(fill(tr('Remove {name}'), { name: f.name }))}">${icon('x', 12)}</button></span>`).join('');
   function pickPrice() { const p = pick(), m = s.state.models.find(x => x.keyId === p.keyId && x.model === p.model) || s.more?.list?.find(x => x.id === p.model); return m ? costText(m.cost, m.router) : p.costText || ''; }
   function bar() {
@@ -119,15 +163,18 @@ export function createWorkspace(ctx) {
     return `<div class="ws-error" role="alert"><p>${esc(tier ? tr('This model isn’t free, and paid models are off for the agent.') : tr(e.message))}</p><div class="row">${tier ? btn('paid', 'shield', tr('Allow paid models')) : ''}<button type="button" class="btn sm" data-ws="retry">${esc(tr('Try again'))}</button></div></div>`;
   }
   const userMsg = m => `<article class="ws-msg user"><h3 class="sr-only">${esc(tr('You'))}</h3><div class="ws-bubble">${esc(m.shown ?? m.text)}</div>${m.files?.length ? `<p class="ws-meta">${icon('clip', 13)}${esc(m.files.join(', '))}</p>` : ''}</article>`;
-  const answer = m => `<article class="ws-msg assistant"><h3 class="sr-only">${esc(tr('Agent'))}</h3>${used(m.tools)}<div class="ws-text">${markdown(m.text, tr('Copy'))}</div>${notes(m.notes)}${m.stopped ? `<p class="ws-note">${esc(tr('Stopped.'))}</p>` : ''}${m.error ? errorBox(m.error) : ''}${meta(m)}</article>`;
-  const liveMsg = () => `<article class="ws-msg assistant live" id="wsLive"><h3 class="sr-only">${esc(tr('Agent'))}</h3>${liveBody()}</article>`;
+  const author = () => `<h3 class="ws-author">${icon('layers', 20)}InfinityKeys</h3>`;
+  const answer = m => `<article class="ws-msg assistant">${author()}${used(m.tools)}<div class="ws-text">${markdown(m.text, tr('Copy'))}</div>${notes(m.notes)}${m.stopped ? `<p class="ws-note">${esc(tr('Stopped.'))}</p>` : ''}${m.error ? errorBox(m.error) : ''}${meta(m)}</article>`;
+  const liveMsg = () => `<article class="ws-msg assistant live" id="wsLive">${author()}${liveBody()}</article>`;
   const liveBody = () => `${used(s.live.tools)}<div class="ws-text">${s.live.text ? markdown(s.live.text, tr('Copy')) : ''}</div>${notes(s.live.notes)}<p class="ws-meta ws-busy"><span class="ws-dot" aria-hidden="true"></span>${s.live.served ? `<b>${esc(s.live.served.model)}</b><i aria-hidden="true">·</i>${esc(s.live.served.keyName)}` : esc(tr('Choosing a model…'))}</p>`;
   function empty() {
-    const why = blocked(), box = (title, text, actions = '') => `<div class="ws-empty"><span class="agent-mark">${icon(why === 'revoked' ? 'shield' : 'chat')}</span><h3>${esc(title)}</h3><p>${esc(text)}</p>${actions ? `<div class="row">${actions}</div>` : ''}</div>`;
+    const why = blocked(), box = (title, text, actions = '') => `<div class="ws-empty"><span class="agent-mark">${icon(why === 'revoked' ? 'shield' : 'layers')}</span><h3>${esc(title)}</h3><p>${esc(text)}</p>${actions ? `<div class="row">${actions}</div>` : ''}</div>`;
     if (why === 'loading') return s.loadError ? '' : `<p class="muted small ws-empty">${esc(tr('Loading…'))}</p>`;
     if (why === 'no-key') return box(tr('Add a key to start'), tr('The agent works through your Universal Key. Add one provider key and it is ready; free ones work too.'), `<button type="button" class="btn primary" data-act="add">${icon('plus')}${esc(tr('Add key'))}</button><button type="button" class="btn" data-goto="providers">${esc(tr('Free Providers'))}</button><button type="button" class="btn" data-goto="universal">${esc(tr('Universal Key'))}</button>`);
     if (why === 'revoked') return box(tr('The agent is disconnected'), tr('Its key was revoked or has expired, so it can’t send anything. Your conversations are still here.'), `<button type="button" class="btn primary" data-ws="reconnect">${esc(tr('Reconnect'))}</button>`);
     if (why === 'gateway') return box(tr('The gateway is off'), tr('The agent reaches models through the local gateway. Start it to continue.'), `<button type="button" class="btn primary" data-act="gwRestart">${esc(tr('Restart gateway'))}</button>`);
+    if (starting()) return box(tr('What would you like to work on?'), tr('Chat with the built-in agent through your Universal Key.'));
+    if (folder()) return box(base(folder()), tr('Ask a question about the files in this project.'));
     return box(tr('Ask anything'), tr('Answers come through your Universal Key, with the same fallback order. To work on files, open a project folder first.'));
   }
   function log() {
@@ -217,16 +264,46 @@ export function createWorkspace(ctx) {
   // ---------------------------------------------------------------- drawing: small pieces, so typing and focus survive an answer
   const put = (id, content) => { const el = $('#' + id); if (!el) return; const f = el.contains(document.activeElement) ? document.activeElement : null, again = f && (f.id ? `#${f.id}` : f.dataset.ws ? `[data-ws="${f.dataset.ws}"]${f.dataset.id ? `[data-id="${CSS.escape(f.dataset.id)}"]` : ''}` : ''); el.innerHTML = content; if (again) $(again, el)?.focus({ preventScroll: true }); };
   function toEnd(force) { const el = $('#wsLog'); if (el && (force || s.stick)) el.scrollTop = el.scrollHeight; }
+  // Keep the same composer, log and permission prompts through layout changes.
+  function layout() {
+    const chat = $('#wsChat');
+    if (!chat) return;
+    const wide = chat.clientWidth >= 800, start = starting();
+    // A resize must never put an existing approval prompt behind the project view.
+    if (!wide && s.wide) { s.projectOpen = null; s.side = false; }
+    s.wide = wide;
+    const project = !!folder() && !!s.state && (s.projectOpen ?? wide) && !s.side;
+    const history = s.side || (wide && !start && !project);
+    const single = !wide && (history || project);
+    chat.classList.toggle('ws-start', start);
+    chat.classList.toggle('ws-split', wide && (history || project));
+    chat.classList.toggle('ws-with-project', project);
+    $('#wsHistory').hidden = !history;
+    $('#wsHistoryClose').hidden = !s.side;
+    $('#wsProject').hidden = !project;
+    $('.ws-main', chat).hidden = single;
+    $('#wsTop').hidden = start;
+    $('#wsSideBtn').hidden = wide && history;
+    $('#wsSideBtn').setAttribute('aria-expanded', String(history));
+    $('#wsProjectBtn')?.setAttribute('aria-expanded', String(project));
+    $('#wsRecent').hidden = !start || history || !s.chats.length;
+    const dock = history ? $('#wsHistory') : $('#wsNewSlot'), button = $('.ws-new', chat.parentElement);
+    if (button.parentElement !== dock) dock.prepend(button);
+    $('#wsNewSlot').hidden = history || (start && !s.chats.length);
+    const t = $('#wsText');
+    if (!single && t.style.height === '0px') grow(t);
+    t.placeholder = start ? tr('Ask a question or describe a task…') : tr('Message the agent');
+  }
   function drawChat() {
     if (!ctx.active() || tab !== 'chat' || !$('#wsChat')) return;
     put('wsChats', chatList()); put('wsTop', topBar()); put('wsLog', log()); put('wsAsks', asks()); put('wsFiles', fileChips()); put('wsBar', bar()); put('wsPickerBox', picker());
     const t = $('#wsText'); if (t) { t.disabled = !!blocked(); if (t.value !== s.draft) t.value = s.draft; grow(t); }
-    $('#wsChat').classList.toggle('side-open', s.side); toEnd();
+    put('wsRecent', recent()); put('wsProject', projectPanel()); layout(); toEnd();
   }
   function draw() { if (!ctx.active()) return; if (tab === 'chat') drawChat(); else if (tab === 'tools') put('wsTools', toolsPanel()); else put('wsAdvanced', advancedPanels()); }
-  let timer = null; const drawLive = () => { timer ||= setTimeout(() => { timer = null; const el = $('#wsLive'); if (el && s.live) { el.innerHTML = `<h3 class="sr-only">${esc(tr('Agent'))}</h3>${liveBody()}`; toEnd(); } }, 60); };
+  let timer = null; const drawLive = () => { timer ||= setTimeout(() => { timer = null; const el = $('#wsLive'); if (el && s.live) { el.innerHTML = `${author()}${liveBody()}`; toEnd(); } }, 60); };
   function grow(t) { t.style.height = 'auto'; t.style.height = `${Math.min(220, t.scrollHeight)}px`; }
-  const sizes = new ResizeObserver(() => toEnd());   // a resized window keeps showing the newest message
+  const sizes = new ResizeObserver(entries => { if (entries.some(x => x.target.id === 'wsChat')) layout(); toEnd(); });   // a resized window keeps showing the newest message
   const say = text => { const el = $('#wsSay'); if (el) el.textContent = text; };
 
   // ---------------------------------------------------------------- data
@@ -240,7 +317,7 @@ export function createWorkspace(ctx) {
     draw();
     if (tab === 'advanced') { const c = s.catalog || await call('catalog:status').catch(() => null); if (!ok()) return; s.catalog = c; findPrices(); if (!s.checked) { s.checked = true; const fresh = await call('agentws:refresh').catch(() => null); if (!ok()) return; if (fresh) s.state = fresh; } draw(); }
   }
-  async function open(id) { const ok = guard(), c = id ? await act(() => call('agentws:chat', id)) : null; if (!ok()) return; s.open = c || null; s.side = false; s.picker = false; s.stick = true; drawChat(); if (id && !c) load(); }
+  async function open(id) { const ok = guard(), c = id ? await act(() => call('agentws:chat', id)) : null; if (!ok()) return; s.open = c || null; s.side = false; s.projectOpen = null; s.picker = false; s.stick = true; drawChat(); $('#wsText')?.focus({ preventScroll: true }); if (id && !c) load(); }
   async function send(text = s.draft, files = s.files) {
     if (running() || blocked() || (!text.trim() && !files.length)) return;
     const ok = guard(), from = current(); s.sending = true; s.draft = ''; s.files = []; s.stick = true; s.picker = false;
@@ -260,7 +337,9 @@ export function createWorkspace(ctx) {
   }
   function event(e) {
     if (e.type === 'done') return done(e.chatId);
-    if (e.type === 'ask') { if (s.state) s.state.pending = [...(s.state.pending || []), e]; if (tab !== 'chat' || !ctx.active()) toast('The agent is waiting for your permission.'); put('wsAsks', asks()); toEnd(); return; }
+    if (e.type === 'ask') {
+      if (ctx.active() && tab === 'chat' && $('.ws-main')?.hidden) { s.side = false; s.projectOpen = false; layout(); }
+      if (s.state) s.state.pending = [...(s.state.pending || []), e]; if (tab !== 'chat' || !ctx.active()) toast('The agent is waiting for your permission.'); put('wsAsks', asks()); toEnd(); return; }
     if (e.type === 'answered') { if (s.state) s.state.pending = (s.state.pending || []).filter(q => q.id !== e.id); put('wsAsks', asks()); return; }
     if (!s.live) return;
     if (s.live.chatId == null) s.live.chatId = e.chatId;
@@ -283,15 +362,37 @@ export function createWorkspace(ctx) {
   const actions = {
     reloadWorkspace: load,
     tab: b => { tab = b.dataset.tab; s.picker = false; ctx.render(); $(`[data-ws="tab"][data-tab="${tab}"]`)?.focus({ preventScroll: true }); },
-    new: () => { s.open = null; s.folder = null; s.side = false; s.picker = false; drawChat(); $('#wsText')?.focus(); },
-    open: b => open(b.dataset.id), side: () => { s.side = !s.side; drawChat(); }, stop: () => call('agentws:stop'),
-    picker: () => { if (s.picker) return closePicker(true); s.picker = true; s.more = null; put('wsBar', bar()); put('wsPickerBox', picker()); $('#wsPicker [aria-pressed="true"]')?.focus(); },
+    new: () => { s.open = null; s.folder = null; s.side = false; s.projectOpen = null; s.picker = false; drawChat(); $('#wsText')?.focus(); },
+    open: b => open(b.dataset.id), side: () => {
+      closePicker(false); s.side = !s.side; layout();
+      (s.side ? $('#wsHistoryClose') : starting() ? $('#wsRecent [data-ws="side"]') : $('#wsSideBtn'))?.focus();
+    },
+    project: () => {
+      closePicker(false); s.projectOpen = $('#wsProject').hidden; s.side = false; layout();
+      (s.projectOpen ? $('#wsProjectClose') : $('#wsProjectBtn'))?.focus();
+    },
+    stop: () => call('agentws:stop'),
+    picker: () => { if (s.picker) return closePicker(true); s.picker = true; if (starting()) $('.ws-main').scrollTop = 0; s.more = null; put('wsBar', bar()); put('wsPickerBox', picker()); $('#wsPicker [aria-pressed="true"]')?.focus(); },
     goal: b => choose({ mode: b.dataset.mode }), model: b => choose({ mode: 'model', keyId: b.dataset.key, model: b.dataset.model, costText: b.querySelector('.ws-price')?.textContent || '' }), less: () => { s.more = null; s.query = ''; put('wsPickerBox', picker()); $('#wsPicker button')?.focus(); },
     more: async b => { const ok = guard(), more = s.more = { keyId: b.dataset.key, name: b.dataset.name, list: null }; put('wsPickerBox', picker()); try { more.list = await call('agentws:models', more.keyId); } catch (e) { more.error = e.message; } if (ok() && s.more === more) { put('wsPickerBox', picker()); $('#wsQuery')?.focus(); } },
     attach: async () => { const ok = guard(), r = await act(() => call('agentws:attach', ctx.locale())); if (!ok() || !r) return; s.files = [...s.files, ...r.files].slice(0, 8); for (const x of r.refused) toast(`${x.name}: ${tr(x.why)}`); put('wsFiles', fileChips()); $('#wsText')?.focus(); },
     detach: b => { s.files = s.files.filter(f => f.id !== b.dataset.id); call('agentws:detach', b.dataset.id); put('wsFiles', fileChips()); $('#wsText')?.focus(); },
-    folder: async () => { const ok = guard(), r = await act(() => call('agentws:folder', current(), ctx.locale())); if (!ok() || !r) return; if (s.open) s.open.folder = r; else s.folder = r; put('wsBar', bar()); },
-    closeFolder: async () => { const ok = guard(); if (s.open) { await act(() => call('agentws:closeFolder', current())); if (!ok()) return; s.open.folder = null; } else s.folder = null; put('wsBar', bar()); },
+    changeFolder: () => actions.folder(),
+    folder: async () => {
+      const ok = guard(), id = current(), r = await act(() => call('agentws:folder', id, ctx.locale()));
+      if (!ok() || !r || id !== current()) return;
+      if (s.open) s.open.folder = r; else s.folder = r;
+      s.side = false; s.projectOpen = null; s.picker = false; drawChat(); $('#wsText')?.focus({ preventScroll: true });
+    },
+    closeFolder: async () => {
+      const ok = guard(), id = current();
+      if (id) {
+        const closed = await act(async () => { await call('agentws:closeFolder', id); return true; });
+        if (!closed || !ok() || id !== current()) return;
+        s.open.folder = null;
+      } else s.folder = null;
+      s.projectOpen = null; drawChat(); $('#wsText')?.focus();
+    },
     answer: b => call('agentws:answer', { id: b.dataset.id, answer: b.dataset.answer }), paid: allowPaid,
     retry: () => { const m = [...(s.open?.messages || [])].reverse().find(x => x.role === 'user'); if (m) send(m.shown ?? m.text, []); },
     copyCode: async b => { await navigator.clipboard.writeText(b.closest('.ws-code').querySelector('code').textContent).then(() => toast('Copied'), () => toast('Could not copy.')); },
@@ -319,17 +420,37 @@ export function createWorkspace(ctx) {
   document.addEventListener('change', async e => { const k = e.target.dataset?.wsPerm; if (!k) return; const ok = guard(), st = await act(() => call('agentws:policy', { [k]: e.target.value })); if (!ok()) return; if (st) s.state = st; put('wsTools', toolsPanel()); });
   document.addEventListener('keydown', e => {
     if (e.target.id === 'wsText' && e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); }
-    if (e.key === 'Escape' && s.picker && ctx.active()) { e.stopPropagation(); closePicker(true); }
+    if (e.key !== 'Escape' || !ctx.active() || tab !== 'chat' || !e.target.closest?.('#wsChat')) return;
+    if (s.picker) { e.stopPropagation(); closePicker(true); }
+    else if (s.side) actions.side();
+    else if (e.target.closest('#wsProject')) actions.project();
   });
   document.addEventListener('scroll', e => { if (e.target.id === 'wsLog') s.stick = e.target.scrollHeight - e.target.scrollTop - e.target.clientHeight < 60; }, true);
 
   return {
     html, event, tab: () => tab,
+    async readiness() {
+      try { return blocked(await call('agentws:state')); }
+      catch { return 'unavailable'; }
+    },
     hasConversation: () => !!(current() || s.draft || running()),
-    selectTab(id) { tab = id; s.picker = false; s.side = false; },
+    selectTab(id) { focusChat = id === 'chat'; tab = id; s.picker = false; s.side = false; },
     /** After the page was drawn: show what is known, then fetch what is new. */
-    mount() { const t = $('#wsText'), el = $('#wsLog'); if (t) grow(t); sizes.disconnect(); if (el) sizes.observe(el); toEnd(); load(); },
+    mount() {
+      const t = $('#wsText'), el = $('#wsLog'), focus = focusChat;
+      focusChat = false;
+      if (t) grow(t);
+      sizes.disconnect();
+      if (el) { layout(); sizes.observe(el); sizes.observe($('#wsChat')); }
+      toEnd();
+      const previous = document.activeElement;
+      load().then(() => {
+        if (!focus || !t?.isConnected || !ctx.active() || document.activeElement !== previous) return;
+        const next = t.disabled ? $('#wsLoadError button, #wsLog .ws-empty button') : t;
+        next?.focus({ preventScroll: true });
+      });
+    },
     /** Lock or another profile: nothing of this one stays in the page's memory. */
-    reset() { epoch++; clearTimeout(timer); timer = null; s = fresh(); tab = 'chat'; },
+    reset() { focusChat = false; epoch++; clearTimeout(timer); timer = null; sizes.disconnect(); s = fresh(); tab = 'chat'; },
   };
 }

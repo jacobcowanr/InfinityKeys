@@ -25,12 +25,10 @@ test('revealed secrets are cleared on render and destructive actions use confirm
   assert.match(js, /case 'revokeScoped': if \(!await confirmModal\(/);
 });
 
-test('vault stat tiles are clickable filter buttons with active styling', () => {
-  assert.match(js, /<button type="button" class="card stat stat-filter stat-\$\{k\}/);
-  assert.match(js, /data-vault-filter="/);
-  assert.match(js, /aria-pressed="/);
-  assert.match(css, /button\.stat-filter/);
-  assert.match(css, /\.stat\.active-filter/);
+test('Vault status filter has a keyboard-accessible name and reflects the selection', () => {
+  assert.match(js, /<select id="vaultStatus" aria-label="[^"]+"/);
+  assert.match(js, /id === vaultStateFilter \? ' selected'/);
+  assert.match(js, /'attention', \.\.\.Object.keys\(STATE_LABEL\), 'retired'/);
 });
 
 test('pickModels focuses by keyId, palette supports arrow keys, and sidebar surfaces profile + palette', () => {

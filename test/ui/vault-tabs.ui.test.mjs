@@ -48,18 +48,18 @@ test('vault category tabs filter and count keys by kind, and a tag can refile a 
     const tab = (id) => page.locator(`[data-vault-cat="${id}"], .subtabs [data-goto="${id}"]`).first();
     const countOf = (id) => tab(id).locator('.pill').textContent();
 
-    await section('regular').getByRole('heading', { name: 'Regular keys' }).waitFor();
+    await section('regular').getByRole('heading', { name: 'API keys' }).waitFor();
     await until(['Alpha', 'Gamma'], 'regular');
     for (const [id, want] of [['regular', '2'], ['uncensored', '1'], ['scrapers', '1'], ['tokens', '1'], ['secrets', '1'], ['ssh', '1']]) {
       if (id === 'tokens') { assert.equal(await tab(id).locator('.pill').count(), 0, 'Tokens has no number'); continue; }
       assert.equal(await countOf(id), want, id);
     }
-    // The category tabs live in the header, above the health banner and the search box.
+    // The category tabs live in the header, above the search box.
     const tabBox = await tab('ssh').boundingBox();
     const searchBox = await page.locator('#vaultQ').boundingBox();
     assert.ok(tabBox && searchBox && tabBox.y < searchBox.y, 'category tabs sit above the search box');
     const tabLabels = await page.locator('.subtabs button [data-i18n]').allTextContents();
-    assert.deepEqual(tabLabels, ['Regular keys', 'Uncensored keys', 'Web scrapers', 'Tokens', 'Secrets', 'SSH', 'Free Providers']);
+    assert.deepEqual(tabLabels, ['API keys', 'Uncensored keys', 'Web scrapers', 'Tokens', 'SSH', 'Secrets', 'Free Providers']);
     assert.equal(await page.locator('.vault-tabs button svg').count(), 7);
     assert.equal(await page.locator('.subtabs .pill').count(), 5, 'each populated category tab except Tokens carries a count');
     await page.locator('#nav [data-view="leaks"]').click();
@@ -122,7 +122,7 @@ test('vault category tabs filter and count keys by kind, and a tag can refile a 
     await page.locator('#fTags').fill('ssh');
     await page.locator('#fSave').click();
     await tab('ssh').click();
-    await until(['ssh-deploy', 'Gamma'], 'ssh');
+    await until(['Gamma', 'ssh-deploy'], 'ssh');
     assert.equal(await countOf('regular'), '1');
     await tab('regular').click();
     await until(['Alpha'], 'regular');

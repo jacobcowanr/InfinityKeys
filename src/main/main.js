@@ -15,7 +15,7 @@ import { normalizeAppearance, effectiveTheme, WINDOW_BG, FONT_SIZES, LIGHT_THEME
 import { previewRoutes, cleanRouteEntries, ALIASES } from '../core/routing.js';
 import { previewCombos, upsertCombo, removeCombo, STRATEGIES } from '../core/combos.js';
 import { dueKeys, reminderText, takeUnnotified } from '../core/reminders.js';
-import { scanForLeaks, publicFinding, defaultRoots, ICLOUD_OBSIDIAN } from '../core/leakscan.js';
+import { scanForLeaks, publicFinding, editableRoots, scanScope, importFindings } from '../core/leakscan.js';
 import { searchAudit, appendAudit, lastRequests } from '../core/audit.js';
 import { listMembers } from '../core/members.js';
 import { checkAllKeys, checkOne, checkingIds, onCheckingChange } from '../core/checker.js';
@@ -738,7 +738,7 @@ function registerIpc() {
   handle('appearance:get', () => appearance());
   handle('appearance:set', patch => {
     const next = normalizeAppearance(patch || {}, vault.getSettings().appearance);
-    vault.updateSettings({ appearance: next });
+    vault.setAppearance(next);
     applyAppearanceNative();
     return next;
   });
@@ -891,18 +891,15 @@ function registerIpc() {
   });
 
   // ---- leak scanner (read-only; never edits files)
-  handle('leaks:defaults', () => ({ roots: defaultRoots(vault.getSettings().leakScan || {}), includeICloud: !!vault.getSettings().leakScan?.includeICloud }));
+  handle('leaks:defaults', () => ({ roots: editableRoots(vault.getSettings().leakScan), includeICloud: !!vault.getSettings().leakScan?.includeICloud }));
   handle('leaks:scan', async ({ roots, includeGitHistory, maxCommits, includeICloud } = {}) => {
     if (leakScanRunning) throw new Error('A scan is already running');
     // Remember the folders you chose (beyond ~/Projects) as your own defaults.
-    const projects = path.join(os.homedir(), 'Projects');
-    const folders = (Array.isArray(roots) ? roots : []).filter(r => r?.path && path.resolve(String(r.path).replace(/^~(?=$|[\\/])/, os.homedir())) !== projects)
-      .slice(0, 50).map(r => ({ path: String(r.path).slice(0, 1000), ...(r.dotfilesOnly ? { dotfilesOnly: true } : {}) }));
-    vault.updateSettings({ leakScan: { folders, includeICloud: !!includeICloud } });
-    if (includeICloud && fs.existsSync(ICLOUD_OBSIDIAN())) roots = [...(roots || []), { path: ICLOUD_OBSIDIAN() }];
+    const scope = scanScope({ roots, includeICloud }, vault.getSettings().leakScan);
+    vault.updateSettings({ leakScan: scope.save });
     leakScanRunning = true;
     try {
-      const r = await scanForLeaks({ roots, includeGitHistory: !!includeGitHistory, maxCommits: Number(maxCommits) || 300, vault });
+      const r = await scanForLeaks({ roots: scope.roots, includeGitHistory: !!includeGitHistory, maxCommits: Number(maxCommits) || 300, vault });
       const scanId = crypto.randomUUID();
       leakScans.set(scanId, r.findings);
       setTimeout(() => leakScans.delete(scanId), 30 * 60_000);
@@ -912,21 +909,12 @@ function registerIpc() {
   handle('leaks:import', ({ scanId, ids, addToChain }) => {
     const findings = leakScans.get(scanId);
     if (!findings) throw new Error('This scan expired. Run it again.');
-    const added = []; const errors = [];
-    for (const id of ids || []) {
-      const f = findings.find(x => x.id === id);
-      if (!f || f.vaultKey) continue;
-      try {
-        const provider = f.provider || 'custom';
-        const k = vault.addKey({ name: `${loadProviders().providers.find(p => p.id === provider)?.name || provider} · ${path.basename(f.file)}`, provider, secret: f.value,
-          tags: ['imported', 'leak-scan'], notes: `Found by leak scan in ${f.file} (${typeof f.line === 'number' ? `line ${f.line}` : f.line})` });
-        f.vaultKey = k.name;
-        added.push(k);
-        if (addToChain && loadProviders().providers.find(p => p.id === provider)?.openaiBaseUrl) vault.setChain([...vault.read().chain, { keyId: k.id, model: '' }]);
-      } catch (e) { errors.push(e.message); }
-    }
+    const providers = loadProviders().providers;
+    const { added, ...result } = importFindings(vault, findings, ids, { addToChain,
+      nameFor: (p) => providers.find(x => x.id === p)?.name || p, canChain: (p) => !!providers.find(x => x.id === p)?.openaiBaseUrl });
     Promise.all(added.map(k => checkOne(vault, k.id).then(r => send('keys:checked', r)).catch(() => {}))).then(() => send('state:changed', { what: 'keys' }));
-    return { added: added.length, errors };
+    // added and errors are what the current window reads; the per-finding lists let it mark only what succeeded.
+    return { added: added.length, errors: result.failed.map(f => f.error), ...result };
   });
   handle('leaks:reveal', file => { if (typeof file !== 'string' || !path.isAbsolute(file)) throw new Error('Bad path'); shell.showItemInFolder(file); return true; });
 

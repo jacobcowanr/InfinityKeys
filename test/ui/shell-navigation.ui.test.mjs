@@ -122,6 +122,7 @@ test('tab strips keep keyboard focus and support arrows, Home and End', async ()
   await nav('vault'); await page.focus('.vault-tabs [aria-selected="true"]');
   await page.keyboard.press('ArrowRight'); assert.equal(await active(), 'uncensored');
   await page.keyboard.press('End'); assert.equal(await active(), 'providers');
+  await page.keyboard.press('ArrowLeft'); assert.equal(await active(), 'secrets');
   await page.keyboard.press('ArrowLeft'); assert.equal(await active(), 'ssh');
   await page.click('#navPalBtn');
   await page.fill('#palQ', 'vault free');
@@ -163,38 +164,39 @@ test('Home shows the fallback order, marks the key that answered last, and can s
   await page.keyboard.press('Escape');
 });
 
-test('Home moves the displayed chain immediately by drag and keyboard, independently of the editor slot', async () => {
+test('Home sends reordering to Universal Key, where drag and keyboard edit only the displayed slot', async () => {
   await size(1280, 840);
   await nav('universal');
   await page.locator('[data-act="ukMore"]').click();
   await page.locator('.uk-slots [data-i="2"]').click();
   await nav('home');
-  const cards = page.locator('.route-stop');
+  assert.equal(await page.locator('.route-stop [data-grip], .route-stop[draggable="true"]').count(), 0);
+  await page.locator('.home-route-footer [data-goto="universal"]').click();
+  assert.equal(await page.locator('.uk-slot[aria-pressed="true"]').getAttribute('data-i'), '1');
+  const cards = page.locator('.chain-item');
   const saved = async () => (await ik('state:get')).universals.map(u => u.chain.map(k => [k.keyId, k.model]));
   const start = await saved();
   assert.ok(start[0].length >= 3);
-  const waitFirst = key => page.locator(`.route-stop:first-child[data-chain-key="${key}"]`).waitFor();
-  await cards.nth(1).dragTo(cards.first());
+  const waitFirst = key => page.locator(`.chain-item:first-child[data-chain-key="${key}"]`).waitFor();
+  await cards.nth(1).dragTo(cards.first(), { targetPosition: { x: 100, y: 4 } });
   await waitFirst(start[0][1][0]);
   const expected = structuredClone(start);
   [expected[0][0], expected[0][1]] = [expected[0][1], expected[0][0]];
   assert.deepEqual(await saved(), expected);
-  await nav('vault'); await nav('home');
+  await nav('vault'); await nav('universal');
   await waitFirst(start[0][1][0]);
-  await cards.first().locator('[data-grip]').press('ArrowRight');
+  await cards.first().locator('[data-grip]').press('ArrowDown');
   await waitFirst(start[0][0][0]);
   assert.deepEqual(await saved(), start);
   assert.ok(await cards.nth(1).locator('[data-grip]').evaluate(el => el === document.activeElement));
   await size(400, 740);
   // Align both cards within the narrow viewport before initiating a native drag.
   await cards.first().evaluate(el => el.scrollIntoView({ block: 'start', behavior: 'instant' }));
-  await cards.first().locator('[data-grip]').dragTo(cards.nth(1));
+  await cards.first().locator('[data-grip]').dragTo(cards.nth(1), { targetPosition: { x: 100, y: (await cards.nth(1).boundingBox()).height - 5 } });
   await waitFirst(start[0][1][0]);
   await cards.nth(1).locator('[data-grip]').press('ArrowUp');
   await waitFirst(start[0][0][0]);
   assert.deepEqual(await saved(), start);
-  await page.locator('.home-route-footer [data-goto="universal"]').click();
-  assert.equal(await page.locator('.uk-slot[aria-pressed="true"]').getAttribute('data-i'), '1');
   await page.locator('[data-act="ukMore"]').click();
 });
 
@@ -268,6 +270,9 @@ test('the app opens on Home, which summarises the gateway, keys and today withou
   await page.locator('#homeSpendBody .home-lead').waitFor();
   assert.equal((await page.locator('.head h1').textContent()).trim(), 'Home');
   assert.equal(await page.locator('#nav [data-view="home"]').getAttribute('aria-current'), 'page');
+  assert.deepEqual(await page.locator('.home-head h2').evaluateAll(nodes => nodes.map(el => el.id)), ['homeAgent', 'homeVault', 'homeUniversal']);
+  assert.ok(await page.locator('.home-agent .primary[data-workspace="chat"]').isVisible());
+  assert.match(await page.locator('.route-meta').first().textContent(), /Check time/);
   assert.match(await page.locator('#homeGw + .home-lead').textContent(), /Gateway (on|off)/);
   assert.equal(await page.locator('#main [data-secret]').count(), 0);
   const text = await page.locator('#main').textContent();

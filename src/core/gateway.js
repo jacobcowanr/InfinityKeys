@@ -10,7 +10,8 @@ import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { Readable, Transform } from 'node:stream';
 import { getProvider, isDirectNonChatCredential } from './providers.js';
-import { gatewayLogFile, profileId } from './paths.js';
+import path from 'node:path';
+import { gatewayLogFile, profileId, APP_ROOT } from './paths.js';
 import { secretSafeUrl, allowedGatewayHost, allowedHostFor, isLoopbackAddress, isLocalHost } from './net.js';
 import { startAttempt, keyGeneration, flushPerformance, outcomeFor } from './performance.js';
 import { usageFromJson, SseUsage, promptChars, estimateTokens, recordUsage, capStatus, spent } from './usage.js';
@@ -270,6 +271,11 @@ export function isModelRequest(route, method, subPath = '') {
 }
 
 // Requests that write text. Only these are timed: embeddings and token counts answer a different question.
+// OpenCode Go requires one stable x-opencode-session per conversation (opencode.ai/docs/console/gateways).
+// Only IDs a client sends for its own conversation count; one is never invented per request.
+const SESSION_HEADERS = ['x-opencode-session', 'x-claude-code-session-id', 'x-session-affinity', 'session-id'];
+const APP_AGENT = `InfinityKeys/${JSON.parse(fs.readFileSync(path.join(APP_ROOT, 'package.json'), 'utf8')).version}`;
+
 const TEXT_PATHS = { openai: /^\/(chat\/completions|completions|responses)$/, anthropic: /^\/v1\/messages$/,
   gemini: /^\/v1(beta|alpha)?\/models\/[^/:]+:(generateContent|streamGenerateContent)$/ };
 
@@ -714,10 +720,16 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
     // Tier keys reach only models whose price label the tier allows (a $0 override never counts as free).
     if (sk?.tier && list.length) {
       const name = { free: 'Free', cheap: 'Cheap', paid: 'Paid' }[sk.tier];
-      // The workspace shows a pinned paid model with its price, so there pinning a model doesn't make it free.
-      const allowed = name ? list.filter(c => tierAllows(sk.tier, tierClass(c.key.provider, effModel(c), settings.pricingOverrides, { trustedModel: ws ? null : c.model }))) : [];
+      const allowed = name ? list.filter(c => tierAllows(sk.tier, tierClass(c.key.provider, effModel(c), settings.pricingOverrides))) : [];
       if (!allowed.length) return deny(403, 'infinitykeys_tier', `${name || 'Tier'} key "${sk.label}" has no ${(name || 'allowed').toLowerCase()} model for this request.`);
       list = allowed;
+    }
+    // The client's ID is keyed and hashed, so it never leaves this computer and two unique keys never share one.
+    const conversation = ws?.session || SESSION_HEADERS.map(h => req.headers[h]).find(x => typeof x === 'string' && x && x.length <= 512) || (pinnedTest ? crypto.randomUUID() : '');
+    const goSession = conversation ? `ses_${crypto.createHmac('sha256', settings.universalKey).update(JSON.stringify([principal.agent, conversation])).digest('hex')}` : '';
+    if (!goSession && req.method === 'POST' && TEXT_PATHS[route]?.test(subPath.split('?')[0]) && list.some(c => c.key.provider === 'opencode-go')) {
+      list = list.filter(c => c.key.provider !== 'opencode-go');
+      if (!list.length) return deny(400, 'infinitykeys_session', 'OpenCode Go needs a conversation ID. Send one x-opencode-session header per conversation.');
     }
     list = list.filter(c => caps.keys[c.key.id]?.state !== 'over');
     // A budget can only be enforced when the price is known.
@@ -860,6 +872,10 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
       const up = upstreamFor(cand.translate ? 'openai' : route, cand, cand.translate || rsp ? '/chat/completions' : nativePath, req.headers);
       if (up && (cand.translate || rsp)) up.headers['Content-Type'] = 'application/json';
       if (up && shared) up.headers['Content-Type'] = 'application/json';
+      if (up && cand.key.provider === 'opencode-go') {
+        up.headers['User-Agent'] = APP_AGENT;
+        if (goSession) up.headers['x-opencode-session'] = goSession;
+      }
       if (!up) { attempts.push({ key: cand.key.name, provider: cand.key.provider, error: 'no usable base URL (missing, or plain http to a public host)' }); continue; }
       let body = shared || rewritten ? Buffer.from(JSON.stringify(parsed)) : raw;   // re-serialised: no duplicate-key tricks past the checks
       if (parsed && route === 'openai' && (alias || combo || cand.model || !parsed.model || parsed.model === 'auto')) {
@@ -1595,7 +1611,7 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
           if (!master && !data.chain.some(x => x.keyId === c.key.id) && !sk?.providers?.includes(c.key.provider)) return false;
           if (sk?.providers?.length && !sk.providers.includes(c.key.provider)) return false;
           if (sk?.models?.length && !modelAllowed(sk.models, c.model)) return false;
-          return !sk?.tier || tierAllows(sk.tier, tierClass(c.key.provider, c.model, data.settings.pricingOverrides, { trustedModel: c.model }));
+          return !sk?.tier || tierAllows(sk.tier, tierClass(c.key.provider, c.model, data.settings.pricingOverrides));
         })).map(a => ({ id: a, object: 'model', owned_by: 'infinitykeys' })),
         ...(data.settings.combos || []).filter(c => master || c.targets?.some(t => data.chain.some(x => x.keyId === t.keyId) || sk?.providers?.includes(byId.get(t.keyId)?.provider)))
           .map(c => ({ id: c.name, object: 'model', owned_by: 'infinitykeys', infinitykeys_combo: true })),

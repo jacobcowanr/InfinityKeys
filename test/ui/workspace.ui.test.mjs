@@ -93,9 +93,43 @@ test('picker: five goals, models from the Universal Key, paid ones closed until 
   await page.locator('#wsPick').click(); await page.keyboard.press('Escape'); assert.equal(await page.locator('#wsPicker').count(), 0); assert.equal(await page.evaluate(() => document.activeElement.id), 'wsPick');
 });
 
+test('new chats center the composer, recent conversations reopen, and history keeps a draft', async () => {
+  await page.locator('[data-ws="new"]').first().click();
+  await page.locator('#wsChat.ws-start #wsRecent .ws-resume').first().waitFor();
+  assert.ok(await page.locator('#wsHistory').isHidden());
+  await page.fill('#wsText', 'Draft while browsing');
+  await page.locator('#wsRecent [data-ws="side"]').press('Enter');
+  await page.locator('#wsHistoryClose').waitFor();
+  await page.keyboard.press('Escape');
+  assert.equal(await page.inputValue('#wsText'), 'Draft while browsing');
+  await page.fill('#wsText', '');
+  await page.locator('.ws-resume').first().click();
+  await page.locator('#wsHistory .ws-chat-item.on').waitFor();
+  assert.ok(await page.locator('#wsRecent').isHidden());
+});
+
 test('files: a folder is chosen, every read is asked first, and No means no', async () => {
   await page.locator('[data-ws="new"]').first().click(); await page.locator('[data-ws="folder"]').first().click(); await until(async () => /project/.test(await page.locator('#wsBar').innerText()), 'the folder shows');
+  const panel = page.locator('#wsProject');
+  await panel.waitFor();
+  const policy = (await state()).policy;
+  assert.match(await panel.innerText(), /Ask every time/);
+  await page.fill('#wsText', 'Draft in this project');
+  await page.locator('#wsProjectClose').click();
+  assert.ok(await panel.isHidden());
+  assert.equal(await page.inputValue('#wsText'), 'Draft in this project');
+  await page.locator('#wsProjectBtn').press('Enter');
+  await panel.waitFor();
+  assert.deepEqual((await state()).policy, policy);
   await ask('use a tool'); const card = page.locator('.ws-ask'); await card.waitFor(); assert.match(await card.innerText(), /notes\.md/);
+  await page.setViewportSize({ width: 400, height: 700 });
+  await panel.waitFor({ state: 'hidden' });
+  assert.ok(await card.isVisible());
+  await page.locator('#wsProjectBtn').click();
+  await panel.waitFor();
+  await page.keyboard.press('Escape');
+  await card.waitFor();
+  await page.setViewportSize({ width: 1280, height: 840 });
   await card.locator('[data-answer="deny"]').click(); await idle(); assert.doesNotMatch(await lastAnswer(), /hello from the file/);
   await ask('use a tool'); await card.waitFor(); await card.locator('[data-answer="once"]').click(); await idle(); assert.match(await lastAnswer(), /hello from the file/); assert.match(await lastAnswer(), /Read 1 file/);
 });

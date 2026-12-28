@@ -530,6 +530,8 @@ export class Vault {
   // ---- settings / reports -------------------------------------------------
   getSettings() { return this.read().settings; }
   updateSettings(patch) { return this.mutate(d => mergeSettings(d.settings, patch)); }
+  /** Replaced whole, unlike updateSettings' merge: a cleared color override must not survive. */
+  setAppearance(appearance) { return this.mutate(d => { d.settings.appearance = appearance; return appearance; }); }
   rotateUniversalKey(slot = 1) {
     return this.mutate(d => { const h = chainHolder(d, slot); return h === d ? (d.settings.universalKey = newUniversalKey()) : (h.key = newUniversalKey()); });
   }

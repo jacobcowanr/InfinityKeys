@@ -32,7 +32,7 @@ export function memberRoutes(data, limits = {}, route = 'openai') {
   return list.map(c => ({ key: c.key, asked: !tier && route === 'anthropic' && isOwn(c.key), model: c.model || getProvider(c.key.provider)?.defaultModel || '' }))
     .filter(c => (chained.has(c.key.id) || providers.includes(c.key.provider)) && (!providers.length || providers.includes(c.key.provider)))
     .filter(c => c.asked || !models.length || modelAllowed(models, c.model))
-    .filter(c => !tier || tierAllows(tier, tierClass(c.key.provider, c.model, overrides, { trustedModel: c.model })))
+    .filter(c => !tier || tierAllows(tier, tierClass(c.key.provider, c.model, overrides)))
     .filter(c => c.asked || !budgetUsd || priceFor(c.key.provider, c.model, overrides))   // a budget needs a known price
     .filter(c => !seen.has(c.key.id) && seen.add(c.key.id))
     .map(c => ({ keyId: c.key.id, name: c.key.name, provider: c.key.provider, model: c.asked ? '' : c.model, state: c.key.status?.state || 'unchecked' }));

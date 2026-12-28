@@ -24,8 +24,9 @@ test('Settings preserves saved designs, custom colors, keyboard focus and reset 
     await page.evaluate(async () => window.IKTheme.apply(await window.ik.call('appearance:set', { theme: 'onyx' })));
     await page.locator('.nav-bottom [data-view="settings"]').click();
     assert.equal(await page.locator('.theme-card').count(), 0);
-    assert.equal(await page.locator('#appMode').inputValue(), 'onyx');
-    await page.locator('#appMode').selectOption('dark');
+    assert.deepEqual(await page.locator('.app-mode button').allTextContents(), ['Light', 'Dark', 'Follow system']);
+    assert.equal(await page.locator('#appSaved').getAttribute('aria-pressed'), 'true');
+    await page.locator('#app-theme-dark').press('Space');
     await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
     await page.locator('#buttonColor').fill('#ffffff');
     await page.waitForFunction(() => window.IKTheme.current().buttonColor === '#ffffff');
@@ -45,7 +46,13 @@ test('Settings preserves saved designs, custom colors, keyboard focus and reset 
     await page.locator('#resetAppearance').click();
     await page.waitForFunction(() => window.IKTheme.current().theme === 'system' && !window.IKTheme.current().buttonColor);
     assert.equal(await page.evaluate(() => document.documentElement.style.getPropertyValue('--link')), '');
-    await page.locator('#appMode').selectOption('onyx');
+    assert.equal(await page.locator('#app-theme-system').getAttribute('aria-pressed'), 'true');
+    await page.locator('#appAccessible').check();
+    await page.waitForFunction(() => document.documentElement.dataset.theme === 'colorblind');
+    await page.locator('#app-theme-light').click();
+    await page.waitForFunction(() => document.documentElement.dataset.theme === 'light');
+    assert.equal(await page.locator('#appAccessible').isChecked(), false);
+    await page.locator('#appSaved').click();
     await page.waitForFunction(() => document.documentElement.dataset.theme === 'onyx');
     assert.equal(await page.evaluate(async () => (await window.ik.call('appearance:get')).theme), 'onyx');
   } finally {

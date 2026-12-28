@@ -48,8 +48,8 @@ When you create a unique key (**Unique Keys → New unique key**), pick a tier. 
 
 | Tier | `auto` uses | May reach |
 |---|---|---|
-| Free | `ik:free` | Models InfinityKeys counts as $0: OpenRouter `:free` models, and on a free-tier provider its default model. `auto` stops there; an app that asks by name can also use the model you pinned in the fallback chain. The Agent Workspace can't |
-| Cheap | `ik:cheap` | Free models, plus models at most $0.50 input and $2.00 output per 1M tokens |
+| Free | `ik:free` | Models InfinityKeys counts as $0: OpenRouter `:free` models, and on a free-tier provider its default model. Pinning another model in the fallback chain doesn't make it free |
+| Cheap | `ik:cheap` | Free models, plus models at most $0.50 input and $2.00 output per 1M tokens. A model you pinned is judged by its list price; one with no known price is refused |
 | Paid | `ik:best` | Any model |
 | Custom (default) | the fallback chain | Whatever the provider and model limits allow (how unique keys worked before tiers) |
 
@@ -58,6 +58,10 @@ Usage, caps, budgets, `ik:free` and `ik:cheap` count a model at its list price u
 Limits (an estimated budget per day, month or in total, and an expiry date) work on any key, whatever its tier. A model with no known price counts as neither free nor cheap. Tier keys use InfinityKeys' own price list: a listed price covers that model and its dated versions (`gpt-4o-mini-2024-07-18`), not longer IDs (`gpt-4o-mini-search-preview` is unknown). A price override can only make a listed model stricter; a $0 override never makes a model free, and local models count as unknown, so use Custom or Paid for them. MCP agents can set the tier with `create_scoped_key`'s `tier` option.
 
 Model pickers fetch a provider's current model list each time you pick that provider, newest models first. They group the models as **Free**, **Cheap**, **Discounted** (at least 10% below list price), **Full price** or **Price unknown**. Labels use the provider's own catalog prices when it reports them (OpenRouter, Nous). Otherwise they use the same rules as tier keys, so a model the picker calls Free or Cheap is one a Free or Cheap key can reach.
+
+### OpenCode Go
+
+OpenCode Go needs one conversation ID per chat. InfinityKeys takes it from the `x-opencode-session`, `x-claude-code-session-id`, `x-session-affinity` or `session-id` header your app sends, and passes on a hashed stand-in. The Agent Workspace and built-in tests supply their own. With no ID, Go entries are skipped and the next one in your list answers; if Go is the only choice, the request is refused before anything is sent.
 
 ### Combos
 

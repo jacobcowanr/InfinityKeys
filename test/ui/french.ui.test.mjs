@@ -36,7 +36,7 @@ test('one key is « Valide », and the search box is a phrase and not two words 
   const badges = await page.locator('#vaultList .badge').allInnerTexts();
   assert.ok(badges.some(b => /Valide$/.test(b.trim())), badges.join('|'));
   assert.ok(!badges.some(b => /Valides|Non vérifiées|Non valides/.test(b)), badges.join('|'));
-  assert.equal(await page.getAttribute('#vaultQ', 'placeholder'), 'Rechercher\u00a0: clés ordinaires…');
+  assert.equal(await page.getAttribute('#vaultQ', 'placeholder'), 'Rechercher\u00a0: clés API…');
 });
 
 test('prices use the French decimal comma', async () => {

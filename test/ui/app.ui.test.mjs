@@ -93,7 +93,27 @@ test('deleting a profile needs the exact typed name and that profile\'s own pass
   assert.equal(r.ok, false); assert.match(r.e, /locked/i);
 });
 
+test('Guardrails panel saves tightened modes through the protected IPC', async () => {
+  assert.equal((await ik('profiles:switch', workId)).ok, true);
+  assert.equal((await ik('lock:now')).ok, true);
+  await page.locator('#lockVeil').waitFor({ state: 'visible', timeout: 10000 });
+  assert.equal((await ik('auth:passcode', 'work-pass-1')).ok, true);
+  await page.locator('#lockVeil [data-act="unlock"]').click({ timeout: 10000 });
+  await page.locator('#lockVeil').waitFor({ state: 'hidden', timeout: 10000 });
+  await page.locator('[data-view="universal"]').click({ timeout: 10000 });
+  await page.waitForSelector('#guardrailsPanel');
+  assert.equal(await page.inputValue('#guard-secrets'), 'log');
+  assert.equal(await page.locator('#guard-injection option[value="redact"]').count(), 0);
+  await page.selectOption('#guard-secrets', 'block');
+  await page.selectOption('#guard-pii', 'redact');
+  await page.click('[data-act="saveGuardrails"]');
+  await page.locator('#toast').filter({ hasText: 'Guardrails saved' }).waitFor({ state: 'visible' });
+  assert.deepEqual((await ik('guardrails:get')).d, { secrets: 'block', pii: 'redact', injection: 'log' });
+});
+
 test('Cloudflare: the Account ID field builds the base URL; a pasted dashboard address works, a wrong ID warns', async () => {
+  await page.locator('#nav [data-view="universal"]').click();
+  await page.locator('#ukGuided').waitFor();
   await page.evaluate(() => {
     const b = document.createElement('button'); b.dataset.act = 'insert'; b.dataset.provider = 'cloudflare';
     document.body.appendChild(b); b.click(); b.remove();
@@ -113,25 +133,9 @@ test('Cloudflare: the Account ID field builds the base URL; a pasted dashboard a
   await page.evaluate(() => document.querySelector('dialog[open]')?.close('cancel'));
 });
 
-test('Guardrails panel saves tightened modes through the protected IPC', async () => {
-  assert.equal((await ik('profiles:switch', workId)).ok, true);
-  assert.equal((await ik('lock:now')).ok, true);
-  await page.locator('#lockVeil').waitFor({ state: 'visible', timeout: 10000 });
-  assert.equal((await ik('auth:passcode', 'work-pass-1')).ok, true);
-  await page.locator('#lockVeil [data-act="unlock"]').click({ timeout: 10000 });
-  await page.locator('#lockVeil').waitFor({ state: 'hidden', timeout: 10000 });
-  await page.locator('[data-view="universal"]').click({ timeout: 10000 });
-  await page.waitForSelector('#guardrailsPanel');
-  assert.equal(await page.inputValue('#guard-secrets'), 'log');
-  assert.equal(await page.locator('#guard-injection option[value="redact"]').count(), 0);
-  await page.selectOption('#guard-secrets', 'block');
-  await page.selectOption('#guard-pii', 'redact');
-  await page.click('[data-act="saveGuardrails"]');
-  await page.locator('#toast').filter({ hasText: 'Guardrails saved' }).waitFor({ state: 'visible' });
-  assert.deepEqual((await ik('guardrails:get')).d, { secrets: 'block', pii: 'redact', injection: 'log' });
-});
-
 test('the TypeSafe provider is selectable and cannot be added as a chat fallback', async () => {
+  await page.locator('#nav [data-view="universal"]').click();
+  await page.locator('#ukGuided').waitFor();
   await page.evaluate(() => {
     const b = document.createElement('button'); b.dataset.act = 'insert'; b.dataset.provider = 'openrouter';
     document.body.appendChild(b); b.click(); b.remove();
@@ -152,7 +156,7 @@ test('OpenWhispr appears in the provider catalog and its keys can be saved witho
   assert.equal(await page.inputValue('#fProvider'), 'openwhispr');
   await page.fill('#fSecret', 'owk_live_' + 'ui-synthetic-openwhispr-test-only');
   await page.fill('#fName', 'OpenWhispr UI test');
-  assert.equal(await page.locator('#fChain').isDisabled(), true);
+  assert.equal(await page.locator('#fChain').count(), 0);
   assert.equal(await page.locator('#fCheck').isDisabled(), true);
   assert.equal(await page.locator('#fSave').textContent(), 'Add to vault');
   await page.click('#fSave');
@@ -212,7 +216,7 @@ test('Add Key lists used providers first, then the unused rest, each alphabetica
   }
 });
 
-test('Hermes is searchable in the catalog and a Nous Portal key can join the chain without a check', async () => {
+test('Hermes is searchable and saving a Nous Portal key leaves routing unchanged', async () => {
   await browseProviders();
   try {
     await page.uncheck('#provFree');
@@ -221,11 +225,13 @@ test('Hermes is searchable in the catalog and a Nous Portal key can join the cha
     assert.equal(await page.locator('#fProvider option:checked').textContent(), 'Nous Portal (Hermes)');
     await page.fill('#fSecret', 'ik-fixture-nous-ui-not-a-credential');
     await page.fill('#fName', 'Nous Portal UI test');
-    assert.equal(await page.locator('#fChain').isDisabled(), false, 'Nous Portal serves chat, so it may join the chain');
-    await page.uncheck('#fChain');   // keep the shared test vault's chain as it was
+    assert.equal(await page.locator('#fChain').count(), 0, 'catalog intake cannot append a route');
+    const chains = async () => (await ik('state:get')).d.universals.map(u => u.chain.map(c => c.keyId));
+    const before = await chains();
     await page.getByRole('button', { name: 'Add & check', exact: true }).click();
     await page.locator('#toast').filter({ hasText: 'Nous Portal key added' }).waitFor({ state: 'visible' });
     await page.click('[data-view="vault"]');
+    assert.deepEqual(await chains(), before);
     const row = page.locator('[data-vault-row]', { hasText: 'Nous Portal UI test' });
     await row.locator('[data-act="vaultPick"]').click();
     await page.locator('#vaultDetail').getByText(/No request was sent/).waitFor();
@@ -364,7 +370,7 @@ test('desktop language switches navigation, survives view changes and preserves 
     await page.getByText('Rotación', { exact: true }).click();
     await page.getByLabel('Caduca el', { exact: true }).waitFor();
     assert.equal(await page.inputValue('#fProvider'), 'openwhispr');
-    assert.equal(await page.locator('#fChain').isDisabled(), true);
+    assert.equal(await page.locator('#fChain').count(), 0);
     assert.equal(await page.locator('#fSave').textContent(), 'Añadir a la bóveda');
     await page.locator('#modalForm').getByRole('button', { name: 'Cancelar', exact: true }).click();
     await page.getByRole('button', { name: 'Bóveda', exact: true }).click();

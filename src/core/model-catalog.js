@@ -11,7 +11,7 @@ export const SOURCES = {
   'models.dev': { name: 'Models.dev', url: 'https://models.dev/api.json', max: 24e6 },
   openrouter: { name: 'OpenRouter', url: 'https://openrouter.ai/api/v1/models', max: 12e6 },
   opencode: { name: 'OpenCode Zen', url: 'https://opencode.ai/zen/v1/models', max: 4e6 },
-  'opencode-go': { name: 'OpenCode Go', url: 'https://opencode.ai/zen/go/v1/models', max: 4e6 },
+  'opencode-go': { name: 'OpenCode Go', url: 'https://opencode.ai/inference/go/v1/models', max: 4e6 },
   nous: { name: 'Nous Portal', url: 'https://inference-api.nousresearch.com/v1/models', max: 8e6 },
   // The address in the Hermes docs redirects here; redirects are refused, so the final one is used.
   hermes: { name: 'Hermes picks', url: 'https://nousresearch.github.io/hermes-agent/docs/api/model-catalog.json', max: 1e6 },

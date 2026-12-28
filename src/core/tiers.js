@@ -23,14 +23,14 @@ export function tierAllows(tier, priceClass) {
 const norm = m => String(m || '').toLowerCase().replace(/^models\//, '').trim();
 
 /**
- * Label from InfinityKeys' own rules, before overrides. A provider's free tier covers only its default model
- * or the model the owner pinned (trustedModel); any other model needs a listed price of its own.
+ * Label from InfinityKeys' own rules, before overrides. A provider's free tier covers only its default model;
+ * any other model, pinned or not, needs a listed price of its own.
  */
-function baseClass(provider, model, trustedModel) {
+function baseClass(provider, model) {
   const m = norm(model);
   if (provider === 'openrouter' && (m === 'openrouter/free' || m.endsWith(':free'))) return 'free';
   const p = getProvider(provider);
-  if (p?.free && m && [trustedModel, p.defaultModel].some(t => t && norm(t) === m)) return 'free';
+  if (p?.free && m && p.defaultModel && norm(p.defaultModel) === m) return 'free';
   const lp = strictListPriceFor(m);
   return lp ? classifyPrice({ price: { input: lp.in, output: lp.out } }) : 'unknown';
 }
@@ -39,8 +39,8 @@ function baseClass(provider, model, trustedModel) {
  * Price label for tier checks. A price override can only tighten a listed model's label; it can label an
  * unlisted model, but a $0 override never makes a model free and a negative one makes it unknown.
  */
-export function tierClass(provider, model, overrides = {}, { trustedModel = null } = {}) {
-  const base = baseClass(provider, model, trustedModel);
+export function tierClass(provider, model, overrides = {}) {
+  const base = baseClass(provider, model);
   const o = priceFor(provider, model, overrides);
   if (o?.source !== 'override') return base;
   if (!(o.in >= 0 && o.out >= 0)) return 'unknown';

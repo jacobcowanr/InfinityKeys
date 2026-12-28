@@ -140,7 +140,7 @@ export function createAgentWorkspace({ vault, gateway, profile, send, requireUnl
     const attempt = async (a, history) => {
       const e = await openEngine(a, t.chat); if (t.stop.signal.aborted) return { stopped: true }; t.engine = a.id;
       const viaGateway = !e.session.capabilities.streaming;
-      gateway().openWorkspace(t.keyId, { ...pick, ...(pick.mode === 'balanced' ? { order: balancedOrder() } : {}), capabilities, allowTool: a === chat ? n => TOOLS.some(x => x.name === n) : n => /^(mcp_+)?infinitykeys[_-]/.test(n),
+      gateway().openWorkspace(t.keyId, { ...pick, session: t.chat.id, ...(pick.mode === 'balanced' ? { order: balancedOrder() } : {}), capabilities, allowTool: a === chat ? n => TOOLS.some(x => x.name === n) : n => /^(mcp_+)?infinitykeys[_-]/.test(n),
         onServed: s => { t.served = s; send({ type: 'served', chatId: t.chat.id, ...s }); }, onUsage: x => t.usage.push(priced(x)), ...(viaGateway ? { onChunk: live } : {}) });
       const r = await e.session.prompt({ history: a === chat || e.fresh ? history : [], text, images, system: SYSTEM + (t.chat.folder ? FILES : NO_FILES), signal: t.stop.signal, emit: x => { if (x.type === 'note') note(x.code); else if (x.type === 'text' && !viaGateway) say(x.text); } });
       e.fresh = false; if (viaGateway && r.text && !t.done) t.text = r.text; return r;

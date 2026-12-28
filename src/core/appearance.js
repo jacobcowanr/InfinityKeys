@@ -25,6 +25,8 @@ export const RADII = ['sharp', 'normal', 'round'];
 export const LEGACY_THEMES = { 'yellow-white': 'modern-galaxy' };
 export const migrateTheme = (t) => LEGACY_THEMES[t] || t;
 export const DEFAULT_APPEARANCE = { theme: 'system', fontSize: 'm', effects: true, radius: 'normal' };
+/** Optional color overrides. Absent means the theme's own color; null in a patch clears one. */
+export const COLOR_KEYS = ['buttonColor', 'linkColor', 'backgroundColor', 'sidebarColor', 'panelColor', 'textColor', 'borderColor'];
 
 /** Clean an appearance patch (merged onto `base`). Throws on values that aren't allowed. */
 export function normalizeAppearance(patch = {}, base = DEFAULT_APPEARANCE) {
@@ -41,7 +43,9 @@ export function normalizeAppearance(patch = {}, base = DEFAULT_APPEARANCE) {
   const legacy = THEME_IDS.includes(saved) && !modes.includes(saved) ? saved : base?.savedTheme;
   for (const k of Object.keys(out)) if (!Object.hasOwn(DEFAULT_APPEARANCE, k)) delete out[k];
   if (THEME_IDS.includes(legacy) && !modes.includes(legacy) && legacy !== out.theme) out.savedTheme = legacy;
-  for (const k of ['buttonColor', 'linkColor']) {
+  // Accessibility palette, separate from the base mode so turning it off returns to that mode.
+  if (patch.colorblind === undefined ? base?.colorblind === true : !!patch.colorblind) out.colorblind = true;
+  for (const k of COLOR_KEYS) {
     const value = patch[k] === undefined ? (base?.[k] ?? (k === 'linkColor' ? base?.accent : null)) : patch[k];
     if (typeof value === 'string' && /^#[a-f0-9]{6}$/i.test(value)) out[k] = value.toLowerCase();
     else if (patch[k] != null) throw new Error('Expected a six-digit hex color');

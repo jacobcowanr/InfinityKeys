@@ -56,10 +56,41 @@ async function open(port, seed, run) {
 const nav = async (page, view) => { if (await page.locator('#navMenuBtn').isVisible()) await page.locator('#navMenuBtn').click(); await page.locator(`#nav [data-view="${view}"]`).click(); };
 
 test('the Vault lists keys beside one key\'s details, by mouse, keyboard and in a small window', { timeout: 120000 }, () =>
-  open(19561, "add('Alpha', 'fast-model'); add('Beta', 'fast-model'); add('Gamma', '', 'invalid');", async ({ page, until, resize }) => {
+  open(19561, "add('Beta', 'fast-model'); add('Alpha', 'fast-model'); add('Gamma', '', 'invalid'); add('delta 10', ''); add('Delta 2', '');", async ({ page, until, resize }) => {
     await resize(1280, 840); await nav(page, 'vault');
     const shown = () => page.locator('#vaultDetail h2').textContent(), row = n => page.locator('[data-vault-row]', { hasText: n });
-    await until(async () => /Alpha/.test(await shown()), 'the first key is shown');
+    const pane = page.locator('#vaultDetail');
+    assert.ok(await pane.isHidden(), 'the Vault starts as a full-width list');
+    assert.equal(await pane.locator('[data-secret]').count(), 0);
+    assert.deepEqual(await page.locator('#vaultList .key-name').allTextContents(), ['Alpha', 'Beta', 'Delta 2', 'delta 10', 'Gamma']);
+    assert.equal(await page.locator('#vaultSplit [data-route-slot], #vaultSplit [data-goto="universal"], #vaultSplit .vposition').count(), 0);
+    assert.equal(await page.locator('main .vh, main .vh-bar, main .cards-vault').count(), 0);
+    assert.match(await page.locator('.vcolumns').innerText(), /Check time/);
+    const status = page.getByRole('combobox', { name: 'Filter keys' });
+    await status.focus();
+    await status.selectOption('invalid');
+    assert.ok(await status.evaluate(el => el === document.activeElement));
+    assert.deepEqual(await page.locator('#vaultList .key-name').allTextContents(), ['Gamma']);
+    assert.ok(await pane.isHidden());
+    await status.selectOption('retired');
+    assert.ok(await page.locator('#vaultEmptyFilter').isVisible());
+    await page.locator('#vaultEmptyFilter [data-act="vaultResetStatus"]').click();
+    assert.equal(await status.inputValue(), 'all');
+    await page.locator('#vaultQ').fill('alpha');
+    assert.ok(await pane.isHidden(), 'filtering does not pick a key');
+    assert.deepEqual(await page.locator('#vaultList .vrow:visible .key-name').allTextContents(), ['Alpha']);
+    await page.locator('#vaultQ').fill('');
+    await page.locator('#vaultQ').press('ArrowDown');
+    assert.ok(await pane.isHidden(), 'keyboard focus alone does not open a key');
+    await page.keyboard.press('Enter');
+    await until(async () => /Alpha/.test(await shown()), 'Enter opens the focused key');
+    await page.keyboard.press('Escape');
+    assert.ok(await pane.isHidden());
+    assert.equal(await pane.locator('[data-secret]').count(), 0);
+    assert.ok(await row('Alpha').locator('.vrow-open').evaluate(el => el === document.activeElement));
+    await row('Alpha').locator('.vrow-open').click();
+    await page.locator('[data-act="vaultClose"]').click();
+    assert.ok(await pane.isHidden());
     assert.doesNotMatch(await page.locator('#vaultSplit').textContent(), /fixture-key-only/, 'no full key on the page');
     await row('Beta').locator('[data-act="vaultPick"]').click();
     await until(async () => /Beta/.test(await shown()), 'a click picks');
@@ -82,9 +113,34 @@ test('the Vault lists keys beside one key\'s details, by mouse, keyboard and in 
     await page.locator('#vaultList').waitFor();
   }));
 
+test('Vault lists shared credentials once and leaves all routing on Universal Key', { timeout: 120000 }, () =>
+  open(19569, `const shared = add('Shared', 'first'), other = add('Other', '');
+    v.addToChain([other.id, shared.id], 'second', 2);`, async ({ page, resize, asked }) => {
+    await resize(1280, 850); await nav(page, 'vault');
+    const rows = page.locator('#vaultList .vrow-open');
+    assert.equal(await rows.count(), 2);
+    await rows.filter({ hasText: 'Shared' }).click();
+    assert.deepEqual(await rows.locator('.key-name').allTextContents(), ['Other', 'Shared']);
+    assert.doesNotMatch(await page.locator('#vaultSplit').innerText(), /Universal key|Fallback order|Configure routing/i);
+    const chains = () => page.evaluate(async () => (await window.ik.call('state:get')).universals.map(u => u.chain.map(c => c.name)));
+    const before = await chains();
+    assert.deepEqual(before.slice(0, 2), [['Shared'], ['Other', 'Shared']]);
+    await nav(page, 'universal');
+    await page.locator('#ukGuided').waitFor();
+    await page.locator('[data-act="ukMore"]').click();
+    await page.locator('.uk-slots [data-i="2"]').click();
+    assert.deepEqual(await page.locator('.chain-item .chain-name').allTextContents(), before[1]);
+    assert.deepEqual(await chains(), before);
+    assert.equal(await page.locator('[data-act="ukSlot"][aria-pressed="true"]').getAttribute('data-i'), '2');
+    await nav(page, 'vault');
+    assert.ok(await page.locator('#vaultDetail').isHidden());
+    assert.deepEqual(asked, [], 'inspecting routes does not send model requests');
+  }));
+
 test('a response speed test sends nothing until it is confirmed, then shows what it measured', { timeout: 120000 }, () =>
   open(19562, "add('Alpha', 'fast-model');", async ({ page, asked, until, resize }) => {
     await resize(1280, 900); await nav(page, 'vault');
+    await page.locator('.vrow-open', { hasText: 'Alpha' }).click();
     const fig = id => page.locator(`[data-rp="${id}"] b`).textContent();
     await page.locator('[data-act="rpTest"]:not(:disabled)').waitFor();
     assert.equal(await fig('ttft'), '–', 'nothing measured is never a number');
@@ -110,7 +166,7 @@ test('a Cloudflare API token can be added on its own, checked nowhere without it
     const options = page.locator('#fProviderResults [data-provider-search-option]:not([hidden])');
     assert.deepEqual((await options.evaluateAll(els => els.map(e => e.dataset.providerValue))).sort(), ['cloudflare', 'cloudflare-api']);
     await page.locator('#fProviderResults [data-provider-value="cloudflare-api"]').click();
-    assert.ok(await page.locator('#fChain').isDisabled()); assert.equal(await page.locator('#fChain').isChecked(), false);
+    assert.equal(await page.locator('#fChain').count(), 0, 'the Vault never adds a route');
     assert.equal(await page.locator('#fBaseWrap').isVisible(), false);
     await page.locator('#fName').fill('My Cloudflare'); await page.locator('#fSecret').fill(`cfat_${'x'.repeat(40)}`);
     await page.locator('#modal button[value="save"], #modal button.primary').last().click();

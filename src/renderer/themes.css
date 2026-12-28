@@ -25,13 +25,13 @@
 
 [data-theme="light"] {
   color-scheme: light;
-  --void: #f5f7fc; --bg-base: #f5f7fc;
-  --panel: #ffffff; --panel-solid: #ffffff; --panel-2: #f1f4fa;
-  --text: #27324b; --muted: #52617a; --dim: #596682; --hi: #10162c;
-  --accent-text: #314cbe; --accent-text-2: #5a36c4; --code-text: #2b3f9e; --bad-text: #ac203c; --on-accent: #ffffff;
-  --a1: 49, 76, 190; --a2: 80, 70, 216; --a3: 105, 54, 203; --a4: 49, 91, 213;
-  --btn1: 49, 91, 213; --btn2: 80, 70, 216; --btn3: 105, 54, 203;
-  --s0: 241, 244, 250; --s1: 255, 255, 255; --s2: 237, 241, 250; --veil-rgb: 226, 231, 243; --hl-rgb: 255, 255, 255; --shadow-rgb: 16, 22, 44;
+  --void: #ffffff; --bg-base: #ffffff;
+  --panel: #ffffff; --panel-solid: #ffffff; --panel-2: #f5f3fc;
+  --text: #232341; --muted: #535371; --dim: #5e5d79; --hi: #100f36;
+  --accent-text: #3530ad; --accent-text-2: #4b3ab5; --code-text: #302d91; --bad-text: #ac203c; --on-accent: #ffffff;
+  --a1: 53, 48, 173; --a2: 67, 56, 203; --a3: 78, 57, 186; --a4: 53, 52, 200;
+  --btn1: 55, 48, 191; --btn2: 55, 48, 191; --btn3: 55, 48, 191;
+  --s0: 245, 243, 252; --s1: 255, 255, 255; --s2: 237, 235, 251; --veil-rgb: 232, 230, 242; --hl-rgb: 255, 255, 255; --shadow-rgb: 16, 15, 54;
   --ok-rgb: 8, 104, 77; --bad-rgb: 172, 32, 60; --bad-fill-rgb: 179, 33, 64; --warn-rgb: 132, 73, 0; --nc-rgb: 132, 73, 0; --info-rgb: 21, 91, 153;
   --idle-rgb: 89, 102, 130; --total-rgb: 16, 22, 44; --bad-deep-rgb: 254, 205, 214;
   --stars: 0; --line-a: .22; --line-strong-a: .45; --glow-a: 0; --rf: 1;
