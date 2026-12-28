@@ -70,6 +70,7 @@ export function removeAllData(vault, { confirm, keepSafetyCopy = true, scopedKey
     for (const u of d.universals || []) u.chain = [];
     d.credentials = [];
     d.oauthTokens = [];
+    d.chatgptPlan = { hostId: d.chatgptPlan?.hostId || '', activeId: '', accounts: [] };
     if (d.settings?.caps?.perKey) d.settings.caps.perKey = {};   // per-key spend caps point at removed key ids
     if (scopedKeys) d.scopedKeys = [];
     if (history) d.reports = [];

@@ -81,6 +81,7 @@ function defaults() {
     honeyTokens: [],    // canary ik- keys planted where a leak would surface (hash-only, never served)
     credentials: [],    // cloud / storage credentials (multi-field; never in the LLM chain)
     oauthTokens: [],    // OAuth access/refresh tokens kept for the owner (never in the LLM chain, never sent anywhere)
+    chatgptPlan: { hostId: '', activeId: '', accounts: [] },   // ChatGPT sign-ins for Agent Workspace (chatgpt-accounts.js); never in a backup
     settings: {
       universalKey: newUniversalKey(),
       gatewayPort: Number(process.env.INFINITYKEYS_GATEWAY_PORT) || 8790,   // env: first-run default for a second install
