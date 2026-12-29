@@ -21,6 +21,7 @@ test('Settings preserves saved designs, custom colors, keyboard focus and reset 
   try {
     app = await launch();
     let page = await app.firstWindow();
+    await page.waitForSelector('#main h1');   // the first page load must be over before using it
     await page.evaluate(async () => window.IKTheme.apply(await window.ik.call('appearance:set', { theme: 'onyx' })));
     await page.locator('.nav-bottom [data-view="settings"]').click();
     assert.equal(await page.locator('.theme-card').count(), 0);
@@ -40,6 +41,7 @@ test('Settings preserves saved designs, custom colors, keyboard focus and reset 
     await app.close();
     app = await launch();
     page = await app.firstWindow();
+    await page.waitForSelector('#main h1');
     await page.waitForFunction(() => window.IKTheme.current().linkColor === '#000000');
     await page.locator('.nav-bottom [data-view="settings"]').click();
     assert.equal(await page.locator('#buttonColor').inputValue(), '#ffffff');

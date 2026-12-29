@@ -22,6 +22,7 @@ before(async () => {
   app = await _electron.launch({ executablePath: require('electron'), args: [process.env.IK_UI_APP_ROOT || root, `--user-data-dir=${userData}`], env, timeout: 60000 });
   page = await app.firstWindow();
   page.setDefaultTimeout(12000);
+  await page.waitForSelector('#lockVeil h2', { timeout: 30000 });   // the first page load must be over before using it
   await page.evaluate(() => window.ik.call('auth:passcode', 'default-pass-1'));
   await page.click('#lockVeil [data-act="unlock"]');
   await page.waitForSelector('#lockVeil', { state: 'detached' });
