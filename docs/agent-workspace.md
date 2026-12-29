@@ -11,6 +11,7 @@ Add a provider key, open **Agent Workspace** and type. The built-in agent uses y
 | Auto | Follows your fallback order |
 | Balanced, Best, Fastest, Cheapest | The same routing InfinityKeys uses everywhere else |
 | One model | Stays on that model and is never swapped |
+| Local / Uncensored | Uses only your [private local models](#local-models). It never falls back to a cloud model |
 | A ChatGPT model | Uses your ChatGPT plan. It is never swapped and never part of Auto |
 
 Every model shows its price in US dollars per 1 million tokens: **in** is what the agent reads, **out** is what it writes. **Advanced → Model prices** searches the whole catalog.
@@ -26,6 +27,16 @@ Every model shows its price in US dollars per 1 million tokens: **in** is what t
 Under each answer you see the model and key that really answered, how long it took, the tokens and the estimated cost at the price shown. Your provider's bill is what counts. A price InfinityKeys doesn't know is shown as unknown.
 
 The agent starts on **free models only**. To use paid ones, choose **Tools & Permissions → Allow paid models**. That lets this agent use paid models in your fallback chain; your usage caps still apply.
+
+## Local models
+
+**Local / Uncensored** appears in the model list once your `ik:uncensored` list (**Universal Key → Smart routing**) has a model that runs on this computer.
+
+- **Which models:** Only entries whose address is this computer (`127.0.0.1` or `localhost`). Rented servers, other computers on your network and known cloud relays are left out. InfinityKeys can't tell if another program at a local address passes requests on.
+- **If one fails:** The next local model in your order answers. If none can, you get an error. No cloud model is tried, and Auto and the other choices never use this list. Pick one local model to stay on it.
+- **Cost:** Nothing, so these work with free models only, with a budget, and without a Universal Key order.
+- **Long chats:** When a chat outgrows what the local server says the model can read, the oldest messages aren't sent, and the answer says so. The saved chat keeps them.
+- **Engine:** The built-in chat always answers. Other engines' own instructions can fill a small model by themselves.
 
 ## Your ChatGPT plan
 

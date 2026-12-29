@@ -19,6 +19,7 @@ import { estimateCost, isFree, priceFor, listPriceCost } from './pricing.js';
 import { isAlias, resolveAlias, anthropicModelFor, ALIASES, EXPLICIT_ALIAS } from './routing.js';
 import { TIERS, tierAllows, tierClass } from './tiers.js';
 import { modelAllowed } from './model-match.js';
+import { localTargets } from './local-chat.js';
 import { findCombo, comboCandidates, createComboState, contextRequirement } from './combos.js';
 import { createResilience, modelUnavailable } from './breaker.js';
 import { canTestPrompt, serverDown } from './server-link.js';
@@ -445,8 +446,11 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
    * The Agent Workspace's candidates for the goal picked on the page, on whichever API its harness speaks.
    * 'auto' is the fallback chain, 'balanced' the chain in the order given, 'best' / 'fast' / 'cheap' the smart-routing
    * aliases, 'model' one key and model (plus other chained keys with that same model): it is never swapped for another.
+   * 'local' is the ik:uncensored models on this computer, and only those: the chain is never added to it.
    */
   function workspaceCandidates(pick, data, route) {
+    const openai = c => !!(c.key.baseUrl || getProvider(c.key.provider)?.openaiBaseUrl);
+    if (pick.mode === 'local') return localTargets(data, { ...pick, gatewayPort: server?.address()?.port }).map(c => (route === 'openai' ? c : { ...c, translate: true }));
     const byId = new Map(data.keys.filter(k => !isRetired(k) && !isTokenKey(k) && !isDirectNonChatCredential(k)).map(k => [k.id, k]));
     const chain = data.chain.map(c => ({ key: byId.get(c.keyId), model: c.model })).filter(c => c.key)
       .map(c => ({ ...c, model: c.model || getProvider(c.key.provider)?.defaultModel || '' }));
@@ -457,7 +461,6 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
     } else if (['best', 'fast', 'cheap'].includes(pick.mode)) list = resolveAlias(`ik:${pick.mode}`, data, data.settings.pricingOverrides);
     else if (pick.mode === 'model') list = [...(chain.some(c => c.key.id === pick.keyId) ? [{ key: byId.get(pick.keyId), model: pick.model }] : []), ...chain.filter(c => c.key.id !== pick.keyId && c.model === pick.model)];
     else if (pick.mode !== 'auto') list = [];
-    const openai = c => !!(c.key.baseUrl || getProvider(c.key.provider)?.openaiBaseUrl);
     if (route === 'openai') return list.filter(openai);
     return list.flatMap(c => (getProvider(c.key.provider)?.anthropicBaseUrl ? [{ ...c, dshNative: true }] : openai(c) ? [{ ...c, translate: true }] : []));
   }
@@ -707,16 +710,17 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
       : route === 'gemini' ? (c.nativeModel || (requested && requested !== 'auto' && !alias && !combo ? requested : c.model || getProvider(c.key.provider)?.defaultModel || ''))
       : (alias || combo) ? c.model : (c.model || (requested && requested !== 'auto' ? requested : '') || getProvider(c.key.provider)?.defaultModel || ''));
     const before = list.length;
+    const atHome = ws?.mode === 'local';   // picked by the owner, runs on this computer and costs nothing, so chain, price and budget rules don't apply
     // A shared key only reaches keys the owner put in the fallback chain, or of a provider that unique key is limited to.
     // Smart-routing aliases and /anthropic would otherwise use any saved key.
-    if (shared) {
+    if (shared && !atHome) {
       const chained = new Set(data.chain.map(c => c.keyId));
       list = list.filter(c => chained.has(c.key.id) || sk?.providers?.includes(c.key.provider));
     }
     if (sk?.providers?.length) list = list.filter(c => sk.providers.includes(c.key.provider));
     if (sk?.models?.length) list = list.filter(c => modelAllowed(sk.models, effModel(c)));
     // Tier keys reach only models whose price label the tier allows (a $0 override never counts as free).
-    if (sk?.tier && list.length) {
+    if (sk?.tier && !atHome && list.length) {
       const name = { free: 'Free', cheap: 'Cheap', paid: 'Paid' }[sk.tier];
       const allowed = name ? list.filter(c => tierAllows(sk.tier, tierClass(c.key.provider, effModel(c), settings.pricingOverrides))) : [];
       if (!allowed.length) return deny(403, 'infinitykeys_tier', `${name || 'Tier'} key "${sk.label}" has no ${(name || 'allowed').toLowerCase()} model for this request.`);
@@ -731,11 +735,11 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
     }
     list = list.filter(c => caps.keys[c.key.id]?.state !== 'over');
     // A budget can only be enforced when the price is known.
-    if (sk?.budgetUsd > 0 && list.length) {
+    if (sk?.budgetUsd > 0 && !atHome && list.length) {
       list = list.filter(c => priceFor(c.key.provider, effModel(c), settings.pricingOverrides));
       if (!list.length) return deny(403, 'infinitykeys_budget_unpriced', `No price is known for this model, so unique key "${sk.label}" (which has a budget) can't use it. Pick a priced model, or add its price in InfinityKeys → Usage.`);
     }
-    if (freeOnly) list = list.filter(c => isFree(c.key.provider, effModel(c), settings.pricingOverrides));
+    if (freeOnly && !atHome) list = list.filter(c => isFree(c.key.provider, effModel(c), settings.pricingOverrides));
     // Agent Workspace: skip models known to lack what this request needs. Unknown stays in, so nothing is ruled out by a gap in the catalog.
     if (ws?.capabilities && list.length) {
       const lacks = new Set();
@@ -771,6 +775,7 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
 
     if (!list.length) {
       stats.failed++;
+      if (atHome) return deny(503, 'infinitykeys_no_keys', 'No model on this computer is available in your ik:uncensored list.');
       if (freeOnly) return deny(429, 'infinitykeys_cap', 'Usage cap reached, and no model known to be free is available. Add a free model or raise the cap.');
       if (before) return deny(403, 'infinitykeys_scope', 'No key is allowed for this request (key limits or per-key usage caps).');
       if (alias === EXPLICIT_ALIAS) return deny(503, 'infinitykeys_no_keys',
@@ -806,7 +811,7 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
     //    and one such request can still end a little over it.
     //  - While other requests of this key are running, a new one must fit beside their worst cases, so a request
     //    with no output limit runs on its own.
-    if (sk?.budgetUsd > 0) {
+    if (sk?.budgetUsd > 0 && !atHome) {
       if (res.destroyed) return;
       const open = pending.get(sk.id) || new Set();
       const slot = { cost: worstCost(list, effModel, parsed, raw?.length || 0, subPath, settings.pricingOverrides) };

@@ -31,7 +31,7 @@ test('ranking reasons and workflow notes have Spanish', () => {
 
 test('Agent Workspace tables, dialogs and messages have Spanish', async () => {
   const w = await import('../src/renderer/workspace.js'), src = read('workspace.js'), main = f => fs.readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8'), missing = new Set();
-  const need = [...w.GOALS.flatMap(g => g.slice(1)), ...w.PERMISSIONS.flatMap(p => p.slice(1, 3)), ...[w.CHOICES, w.NOTES, w.ASKS, w.ENGINE_STATES, w.ENGINE_CODES].flatMap(o => Object.values(o)),
+  const need = [...[...w.GOALS, w.LOCAL].flatMap(g => g.slice(1)), w.LOCAL_USE, ...w.PERMISSIONS.flatMap(p => p.slice(1, 3)), ...[w.CHOICES, w.NOTES, w.ASKS, w.ENGINE_STATES, w.ENGINE_CODES].flatMap(o => Object.values(o)),
     ...[...src.matchAll(/(?:title|confirmLabel|okLabel|placeholder): '([^']+)'/g), ...src.matchAll(/toast\('([^']+)'\)/g)].map(m => m[1])];
   // What the main process says to the owner. toast() and the error box translate it.
   for (const f of ['main/agent-workspace.js', 'agent-workspace/attachments.js']) for (const m of main(f).matchAll(/(?:new Error\(|message: )'((?:\\.|[^'\\])+)'/g)) need.push(plain(m[1]));
