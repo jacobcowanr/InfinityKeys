@@ -29,7 +29,7 @@ The agent starts on **free models only**. To use paid ones, choose **Tools & Per
 
 ## Your ChatGPT plan
 
-Choose **Continue with ChatGPT** in the model list, or under **Tools & Permissions**. Your browser opens OpenAI's own sign-in page; InfinityKeys never sees your password. Then pick a ChatGPT model.
+Choose **Continue with ChatGPT** in the model list, or under **Tools & Permissions**. Your browser opens OpenAI's own sign-in page; InfinityKeys never sees your password. If you started from the chat, it switches to a ChatGPT model right away; pick another from the list if you like.
 
 This uses a preview feature from OpenAI. Whether your account can use it, and which models it offers, is up to OpenAI.
 

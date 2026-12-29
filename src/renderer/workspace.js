@@ -192,7 +192,7 @@ export function createWorkspace(ctx) {
       const seen = await call('chatgpt:welcomed', a.id).catch(() => null); if (!ok()) return; if (seen) s.state.chatgpt = seen;
     }
     await gptModels(); if (!ok() || a?.state !== 'connected') return;
-    if (!s.state.models.length && !onPlan() && s.gpt?.list?.length) s.pick = { mode: 'plan', accountId: a.id, model: s.gpt.list[0].id };   // there is nothing else to choose
+    if ((inChat || !s.state.models.length) && !onPlan() && s.gpt?.list?.length) s.pick = { mode: 'plan', accountId: a.id, model: s.gpt.list[0].id };   // signing in from the chat means wanting to chat with it; the list opens to change the model
     if (inChat && tab === 'chat' && ctx.active() && !running()) { s.picker = true; s.more = null; draw(); ($('#wsPicker [data-ws="gptModel"][aria-pressed="true"]') || $('#wsPicker [data-ws="gptModel"]'))?.focus(); } else draw();
   }
 

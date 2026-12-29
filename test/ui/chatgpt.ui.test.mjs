@@ -129,6 +129,15 @@ test('signing out the account in use never moves the chat to a key', async () =>
   Object.assign(ai, { subject: 'user-1', email: 'a@example.com' }); await page.locator(`#wsLog ${connect}`).last().click(); await until(async () => !await page.locator('#wsText').isDisabled(), 'back'); assert.equal(await page.locator('dialog[open]').count(), 0, 'no second welcome'); await page.keyboard.press('Escape');
 });
 
+test('signing in from the chat switches it to a ChatGPT model; from Tools & Permissions it changes nothing', async () => {
+  await pass(); const out = async () => { await tab('tools'); await page.locator('#wsChatgpt [data-ws="gptOut"]').click(); await until(async () => (await accounts())[0].state === 'out', 'signed out'); };
+  const auto = async () => { await tab('chat'); await page.locator('#wsPick').click(); await page.locator('#wsPicker [data-mode="auto"]').click(); assert.match(await text('#wsPick'), /Auto/); };
+  await out(); await auto(); await tab('tools'); await page.locator(`#wsChatgpt .ws-perm ${connect}`).click(); await until(async () => (await accounts())[0].state === 'connected', 'connected'); await wait(300);
+  await tab('chat'); assert.match(await text('#wsPick'), /Auto/, 'managing accounts is not choosing a model');
+  await out(); await auto(); await page.locator('#wsPick').click(); await page.locator(`#wsPicker ${connect}`).click(); await until(async () => /gpt-b/.test(await text('#wsPick')), 'the chat uses the plan they just signed in to');
+  await page.keyboard.press('Escape'); const before = up.seen.length; await ask('straight away'); await idle(); assert.match(await last(), /ChatGPT plan/); assert.equal(up.seen.length, before, 'no key was asked');
+});
+
 test('nothing is cut off in any language, theme or size', async () => {
   await pass();
   const cut = () => page.evaluate(() => { const m = document.querySelector('#main'), bad = [...document.querySelectorAll('#wsBar *, #wsPicker *, #wsChatgpt *, .ws-empty *, .ws-error *')].filter(e => { const r = e.getBoundingClientRect(); return r.width && !e.closest('svg') && !e.closest('.sr-only') && (r.right > innerWidth + 1 || r.left < -1 || (getComputedStyle(e).overflowX === 'hidden' && getComputedStyle(e).textOverflow !== 'ellipsis' && e.scrollWidth > e.clientWidth + 1)); }); return [...bad.map(e => e.className + ' ' + e.textContent.slice(0, 40)), ...(m.scrollWidth > m.clientWidth + 1 ? ['page scrolls sideways'] : [])]; });
