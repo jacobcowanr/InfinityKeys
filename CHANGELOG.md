@@ -5,6 +5,8 @@ User-facing changes, newest first.
 ### Unreleased
 
 - **Agent Workspace, Local / Uncensored:** Chat with the models in your `ik:uncensored` list that run on this computer. If they fail you get an error, never a cloud model, and the other choices never use them. Long chats are shortened to what the model can read; the saved chat keeps everything.
+- **Provider switches:** Usage shows what it cost when a chat moved to another key or model and the prompt had to be read again without a cache. Keys Audit marks each switched answer. When the cost can't be known it says so and never shows $0.
+- **Cached prompt tokens:** They now count at the model's cache price when the provider reports them. Spend caps and key budgets fill more slowly on cached prompts, and slightly faster when Claude stores one. Earlier usage isn't recalculated.
 
 ### 3.14.0
 
