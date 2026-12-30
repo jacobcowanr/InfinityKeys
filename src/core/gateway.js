@@ -310,7 +310,7 @@ function safeErrorCode(text, secrets = []) {
   return c;
 }
 
-export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, renderSpeech = ['darwin', 'win32'].includes(process.platform) ? renderLocalSpeech : null, transcribe = process.platform === 'darwin' ? transcribeLocalWav : null, recognizeImage = process.platform === 'darwin' ? recognizeLocalImageText : null, recognizeVideo = process.platform === 'darwin' ? recognizeLocalVideoText : null, labelImage = process.platform === 'darwin' ? recognizeLocalImageLabels : null, now = () => Date.now(), approver = null, approvalTimeoutMs = 60_000, ui = null, firstByteMs = FIRST_BYTE_MS, approvalLimiter = null, use = null, clock = () => performance.now() }) {
+export function createGateway({ vault, switchTracker, fetchImpl = fetch, localFetchImpl, renderSpeech = ['darwin', 'win32'].includes(process.platform) ? renderLocalSpeech : null, transcribe = process.platform === 'darwin' ? transcribeLocalWav : null, recognizeImage = process.platform === 'darwin' ? recognizeLocalImageText : null, recognizeVideo = process.platform === 'darwin' ? recognizeLocalVideoText : null, labelImage = process.platform === 'darwin' ? recognizeLocalImageLabels : null, now = () => Date.now(), approver = null, approvalTimeoutMs = 60_000, ui = null, firstByteMs = FIRST_BYTE_MS, approvalLimiter = null, use = null, clock = () => performance.now() }) {
   const limiter = approvalLimiter || createApprovalLimiter({ now });
   const cooldown = new Map();               // keyId -> until (ms)
   // Per-source bad-auth cool-off (defense in depth, F-2). Keyed by remote address.
@@ -331,7 +331,7 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
   const lastHoneyAlert = new Map();         // honey token id -> last alert time (throttled)
   const rate = new Map();                   // keyId -> last rate-limit headers seen
   const comboState = createComboState();    // combo strategies: turns, decks, last good target, timings
-  const switches = createSwitchTracker({ now });  // conversations that moved to another key or model (cache-switch.js)
+  const switches = switchTracker || createSwitchTracker({ now });  // conversations that moved to another key or model (cache-switch.js)
   const resilience = createResilience({ now });   // provider circuit breaker + per-model lockout (breaker.js)
   let servers = [];                         // [{ host, server }]; 127.0.0.1 first
   let server = null;                        // the loopback server

@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import { tempHome, mockServer } from './helpers.js';
 
 const PRICES = { 'openai gpt-a': { in: 2, out: 8, cacheRead: 0.2 }, 'deepseek ds-b': { in: 1, out: 4, cacheRead: 0.1 } };
-let home, usage, audit, paths, vault, gw, base, uk, a, b, useCatalog;
+let home, usage, audit, paths, vault, gw, base, uk, a, b, useCatalog, createGateway;
 let skew = 0;           // moves the gateway's clock past the rest a failed key gets
 let answerA, answerB;   // usage each provider reports next, or an error status
 const ids = {};
@@ -21,7 +21,7 @@ const provider = pick => mockServer((req, body) => {
 before(async () => {
   home = tempHome();
   const { Vault } = await import('../src/core/vault.js');
-  const { createGateway } = await import('../src/core/gateway.js');
+  ({ createGateway } = await import('../src/core/gateway.js'));
   ({ useCatalog } = await import('../src/core/pricing.js'));
   usage = await import('../src/core/usage.js'); audit = await import('../src/core/audit.js'); paths = await import('../src/core/paths.js');
   useCatalog({ price: (p, m) => (PRICES[`${p} ${m}`] ? { ...PRICES[`${p} ${m}`], source: 'catalog list price' } : null) });
@@ -82,20 +82,23 @@ test('a switch whose cost cannot be known is counted as unknown, never as $0', a
   assert.deepEqual(usage.usageSummary('today').switches, { count: 1, tokens: 0, cost: 0, unknown: 1 });
 });
 
-test('a request the tracker cannot read is still answered once and paid for', async () => {
-  const { key, scoped } = vault.createScopedKey({ label: 'odd', budgetUsd: 5, budgetPeriod: 'daily' });
+test('when the tracker fails, a request is still answered once and paid for', async () => {
   // A key with a budget only uses models with a known price.
   vault.updateSettings({ pricingOverrides: { 'openai/gpt-a': { in: 2, out: 8 }, 'deepseek/ds-b': { in: 1, out: 4 } } });
-  const nested = '['.repeat(3000) + ']'.repeat(3000);
-  answerA = answerB = tokens(1000, 0);
-  for (const stream of [false, true]) {
-    const before = a.seen.length + b.seen.length;
-    const r = await fetch(`${base}/v1/chat/completions`, { method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-      body: `{"model":"auto","stream":${stream},"messages":[{"role":"user","content":"hi"}],"instructions":${nested}}` });
-    const said = await r.text(); assert.equal(r.status, 200, said);
-    assert.equal(a.seen.length + b.seen.length - before, 1, 'one provider call');
-  }
-  vault.updateSettings({ pricingOverrides: {} });
+  const { key, scoped } = vault.createScopedKey({ label: 'odd', budgetUsd: 5, budgetPeriod: 'daily' });
+  let asked = 0;
+  const broken = createGateway({ vault, now: () => Date.now() + skew, switchTracker: { observe() { asked++; throw new RangeError('Maximum call stack size exceeded'); } } });
+  const url = `http://127.0.0.1:${await broken.start(0)}/v1/chat/completions`;
+  try {
+    answerA = answerB = tokens(1000, 0);
+    for (const stream of [false, true]) {
+      const before = a.seen.length + b.seen.length;
+      const r = await fetch(url, { method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ model: 'auto', stream, messages: [{ role: 'user', content: 'hi' }] }) });
+      const said = await r.text(); assert.equal(r.status, 200, said);
+      assert.equal(a.seen.length + b.seen.length - before, 1, 'one provider call');
+    }
+  } finally { await broken.stop(); vault.updateSettings({ pricingOverrides: {} }); }
+  assert.equal(asked, 2, 'the tracker was asked both times');
   const mine = usage.usageSummary('today').byAgent[scoped.id];
   assert.equal(mine.requests, 2); near(mine.cost, 2 * 1000 * 2 / 1e6);
 });
