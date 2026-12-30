@@ -82,6 +82,18 @@ On top of each key's own cooldown, the gateway has two more safety nets:
 
 Keys that stepped back are still tried last when nothing else answers. **Universal Key → Provider health** shows what is paused or locked out, with Reset buttons; the gateway log records each pause and lockout.
 
+### What a provider switch costs
+
+Providers keep their prompt caches to themselves. When a conversation moves to another key or model, the new one reads the whole prompt again at full price. **Activity → Usage → Provider switches** adds that up, and each switched answer is marked in **Keys Audit**. The audit entry holds the reason (`failover` or `route`), what it moved from, the tokens read again and the extra cost.
+
+- **Tokens read again** are what the last provider reported as cached on the previous turn, up to the size of the new prompt, minus what the new provider found in its own cache.
+- **Extra cost** is those tokens at the price paid, minus the same tokens at the new model's cache price. It is an estimate.
+- **Unknown, not $0:** the cost is unknown when either provider doesn't report cached tokens, the model has no known cache price, or more than 5 minutes passed since the last turn, because the old cache may have expired by then.
+
+Conversations are recognised in memory while the gateway runs. The log gets a random run ID, never your prompt or a hash of it.
+
+To switch less often, use a combo with the **last known good** strategy. It stays with the provider that answered last instead of going back to the first one in the list.
+
 ### Prompt budget and private remote diagnostics
 
 - `infinitykeys prompt-budget preview plan.json` or MCP `preview_prompt_budget` estimates plain-text tokens by role from an explicitly supplied plan. Use a `segments` array of objects with `role` (instruction, history, context, request, or tool) and `text`. Optional fields: `contextWindow`, `reservedOutput`, and `compression: "adjacent-context-duplicates"`. The MCP host can retain its own tool arguments; don't send secrets to it.

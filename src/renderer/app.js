@@ -1936,6 +1936,16 @@ function speedPanel(speed = [], names = {}) {
     : '<div class="small muted" data-i18n="No timed gateway requests in this period yet.">No timed gateway requests in this period yet.</div>'}</div>`;
 }
 
+/** What it cost when conversations moved to another key or model and lost the prompt cache of the last one. */
+function switchPanel(s = {}) {
+  const note = 'When a chat moves to another key or model, the new one has to read the prompt again without a cache. This is what that added.';
+  return `<div class="panel" id="switchPanel"><h2 data-i18n="Provider switches">Provider switches</h2>
+    ${s.count ? `<table class="mini"><thead><tr><th class="num" data-i18n="Switches">Switches</th><th class="num" data-i18n="Tokens read again">Tokens read again</th><th class="num" data-i18n="Extra cost (est.)">Extra cost (est.)</th></tr></thead><tbody>
+      <tr><td class="num">${fmtInt(s.count)}</td><td class="num">${s.unknown === s.count && !s.tokens ? '—' : fmtInt(s.tokens)}</td><td class="num">${s.unknown === s.count ? '—' : money(s.cost)}${s.unknown ? `<div class="small muted">${esc(tr('{n} with unknown cost').replace('{n}', fmtInt(s.unknown)))}</div>` : ''}</td></tr>
+    </tbody></table>
+    <p class="small muted">${esc(tr(note))}</p>` : '<div class="small muted" data-i18n="No provider switches in this period.">No provider switches in this period.</div>'}</div>`;
+}
+
 async function loadSpend() {
   const [u, c] = await Promise.all([call('usage:summary', spendPeriod), call('cache:stats')]);
   const el = $('#spendBody'); if (!el || view !== 'spend') return;
@@ -1971,6 +1981,7 @@ async function loadSpend() {
     <div class="split">${breakdown('By provider', s.byProvider, Object.fromEntries(providers.providers.map(p => [p.id, p.name])))}${breakdown('By model', s.byModel)}</div>
     ${s.byProvider?.['chatgpt-plan'] ? `<p class="small muted">${esc(tr('Chats with a ChatGPT model use your ChatGPT plan. You can manage usage in ChatGPT settings.'))} <button type="button" class="btn link sm" data-open="https://chatgpt.com/settings/usage">${esc(tr('Manage usage'))}</button></p>` : ''}
     ${speedPanel(s.speed, Object.fromEntries(providers.providers.map(p => [p.id, p.name])))}
+    ${switchPanel(s.switches)}
     <div class="split">${breakdown('By key', s.byKey, u.keyNames)}${breakdown('By agent', s.byAgent, u.agentNames)}</div>
     <div class="panel"><h2 data-i18n="Response cache">Response cache</h2>
       <div class="formgrid">
@@ -2273,6 +2284,9 @@ function renderComboModal() {
   $('#cmbStrategy').addEventListener('change', () => { comboSync(); renderComboModal(); });
 }
 
+/** Marks an answer that came from another key or model than the turn before. The amount is left out when it isn't known. */
+const switchTag = (e) => (e.switched ? ` <span class="tag" data-switched title="${esc([e.switchFrom?.provider, e.switchFrom?.key, e.switchFrom?.model].filter(Boolean).join(' · '))}">${esc(tr('switched'))}${e.rebuildCost == null ? '' : ` +${money(e.rebuildCost)}`}</span>` : '');
+
 async function loadAudit() {
   const el = $('#auditList'); if (!el || view !== 'audit') return;
   const query = { ...auditFilter };
@@ -2280,7 +2294,7 @@ async function loadAudit() {
   if (!el.isConnected || Object.keys(query).some(k => query[k] !== auditFilter[k])) return;
   el.innerHTML = list.length ? `<div class="tablewrap"><table class="mini"><thead><tr><th data-i18n="When">When</th><th data-i18n="Event">Event</th><th data-i18n="Agent">Agent</th><th data-i18n="Provider · key">Provider · key</th><th data-i18n="Model">Model</th><th class="num" data-i18n="Tokens">Tokens</th><th class="num" data-i18n="Cost">Cost</th><th data-i18n="Status">Status</th></tr></thead><tbody>
     ${list.map(e => `<tr class="audit-row ${e.ok ? '' : 'err'}"><td class="small" data-style="white-space:nowrap">${esc(new Date(e.at).toLocaleString(locale))}</td>
-      <td class="small">${esc(e.event)}${e.cached ? ' <span class="tag" data-i18n="cached">cached</span>' : ''}${e.estimated ? ' <span class="tag" data-i18n-title="Tokens estimated from text length" title="Tokens estimated from text length" data-i18n="est.">est.</span>' : ''}</td>
+      <td class="small">${esc(e.event)}${e.cached ? ' <span class="tag" data-i18n="cached">cached</span>' : ''}${e.estimated ? ' <span class="tag" data-i18n-title="Tokens estimated from text length" title="Tokens estimated from text length" data-i18n="est.">est.</span>' : ''}${switchTag(e)}</td>
       <td class="small">${esc(e.agentLabel || e.agent || '')}</td><td class="small">${esc([e.provider, e.keyName || e.label].filter(Boolean).join(' · '))}</td>
       <td class="small mono">${esc(e.model || '')}</td><td class="num">${e.tokensIn != null ? `${fmtInt(e.tokensIn)} / ${fmtInt(e.tokensOut)}` : ''}</td>
       <td class="num">${e.event === 'request' ? (onChatgptPlan(e.provider) ? '—' : e.priced === false && e.ok && !e.cached ? '<span class="muted" data-i18n="unpriced">unpriced</span>' : money(e.cost)) : ''}</td>

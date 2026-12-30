@@ -317,7 +317,7 @@ server.registerTool('preview_prompt_budget', {
 });
 
 server.registerTool('usage_summary', {
-  description: 'Token usage and estimated spend from gateway traffic, broken down by key, provider, model and agent (unique key), plus spend-cap status, money saved (response cache, free tiers) and response times per provider (median and p95, first byte and whole answer). Costs are estimates from approximate list prices; free-tier providers count as $0.',
+  description: 'Token usage and estimated spend from gateway traffic, broken down by key, provider, model and agent (unique key), plus spend-cap status, money saved (response cache, free tiers), what switching provider mid-conversation cost (prompt cache read again) and response times per provider (median and p95, first byte and whole answer). Costs are estimates from approximate list prices; free-tier providers count as $0.',
   inputSchema: { period: z.string().optional().describe('today (default), month, all, YYYY-MM-DD or YYYY-MM') }
 }, async ({ period = 'today' }) => {
   const d = vault.read();
@@ -326,7 +326,7 @@ server.registerTool('usage_summary', {
   const agents = new Map([...Object.entries(universalNames(d)), ...scopedLabel()]);
   return ok({ period, total: round(u.total), byProvider: roundMap(u.byProvider), byModel: roundMap(u.byModel),
     byKey: roundMap(u.byKey, keyNames), byAgent: roundMap(u.byAgent, agents), caps: capStatus(d.settings.caps),
-    saved: Object.fromEntries(Object.entries(u.saved).map(([k, v]) => [k, Number(v.toFixed(4))])), speed: u.speed,
+    saved: Object.fromEntries(Object.entries(u.saved).map(([k, v]) => [k, Number(v.toFixed(4))])), switches: { ...u.switches, cost: Number(u.switches.cost.toFixed(4)) }, speed: u.speed,
     note: 'Estimated from approximate list prices. Unpriced models are counted in "unpriced" and add $0. Free-tier savings use the same model\'s list price and are left out when none is known. speed times are in ms.' });
 });
 
