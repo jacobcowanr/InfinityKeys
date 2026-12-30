@@ -118,5 +118,8 @@ test('a provider that reports reads but not writes proves nothing with a zero', 
   const warm = setup(); warm.turn(1, A, { tokensIn: 80_000, cacheRead: 60_000 });
   assert.equal(warm.turn(3, B, { tokensIn: 85_000, cacheRead: 0 }).rebuilt, 60_000, 'at least what it read');
   const off = setup(); off.turn(1, A, { tokensIn: 80_000, cacheRead: 0, cacheWrite: 0 });
-  assert.equal(off.turn(3, B, { tokensIn: 85_000, cacheRead: 0 }).rebuilt, 0, 'both reported: nothing was cached');
+  assert.equal(off.turn(3, B, { tokensIn: 85_000, cacheRead: 0 }).rebuilt, 0, 'Anthropic reports every write: nothing was cached');
+  // Seen live on 2026-12-30: OpenRouter answered 0 read, 0 written, and the next turn read 4,480 tokens from the cache.
+  const router = setup(); router.turn(1, { keyId: 'r', keyName: 'key-r', provider: 'openrouter', model: 'openai/gpt-x' }, { tokensIn: 4708, cacheRead: 0, cacheWrite: 0 });
+  assert.equal(router.turn(3, B, { tokensIn: 4764, cacheRead: 0 }).rebuilt, null, 'caching the provider does by itself is reported as 0 written');
 });

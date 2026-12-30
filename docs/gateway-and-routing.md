@@ -88,7 +88,7 @@ Providers keep their prompt caches to themselves. When a conversation moves to a
 
 - **Tokens read again** are what the last provider reported as cached on the previous turn, up to the size of the new prompt, minus what the new provider found in its own cache. Some providers report what they read from the cache but not what they added to it, so the real number can be higher.
 - **Extra cost** is those tokens at the price paid, minus the same tokens at the new model's cache price. It is an estimate.
-- **Unknown, not $0:** the cost is unknown when either provider doesn't report cached tokens, the last one reported no cache reads and doesn't say what it stored, the model has no known cache price, or more than 5 minutes passed since the last turn, because the old cache may have expired by then.
+- **Unknown, not $0:** the cost is unknown when either provider doesn't report cached tokens, the last one reported no cache reads (only Anthropic reports everything it stores), the model has no known cache price, or more than 5 minutes passed since the last turn, because the old cache may have expired by then.
 
 Conversations are recognised in memory while the gateway runs. The log gets a random run ID, never your prompt or a hash of it.
 

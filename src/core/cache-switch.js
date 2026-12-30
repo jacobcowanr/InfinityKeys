@@ -45,10 +45,10 @@ export function createSwitchTracker({ now = Date.now, max = 500 } = {}) {
     const last = conversations.get(id);
     if (last && c.turns <= last.turns) return null;   // a retry, or another chat that began the same way
     const run = last?.run || crypto.randomBytes(8).toString('hex');
-    // Many providers report what they read from the cache but not what they put in it, so without both counts a zero
-    // means unknown, and anything else is the least it had cached.
+    // Many providers cache by themselves without saying so: they leave out what they wrote, or report it as 0. Only
+    // Anthropic counts every write, so elsewhere a zero means unknown, and anything else is the least it had cached.
     const cacheTotal = (usage.cacheRead || 0) + (usage.cacheWrite || 0);
-    const cached = cacheTotal || (usage.cacheRead != null && usage.cacheWrite != null) ? cacheTotal : null;
+    const cached = cacheTotal || (target.provider === 'anthropic' && usage.cacheRead != null && usage.cacheWrite != null) ? cacheTotal : null;
     conversations.delete(id);
     conversations.set(id, { run, turns: c.turns, at: now(), target, cached });
     if (conversations.size > max) conversations.delete(conversations.keys().next().value);
