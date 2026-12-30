@@ -25,8 +25,37 @@ after(() => fs.rmSync(home, { recursive: true, force: true }));
 
 test('usage is read from OpenAI and Anthropic JSON responses', () => {
   assert.deepEqual(usage.usageFromJson({ model: 'gpt-4o-mini', usage: { prompt_tokens: 10, completion_tokens: 5 } }), { tokensIn: 10, tokensOut: 5, model: 'gpt-4o-mini' });
-  assert.deepEqual(usage.usageFromJson({ type: 'message', model: 'claude-x', usage: { input_tokens: 7, cache_read_input_tokens: 3, output_tokens: 2 } }), { tokensIn: 10, tokensOut: 2, model: 'claude-x' });
+  assert.deepEqual(usage.usageFromJson({ type: 'message', model: 'claude-x', usage: { input_tokens: 7, cache_read_input_tokens: 3, output_tokens: 2 } }), { tokensIn: 10, tokensOut: 2, model: 'claude-x', cacheRead: 3 });
   assert.equal(usage.usageFromJson({ id: 'x' }), null);
+});
+
+test('cache tokens are read from each provider format and stay inside tokensIn', () => {
+  const of = u => { const { tokensIn, cacheRead, cacheWrite } = usage.usageFromJson({ model: 'm', usage: u }); return [tokensIn, cacheRead, cacheWrite]; };
+  assert.deepEqual(of({ input_tokens: 7, cache_read_input_tokens: 3, cache_creation_input_tokens: 5, output_tokens: 2 }), [15, 3, 5], 'Anthropic: added to input');
+  assert.deepEqual(of({ prompt_tokens: 100, completion_tokens: 1, prompt_tokens_details: { cached_tokens: 80, cache_write_tokens: 10 } }), [100, 80, 10], 'OpenAI chat and OpenRouter: already in the prompt');
+  assert.deepEqual(of({ input_tokens: 100, output_tokens: 1, input_tokens_details: { cached_tokens: 80 } }), [100, 80, undefined], 'OpenAI Responses');
+  assert.deepEqual(of({ prompt_tokens: 100, completion_tokens: 1, prompt_cache_hit_tokens: 60, prompt_cache_miss_tokens: 40 }), [100, 60, undefined], 'DeepSeek');
+  assert.deepEqual(of({ prompt_tokens: 100, completion_tokens: 1, cache_read_input_tokens: 80 }), [100, 80, undefined], 'both styles: not counted twice');
+  assert.deepEqual(of({ prompt_tokens: 100, completion_tokens: 1, prompt_tokens_details: { cached_tokens: 0 } }), [100, 0, undefined], 'a reported zero is known');
+  assert.deepEqual(of({ prompt_tokens: 100, completion_tokens: 1 }), [100, undefined, undefined], 'not reported is unknown');
+  const g = usage.usageFromJson({ usageMetadata: { promptTokenCount: 100, cachedContentTokenCount: 70, candidatesTokenCount: 1 } });
+  assert.deepEqual([g.tokensIn, g.cacheRead], [100, 70], 'Gemini');
+});
+
+test('a Claude stream keeps its cached tokens when message_delta repeats input_tokens', () => {
+  const s = new usage.SseUsage();
+  s.feed('data: {"type":"message_start","message":{"model":"claude-y","usage":{"input_tokens":20,"cache_read_input_tokens":900,"cache_creation_input_tokens":80,"output_tokens":1}}}\n\n');
+  s.feed('data: {"type":"message_delta","usage":{"input_tokens":20,"output_tokens":9}}\n\n');
+  assert.deepEqual(s.result(), { tokensIn: 1000, tokensOut: 9, model: 'claude-y', cacheRead: 900, cacheWrite: 80, estimated: false });
+});
+
+test('an OpenAI stream reports its cached tokens', () => {
+  const s = new usage.SseUsage();
+  s.feed('data: {"model":"gpt-x","choices":[],"usage":{"prompt_tokens":100,"completion_tokens":3,"prompt_tokens_details":{"cached_tokens":80}}}\n\n');
+  assert.deepEqual(s.result(), { tokensIn: 100, tokensOut: 3, model: 'gpt-x', cacheRead: 80, estimated: false });
+  const r = new usage.SseUsage();
+  r.feed('data: {"type":"response.completed","response":{"model":"gpt-x","usage":{"input_tokens":100,"output_tokens":3,"input_tokens_details":{"cached_tokens":70}}}}\n\n');
+  assert.equal(r.result().cacheRead, 70);
 });
 
 test('usage is read from SSE streams, or estimated when the stream has none', () => {
