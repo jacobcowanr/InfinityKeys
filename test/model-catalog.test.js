@@ -99,3 +99,16 @@ test('the catalog can be searched: your providers first, unusable models left ou
   assert.deepEqual(ids(x.c.search('paid', { mine: [] })), ['openrouter c/paid']); assert.deepEqual(ids(x.c.search('PICKLE')), [], 'OpenCode-only models are not offered');
   assert.deepEqual(ids(x.c.search('groq g1', { mine: ['openrouter'] })), ['groq g1']); const cut = x.c.search('', { mine: ['openrouter'], limit: 1 }); assert.equal(cut.items.length, 1); assert.ok(cut.total > 1);
 });
+
+test('estimates find a dated model name, and leave out cache prices that cannot be right', async t => {
+  const cost = (i, o, r, w) => ({ cost: { input: i, output: o, cache_read: r, cache_write: w } });
+  const x = world(t, { 'models.dev': { ...md({}), openai: { id: 'openai', name: 'OpenAI', models: Object.fromEntries(Object.entries({
+    'gpt-q': cost(2, 8, 0.5), 'gpt-q-mini': cost(1, 4, 0.1), 'zero-write': cost(2, 8, 0.2, 0), 'low-write': cost(2, 8, 0.2, 0.375), 'zero-read': cost(2, 8, 0), 'high-read': cost(2, 8, 3), dear: cost(2, 8, 0.2, 2.5)
+  }).map(([id, e]) => [id, M(id, e)])) } } });
+  await x.c.refresh(); const p = id => { const r = x.c.price('openai', id); return r && [r.in, r.cacheRead, r.cacheWrite]; };
+  assert.deepEqual(p('gpt-q-2026-04-14'), [2, 0.5, undefined]); assert.deepEqual(p('gpt-q-20260414'), [2, 0.5, undefined]);
+  assert.deepEqual(p('gpt-q-mini-2026-04-14'), [1, 0.1, undefined], 'its own family');
+  assert.equal(p('gpt-q-max'), null, 'another model is not a dated one'); assert.equal(p('gpt-q-0613'), null, 'nor is a bare number');
+  assert.deepEqual(p('zero-write'), [2, 0.2, 2]); assert.deepEqual(p('low-write'), [2, 0.2, 2]); assert.deepEqual(p('dear'), [2, 0.2, 2.5]);
+  assert.deepEqual(p('zero-read'), [2, undefined, undefined]); assert.deepEqual(p('high-read'), [2, undefined, undefined]);
+});

@@ -250,3 +250,13 @@ test('audit: append-only, searchable, never stores secrets, rotates at the size 
   assert.ok(fs.statSync(paths.auditFile()).size < 4000);
   assert.ok(audit.searchAudit({ limit: 1000 }).length > 0);
 });
+
+test('odd token counts from a provider never reach the ledger as text or below zero', () => {
+  const u = usage.usageFromJson({ model: 'm', usage: { input_tokens: '20', cache_read_input_tokens: '5', output_tokens: '3' } });
+  assert.deepEqual([u.tokensIn, u.tokensOut, u.cacheRead], [25, 3, 5]);
+  assert.equal(usage.usageFromJson({ model: 'm', usage: { prompt_tokens: -50, completion_tokens: 4 } }).tokensIn, 0);
+  const s = new usage.SseUsage();
+  s.feed('data: {"type":"message_start","message":{"model":"c","usage":{"input_tokens":"20","output_tokens":"1"}}}\n\n');
+  s.feed('data: {"type":"message_delta","usage":{"input_tokens":"20","output_tokens":"9"}}\n\n');
+  const r = s.result(); assert.deepEqual([r.tokensIn, r.tokensOut], [20, 9]);
+});

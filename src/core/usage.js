@@ -9,6 +9,7 @@ export const localDay = (t = Date.now()) => new Date(t).toLocaleDateString('en-C
 export const localMonth = (t = Date.now()) => localDay(t).slice(0, 7);
 
 const count = (...xs) => { const x = xs.find(v => v != null && Number.isFinite(Number(v))); return x === undefined ? undefined : Math.max(0, Number(x)); };
+const orZero = (...xs) => count(...xs) ?? 0;
 /** Only what the provider reported: a missing count is unknown, not zero. */
 const reported = (cacheRead, cacheWrite) => ({ ...(cacheRead !== undefined ? { cacheRead } : {}), ...(cacheWrite !== undefined ? { cacheWrite } : {}) });
 
@@ -26,18 +27,18 @@ export function usageFromJson(obj) {
   if (Array.isArray(obj)) return obj.length ? usageFromJson(obj.at(-1)) : null;   // Gemini streamGenerateContent without alt=sse
   const g = obj?.usageMetadata;
   if (g && typeof g === 'object') {
-    const tokensIn = Number(g.promptTokenCount) || 0;
-    const tokensOut = (Number(g.candidatesTokenCount) || 0) + (Number(g.thoughtsTokenCount) || 0);
+    const tokensIn = orZero(g.promptTokenCount);
+    const tokensOut = orZero(g.candidatesTokenCount) + orZero(g.thoughtsTokenCount);
     if (!tokensIn && !tokensOut) return null;
     return { tokensIn, tokensOut, model: obj.modelVersion || '', ...reported(count(g.cachedContentTokenCount)) };
   }
   const u = obj?.usage || obj?.x_groq?.usage;
   if (!u || typeof u !== 'object') return null;
   // Anthropic's input_tokens leaves out the cached part; prompt_tokens never does, even beside Anthropic-style counts.
-  const tokensIn = u.prompt_tokens ?? (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0);
-  const tokensOut = u.completion_tokens ?? u.output_tokens ?? 0;
+  const tokensIn = count(u.prompt_tokens) ?? orZero(u.input_tokens) + orZero(u.cache_creation_input_tokens) + orZero(u.cache_read_input_tokens);
+  const tokensOut = orZero(u.completion_tokens, u.output_tokens);
   if (!tokensIn && !tokensOut) return null;
-  return { tokensIn: Number(tokensIn) || 0, tokensOut: Number(tokensOut) || 0, model: obj.model || obj.message?.model || '', ...cacheCounts(u) };
+  return { tokensIn, tokensOut, model: obj.model || obj.message?.model || '', ...cacheCounts(u) };
 }
 
 /** Rough token estimate (≈4 characters per token) for text we can see. */
@@ -67,7 +68,7 @@ export class SseUsage {
   constructor() { this.buf = ''; this.tokensIn = 0; this.tokensOut = 0; this.chars = 0; this.model = ''; this.real = false; this.cache = {}; this.plainIn = 0; }
   /** Anthropic events: each one replaces only the counts it carries, and the cached part is added to the input. */
   anthropicInput(u) {
-    if (u.input_tokens) this.plainIn = u.input_tokens;
+    this.plainIn = count(u.input_tokens) || this.plainIn;
     for (const [k, v] of Object.entries(cacheCounts(u))) if (v || this.cache[k] === undefined) this.cache[k] = v;
     this.tokensIn = this.plainIn + (this.cache.cacheRead || 0) + (this.cache.cacheWrite || 0);
   }
@@ -84,9 +85,9 @@ export class SseUsage {
       if (ev.type === 'message_start' && ev.message?.usage) {
         const u = ev.message.usage;
         this.anthropicInput(u);
-        this.tokensOut = u.output_tokens || 0; this.real = true;
+        this.tokensOut = orZero(u.output_tokens); this.real = true;
       } else if (ev.type === 'message_delta' && ev.usage) {
-        if (ev.usage.output_tokens != null) this.tokensOut = ev.usage.output_tokens;
+        this.tokensOut = count(ev.usage.output_tokens) ?? this.tokensOut;
         this.anthropicInput(ev.usage);
         this.real = true;
       } else if (ev.type === 'content_block_delta') {

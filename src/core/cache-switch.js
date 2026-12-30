@@ -30,8 +30,6 @@ function conversationOf(body) {
   return { opening: [...system, ...list.slice(0, first).map(said), said(list[first])], turns: list.length };
 }
 
-const known = (...xs) => xs.some(x => x != null);
-
 export function createSwitchTracker({ now = Date.now, max = 500 } = {}) {
   const conversations = new Map();   // hash -> { run, turns, at, target, cached }, least recently used first
 
@@ -47,7 +45,10 @@ export function createSwitchTracker({ now = Date.now, max = 500 } = {}) {
     const last = conversations.get(id);
     if (last && c.turns <= last.turns) return null;   // a retry, or another chat that began the same way
     const run = last?.run || crypto.randomBytes(8).toString('hex');
-    const cached = known(usage.cacheRead, usage.cacheWrite) ? (usage.cacheRead || 0) + (usage.cacheWrite || 0) : null;
+    // Many providers report what they read from the cache but not what they put in it, so without both counts a zero
+    // means unknown, and anything else is the least it had cached.
+    const cacheTotal = (usage.cacheRead || 0) + (usage.cacheWrite || 0);
+    const cached = cacheTotal || (usage.cacheRead != null && usage.cacheWrite != null) ? cacheTotal : null;
     conversations.delete(id);
     conversations.set(id, { run, turns: c.turns, at: now(), target, cached });
     if (conversations.size > max) conversations.delete(conversations.keys().next().value);

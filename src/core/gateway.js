@@ -557,6 +557,9 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
     } catch {}
   }
 
+  /** Did this answer move its conversation to another key or model? Only for the log, so it never gets in the way of recording what was spent. */
+  function switchOf(turn) { try { return switches.observe(turn); } catch { return null; } }
+
   function meter({ principal, cand, route, subPath, status, ok, usage, model, cached = false, attempts = [], latencyMs, settings, timing, cachedProvider, turn = null }) {
     const tokensIn = usage?.tokensIn || 0; const tokensOut = usage?.tokensOut || 0;
     const provider = cand?.key.provider || cachedProvider || null;
@@ -566,7 +569,8 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
     const savedCache = cached && ok && provider ? estimateCost({ provider, model, tokensIn, tokensOut, ...promptCache }, settings.pricingOverrides) || 0 : 0;
     const savedFree = !cached && ok && cost === 0 && provider && tokensIn + tokensOut ? listPriceCost({ model, tokensIn, tokensOut }) || 0 : 0;
     // What the prompt cache did, and what moving this conversation here cost. A cost that isn't known is null, never 0.
-    const cacheLog = { ...(usage?.cacheRead != null ? { promptCacheRead: usage.cacheRead } : {}), ...(usage?.cacheWrite != null ? { promptCacheWrite: usage.cacheWrite } : {}) };
+    // An answer from InfinityKeys' own cache read nothing at the provider.
+    const cacheLog = cached ? {} : { ...(usage?.cacheRead != null ? { promptCacheRead: usage.cacheRead } : {}), ...(usage?.cacheWrite != null ? { promptCacheWrite: usage.cacheWrite } : {}) };
     const extra = turn?.switched ? rebuildCost({ provider, model, rebuilt: turn.rebuilt, tokensIn, ...promptCache }, settings.pricingOverrides) : null;
     const moved = turn?.switched ? { switched: turn.switched, rebuiltTokens: turn.rebuilt, rebuildCost: extra } : {};
     const entry = { keyId: cand?.key.id || null, keyName: cand?.key.name || null, provider, model: model || null,
@@ -977,7 +981,7 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
           let recorded = false;
           const done = (usage, hasOutput = false, { ok = true, timed = true } = {}) => {
             if (recorded) return; recorded = true;
-            const turn = ok && !pinnedTest && TEXT_PATHS[route]?.test(path0) ? switches.observe({ agent: principal.agent, session: conversation, body: parsed, usage,
+            const turn = ok && !pinnedTest && TEXT_PATHS[route]?.test(path0) ? switchOf({ agent: principal.agent, session: conversation, body: parsed, usage,
               target: { keyId: cand.key.id, keyName: cand.key.name, provider: cand.key.provider, model }, failover: attempts.length > 0 }) : null;
             meter({ principal, cand, route, subPath, status: upRes.status, ok, usage, timing: timed ? { firstByteMs, totalMs: now() - tAttempt } : null,
               model: usage?.model || model, attempts, latencyMs: now() - t0, settings, turn });

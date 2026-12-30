@@ -81,3 +81,29 @@ test('a switch whose cost cannot be known is counted as unknown, never as $0', a
   assert.equal(e.switched, 'route'); assert.equal(e.rebuiltTokens, null); assert.equal(e.rebuildCost, null);
   assert.deepEqual(usage.usageSummary('today').switches, { count: 1, tokens: 0, cost: 0, unknown: 1 });
 });
+
+test('a request the tracker cannot read is still answered once and paid for', async () => {
+  const { key, scoped } = vault.createScopedKey({ label: 'odd', budgetUsd: 5, budgetPeriod: 'daily' });
+  // A key with a budget only uses models with a known price.
+  vault.updateSettings({ pricingOverrides: { 'openai/gpt-a': { in: 2, out: 8 }, 'deepseek/ds-b': { in: 1, out: 4 } } });
+  const nested = '['.repeat(3000) + ']'.repeat(3000);
+  answerA = answerB = tokens(1000, 0);
+  for (const stream of [false, true]) {
+    const before = a.seen.length + b.seen.length;
+    const r = await fetch(`${base}/v1/chat/completions`, { method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+      body: `{"model":"auto","stream":${stream},"messages":[{"role":"user","content":"hi"}],"instructions":${nested}}` });
+    const said = await r.text(); assert.equal(r.status, 200, said);
+    assert.equal(a.seen.length + b.seen.length - before, 1, 'one provider call');
+  }
+  vault.updateSettings({ pricingOverrides: {} });
+  const mine = usage.usageSummary('today').byAgent[scoped.id];
+  assert.equal(mine.requests, 2); near(mine.cost, 2 * 1000 * 2 / 1e6);
+});
+
+test('a hit in InfinityKeys\' own cache is not counted as a provider cache read', async () => {
+  vault.updateSettings({ cache: { ...vault.getSettings().cache, enabled: true } });
+  answerA = tokens(100_000, 90_000); const say = conversation(); await say(1); const e = await say(1);
+  vault.updateSettings({ cache: { ...vault.getSettings().cache, enabled: false } });
+  assert.equal(e.cached, true); assert.equal('promptCacheRead' in e, false);
+  assert.equal(usage.usageSummary('today').total.promptCacheRead, 90_000);
+});

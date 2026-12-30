@@ -111,3 +111,12 @@ test('the oldest conversations are dropped', () => {
   assert.equal(open('one', 3), one, 'used again, so two is now the oldest'); open('three', 1);
   assert.equal(open('one', 5), one); assert.notEqual(open('two', 3), two);
 });
+
+test('a provider that reports reads but not writes proves nothing with a zero', () => {
+  const cold = setup(); cold.turn(1, A, { tokensIn: 80_000, cacheRead: 0 });
+  assert.equal(cold.turn(3, B, { tokensIn: 85_000, cacheRead: 0 }).rebuilt, null, 'it may have cached the whole prompt just now');
+  const warm = setup(); warm.turn(1, A, { tokensIn: 80_000, cacheRead: 60_000 });
+  assert.equal(warm.turn(3, B, { tokensIn: 85_000, cacheRead: 0 }).rebuilt, 60_000, 'at least what it read');
+  const off = setup(); off.turn(1, A, { tokensIn: 80_000, cacheRead: 0, cacheWrite: 0 });
+  assert.equal(off.turn(3, B, { tokensIn: 85_000, cacheRead: 0 }).rebuilt, 0, 'both reported: nothing was cached');
+});
