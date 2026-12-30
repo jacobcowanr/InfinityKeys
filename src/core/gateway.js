@@ -558,9 +558,10 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
   function meter({ principal, cand, route, subPath, status, ok, usage, model, cached = false, attempts = [], latencyMs, settings, timing, cachedProvider }) {
     const tokensIn = usage?.tokensIn || 0; const tokensOut = usage?.tokensOut || 0;
     const provider = cand?.key.provider || cachedProvider || null;
-    const cost = cached ? 0 : (ok && cand ? estimateCost({ provider, model, tokensIn, tokensOut }, settings.pricingOverrides) : 0);
+    const promptCache = { ...(usage?.cacheRead != null ? { cacheRead: usage.cacheRead } : {}), ...(usage?.cacheWrite != null ? { cacheWrite: usage.cacheWrite } : {}) };
+    const cost = cached ? 0 : (ok && cand ? estimateCost({ provider, model, tokensIn, tokensOut, ...promptCache }, settings.pricingOverrides) : 0);
     // Savings: a cache hit saves what the provider would have charged; a free-tier answer saves the model's list price.
-    const savedCache = cached && ok && provider ? estimateCost({ provider, model, tokensIn, tokensOut }, settings.pricingOverrides) || 0 : 0;
+    const savedCache = cached && ok && provider ? estimateCost({ provider, model, tokensIn, tokensOut, ...promptCache }, settings.pricingOverrides) || 0 : 0;
     const savedFree = !cached && ok && cost === 0 && provider && tokensIn + tokensOut ? listPriceCost({ model, tokensIn, tokensOut }) || 0 : 0;
     const entry = { keyId: cand?.key.id || null, keyName: cand?.key.name || null, provider, model: model || null,
       agent: principal.agent, tokensIn, tokensOut, cost: cost == null ? null : cost, ok, cached, savedCache, savedFree,
@@ -576,7 +577,7 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
       const last = touched.get(principal.scoped.id) || 0;
       if (now() - last > 60_000) { touched.set(principal.scoped.id, now()); vault.touchScopedKey(principal.scoped.id); }
     }
-    if (principal.onUsage) { try { principal.onUsage({ keyId: entry.keyId, cached, provider, model: entry.model, tokensIn, tokensOut, cost: cost ?? null, estimated: !!usage?.estimated, firstMs: timing?.firstByteMs ?? null, totalMs: timing?.totalMs ?? null }); } catch {} }
+    if (principal.onUsage) { try { principal.onUsage({ keyId: entry.keyId, cached, provider, model: entry.model, tokensIn, tokensOut, ...promptCache, cost: cost ?? null, estimated: !!usage?.estimated, firstMs: timing?.firstByteMs ?? null, totalMs: timing?.totalMs ?? null }); } catch {} }
     if (ok && !cached) announce(settings, principal, entry.keyId);
   }
 

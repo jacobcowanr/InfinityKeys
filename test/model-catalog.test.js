@@ -35,6 +35,8 @@ test('a refresh asks only the fixed public lists: no key, no redirect, no model 
   for (const a of x.asked) { assert.equal(a.o.redirect, 'error'); assert.equal(a.o.method ?? 'GET', 'GET'); assert.doesNotMatch(JSON.stringify(a.o.headers), /authorization|api-key/i); }
   const g = x.c.lookup('groq', 'g1'); assert.deepEqual([g.context, g.output, g.tools, g.images, g.reasoning, g.price.in, g.price.out, g.price.cacheRead, g.source, g.updated], [1000, 100, true, true, false, 1, 2, 0.1, 'models.dev', '2026-12-01']);
   assert.equal(x.make().lookup('groq', 'g1').context, 1000, 'kept for the next start');
+  assert.equal(x.c.price('groq', 'g1').cacheRead, 0.1, 'estimates get the cache rate');
+  assert.equal('cacheWrite' in x.c.price('groq', 'g1'), false, 'and none is made up');
 });
 
 test('OpenRouter: free models, the free router and routers that can charge are told apart', async t => {

@@ -116,7 +116,7 @@ export function createCatalog({ cacheFile = () => path.join(baseHome(), 'model-c
       return { ...facts, id, source: from, at: src[from].at, recommended: !!own('hermes', provider, id) };
     },
     /** A list price for estimates, or null. A listed zero proves nothing about what an account is charged, so it is unknown here. */
-    price(provider, model) { const p = api.lookup(provider, model)?.price; return p && p.in + p.out > 0 ? { in: p.in, out: p.out, source: 'catalog list price' } : null; },
+    price(provider, model) { const p = api.lookup(provider, model)?.price; return p && p.in + p.out > 0 ? { ...p, source: 'catalog list price' } : null; },
     /** Models whose name, id or provider contains every word. No words: the owner's providers (mine). Those also come first. */
     search(query, { mine = [], limit = 60 } = {}) {
       const words = String(query || '').toLowerCase().split(/\s+/).filter(Boolean).slice(0, 8), have = new Set(mine), hits = [];
