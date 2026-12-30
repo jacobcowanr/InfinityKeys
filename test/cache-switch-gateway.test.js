@@ -6,6 +6,7 @@ import { tempHome, mockServer } from './helpers.js';
 
 const PRICES = { 'openai gpt-a': { in: 2, out: 8, cacheRead: 0.2 }, 'deepseek ds-b': { in: 1, out: 4, cacheRead: 0.1 } };
 let home, usage, audit, paths, vault, gw, base, uk, a, b, useCatalog;
+let skew = 0;           // moves the gateway's clock past the rest a failed key gets
 let answerA, answerB;   // usage each provider reports next, or an error status
 const ids = {};
 
@@ -30,11 +31,11 @@ before(async () => {
   ids.b = vault.addKey({ name: 'key-b', provider: 'deepseek', secret: 'sk-fake-bbbb-000000000000', baseUrl: b.url }).id;
   vault.setChain([{ keyId: ids.a, model: 'gpt-a' }, { keyId: ids.b, model: 'ds-b' }]);
   uk = vault.getSettings().universalKey;
-  gw = createGateway({ vault });
+  gw = createGateway({ vault, now: () => Date.now() + skew });
   base = `http://127.0.0.1:${await gw.start(0)}`;
 });
 after(async () => { useCatalog(null); await gw.stop(); await a.close(); await b.close(); fs.rmSync(home, { recursive: true, force: true }); });
-beforeEach(() => { for (const f of [paths.usageFile(), paths.auditFile()]) fs.rmSync(f, { force: true }); });
+beforeEach(() => { skew += 3_600_000; for (const f of [paths.usageFile(), paths.auditFile()]) fs.rmSync(f, { force: true }); });
 
 const near = (x, y) => assert.ok(Math.abs(x - y) < 1e-9, `${x} is not ${y}`);
 const tokens = (prompt, cached) => ({ prompt_tokens: prompt, completion_tokens: 0, ...(cached == null ? {} : { prompt_tokens_details: { cached_tokens: cached } }) });
@@ -54,4 +55,29 @@ test('cached prompt tokens are billed at the cache rate', async () => {
   const e = await conversation()(1);
   near(e.cost, (10_000 * 2 + 90_000 * 0.2) / 1e6);
   near(usage.usageSummary('today').byKey[ids.a].cost, 0.038);
+});
+
+for (const stream of [false, true]) test(`a failover logs what it cost to read the prompt again (${stream ? 'stream' : 'JSON'})`, async () => {
+  const say = conversation({ stream, opening: `OPENING-PROMPT-MARKER ${stream}`, headers: { 'x-session-affinity': 'SESSION-ID-MARKER' } });
+  answerA = tokens(82_000, 80_000); const first = await say(1);
+  assert.equal(first.promptCacheRead, 80_000); assert.equal('switched' in first, false); assert.match(first.run, /^[0-9a-f]{16}$/);
+  answerA = 500; answerB = tokens(85_000, 0);
+  const e = await say(3);
+  assert.equal(e.provider, 'deepseek'); assert.equal(e.run, first.run); assert.equal(e.switched, 'failover');
+  assert.deepEqual(e.switchFrom, { provider: 'openai', key: 'key-a', model: 'gpt-a' });
+  assert.equal(e.rebuiltTokens, 80_000); near(e.rebuildCost, 80_000 * (1 - 0.1) / 1e6); assert.equal(e.promptCacheRead, 0);
+  const s = usage.usageSummary('today');
+  assert.deepEqual([s.switches.count, s.switches.tokens, s.switches.unknown], [1, 80_000, 0]); near(s.switches.cost, 0.072);
+  assert.equal(s.byKey[ids.b].switches, 1, 'counted for the key that answered'); assert.equal(s.byKey[ids.a].switches, 0);
+  assert.equal(s.total.promptCacheRead, 80_000);
+  for (const f of [paths.auditFile(), paths.usageFile(), paths.gatewayLogFile()]) assert.doesNotMatch(fs.readFileSync(f, 'utf8'), /OPENING-PROMPT-MARKER|SESSION-ID-MARKER/);
+});
+
+test('a switch whose cost cannot be known is counted as unknown, never as $0', async () => {
+  const say = conversation({ headers: { 'x-session-affinity': 'other' } });
+  vault.setChain([{ keyId: ids.b, model: 'ds-b' }]); answerB = tokens(82_000, 80_000); await say(1);
+  vault.setChain([{ keyId: ids.b, model: 'ds-other' }]); answerB = tokens(85_000, null);
+  const e = await say(3); vault.setChain([{ keyId: ids.a, model: 'gpt-a' }, { keyId: ids.b, model: 'ds-b' }]);
+  assert.equal(e.switched, 'route'); assert.equal(e.rebuiltTokens, null); assert.equal(e.rebuildCost, null);
+  assert.deepEqual(usage.usageSummary('today').switches, { count: 1, tokens: 0, cost: 0, unknown: 1 });
 });

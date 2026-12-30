@@ -113,7 +113,10 @@ export class SseUsage {
 // ---------------------------------------------------------------- ledger
 // savedCache: what cache hits would have cost. savedFree: what free-tier answers would have cost at the same
 // model's list price (only when that price is known).
-function emptyBucket() { return { requests: 0, tokensIn: 0, tokensOut: 0, cost: 0, unpriced: 0, cached: 0, errors: 0, savedCache: 0, savedFree: 0 }; }
+// promptCache*: input tokens the provider read from or wrote to its own prompt cache. switches: answers that came from
+// another key or model than the turn before; rebuilt*: what reading the prompt again added, rebuildUnknown when not known.
+function emptyBucket() { return { requests: 0, tokensIn: 0, tokensOut: 0, cost: 0, unpriced: 0, cached: 0, errors: 0, savedCache: 0, savedFree: 0,
+  promptCacheRead: 0, promptCacheWrite: 0, switches: 0, rebuiltTokens: 0, rebuildCost: 0, rebuildUnknown: 0 }; }
 function addTo(map, id, e) {
   if (!id) return;
   const b = map[id] || (map[id] = emptyBucket());
@@ -121,6 +124,10 @@ function addTo(map, id, e) {
   b.cost += e.cost || 0; if (e.cost == null && !e.cached && e.ok) b.unpriced++;
   if (e.cached) b.cached++; if (!e.ok) b.errors++;
   b.savedCache = (b.savedCache || 0) + (e.savedCache || 0); b.savedFree = (b.savedFree || 0) + (e.savedFree || 0);
+  const add = (k, n) => { b[k] = (b[k] || 0) + (n || 0); };   // a bucket from an older version lacks these
+  add('promptCacheRead', e.promptCacheRead); add('promptCacheWrite', e.promptCacheWrite);
+  add('switches', e.switched ? 1 : 0); add('rebuiltTokens', e.rebuiltTokens); add('rebuildCost', e.rebuildCost);
+  add('rebuildUnknown', e.switched && e.rebuildCost == null ? 1 : 0);
 }
 
 // ---------------------------------------------------------------- response times
@@ -229,6 +236,7 @@ export function usageSummary(period = 'today', { ledger = readLedger(), now = Da
   out.speedByAgent = Object.fromEntries([...new Set([...Object.keys(afb), ...Object.keys(atot)])].map(id => [id, speedOf(afb, atot, id)]));
   out.speed = [...new Set([...Object.keys(fb), ...Object.keys(tot)])].map(provider => ({ provider, ...speedOf(fb, tot, provider) })).sort((a, b) => b.measured - a.measured || a.provider.localeCompare(b.provider));
   out.saved = { cache: out.total.savedCache, freeTier: out.total.savedFree, total: out.total.savedCache + out.total.savedFree };
+  out.switches = { count: out.total.switches, tokens: out.total.rebuiltTokens, cost: out.total.rebuildCost, unknown: out.total.rebuildUnknown };
   return out;
 }
 

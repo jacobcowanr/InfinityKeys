@@ -101,3 +101,16 @@ test('gateway: timed answers, free-tier savings and cache savings land in the us
     assert.equal(now.speed.find(r => r.provider === 'openai').measured - (before.speed.find(r => r.provider === 'openai')?.measured || 0), 1, 'the cache hit is not timed');
   } finally { await gw.stop(); mock.closeAllConnections(); mock.close(); }
 });
+
+test('today\'s totals stay numbers when an older version wrote the first half of the day', async () => {
+  const { recordUsage, usageSummary, localDay } = usage; const { usageFile } = await import('../src/core/paths.js');
+  const old = { requests: 2, tokensIn: 10, tokensOut: 1, cost: 0.5, unpriced: 0, cached: 0, errors: 0 };
+  fs.writeFileSync(usageFile(), JSON.stringify({ days: { [localDay()]: { total: { ...old }, byKey: { k: { ...old } }, byProvider: { openai: { ...old } }, byModel: {}, byAgent: { master: { ...old } } } }, totals: { byAgent: { master: { ...old } } } }));
+  const switched = { keyId: 'k', provider: 'openai', model: 'm', ok: true, tokensIn: 100, tokensOut: 1, cost: 0.1, promptCacheRead: 20 };
+  recordUsage({ ...switched, switched: 'failover', rebuiltTokens: 60, rebuildCost: 0.01 });
+  const after = recordUsage({ ...switched, switched: 'route', rebuiltTokens: 60, rebuildCost: null });   // tokens known, price not
+  const s = usageSummary('today');
+  for (const b of [s.total, s.byKey.k, s.byProvider.openai, s.byAgent.master, after.totals.byAgent.master]) for (const [k, v] of Object.entries(b)) assert.ok(Number.isFinite(v), `${k} is ${v}`);
+  assert.deepEqual(s.switches, { count: 2, tokens: 120, cost: 0.01, unknown: 1 }); assert.equal(s.total.promptCacheRead, 40);
+  assert.deepEqual(usageSummary('2020-01-01').switches, { count: 0, tokens: 0, cost: 0, unknown: 0 });
+});

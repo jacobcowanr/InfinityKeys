@@ -15,7 +15,8 @@ import { gatewayLogFile, profileId, APP_ROOT } from './paths.js';
 import { secretSafeUrl, allowedGatewayHost, allowedHostFor, isLoopbackAddress, isLocalHost } from './net.js';
 import { startAttempt, keyGeneration, flushPerformance, outcomeFor } from './performance.js';
 import { usageFromJson, SseUsage, promptChars, estimateTokens, recordUsage, capStatus, spent } from './usage.js';
-import { estimateCost, isFree, priceFor, listPriceCost } from './pricing.js';
+import { estimateCost, isFree, priceFor, listPriceCost, rebuildCost } from './pricing.js';
+import { createSwitchTracker } from './cache-switch.js';
 import { isAlias, resolveAlias, anthropicModelFor, ALIASES, EXPLICIT_ALIAS } from './routing.js';
 import { TIERS, tierAllows, tierClass } from './tiers.js';
 import { modelAllowed } from './model-match.js';
@@ -330,6 +331,7 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
   const lastHoneyAlert = new Map();         // honey token id -> last alert time (throttled)
   const rate = new Map();                   // keyId -> last rate-limit headers seen
   const comboState = createComboState();    // combo strategies: turns, decks, last good target, timings
+  const switches = createSwitchTracker({ now });  // conversations that moved to another key or model (cache-switch.js)
   const resilience = createResilience({ now });   // provider circuit breaker + per-model lockout (breaker.js)
   let servers = [];                         // [{ host, server }]; 127.0.0.1 first
   let server = null;                        // the loopback server
@@ -555,7 +557,7 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
     } catch {}
   }
 
-  function meter({ principal, cand, route, subPath, status, ok, usage, model, cached = false, attempts = [], latencyMs, settings, timing, cachedProvider }) {
+  function meter({ principal, cand, route, subPath, status, ok, usage, model, cached = false, attempts = [], latencyMs, settings, timing, cachedProvider, turn = null }) {
     const tokensIn = usage?.tokensIn || 0; const tokensOut = usage?.tokensOut || 0;
     const provider = cand?.key.provider || cachedProvider || null;
     const promptCache = { ...(usage?.cacheRead != null ? { cacheRead: usage.cacheRead } : {}), ...(usage?.cacheWrite != null ? { cacheWrite: usage.cacheWrite } : {}) };
@@ -563,14 +565,19 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
     // Savings: a cache hit saves what the provider would have charged; a free-tier answer saves the model's list price.
     const savedCache = cached && ok && provider ? estimateCost({ provider, model, tokensIn, tokensOut, ...promptCache }, settings.pricingOverrides) || 0 : 0;
     const savedFree = !cached && ok && cost === 0 && provider && tokensIn + tokensOut ? listPriceCost({ model, tokensIn, tokensOut }) || 0 : 0;
+    // What the prompt cache did, and what moving this conversation here cost. A cost that isn't known is null, never 0.
+    const cacheLog = { ...(usage?.cacheRead != null ? { promptCacheRead: usage.cacheRead } : {}), ...(usage?.cacheWrite != null ? { promptCacheWrite: usage.cacheWrite } : {}) };
+    const extra = turn?.switched ? rebuildCost({ provider, model, rebuilt: turn.rebuilt, tokensIn, ...promptCache }, settings.pricingOverrides) : null;
+    const moved = turn?.switched ? { switched: turn.switched, rebuiltTokens: turn.rebuilt, rebuildCost: extra } : {};
     const entry = { keyId: cand?.key.id || null, keyName: cand?.key.name || null, provider, model: model || null,
-      agent: principal.agent, tokensIn, tokensOut, cost: cost == null ? null : cost, ok, cached, savedCache, savedFree,
+      agent: principal.agent, tokensIn, tokensOut, cost: cost == null ? null : cost, ok, cached, savedCache, savedFree, ...cacheLog, ...moved,
       ...(timing ? { firstByteMs: timing.firstByteMs, totalMs: timing.totalMs } : {}) };
     if (principal.scoped) entry.scoped = true;   // measured for that member too
     if (principal.testPrompt) entry.testPrompt = true;
     try { recordUsage(entry); } catch {}
     appendAudit({ event: 'request', agent: principal.agent, agentLabel: principal.agentLabel, keyId: entry.keyId, keyName: entry.keyName,
-      provider: entry.provider, model: entry.model, route, path: subPath.split('?')[0], status, ok, tokensIn, tokensOut,
+      provider: entry.provider, model: entry.model, route, path: subPath.split('?')[0], status, ok, tokensIn, tokensOut, ...cacheLog,
+      ...(turn ? { run: turn.run } : {}), ...moved, ...(turn?.switched ? { switchFrom: turn.from, rebuildCost: extra == null ? null : Number(extra.toFixed(6)) } : {}),
       ...(principal.testPrompt ? { testPrompt: true } : {}), cost: entry.cost == null ? null : Number(entry.cost.toFixed(6)), priced: entry.cost != null, estimated: !!usage?.estimated, cached,
       latencyMs, attempts: attempts.map(a => ({ key: a.key, provider: a.provider, status: a.status ?? a.error })) });
     if (principal.scoped) {
@@ -970,8 +977,10 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
           let recorded = false;
           const done = (usage, hasOutput = false, { ok = true, timed = true } = {}) => {
             if (recorded) return; recorded = true;
+            const turn = ok && !pinnedTest && TEXT_PATHS[route]?.test(path0) ? switches.observe({ agent: principal.agent, session: conversation, body: parsed, usage,
+              target: { keyId: cand.key.id, keyName: cand.key.name, provider: cand.key.provider, model }, failover: attempts.length > 0 }) : null;
             meter({ principal, cand, route, subPath, status: upRes.status, ok, usage, timing: timed ? { firstByteMs, totalMs: now() - tAttempt } : null,
-              model: usage?.model || model, attempts, latencyMs: now() - t0, settings });
+              model: usage?.model || model, attempts, latencyMs: now() - t0, settings, turn });
             if (hasOutput) principal.onCompletion?.();
           };
           if (reader) {
