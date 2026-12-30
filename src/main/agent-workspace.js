@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { getDataKey } from '../core/crypto.js';
+import { fitHistory, localContext, localTargets } from '../core/local-chat.js';
 import { applyGuardrails, blockMessage } from '../core/guardrails.js';
 import { home } from '../core/paths.js';
 import { getProvider } from '../core/providers.js';
@@ -21,7 +22,7 @@ import { createLiveText } from '../agent-workspace/live-text.js';
 import { sandboxSupport } from '../agent-workspace/sandbox.js';
 import { TOOLS, checkFolder, createToolBroker } from '../agent-workspace/tools.js';
 
-export const CLIENT = 'agent-workspace', LABEL = 'Agent Workspace', MODES = ['auto', 'balanced', 'best', 'fast', 'cheap', 'model', 'plan'];
+export const CLIENT = 'agent-workspace', LABEL = 'Agent Workspace', MODES = ['auto', 'balanced', 'best', 'fast', 'cheap', 'model', 'plan', 'local'];
 export const POLICY = { read: 'ask', write: 'ask', run: 'off', network: 'off' };
 const ALLOWED = { read: ['off', 'ask', 'allow'], write: ['off', 'ask', 'allow'], run: ['off', 'ask'], network: ['off', 'on'] };
 const TEXT_MAX = 200_000, SYSTEM = 'You are the assistant in InfinityKeys, an app on the owner\'s computer. Answer in the language of the owner\'s message.';
@@ -114,6 +115,9 @@ export function createAgentWorkspace({ vault, gateway, profile, send, requireUnl
     }
     return out;
   }
+  /** The owner's ik:uncensored models that run on this computer. Kept apart from the Universal Key's. */
+  const localList = (pick = {}) => localTargets(vault().read(), { ...pick, gatewayPort: gateway()?.port });
+  const localModels = () => localList().map(({ key: k, model }) => ({ keyId: k.id, keyName: k.name, model, state: k.status?.state || 'unchecked' }));
   async function models(keyId) {
     const k = vault().read().keys.find(x => x.id === keyId); if (!k || !vault().read().chain.some(c => c.keyId === keyId)) throw new Error('Choose a key in your fallback chain.');
     const hit = lists.get(keyId); if (hit && hit.secret === k.secret && Date.now() - hit.at < 10 * 60_000) return hit.models;
@@ -126,6 +130,12 @@ export function createAgentWorkspace({ vault, gateway, profile, send, requireUnl
       const a = chatgpt?.state().accounts.find(x => x.id === pick.accountId); if (!a?.active) throw new Error('Choose a ChatGPT model again.');
       if (!(await chatgpt.models()).some(m => m.id === pick.model)) throw new Error('That ChatGPT model isn\'t available. Choose another one.');
       return { mode: 'plan', accountId: pick.accountId, model: pick.model };
+    }
+    if (pick.mode === 'local') {
+      if (!localList().length) throw new Error('Add a model on this computer to ik:uncensored first, in Universal Key → Smart routing.');
+      if (!pick.keyId) return { mode: 'local' };
+      if (!localList(pick).length) throw new Error('That local model isn\'t in your ik:uncensored list. Choose another one.');
+      return { mode: 'local', keyId: pick.keyId, model: pick.model };
     }
     if (pick.mode !== 'model') return { mode: pick.mode };
     if (!chainModels().some(m => m.keyId === pick.keyId && m.model === pick.model) && !(await models(pick.keyId)).some(m => m.id === pick.model)) throw new Error('That model isn\'t available with this key. Choose another one.');
@@ -178,17 +188,23 @@ export function createAgentWorkspace({ vault, gateway, profile, send, requireUnl
   async function run(t, pick, text, images) {
     const live = createLiveText(x => say(x)), say = x => { if (t.done) return; t.text += x; send({ type: 'text', chatId: t.chat.id, text: x }); };
     const note = code => { if (!t.done && !t.notes.includes(code)) { t.notes.push(code); send({ type: 'note', chatId: t.chat.id, code }); } };
-    const past = t.chat.messages.slice(0, -1).filter(m => m.text && !m.hidden).map(strip);
+    let past = t.chat.messages.slice(0, -1).filter(m => m.text && !m.hidden).map(strip);
+    if (pick.mode === 'local') {
+      // A local model has little room. Only what is sent gets shorter; the saved chat keeps everything.
+      const room = (await Promise.all(localList(pick).map(c => localContext(c)))).filter(Boolean), all = past.length;
+      past = fitHistory(past, { context: room.length ? Math.min(...room) : 0, now: [{ text: SYSTEM + FILES }, { text, images }] });
+      if (past.length < all) note('history-trimmed');
+    }
     const attempt = async (a, chat, history) => {
       const e = await openEngine(a, t.chat); if (t.stop.signal.aborted) return { stopped: true }; t.engine = a.id;
       const viaGateway = !e.session.capabilities.streaming;
       gateway().openWorkspace(t.keyId, { ...pick, session: t.chat.id, ...(pick.mode === 'balanced' ? { order: balancedOrder() } : {}), capabilities, allowTool: a === chat ? n => TOOLS.some(x => x.name === n) : n => /^(mcp_+)?infinitykeys[_-]/.test(n),
-        onServed: s => { t.served = s; send({ type: 'served', chatId: t.chat.id, ...s }); }, onUsage: x => t.usage.push(priced(x)), ...(viaGateway ? { onChunk: live } : {}) });
+        onServed: s => { t.served = s; send({ type: 'served', chatId: t.chat.id, ...s }); }, onUsage: x => t.usage.push(pick.mode === 'local' ? { ...x, cost: 0 } : priced(x)), ...(viaGateway ? { onChunk: live } : {}) });
       const r = await e.session.prompt({ history: a === chat || e.fresh ? history : [], text, images, system: SYSTEM + (t.chat.folder ? FILES : NO_FILES), signal: t.stop.signal, emit: x => { if (x.type === 'note') note(x.code); else if (x.type === 'text' && !viaGateway) say(x.text); } });
       e.fresh = false; if (viaGateway && r.text && !t.done) t.text = r.text; return r;
     };
     const askEngine = async () => {
-      const all = harnesses(), chat = all.get('chat'); let adapter = all.get(saved().harness || 'chat') || chat;
+      const all = harnesses(), chat = all.get('chat'); let adapter = pick.mode === 'local' ? chat : all.get(saved().harness || 'chat') || chat;   // another engine's own instructions can fill a local model on their own
       if (adapter !== chat && (await check(adapter)).state !== 'ready') { if (saved().harness) note('engine-fallback'); adapter = chat; }
       try { return await attempt(adapter, chat, past); } catch (e) {
         if (t.stop.signal.aborted || t.done) return { stopped: true };
@@ -209,7 +225,7 @@ export function createAgentWorkspace({ vault, gateway, profile, send, requireUnl
     /** Everything the page shows. No keys, no file contents. */
     state() {
       const s = saved(), all = harnesses(), wanted = s.harness || 'chat', active = all.get(wanted) && (checks.get(wanted)?.state ?? (wanted === 'chat' ? 'ready' : '')) === 'ready' ? wanted : 'chat';
-      return { api: HARNESS_API, access: accessState(), policy: policy(), pick: s.pick || { mode: 'auto' }, models: chainModels(), chatgpt: chatgpt?.state() || { accounts: [], connecting: false }, sandbox, gateway: !!gateway()?.running, running: turn?.chat.id || null, live: turn ? { chatId: turn.chat.id, text: turn.text, served: turn.served || null } : null, pending: [...pending.values()].map(p => p.item),
+      return { api: HARNESS_API, access: accessState(), policy: policy(), pick: s.pick || { mode: 'auto' }, models: chainModels(), local: localModels(), chatgpt: chatgpt?.state() || { accounts: [], connecting: false }, sandbox, gateway: !!gateway()?.running, running: turn?.chat.id || null, live: turn ? { chatId: turn.chat.id, text: turn.text, served: turn.served || null } : null, pending: [...pending.values()].map(p => p.item),
         engine: { wanted, active, broken: all.broken, list: all.list().map(a => ({ id: a.id, name: a.name, custom: !!a.folder, capabilities: a.capabilities, ...(checks.get(a.id) || { state: 'unknown', code: '' }) })) } };
     },
     async refresh() { checks = new Map(); for (const a of harnesses().list()) await check(a); return api.state(); },
@@ -225,7 +241,7 @@ export function createAgentWorkspace({ vault, gateway, profile, send, requireUnl
       if (body.length > TEXT_MAX) throw new Error('That message is too long.');
       if ((pick || saved().pick)?.mode !== 'plan') {
         if (!gateway()?.running) throw new Error('The local gateway is off. Start it in Settings.');
-        if (!vault().read().chain.length) throw new Error('Add a key to your Universal Key first.');
+        if ((pick || saved().pick)?.mode !== 'local' && !vault().read().chain.length) throw new Error('Add a key to your Universal Key first.');
       }
       const t = turn = { chat: null, profile: profile(), keyId: null, text: '', usage: [], tools: [], notes: [], stop: new AbortController(), at: Date.now(), engine: null };
       try {

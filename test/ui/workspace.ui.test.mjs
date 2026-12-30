@@ -23,6 +23,7 @@ function reply(req, raw) {
   if (last.role === 'tool') return sse(`The file says: ${last.content}`);
   if (/slow/.test(said)) return sse(...Array.from({ length: 1500 }, (_, i) => `w${i} `));
   if (/use a tool/.test(said)) return tool('read_file', { path: 'notes.md' });
+  if (/local down/.test(said) && b.model === 'local-model') return { status: 500, body: { error: 'x' } };
   if (/fail first/.test(said) && b.model.startsWith('llama')) return { status: 500, body: { error: 'x' } };
   if (/html/.test(said)) return sse('<img src=x onerror="window.pwned=1"> **bold**\n\n```js\nlet a = 1;\n```');
   return sse('Hel', `lo ${b.messages.filter(m => m.role === 'user').length}`);
@@ -191,6 +192,25 @@ test('Home opens the correct workspace tab and keeps a draft', async () => {
 test('no window size scrolls sideways or gets a second scrollbar, and the newest message stays in view', async () => {
   await page.evaluate(() => window.ik.call('agentws:reconnect')); await page.locator('#nav [data-view="agents"]').click(); await tab('chat'); await until(async () => !await page.locator('#wsText').isDisabled(), 'reconnected');
   for (const w of [1280, 700, 400]) { await page.setViewportSize({ width: w, height: 800 }); for (const t of ['chat', 'tools', 'advanced']) { await tab(t); await wait(150); assert.ok(await page.evaluate(() => { const m = document.querySelector('main'); return m.scrollWidth - m.clientWidth; }) <= 0, `${t} at ${w}`); assert.ok(await page.evaluate(() => document.scrollingElement.scrollHeight - innerHeight) <= 0, `${t} at ${w}: the page itself scrolls`); } }
+});
+
+test('Local / Uncensored: its own list in the picker, answers from it, and a failure never reaches another key', async () => {
+  await page.setViewportSize({ width: 1280, height: 840 }); await tab('chat'); await page.locator('[data-ws="new"]').first().click();
+  await page.locator('#wsPick').click(); assert.equal(await page.locator('#wsLocal').count(), 0, 'not shown until there is a local model'); await page.keyboard.press('Escape');
+  await page.evaluate(async url => {
+    await window.ik.call('keys:add', { name: 'My local', provider: 'custom', addToChain: false, secret: 'fake-local-0000000000000000', baseUrl: `${url}/v1`, check: { method: 'GET', url: url + '/models', auth: 'bearer' } });
+    const { keys } = await window.ik.call('state:get'), k = keys.find(x => x.name === 'My local');
+    await window.ik.call('routes:set', { alias: 'ik:uncensored', entries: [{ provider: 'custom', model: 'local-model', keyId: k.id }] });
+  }, up.url);
+  await page.locator('#nav [data-view="home"]').click(); await page.locator('#nav [data-view="agents"]').click();
+  await page.locator('#wsPick').click(); await page.locator('#wsLocal').waitFor();
+  assert.deepEqual((await page.locator('#wsLocal .ws-opt b').allInnerTexts()), ['Local / Uncensored', 'local-model']);
+  await page.locator('#wsLocal .ws-opt').first().click(); assert.match(await page.locator('#wsPick').innerText(), /Local \/ Uncensored/);
+  up.seen.length = 0; await ask('hello there'); await idle(); assert.match(await lastAnswer(), /My local/); assert.match(await lastAnswer(), /Free/);
+  up.seen.length = 0; await ask('local down'); await idle(); assert.equal(await page.locator('.ws-msg.assistant').last().locator('.ws-error, [role="alert"], .warnline').count() > 0, true);
+  assert.deepEqual([...new Set(up.seen.filter(r => r.method === 'POST').map(r => JSON.parse(r.body).model))], ['local-model']);
+  assert.deepEqual(await app.evaluate(() => globalThis.outside.filter(u => /chat|messages|responses/.test(u))), []);
+  await page.locator('#wsPick').click(); await page.locator('[data-ws="goal"][data-mode="auto"]').click();
 });
 
 test('locking stops the answer, empties the page and closes every door until it is unlocked', async () => {

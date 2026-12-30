@@ -10,6 +10,9 @@ export const GOALS = [
   ['fast', 'Fastest', 'Quickest response first.'],
   ['cheap', 'Cheapest', 'Free first, then lowest price.'],
 ];
+/** Kept out of GOALS: it never mixes with the Universal Key's models. */
+export const LOCAL = ['local', 'Local / Uncensored', 'First one that answers, in your order.'];
+export const LOCAL_USE = 'Only the models in your ik:uncensored list that run on this computer. If they fail you get an error, never a cloud model.';
 export const PERMISSIONS = [
   ['read', 'Read project files', 'Only inside the folder you open for a conversation.', ['off', 'ask', 'allow']],
   ['write', 'Change project files', 'You see the change before it is made.', ['off', 'ask', 'allow']],
@@ -18,6 +21,7 @@ export const PERMISSIONS = [
 ];
 export const CHOICES = { off: 'Off', ask: 'Ask every time', allow: 'Allow without asking', on: 'On' };
 export const NOTES = {
+  'history-trimmed': 'This chat is longer than the local model can read, so its oldest messages were left out.',
   'no-tools': 'This model can’t use tools, so it answered without your files.',
   'images-left-out': 'This model can’t see pictures, so earlier ones were left out.',
   'engine-fallback': 'The chosen agent engine wasn’t ready, so InfinityKeys’ own agent answered.',
@@ -53,20 +57,21 @@ export function createWorkspace(ctx) {
   const folder = () => s.open ? s.open.folder : s.folder;
   const starting = () => !current() && !liveHere() && !s.sending && !folder();
   const pick = (st = s.state) => s.pick || st?.pick || { mode: 'auto' };
-  const onPlan = () => pick().mode === 'plan';
+  const onPlan = () => pick().mode === 'plan', onLocal = () => pick().mode === 'local', locals = (st = s.state) => st?.local || [];
   const gpt = (st = s.state) => st?.chatgpt || { accounts: [], connecting: false }, account = st => gpt(st).accounts.find(a => a.active);
   const running = () => s.sending || !!s.live;
   function blocked(st = s.state) {
     if (!st) return 'loading';
     const p = pick(st), shut = ['revoked', 'expired'].includes(st.access.state);
     if (p.mode === 'plan') { const a = account(st); return shut ? 'revoked' : a?.id === p.accountId && a.state === 'connected' ? '' : 'chatgpt'; }   // needs no key and no gateway
-    return !st.models.length ? 'no-key' : shut ? 'revoked' : !st.gateway ? 'gateway' : '';
+    if (p.mode === 'local' && !locals(st).length) return 'no-local';
+    return p.mode !== 'local' && !st.models.length ? 'no-key' : shut ? 'revoked' : !st.gateway ? 'gateway' : '';
   }
   const liveHere = () => s.live && (s.live.chatId === current() || (!s.live.chatId && s.live.from === current()));
   const btn = (action, name, label, extra = '') => `<button type="button" class="btn sm" data-ws="${action}" ${extra}>${icon(name)}<span>${esc(label)}</span></button>`;
   const iconBtn = (action, name, label, extra = '') => `<button type="button" class="ws-icon" data-ws="${action}" title="${esc(label)}" aria-label="${esc(label)}" ${extra}>${icon(name)}</button>`;
   const base = p => String(p || '').split(/[\\/]/).filter(Boolean).pop() || '';
-  const pickLabel = () => { const p = pick(); return p.mode === 'model' || p.mode === 'plan' ? p.model : tr(GOALS.find(g => g[0] === p.mode)?.[1] || 'Auto'); };
+  const pickLabel = () => { const p = pick(); return p.mode === 'model' || p.mode === 'plan' || (p.mode === 'local' && p.model) ? p.model : tr([...GOALS, LOCAL].find(g => g[0] === p.mode)?.[1] || 'Auto'); };
 
   // ---------------------------------------------------------------- page
   function html({ tools, external }) {
@@ -192,7 +197,7 @@ export function createWorkspace(ctx) {
       const seen = await call('chatgpt:welcomed', a.id).catch(() => null); if (!ok()) return; if (seen) s.state.chatgpt = seen;
     }
     await gptModels(); if (!ok() || a?.state !== 'connected') return;
-    if ((inChat || !s.state.models.length) && !onPlan() && s.gpt?.list?.length) s.pick = { mode: 'plan', accountId: a.id, model: s.gpt.list[0].id };   // signing in from the chat means wanting to chat with it; the list opens to change the model
+    if ((inChat || !s.state.models.length) && !onPlan() && !onLocal() && s.gpt?.list?.length) s.pick = { mode: 'plan', accountId: a.id, model: s.gpt.list[0].id };   // signing in from the chat means wanting to chat with it; the list opens to change the model
     if (inChat && tab === 'chat' && ctx.active() && !running()) { s.picker = true; s.more = null; draw(); ($('#wsPicker [data-ws="gptModel"][aria-pressed="true"]') || $('#wsPicker [data-ws="gptModel"]'))?.focus(); } else draw();
   }
 
@@ -228,14 +233,15 @@ export function createWorkspace(ctx) {
   function empty() {
     const why = blocked(), chooseBtn = `<button type="button" class="btn" data-ws="picker">${esc(tr('Choose a model'))}</button>`, box = (title, text, actions = '', more = '') => `<div class="ws-empty">${why === 'revoked' ? `<span class="agent-mark">${icon('shield')}</span>` : ctx.ikMark('ik-mark ws-mark')}<h3>${esc(title)}</h3><p>${esc(text)}</p>${actions ? `<div class="row">${actions}</div>` : ''}${more}</div>`;
     if (why === 'loading') return s.loadError ? '' : `<p class="muted small ws-empty">${esc(tr('Loading…'))}</p>`;
-    if (why === 'no-key') return box(tr('Add a key to start'), tr('The agent works through your Universal Key. Add one provider key and it is ready; free ones work too.'), `<button type="button" class="btn primary" data-act="add">${icon('plus')}${esc(tr('Add key'))}</button><button type="button" class="btn" data-goto="providers">${esc(tr('Free Providers'))}</button><button type="button" class="btn" data-goto="universal">${esc(tr('Universal Key'))}</button>`, `<p class="small ws-or">${esc(gptSays(account()))}</p><div class="row">${account()?.state === 'connected' ? chooseBtn : gptWayIn('btn', account()?.id)}</div>`);
+    if (why === 'no-key') return box(tr('Add a key to start'), tr('The agent works through your Universal Key. Add one provider key and it is ready; free ones work too.'), `<button type="button" class="btn primary" data-act="add">${icon('plus')}${esc(tr('Add key'))}</button><button type="button" class="btn" data-goto="providers">${esc(tr('Free Providers'))}</button><button type="button" class="btn" data-goto="universal">${esc(tr('Universal Key'))}</button>`, `<p class="small ws-or">${esc(gptSays(account()))}</p><div class="row">${account()?.state === 'connected' || locals().length ? chooseBtn : gptWayIn('btn', account()?.id)}</div>`);
+    if (why === 'no-local') return box(tr('No local model to use'), tr('Add a model on this computer to ik:uncensored first, in Universal Key → Smart routing.'), `<button type="button" class="btn" data-goto="universal">${esc(tr('Universal Key'))}</button>${chooseBtn}`);
     if (why === 'chatgpt' && account()?.state === 'connected') return box(tr('Choose a ChatGPT model again.'), tr(PLAN_USE), chooseBtn);
     if (why === 'chatgpt') return box(tr('Sign in to ChatGPT again'), tr('Your conversations are still here. You can also choose another model.'), `${gptWayIn('btn', account()?.id)}${chooseBtn}`);
     if (why === 'revoked') return box(tr('The agent is disconnected'), tr('Its key was revoked or has expired, so it can’t send anything. Your conversations are still here.'), `<button type="button" class="btn primary" data-ws="reconnect">${esc(tr('Reconnect'))}</button>`);
     if (why === 'gateway') return box(tr('The gateway is off'), tr('The agent reaches models through the local gateway. Start it to continue.'), `<button type="button" class="btn primary" data-act="gwRestart">${esc(tr('Restart gateway'))}</button>`);
-    if (starting()) return box(tr('What would you like to work on?'), tr(onPlan() ? PLAN_USE : 'Chat with the built-in agent through your Universal Key.'));
+    if (starting()) return box(tr('What would you like to work on?'), tr(onPlan() ? PLAN_USE : onLocal() ? LOCAL_USE : 'Chat with the built-in agent through your Universal Key.'));
     if (folder()) return box(base(folder()), tr('Ask a question about the files in this project.'));
-    return box(tr('Ask anything'), tr(onPlan() ? PLAN_USE : 'Answers come through your Universal Key, with the same fallback order. To work on files, open a project folder first.'));
+    return box(tr('Ask anything'), tr(onPlan() ? PLAN_USE : onLocal() ? LOCAL_USE : 'Answers come through your Universal Key, with the same fallback order. To work on files, open a project folder first.'));
   }
   function log() {
     const list = s.open?.messages || [], here = liveHere(), said = here && s.live.said ? userMsg(s.live.said) : '';
@@ -265,6 +271,12 @@ export function createWorkspace(ctx) {
     const tags = [m.tools === true ? tr('Tools') : '', m.images === true ? tr('Pictures') : '', m.context ? size(m.context) : ''].filter(Boolean);
     return `<button type="button" class="ws-opt" data-ws="model" data-key="${esc(keyId)}" data-model="${esc(m.id)}" aria-pressed="${on}" ${shut ? 'disabled' : ''}><b>${esc(m.id)}</b><span class="ws-tags">${m.sub ? `<span>${esc(m.sub)}</span>` : ''}${tags.map(t => `<span>${esc(t)}</span>`).join('')}</span><span class="ws-price ${isFree ? 'ws-free' : 'ws-warn'}">${esc(isFree && !m.cost ? tr('Free') : costText(m.cost, m.router))}</span></button>`;
   }
+  /** The owner's private models on this computer, on their own. Not shown until there is one. */
+  function localPicker() {
+    const p = pick(), opt = (attrs, on, name, sub) => `<button type="button" class="ws-opt" data-ws="local" ${attrs} aria-pressed="${on}"><b>${esc(name)}</b><span class="small muted">${esc(sub)}</span></button>`;
+    if (!locals().length) return '';
+    return `<h4>${esc(tr(LOCAL[1]))}</h4><p class="small muted">${esc(tr(LOCAL_USE))}</p><div class="ws-opts" id="wsLocal">${opt('', p.mode === 'local' && !p.model, tr(LOCAL[1]), tr(LOCAL[2]))}${locals().map(m => opt(`data-key="${esc(m.keyId)}" data-model="${esc(m.model)}"`, p.mode === 'local' && p.keyId === m.keyId && p.model === m.model, m.model, m.keyName)).join('')}</div>`;
+  }
   function picker() {
     if (!s.picker || !s.state) return '';
     const p = pick(), keys = [...new Map(s.state.models.map(m => [m.keyId, m.keyName])).entries()], more = s.more;
@@ -274,9 +286,9 @@ export function createWorkspace(ctx) {
       inner = `<div class="row ws-more-head"><button type="button" class="btn link sm" data-ws="less">← ${esc(tr('Back'))}</button><b>${esc(more.name)}</b></div>
         ${more.error ? `<p class="ws-warn small">${esc(tr(more.error))}</p>` : !more.list ? `<p class="small muted">${esc(tr('Asking the provider what this key can use…'))}</p>` : `<input type="search" id="wsQuery" placeholder="${esc(tr('Search models'))}" aria-label="${esc(tr('Search models'))}" value="${esc(s.query)}">
         ${more.list.some(m => m.unproven) ? `<p class="small muted">${esc(tr('Nous shows this list to anyone, so a model here may still need a plan. You find out when you use it.'))}</p>` : ''}<div class="ws-opts" id="wsMoreList">${rest.slice(0, 150).map(m => modelRow(more.keyId, m)).join('') || `<p class="small muted">${esc(tr('No models match.'))}</p>`}${charge.length ? `<h4>${esc(tr('Routers that can charge'))}</h4><p class="small muted">${esc(tr('These pick a model for you and can pick a paid one.'))}</p>${charge.map(m => modelRow(more.keyId, m)).join('')}` : ''}</div>`}`;
-    } else if (!keys.length) inner = gptPicker();
+    } else if (!keys.length) inner = localPicker() + gptPicker();
     else inner = `<h4>${esc(tr('Let InfinityKeys choose'))}</h4><div class="ws-opts ws-goals">${GOALS.map(([id, label, text]) => `<button type="button" class="ws-opt" data-ws="goal" data-mode="${id}" aria-pressed="${p.mode === id}"><b>${esc(tr(label))}</b><span class="small muted">${esc(tr(text))}</span></button>`).join('')}</div>
-        ${gptPicker()}
+        ${localPicker()}${gptPicker()}
         <h4>${esc(tr('Models in your Universal Key'))}</h4><p class="small muted">${esc(tr(PER))}</p><div class="ws-opts">${s.state.models.map(m => modelRow(m.keyId, { ...(m.caps || {}), id: m.model, sub: m.keyName, price: m.price, cost: m.cost })).join('')}</div>
         <h4>${esc(tr('More models'))}</h4><div class="ws-more">${keys.map(([id, name]) => `<button type="button" class="btn sm" data-ws="more" data-key="${esc(id)}" data-name="${esc(name)}">${esc(name)}</button>`).join('')}</div>
         ${s.state.access.paid ? '' : `<p class="small muted">${esc(tr('Paid models stay off until you allow them.'))}</p>`}`;
@@ -439,7 +451,7 @@ export function createWorkspace(ctx) {
     gptConnect: b => gptConnect(b.dataset.id), gptCancel: () => act(() => call('chatgpt:cancel')), gptModel: b => choose({ mode: 'plan', accountId: account().id, model: b.dataset.id }),
     gptUse: b => gptDo('chatgpt:use', b.dataset.id), gptRemove: b => gptDo('chatgpt:remove', b.dataset.id),
     gptOut: async b => { const r = await gptDo('chatgpt:signOut', b.dataset.id); if (r && !r.revoked) toast('Signed out here, but OpenAI didn’t confirm it. You can also disconnect InfinityKeys in ChatGPT settings.'); },
-    goal: b => choose({ mode: b.dataset.mode }), model: b => choose({ mode: 'model', keyId: b.dataset.key, model: b.dataset.model, costText: b.querySelector('.ws-price')?.textContent || '' }), less: () => { s.more = null; s.query = ''; put('wsPickerBox', picker()); $('#wsPicker button')?.focus(); },
+    goal: b => choose({ mode: b.dataset.mode }), local: b => choose({ mode: 'local', ...(b.dataset.key ? { keyId: b.dataset.key, model: b.dataset.model } : {}) }), model: b => choose({ mode: 'model', keyId: b.dataset.key, model: b.dataset.model, costText: b.querySelector('.ws-price')?.textContent || '' }), less: () => { s.more = null; s.query = ''; put('wsPickerBox', picker()); $('#wsPicker button')?.focus(); },
     more: async b => { const ok = guard(), more = s.more = { keyId: b.dataset.key, name: b.dataset.name, list: null }; put('wsPickerBox', picker()); try { more.list = await call('agentws:models', more.keyId); } catch (e) { more.error = e.message; } if (ok() && s.more === more) { put('wsPickerBox', picker()); $('#wsQuery')?.focus(); } },
     attach: async () => { const ok = guard(), r = await act(() => call('agentws:attach', ctx.locale())); if (!ok() || !r) return; s.files = [...s.files, ...r.files].slice(0, 8); for (const x of r.refused) toast(`${x.name}: ${tr(x.why)}`); put('wsFiles', fileChips()); $('#wsText')?.focus(); },
     detach: b => { s.files = s.files.filter(f => f.id !== b.dataset.id); call('agentws:detach', b.dataset.id); put('wsFiles', fileChips()); $('#wsText')?.focus(); },

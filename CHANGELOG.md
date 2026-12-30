@@ -2,6 +2,10 @@
 
 User-facing changes, newest first.
 
+### Unreleased
+
+- **Agent Workspace, Local / Uncensored:** Chat with the models in your `ik:uncensored` list that run on this computer. If they fail you get an error, never a cloud model, and the other choices never use them. Long chats are shortened to what the model can read; the saved chat keeps everything.
+
 ### 3.14.0
 
 - **New desktop layout:** The app opens on a new Home page with gateway status, your fallback order, key health, today's cost and recent failovers. The Vault is a list with details beside it, with response times and speed tests. Search finds saved keys by name and runs actions, and there is a new Dark and Light palette.
