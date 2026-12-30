@@ -17,10 +17,10 @@ const sent = () => up.seen.map(s => JSON.parse(s.body));
 const until = async (f, ms = 5000) => { for (const t0 = Date.now(); Date.now() - t0 < ms;) { const v = f(); if (v) return v; await new Promise(r => setTimeout(r, 10)); } throw new Error('timed out'); };
 const last = id => ws.chat(id).messages.at(-1);
 
-async function make() {
+async function make(more = {}) {
   const { createAgentWorkspace } = await import('../src/main/agent-workspace.js');
   return createAgentWorkspace({ vault: () => vault, gateway: () => gw, profile: () => profileId, send: e => events.push(e), requireUnlock: async () => {}, audit: e => events.push({ type: 'audit', e }),
-    balancedOrder: () => [K.router, K.groq, K.openai], capabilities: (p, m) => caps(p, m), modelsFor: async key => (key.id === K.router ? [{ id: 'openrouter/free' }, { id: 'other/model:free' }] : []), hidden: () => [home], tempDir: () => work, chatgpt });
+    balancedOrder: () => [K.router, K.groq, K.openai], capabilities: (p, m) => caps(p, m), modelsFor: async key => (key.id === K.router ? [{ id: 'openrouter/free' }, { id: 'other/model:free' }] : []), hidden: () => [home], tempDir: () => work, chatgpt, ...more });
 }
 beforeEach(async () => {
   home = tempHome(); work = fs.realpathSync(fs.mkdtempSync(path.join(path.dirname(home), 'ik-ws-'))); events = []; profileId = 'default'; caps = () => null; chatgpt = null;
@@ -145,6 +145,14 @@ test('the cost under an answer uses the price shown beside the model', async () 
   await ws.setAccess({ paid: true }).catch(() => {}); const m = ws.state().models.find(x => x.keyId === K.openai); assert.ok(m.cost.in > 0, 'the picker gets a real price');
   const { id } = await ws.send({ text: 'hi', pick: { mode: 'model', keyId: K.openai, model: m.model } }); await ws.idle(); const u = last(id).usage;
   assert.ok(Math.abs(u.cost - (7 * m.cost.in + 3 * m.cost.out) / 1e6) < 1e-12);
+});
+
+test('the cost under an answer counts cached prompt tokens at the cache rate', async () => {
+  reply = () => ({ headers: { 'Content-Type': 'text/event-stream' }, stream: ['data: {"choices":[{"delta":{"content":"ok"}}]}\n\n',
+    'data: {"choices":[],"usage":{"prompt_tokens":1000,"completion_tokens":0,"prompt_tokens_details":{"cached_tokens":900}}}\n\n', 'data: [DONE]\n\n'] });
+  ws.stopAll(); ws = await make({ priceOf: () => ({ in: 2, out: 8, cacheRead: 0.2, basis: 'list' }) }); await ws.setHarness('chat');
+  const { id } = await ws.send({ text: 'hi' }); await ws.idle();
+  assert.ok(Math.abs(last(id).usage.cost - (100 * 2 + 900 * 0.2) / 1e6) < 1e-12, String(last(id).usage.cost));
 });
 
 // ---- a model from the owner's own ChatGPT plan: straight to OpenAI, never through the gateway

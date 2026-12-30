@@ -145,7 +145,7 @@ export function createAgentWorkspace({ vault, gateway, profile, send, requireUnl
   /** The cost of one request at the price the page shows for that model. */
   function priced(x) {
     const k = x.keyId && vault().read().keys.find(y => y.id === x.keyId); if (!k || x.cached || !(x.tokensIn + x.tokensOut)) return x;
-    const live = lists.get(k.id)?.models.find(m => m.id === x.model)?.cost, p = live || priceOf(k, x.model); return { ...x, cost: costAt(p, x.tokensIn, x.tokensOut), ...(p?.maybeFree ? { maybeFree: true } : {}) };
+    const live = lists.get(k.id)?.models.find(m => m.id === x.model)?.cost, p = live || priceOf(k, x.model); return { ...x, cost: costAt(p, x.tokensIn, x.tokensOut, x), ...(p?.maybeFree ? { maybeFree: true } : {}) };
   }
 
   // ---- a turn

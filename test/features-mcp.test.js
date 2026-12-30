@@ -62,6 +62,7 @@ test('vault writes from an agent go through the same approval dialog (and a deni
 
 test('usage_summary reports gateway traffic and cap status', async () => {
   const u = await J('usage_summary', { period: 'today' });
+  assert.deepEqual(Object.keys(u.switches), ['count', 'tokens', 'cost', 'unknown']);
   assert.equal(u.total.requests, 1);
   assert.equal(u.byProvider.groq.tokensOut, 4);
   assert.equal(u.byAgent['Universal key'].requests, 1);

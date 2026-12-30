@@ -57,11 +57,36 @@ export function estimatedPrice(provider, model, overrides) {
   return (!rough || rough.source.startsWith('list price') ? catalog?.price(provider, model) : null) || rough;
 }
 
+/**
+ * USD for these tokens at a price, or null without one. tokensIn includes the prompt cache tokens; a price with no
+ * cache rate bills them as ordinary input.
+ */
+export function costOf(p, { tokensIn = 0, tokensOut = 0, cacheRead = 0, cacheWrite = 0 }) {
+  if (!p) return null;
+  const read = Math.min(cacheRead, tokensIn); const write = Math.min(cacheWrite, tokensIn - read);
+  return ((tokensIn - read - write) * p.in + read * (p.cacheRead ?? p.in) + write * (p.cacheWrite ?? p.in) + tokensOut * p.out) / 1e6;
+}
+
 /** Estimated cost in USD, or null when the model has no known price. */
-export function estimateCost({ provider, model, tokensIn = 0, tokensOut = 0 }, overrides) {
+export function estimateCost({ provider, model, ...tokens }, overrides) {
+  return costOf(estimatedPrice(provider, model, overrides), tokens);
+}
+
+/**
+ * What reading `rebuilt` prompt tokens again cost beyond reading them from a warm cache at the same model.
+ * null when that isn't known: no count, no price, or no cache rate for the model.
+ */
+export function rebuildCost({ provider, model, rebuilt, tokensIn = 0, cacheRead = 0, cacheWrite = 0 }, overrides) {
+  if (rebuilt == null) return null;
+  if (!rebuilt) return 0;
   const p = estimatedPrice(provider, model, overrides);
   if (!p) return null;
-  return (tokensIn * p.in + tokensOut * p.out) / 1e6;
+  const uncached = tokensIn - Math.min(cacheRead, tokensIn);
+  if (!uncached || (!p.in && !p.cacheWrite)) return 0;
+  if (p.cacheRead == null) return null;
+  const write = Math.min(cacheWrite, uncached);
+  const rate = ((uncached - write) * p.in + write * (p.cacheWrite ?? p.in)) / uncached;
+  return Math.max(0, rate - p.cacheRead) * rebuilt / 1e6;
 }
 
 /** True for a model known to cost nothing. ik:free uses only these, and only these still answer once a usage cap is reached. */

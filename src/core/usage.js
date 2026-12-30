@@ -8,22 +8,37 @@ const KEEP_DAYS = 400;
 export const localDay = (t = Date.now()) => new Date(t).toLocaleDateString('en-CA');   // YYYY-MM-DD, local time
 export const localMonth = (t = Date.now()) => localDay(t).slice(0, 7);
 
+const count = (...xs) => { const x = xs.find(v => v != null && Number.isFinite(Number(v))); return x === undefined ? undefined : Math.max(0, Number(x)); };
+const orZero = (...xs) => count(...xs) ?? 0;
+/** Only what the provider reported: a missing count is unknown, not zero. */
+const reported = (cacheRead, cacheWrite) => ({ ...(cacheRead !== undefined ? { cacheRead } : {}), ...(cacheWrite !== undefined ? { cacheWrite } : {}) });
+
+/**
+ * Prompt cache tokens in a usage object: { cacheRead?, cacheWrite? }. OpenAI, OpenRouter and DeepSeek count them inside
+ * the prompt tokens; Anthropic reports them beside input_tokens.
+ */
+function cacheCounts(u) {
+  const d = u.prompt_tokens_details || u.input_tokens_details || {};
+  return reported(count(d.cached_tokens, u.prompt_cache_hit_tokens, u.cache_read_input_tokens), count(d.cache_write_tokens, u.cache_creation_input_tokens));
+}
+
 /** Usage from a complete JSON response body (OpenAI chat/responses/embeddings, Anthropic messages or Gemini). */
 export function usageFromJson(obj) {
   if (Array.isArray(obj)) return obj.length ? usageFromJson(obj.at(-1)) : null;   // Gemini streamGenerateContent without alt=sse
   const g = obj?.usageMetadata;
   if (g && typeof g === 'object') {
-    const tokensIn = Number(g.promptTokenCount) || 0;
-    const tokensOut = (Number(g.candidatesTokenCount) || 0) + (Number(g.thoughtsTokenCount) || 0);
+    const tokensIn = orZero(g.promptTokenCount);
+    const tokensOut = orZero(g.candidatesTokenCount) + orZero(g.thoughtsTokenCount);
     if (!tokensIn && !tokensOut) return null;
-    return { tokensIn, tokensOut, model: obj.modelVersion || '' };
+    return { tokensIn, tokensOut, model: obj.modelVersion || '', ...reported(count(g.cachedContentTokenCount)) };
   }
   const u = obj?.usage || obj?.x_groq?.usage;
   if (!u || typeof u !== 'object') return null;
-  const tokensIn = (u.prompt_tokens ?? u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0);
-  const tokensOut = u.completion_tokens ?? u.output_tokens ?? 0;
+  // Anthropic's input_tokens leaves out the cached part; prompt_tokens never does, even beside Anthropic-style counts.
+  const tokensIn = count(u.prompt_tokens) ?? orZero(u.input_tokens) + orZero(u.cache_creation_input_tokens) + orZero(u.cache_read_input_tokens);
+  const tokensOut = orZero(u.completion_tokens, u.output_tokens);
   if (!tokensIn && !tokensOut) return null;
-  return { tokensIn: Number(tokensIn) || 0, tokensOut: Number(tokensOut) || 0, model: obj.model || obj.message?.model || '' };
+  return { tokensIn, tokensOut, model: obj.model || obj.message?.model || '', ...cacheCounts(u) };
 }
 
 /** Rough token estimate (≈4 characters per token) for text we can see. */
@@ -50,7 +65,13 @@ export function promptChars(body) {
  * message_start/message_delta) and counts visible output characters otherwise.
  */
 export class SseUsage {
-  constructor() { this.buf = ''; this.tokensIn = 0; this.tokensOut = 0; this.chars = 0; this.model = ''; this.real = false; }
+  constructor() { this.buf = ''; this.tokensIn = 0; this.tokensOut = 0; this.chars = 0; this.model = ''; this.real = false; this.cache = {}; this.plainIn = 0; }
+  /** Anthropic events: each one replaces only the counts it carries, and the cached part is added to the input. */
+  anthropicInput(u) {
+    this.plainIn = count(u.input_tokens) || this.plainIn;
+    for (const [k, v] of Object.entries(cacheCounts(u))) if (v || this.cache[k] === undefined) this.cache[k] = v;
+    this.tokensIn = this.plainIn + (this.cache.cacheRead || 0) + (this.cache.cacheWrite || 0);
+  }
   feed(chunk) {
     this.buf += chunk.toString('utf8');
     let i;
@@ -63,29 +84,29 @@ export class SseUsage {
       this.model = this.model || ev.model || ev.message?.model || ev.modelVersion || '';
       if (ev.type === 'message_start' && ev.message?.usage) {
         const u = ev.message.usage;
-        this.tokensIn = (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0);
-        this.tokensOut = u.output_tokens || 0; this.real = true;
+        this.anthropicInput(u);
+        this.tokensOut = orZero(u.output_tokens); this.real = true;
       } else if (ev.type === 'message_delta' && ev.usage) {
-        if (ev.usage.output_tokens != null) this.tokensOut = ev.usage.output_tokens;
-        if (ev.usage.input_tokens) this.tokensIn = ev.usage.input_tokens;
+        this.tokensOut = count(ev.usage.output_tokens) ?? this.tokensOut;
+        this.anthropicInput(ev.usage);
         this.real = true;
       } else if (ev.type === 'content_block_delta') {
         this.chars += (ev.delta?.text || ev.delta?.partial_json || ev.delta?.thinking || '').length;
       } else {
         const u = usageFromJson(ev);
-        if (u) { this.tokensIn = u.tokensIn; this.tokensOut = u.tokensOut; this.real = true; }
+        if (u) { this.tokensIn = u.tokensIn; this.tokensOut = u.tokensOut; this.cache = reported(u.cacheRead, u.cacheWrite); this.real = true; }
         for (const c of ev.choices || []) this.chars += (c.delta?.content || c.delta?.reasoning_content || c.text || '').length;
         for (const c of ev.candidates || []) for (const p of c?.content?.parts || []) this.chars += (p?.text || '').length;
         if (ev.type === 'response.output_text.delta') this.chars += (ev.delta || '').length;
         if (ev.type === 'response.completed' && ev.response) {
           const u2 = usageFromJson(ev.response);
-          if (u2) { this.tokensIn = u2.tokensIn; this.tokensOut = u2.tokensOut; this.real = true; }
+          if (u2) { this.tokensIn = u2.tokensIn; this.tokensOut = u2.tokensOut; this.cache = reported(u2.cacheRead, u2.cacheWrite); this.real = true; }
         }
       }
     }
   }
   result(promptCharCount = 0) {
-    if (this.real) return { tokensIn: this.tokensIn, tokensOut: this.tokensOut, model: this.model, estimated: false };
+    if (this.real) return { tokensIn: this.tokensIn, tokensOut: this.tokensOut, model: this.model, ...this.cache, estimated: false };
     return { tokensIn: estimateTokens(promptCharCount), tokensOut: estimateTokens(this.chars), model: this.model, estimated: true };
   }
 }
@@ -93,7 +114,10 @@ export class SseUsage {
 // ---------------------------------------------------------------- ledger
 // savedCache: what cache hits would have cost. savedFree: what free-tier answers would have cost at the same
 // model's list price (only when that price is known).
-function emptyBucket() { return { requests: 0, tokensIn: 0, tokensOut: 0, cost: 0, unpriced: 0, cached: 0, errors: 0, savedCache: 0, savedFree: 0 }; }
+// promptCache*: input tokens the provider read from or wrote to its own prompt cache. switches: answers that came from
+// another key or model than the turn before; rebuilt*: what reading the prompt again added, rebuildUnknown when not known.
+function emptyBucket() { return { requests: 0, tokensIn: 0, tokensOut: 0, cost: 0, unpriced: 0, cached: 0, errors: 0, savedCache: 0, savedFree: 0,
+  promptCacheRead: 0, promptCacheWrite: 0, switches: 0, rebuiltTokens: 0, rebuildCost: 0, rebuildUnknown: 0 }; }
 function addTo(map, id, e) {
   if (!id) return;
   const b = map[id] || (map[id] = emptyBucket());
@@ -101,6 +125,10 @@ function addTo(map, id, e) {
   b.cost += e.cost || 0; if (e.cost == null && !e.cached && e.ok) b.unpriced++;
   if (e.cached) b.cached++; if (!e.ok) b.errors++;
   b.savedCache = (b.savedCache || 0) + (e.savedCache || 0); b.savedFree = (b.savedFree || 0) + (e.savedFree || 0);
+  const add = (k, n) => { b[k] = (b[k] || 0) + (n || 0); };   // a bucket from an older version lacks these
+  add('promptCacheRead', e.promptCacheRead); add('promptCacheWrite', e.promptCacheWrite);
+  add('switches', e.switched ? 1 : 0); add('rebuiltTokens', e.rebuiltTokens); add('rebuildCost', e.rebuildCost);
+  add('rebuildUnknown', e.switched && e.rebuildCost == null ? 1 : 0);
 }
 
 // ---------------------------------------------------------------- response times
@@ -209,6 +237,7 @@ export function usageSummary(period = 'today', { ledger = readLedger(), now = Da
   out.speedByAgent = Object.fromEntries([...new Set([...Object.keys(afb), ...Object.keys(atot)])].map(id => [id, speedOf(afb, atot, id)]));
   out.speed = [...new Set([...Object.keys(fb), ...Object.keys(tot)])].map(provider => ({ provider, ...speedOf(fb, tot, provider) })).sort((a, b) => b.measured - a.measured || a.provider.localeCompare(b.provider));
   out.saved = { cache: out.total.savedCache, freeTier: out.total.savedFree, total: out.total.savedCache + out.total.savedFree };
+  out.switches = { count: out.total.switches, tokens: out.total.rebuiltTokens, cost: out.total.rebuildCost, unknown: out.total.rebuildUnknown };
   return out;
 }
 

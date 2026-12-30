@@ -98,6 +98,14 @@ async function download(id, { fetchImpl, etag, timeoutMs }) {
 const valid = j => obj(j) && j.v === VERSION && obj(j.sources);
 const load = file => { try { const j = JSON.parse(fs.readFileSync(file, 'utf8')); return valid(j) ? j.sources : {}; } catch { return {}; } };
 
+const DATED = /-(?:\d{4}-\d{2}-\d{2}|20\d{6})$/;
+
+/** Cache prices that would make a prompt look almost free are left out: caching never costs less than reading once, and a read is never listed at 0 for certain. */
+function plausibleCache({ cacheRead, cacheWrite, ...p }) {
+  if (!(p.in > 0)) return { ...p, ...(cacheRead != null ? { cacheRead } : {}), ...(cacheWrite != null ? { cacheWrite } : {}) };
+  return { ...p, ...(cacheRead > 0 && cacheRead <= p.in ? { cacheRead } : {}), ...(cacheWrite != null ? { cacheWrite: Math.max(p.in, cacheWrite) } : {}) };
+}
+
 export function createCatalog({ cacheFile = () => path.join(baseHome(), 'model-catalog.json'), fetchImpl = (...a) => fetch(...a), timeoutMs = 30_000 } = {}) {
   const built = load(bundledFile()), saved = load(cacheFile()), src = {}; let running = null;
   for (const id of Object.keys(SOURCES)) {
@@ -116,7 +124,11 @@ export function createCatalog({ cacheFile = () => path.join(baseHome(), 'model-c
       return { ...facts, id, source: from, at: src[from].at, recommended: !!own('hermes', provider, id) };
     },
     /** A list price for estimates, or null. A listed zero proves nothing about what an account is charged, so it is unknown here. */
-    price(provider, model) { const p = api.lookup(provider, model)?.price; return p && p.in + p.out > 0 ? { in: p.in, out: p.out, source: 'catalog list price' } : null; },
+    price(provider, model) {
+      // Providers often answer with a dated name ("gpt-x-2026-04-14") for a model listed without the date.
+      const p = (api.lookup(provider, model) || api.lookup(provider, String(model || '').replace(DATED, '')))?.price;
+      return p && p.in + p.out > 0 ? { ...plausibleCache(p), source: 'catalog list price' } : null;
+    },
     /** Models whose name, id or provider contains every word. No words: the owner's providers (mine). Those also come first. */
     search(query, { mine = [], limit = 60 } = {}) {
       const words = String(query || '').toLowerCase().split(/\s+/).filter(Boolean).slice(0, 8), have = new Set(mine), hits = [];
