@@ -35,7 +35,7 @@ import { LOCAL_IMAGE_TEXT_PATH, IMAGE_MAX_BYTES, imageTextFormat, validateImageT
 import { LOCAL_TRANSCRIBE_PATH, LOCAL_TRANSCRIBE_MAX_BODY, normalizeTranscriptionAudio, localTranscriptionFormat, transcribeLocalWav, TranscriptionUnavailable } from './local-transcription.js';
 import { LOCAL_PIPELINE_PATHS, LOCAL_PIPELINE_BODY_MAX, PipelineError, planLocalPipeline, summarizeLocalPipeline, runLocalPipeline } from './local-pipeline.js';
 import { appendAudit } from './audit.js';
-import { chainHolder, universalSecrets } from './vault.js';
+import { chainHolder, universalSecrets, vaultSecrets } from './vault.js';
 import { isRetired } from './lifecycle.js';
 import { isTokenKey } from '../renderer/token-kind.js';
 import { APPROVAL_HEADER, APPROVAL_MAX_AGE_MS, approvalMac, macMatches } from './approval-auth.js';
@@ -611,9 +611,7 @@ export function createGateway({ vault, fetchImpl = fetch, localFetchImpl, render
     // Guardrails: secrets, personal info and prompt injection in what is about to leave the Mac. The log gets counts only.
     let rewritten = false;
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      const secrets = [...data.keys.filter(k => k.secret).map(k => ({ value: k.secret, label: k.provider })),
-        ...universalSecrets(data).map(value => ({ value, label: 'InfinityKeys' })), { value: settings.network?.accessKey, label: 'InfinityKeys' }];
-      const g = applyGuardrails(parsed, settings.guardrails, { secrets });
+      const g = applyGuardrails(parsed, settings.guardrails, { secrets: vaultSecrets(data) });
       if (g.counts.secrets || g.counts.pii || g.counts.injection) {
         stats.guarded = (stats.guarded || 0) + 1;
         if (g.blocked) return deny(400, 'infinitykeys_guardrail', blockMessage(g.blocked), { kind: g.blocked, ...g.counts });

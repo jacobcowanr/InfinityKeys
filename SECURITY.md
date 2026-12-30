@@ -23,6 +23,7 @@ On every platform the **vault passphrase** (below) wraps the data key, so the st
 ## Assets
 
 - Provider API keys and cloud credentials (the vault)
+- ChatGPT sign-in tokens, if the owner signs in (kept in the vault, sent only to OpenAI)
 - The 32-byte vault data key (macOS Keychain item `InfinityKeys Vault` / `infinitykeys-data-key`; Windows DPAPI-protected inside `master.key`; a `0600` file on Linux)
 - The universal gateway key and optional network access key
 - Clipboard copies of secrets

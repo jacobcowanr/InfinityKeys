@@ -26,6 +26,7 @@
 - **Encrypted Backups & Exports:** Recovery backups (`scrypt` + `AES-256-GCM`) and portable `.ikexport.json` exports (`scrypt N=2^17` + `AES-256-GCM` with header AAD).
   For a device change, open **Settings → Recovery Backup** and choose **Restore on a new device** in an empty profile. This needs the saved `.ikbackup` file and its backup passphrase, not your old device. Your keys, stored credentials and fallback order come over. Device unlock, gateway access keys and other settings do not. Set up unlock again and review routing and spend limits before reconnecting your clients with the new Universal Key.
 - **Profiles:** Multiple isolated vaults under `~/.infinitykeys/profiles/<id>/`, each with its own keystore entry, theme, gateway state, and lock.
+- **ChatGPT sign-in:** If you choose **Continue with ChatGPT**, its sign-in tokens are kept in the encrypted vault and sent only to OpenAI (`auth.openai.com` and `api.openai.com`). They never reach the app's pages, logs, backups, exports, the gateway, MCP or the CLI. Signing out deletes them and asks OpenAI to cancel them; **Remove all** does the same first. Deleting a whole profile deletes its tokens without telling OpenAI, so sign out before you do that. [How it works](agent-workspace.md#your-chatgpt-plan).
 - **Audit Trail:** Append-only `~/.infinitykeys/audit.jsonl` (mode `600`, rotates at 5 MB) with secret redaction.
 
 </details>

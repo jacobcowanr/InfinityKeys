@@ -270,11 +270,12 @@ function serverLinkModal(key) {
   d.showModal();
 }
 
-function confirmModal({ title, body = '', confirmLabel = 'Confirm', danger = false }) {
+/** only: something to read, with nothing to cancel. */
+function confirmModal({ title, body = '', confirmLabel = 'Confirm', danger = false, only = false }) {
   return new Promise(resolve => {
     const d = document.createElement('dialog'); d.className = 'pass-dialog';
     d.innerHTML = `<form method="dialog"><h2>${esc(tr(title))}</h2>${body ? `<p class="small muted">${body}</p>` : ''}
-      <div class="row" data-style="margin-top:14px;justify-content:flex-end"><button class="btn" value="cancel" formnovalidate data-i18n="Cancel">Cancel</button><button class="btn ${danger ? 'danger' : 'primary'}" value="ok">${esc(tr(confirmLabel))}</button></div></form>`;
+      <div class="row" data-style="margin-top:14px;justify-content:flex-end">${only ? '' : '<button class="btn" value="cancel" formnovalidate data-i18n="Cancel">Cancel</button>'}<button class="btn ${danger ? 'danger' : 'primary'}" value="ok">${esc(tr(confirmLabel))}</button></div></form>`;
     applyDataStyles(d);
     document.body.appendChild(d);
     d.addEventListener('close', () => { const ok = d.returnValue === 'ok'; d.remove(); resolve(ok); });
@@ -405,7 +406,8 @@ const ago = (iso) => {
   if (s < 86400) return `${Math.round(s / 3600)}h ago`; return `${Math.round(s / 86400)}d ago`;
 };
 const routeModel = k => k.model || providers.providers.find(p => p.id === k.provider)?.defaultModel || tr('Default model');
-const provName = (id) => providers.providers.find(p => p.id === id)?.name || id;
+const onChatgptPlan = (id) => /^chatgpt-plan(\/|$)/.test(id || '');   // no price: it comes out of the owner's own plan
+const provName = (id) => (id === 'chatgpt-plan' ? tr('ChatGPT plan') : providers.providers.find(p => p.id === id)?.name || id);
 // Provider dropdowns list A to Z by name, with "Custom API key" last.
 const providersAZ = () => [...providers.providers].sort((a, b) => (a.id === 'custom') - (b.id === 'custom')
   || a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }));
@@ -1642,7 +1644,7 @@ function render() {
     const status = $('#homeAgentStatus');
     workspace.readiness().then(reason => {
       if (!status?.isConnected) return;
-      const label = reason ? ({ revoked: 'The agent is disconnected', 'no-key': 'Add a key to start', gateway: 'Gateway off' }[reason] || 'Not checked') : 'Ready';
+      const label = reason ? ({ revoked: 'The agent is disconnected', 'no-key': 'Add a key to start', gateway: 'Gateway off', chatgpt: 'Sign in to ChatGPT again' }[reason] || 'Not checked') : 'Ready';
       status.innerHTML = `<span class="home-pill${reason ? ' warning' : ''}">${esc(tr(label))}</span>`;
     });
   }
@@ -1908,9 +1910,9 @@ function breakdown(title, map, names = {}) {
   const allRequests = Object.values(map || {}).reduce((n, b) => n + (b.requests || 0), 0);
   const share = (b) => (allRequests ? Math.round((b.requests / allRequests) * 100) : 0);
   return `<div class="panel"><h2>${esc(tr(title))}</h2>${rows.length ? `<div class="tablewrap"><table class="mini"><thead><tr><th></th><th class="num" data-i18n="Requests">Requests</th><th class="num" data-i18n="Tokens in">Tokens in</th><th class="num" data-i18n="Tokens out">Tokens out</th><th class="num" data-i18n="Est. cost">Est. cost</th></tr></thead><tbody>
-    ${rows.map(([id, b]) => `<tr><td>${esc(names[id] || id)}${b.unpriced ? ` <span class="tag" title="Requests with no known price" data-i18n-title="Requests with no known price">${b.unpriced} <span data-i18n="unpriced">unpriced</span></span>` : ''}${b.cached ? ` <span class="tag">${b.cached} <span data-i18n="cached">cached</span></span>` : ''}
+    ${rows.map(([id, b]) => `<tr><td>${esc(names[id] || (onChatgptPlan(id) ? id.replace('chatgpt-plan', tr('ChatGPT plan')) : id))}${b.unpriced && !onChatgptPlan(id) ? ` <span class="tag" title="Requests with no known price" data-i18n-title="Requests with no known price">${b.unpriced} <span data-i18n="unpriced">unpriced</span></span>` : ''}${b.cached ? ` <span class="tag">${b.cached} <span data-i18n="cached">cached</span></span>` : ''}
         <div class="share"><div class="meter" aria-hidden="true"><span data-style="width:${share(b)}%"></span></div><span class="small muted">${share(b)}% <span data-i18n="of requests">of requests</span></span></div></td>
-      <td class="num">${fmtInt(b.requests)}</td><td class="num">${fmtInt(b.tokensIn)}</td><td class="num">${fmtInt(b.tokensOut)}</td><td class="num">${money(b.cost)}</td></tr>`).join('')}
+      <td class="num">${fmtInt(b.requests)}</td><td class="num">${fmtInt(b.tokensIn)}</td><td class="num">${fmtInt(b.tokensOut)}</td><td class="num">${onChatgptPlan(id) ? '—' : money(b.cost)}</td></tr>`).join('')}
   </tbody></table></div>` : '<div class="muted small" data-i18n="No requests in this period.">No requests in this period.</div>'}</div>`;
 }
 
@@ -1967,6 +1969,7 @@ async function loadSpend() {
       <div class="row" data-style="margin-top:14px"><button class="btn primary" data-act="saveCaps" data-i18n="Save caps">Save caps</button><span class="small muted" data-i18n="You get a Mac notification at the warning level and again when a cap is reached.">You get a Mac notification at the warning level and again when a cap is reached.</span></div>
     </div>
     <div class="split">${breakdown('By provider', s.byProvider, Object.fromEntries(providers.providers.map(p => [p.id, p.name])))}${breakdown('By model', s.byModel)}</div>
+    ${s.byProvider?.['chatgpt-plan'] ? `<p class="small muted">${esc(tr('Chats with a ChatGPT model use your ChatGPT plan. You can manage usage in ChatGPT settings.'))} <button type="button" class="btn link sm" data-open="https://chatgpt.com/settings/usage">${esc(tr('Manage usage'))}</button></p>` : ''}
     ${speedPanel(s.speed, Object.fromEntries(providers.providers.map(p => [p.id, p.name])))}
     <div class="split">${breakdown('By key', s.byKey, u.keyNames)}${breakdown('By agent', s.byAgent, u.agentNames)}</div>
     <div class="panel"><h2 data-i18n="Response cache">Response cache</h2>
@@ -2280,7 +2283,7 @@ async function loadAudit() {
       <td class="small">${esc(e.event)}${e.cached ? ' <span class="tag" data-i18n="cached">cached</span>' : ''}${e.estimated ? ' <span class="tag" data-i18n-title="Tokens estimated from text length" title="Tokens estimated from text length" data-i18n="est.">est.</span>' : ''}</td>
       <td class="small">${esc(e.agentLabel || e.agent || '')}</td><td class="small">${esc([e.provider, e.keyName || e.label].filter(Boolean).join(' · '))}</td>
       <td class="small mono">${esc(e.model || '')}</td><td class="num">${e.tokensIn != null ? `${fmtInt(e.tokensIn)} / ${fmtInt(e.tokensOut)}` : ''}</td>
-      <td class="num">${e.event === 'request' ? (e.priced === false && e.ok && !e.cached ? '<span class="muted" data-i18n="unpriced">unpriced</span>' : money(e.cost)) : ''}</td>
+      <td class="num">${e.event === 'request' ? (onChatgptPlan(e.provider) ? '—' : e.priced === false && e.ok && !e.cached ? '<span class="muted" data-i18n="unpriced">unpriced</span>' : money(e.cost)) : ''}</td>
       <td class="small">${e.ok ? `<span class="s-valid">${esc(tr('ok'))}</span>` : `<span class="s-invalid">${esc(tr(String(e.reason || e.status || 'error')))}</span>`}${e.status && e.event === 'request' && (e.ok || e.reason) ? ` <span class="muted">${esc(e.status)}</span>` : ''}</td></tr>`).join('')}
   </tbody></table></div>` : `<div class="empty" role="status">${esc(tr(Object.values(query).some(Boolean) ? 'No entries match these filters.' : 'No audit entries yet.'))}</div>`;
 }

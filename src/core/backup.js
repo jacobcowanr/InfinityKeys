@@ -62,8 +62,9 @@ export function defaultBackupDir() {
 
 const derive = (pass, salt, kdf) => crypto.scryptSync(String(pass).normalize('NFKC'), salt, 32, kdf);
 
-export function encryptBackup(data, passphrase, { kdf = KDF, createdAt = new Date().toISOString() } = {}) {
+export function encryptBackup(vaultData, passphrase, { kdf = KDF, createdAt = new Date().toISOString() } = {}) {
   if (!passphrase || String(passphrase).length < MIN_PASSPHRASE) throw new Error(`Use a passphrase of at least ${MIN_PASSPHRASE} characters`);
+  const { chatgptPlan, ...data } = vaultData;   // a ChatGPT sign-in belongs to one computer
   const salt = crypto.randomBytes(16); const iv = crypto.randomBytes(12);
   const key = derive(passphrase, salt, kdf);
   const c = crypto.createCipheriv('aes-256-gcm', key, iv);
@@ -108,7 +109,7 @@ export function writeBackup(vault, file, passphrase, opts) {
  * 'recover' moves vault contents to an empty profile without bringing over device settings or access keys.
  */
 export function restoreBackup(vault, blob, passphrase, { mode = 'merge' } = {}) {
-  const data = cleanVaultPayload(decryptBackup(blob, passphrase));
+  const { chatgptPlan, ...data } = cleanVaultPayload(decryptBackup(blob, passphrase));   // never taken from a file
   if (mode === 'recover') {
     const fields = ['keys', 'chain', 'credentials', 'oauthTokens'];
     const records = list => Array.isArray(list) && list.every(item => item && typeof item === 'object' && !Array.isArray(item));
@@ -137,7 +138,7 @@ export function restoreBackup(vault, blob, passphrase, { mode = 'merge' } = {}) 
   }
   return vault.mutate(d => {
     if (mode === 'replace') {
-      for (const k of Object.keys(d)) delete d[k];
+      for (const k of Object.keys(d)) if (k !== 'chatgptPlan') delete d[k];
       Object.assign(d, data, { keys: (data.keys || []).map(disarmServer), credentials: data.credentials || [], oauthTokens: data.oauthTokens || [], scopedKeys: data.scopedKeys || [] });
       return { mode, keys: d.keys.length, credentials: d.credentials.length, oauthTokens: d.oauthTokens.length, scopedKeys: d.scopedKeys.length };
     }

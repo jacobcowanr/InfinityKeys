@@ -58,6 +58,9 @@ const dropFromChains = (d, keyId) => { for (const h of allChains(d)) h.chain = (
 
 /** Every universal key's secret, so it can be recognised and kept from leaving. */
 export const universalSecrets = (d) => [d.settings?.universalKey, ...(d.universals || []).map(u => u.key)].filter(Boolean);
+/** Every key in this vault with a label, for the guardrails: none of them may leave inside a message. */
+export const vaultSecrets = (d) => [...d.keys.filter(k => k.secret).map(k => ({ value: k.secret, label: k.provider })),
+  ...universalSecrets(d).map(value => ({ value, label: 'InfinityKeys' })), { value: d.settings.network?.accessKey, label: 'InfinityKeys' }];
 
 /** Usage-report names for the universal keys, by the agent id the gateway records. */
 export const universalNames = (d) => ({ master: d.settings?.universalName || 'Universal key', ...Object.fromEntries((d.universals || []).map(u => [`universal-${u.slot}`, u.name || `Universal key ${u.slot}`])) });
@@ -81,6 +84,7 @@ function defaults() {
     honeyTokens: [],    // canary ik- keys planted where a leak would surface (hash-only, never served)
     credentials: [],    // cloud / storage credentials (multi-field; never in the LLM chain)
     oauthTokens: [],    // OAuth access/refresh tokens kept for the owner (never in the LLM chain, never sent anywhere)
+    chatgptPlan: { hostId: '', activeId: '', accounts: [] },   // ChatGPT sign-ins for Agent Workspace (chatgpt-accounts.js); never in a backup
     settings: {
       universalKey: newUniversalKey(),
       gatewayPort: Number(process.env.INFINITYKEYS_GATEWAY_PORT) || 8790,   // env: first-run default for a second install

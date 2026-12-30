@@ -60,6 +60,8 @@ Adapters that ship with InfinityKeys live in `src/agent-workspace/adapters/`. Th
 
 `capabilities` tells InfinityKeys whether the engine streams, uses tools and accepts pictures. Usage, speed and the answering model are always measured at the gateway.
 
+`chatgpt-plan.js` is the exception. It answers when the owner picks a model from [their ChatGPT plan](agent-workspace.md#your-chatgpt-plan), whichever engine is set. It talks to OpenAI directly instead of the gateway, reports its own token counts and has no price. Other engines can't use it and never receive the sign-in.
+
 ## DeepSeek Harness
 
 DeepSeek Harness (DSH) is an optional, experimental engine. InfinityKeys finds your own install and never changes it or reads `~/.dsh`.

@@ -2544,6 +2544,18 @@ main > .ws-chat.ws-with-project.ws-split { grid-template-columns: minmax(0,1fr) 
 #wsProject .btn { max-width: 100%; white-space: normal; }
 #wsProject .btn.link { padding-inline: 0; }
 #wsProject .ws-tier { display: inline-block; }
+/* The owner's ChatGPT plan: the button is black or white, as OpenAI asks. Text only until its logo is approved for us. */
+.btn.ws-gpt, .btn.ws-gpt:hover { background: #000; color: #fff; border-color: #000; box-shadow: none; }
+:is([data-theme="dark"], [data-theme="dark-red"], [data-theme="pro-terminal"], [data-theme="colorblind"], [data-theme="lagoon"], [data-theme="graphite"], [data-theme="onyx"]) .btn.ws-gpt { background: #fff; color: #000; border-color: #fff; }
+.btn.ws-gpt:hover { opacity: .88; }
+.ws-plan { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 4px; padding-inline-start: 6px; }
+.ws-plan b { font-weight: 550; color: var(--text); }
+.ws-empty .ws-or { margin-top: 16px; }
+#wsPicker p + .ws-opts { margin-top: 6px; }
+.ws-gpt-in { padding: 0 6px; }
+.ws-gpt-in p { margin: 0 0 8px; }
+.ws-gpt-foot { margin-top: 12px; flex-wrap: wrap; }
+.ws-limit h4 { margin: 0 0 4px; font-size: 14px; color: var(--hi); }
 @container pane (max-width: 790px) {
   main .head.ws-head { margin-bottom: 14px; }
   .ws-head h1 { font-size: 24px; }

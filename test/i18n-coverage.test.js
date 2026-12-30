@@ -39,6 +39,16 @@ test('Agent Workspace tables, dialogs and messages have Spanish', async () => {
   assert.deepEqual([...missing], []);
 });
 
+test('everything ChatGPT sign-in can say has Spanish and French', () => {
+  const missing = [];
+  for (const f of ['core/chatgpt-oauth.js', 'core/chatgpt-accounts.js', 'agent-workspace/chatgpt-errors.js', 'agent-workspace/adapters/chatgpt-plan.js', 'main/chatgpt-signin.js', 'main/agent-workspace.js']) {
+    const src = fs.readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8').split('\n').filter(l => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
+    // Sentences only. What is sent to a model, and header values, aren't shown.
+    for (const m of src.matchAll(/'((?:\\.|[^'\\\n])+[.!?])'/g)) { const text = plain(m[1]); if (/^[A-Z].* .* /.test(text) && !/^(You are the assistant|Tools InfinityKeys runs)/.test(text)) missing.push(...both(text).map(t => `${f} ${t}`)); }
+  }
+  assert.deepEqual([...new Set(missing)], []);
+});
+
 test('priority cards, order notes and connection results, which reach tr() through a table, have Spanish', () => {
   const app = read('app.js'), missing = [];
   for (const name of ['UK_GOALS', 'PRIORITIES', 'CHAIN_MODES', 'CHAIN_MODE_NOTES', 'CHAIN_WINS', 'WORKFLOW_STATES', 'WORKFLOW_RESULTS', 'connectionResults', 'STATE_LABEL']) {
