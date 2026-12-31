@@ -66,7 +66,7 @@ Failover needs a working backup in your chain, and a reply that has already star
 - **Connect your tools with one key.** Use it with Claude Code, Codex CLI, Gemini CLI, OpenCode, Hermes Agent and OpenAI-compatible apps.
 - **Limit what each agent can do.** Give an agent its own key with allowed models, a budget and an expiry date, and revoke it at any time.
 - **See what broke and what it cost.** Check key health, which provider answered, response times and estimated spend.
-- **Use your ChatGPT plan.** Sign in with ChatGPT and chat with its models in Agent Workspace, with no API key. [How it works](docs/agent-workspace.md#your-chatgpt-plan).
+- **Use your ChatGPT plan (next release, not in 3.14.0).** Sign in with ChatGPT and chat with its models in Agent Workspace, with no API key. [How it works](docs/agent-workspace.md#your-chatgpt-plan).
 - **Run models locally.** Add an installed Ollama model to the same fallback chain.
 - **Keep keys tidy.** Import keys, scan for leaks, track rotation and make encrypted backups.
 
