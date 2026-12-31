@@ -4,9 +4,11 @@ User-facing changes, newest first.
 
 ### Unreleased
 
+- **ChatGPT plan:** Sign in with ChatGPT and chat with its models in Agent Workspace, with no API key. Chats count toward your ChatGPT plan, and the sign-in works only in Agent Workspace.
 - **Agent Workspace, Local / Uncensored:** Chat with the models in your `ik:uncensored` list that run on this computer. If they fail you get an error, never a cloud model, and the other choices never use them. Long chats are shortened to what the model can read; the saved chat keeps everything.
 - **Provider switches:** Usage shows what it cost when a chat moved to another key or model and the prompt had to be read again without a cache. Keys Audit marks each switched answer. When the cost can't be known it says so and never shows $0.
 - **Cached prompt tokens:** They now count at the model's cache price when the provider reports them. Spend caps and key budgets fill more slowly on cached prompts, and slightly faster when Claude stores one. Earlier usage isn't recalculated.
+- **Desktop runtime:** Updated Electron to 45.8.3.
 
 ### 3.14.0
 
