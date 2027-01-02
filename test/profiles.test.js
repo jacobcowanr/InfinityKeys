@@ -221,7 +221,8 @@ test('app wiring: switching locks, drops secret-holding scans, restarts gateway 
   const main = fs.readFileSync(path.join(ROOT, 'src/main/main.js'), 'utf8');
   const sw = main.slice(main.indexOf('async function switchToProfile'), main.indexOf('let remoteUi = null', main.indexOf('async function switchToProfile')));
   assert.match(sw, /lockApp\(\);/);
-  assert.match(main, /function lockApp\(\) \{ locked = true; authOkUntil = 0; lockRevision\+\+; speedTests\.stopAll\(\); dropLiveKeys\(\); \}/);
+  assert.match(main, /function lockApp\(\) \{ locked = true; authOkUntil = 0; authOkProfile = ''; authOkRevision = -1; lockRevision\+\+; speedTests\.stopAll\(\); dropLiveKeys\(\); approvalWindow\?\.abort\(\); remoteAccess\.lockChanged\(\); \}/);
+  assert.match(sw, /remoteAccess\.stop\('profile'\);[\s\S]*vault = initializeVault\(\)[\s\S]*remoteAccess\.start\(\); throw e;[\s\S]*await startGateway\(\);[\s\S]*remoteAccess\.start\(\);/, 'remote calls never meet a half-switched vault');
   assert.match(sw, /if \(switchingProfile\) throw[\s\S]*?finally \{ switchingProfile = false; \}/);
   assert.match(sw, /scans\.clear\(\); leakScans\.clear\(\);/);
   assert.match(sw, /recordActiveProfile\(id\); resetKeyCache\(\); vault = initializeVault\(\);/);

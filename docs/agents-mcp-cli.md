@@ -55,6 +55,8 @@ claude mcp add infinitykeys-work --scope user -- node /path/to/InfinityKeys/src/
 
 OpenClaw users can add the generated entry from **InfinityKeys → Agent Workspace → Tools & Permissions** under `mcp.servers` in `~/.openclaw/openclaw.json`. The generated entry uses this installation's local MCP command and environment, so each OpenClaw user should copy the snippet from their own InfinityKeys install.
 
+This server is for agents on the same computer. For one on another service, such as Composio, see [Remote connections](remote-connections.md).
+
 `get_secret` and vault writes default to **ask** mode (a 60-second Allow / Deny prompt in the desktop app).
 
 <details>

@@ -1,0 +1,42 @@
+/* Steel theme: Lock screen plate and carbon weave.
+   The plate is a strip painted on the card, so the lock screen's markup, focus and unlocking are untouched. */
+
+/* Red focus ring on the carbon card, unless the person chose a link color (inline on <html>, so it wins). */
+html[data-theme="steel"]:has(#lockVeil) { --focus: #ff5263; }
+
+[data-theme="steel"] .lock-veil {
+  --lock-pad: 28px;       /* the card's own padding in styles.css */
+  --lock-plate: 92px;     /* steel above the red line: the padding, the logo and the same space under it */
+  background: var(--steel-carbon);
+}
+/* The profile list has its own gray ring in styles.css. */
+[data-theme="steel"] .lock-veil .profile-sel:focus-visible { outline-color: var(--focus); }
+[data-theme="steel"] .lock-veil > div { position: relative; }
+[data-theme="steel"] .lock-veil > div::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--lock-plate);
+  box-sizing: content-box;
+  background: var(--steel-plate);
+  border-bottom: 4px solid var(--steel-line);
+  border-radius: calc(16px * var(--rf, 1) - 1px) calc(16px * var(--rf, 1) - 1px) 0 0;
+}
+
+/* The logo keeps the card's 28px above it, is centered on the steel, and is drawn in red.
+   What follows it starts 20px under the red line. */
+[data-theme="steel"] .lock-veil .ik-mark-lg {
+  position: relative;
+  width: 58px;
+  height: calc(var(--lock-plate) - 2 * var(--lock-pad));
+  margin: 0 auto calc(var(--lock-pad) + 4px + 20px);
+}
+[data-theme="steel"] .lock-veil .ik-mark-lg g { stroke: var(--steel-logo); }
+
+@media (forced-colors: active) {
+  [data-theme="steel"] .lock-veil { background: Canvas; }
+  [data-theme="steel"] .lock-veil > div::before { background: Canvas; border-bottom-color: Highlight; }
+  [data-theme="steel"] .lock-veil .ik-mark-lg g { stroke: CanvasText; }
+}

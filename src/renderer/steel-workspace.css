@@ -1,0 +1,29 @@
+/* Steel theme: Agent Workspace header and tabs.
+   The plate and its red line come from steel.css; this puts the three tabs on it. */
+
+/* Focus is a red ring on the carbon below the plate. steel.css keeps the ring white on the plate.
+   Set on <html>, so a link color the person chose (an inline style there) still wins. */
+html[data-theme="steel"]:has(.ws-head) { --focus: #ff5263; }
+
+/* The tabs rest on the red line, so the space under the title moves from the plate to what shares its row. */
+[data-theme="steel"] main .head.ws-head:has(h1) { padding-bottom: 0; row-gap: 0; }
+[data-theme="steel"] main .head.ws-head :is(h1, #wsNewSlot) { margin-bottom: 14px; align-self: flex-end; }
+
+[data-theme="steel"] .ws-head .ws-tabs { align-self: flex-end; padding: 0; border: 0; border-radius: 0; background: transparent; }
+[data-theme="steel"] .ws-head .ws-tabs button {
+  min-height: 40px;
+  border-bottom: 3px solid transparent;
+  border-radius: calc(8px * var(--rf, 1)) calc(8px * var(--rf, 1)) 0 0;
+  color: var(--steel-ink-soft);
+}
+[data-theme="steel"] .ws-head .ws-tabs button:hover { color: var(--steel-ink); background: rgba(255, 255, 255, .08); }
+[data-theme="steel"] .ws-head .ws-tabs button[aria-selected="true"] {
+  color: var(--text);
+  background: var(--panel-solid);
+  border-bottom-color: var(--steel-line);
+}
+
+@media (forced-colors: active) {
+  [data-theme="steel"] .ws-head .ws-tabs button { color: ButtonText; }
+  [data-theme="steel"] .ws-head .ws-tabs button[aria-selected="true"] { color: HighlightText; background: Highlight; }
+}

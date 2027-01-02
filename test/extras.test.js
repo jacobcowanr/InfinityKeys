@@ -87,11 +87,12 @@ test('interface detection finds LAN and Tailscale, never public IPs', () => {
   const list = net.detectInterfaces({
     lo0: [{ address: '127.0.0.1', family: 'IPv4', internal: true }],
     en0: [{ address: '192.168.1.20', family: 'IPv4', internal: false }, { address: 'fe80::1', family: 'IPv6', internal: false }],
-    utun4: [{ address: '100.101.102.103', family: 'IPv4', internal: false }],
+    utun4: [{ address: '100.101.102.103', family: 'IPv4', internal: false }, { address: 'fd7a:115c:a1e0::aa', family: 'IPv6', internal: false }],
     en5: [{ address: '8.8.4.4', family: 'IPv4', internal: false }],
     bridge0: [{ address: '169.254.3.3', family: 'IPv4', internal: false }]
   });
-  assert.deepEqual(list.map(x => [x.address, x.kind]), [['127.0.0.1', 'loopback'], ['192.168.1.20', 'lan'], ['100.101.102.103', 'tailscale']]);
+  assert.deepEqual(list.map(x => [x.address, x.kind]), [['127.0.0.1', 'loopback'], ['192.168.1.20', 'lan'], ['100.101.102.103', 'tailscale'], ['fd7a:115c:a1e0::aa', 'tailscale']]);
+  assert.ok(net.allowedHostFor('[fd7a:115c:a1e0::aa]:8790', ['fd7a:115c:a1e0::aa']));
   assert.ok(net.isTailscaleIp('100.64.0.1') && !net.isTailscaleIp('100.128.0.1'));
   assert.ok(net.allowedHostFor('192.168.1.20:8790', ['192.168.1.20']));
   assert.ok(!net.allowedHostFor('evil.example:8790', ['192.168.1.20']));
@@ -111,30 +112,39 @@ test('agent snippets use the detected base URL and never contain the key when ma
 });
 
 test('network mode: binds extra hosts; remote callers need the network key, not the universal key', async () => {
-  const lan = net.detectInterfaces(os.networkInterfaces()).find(x => x.kind !== 'loopback');
+  const lan = net.detectInterfaces(os.networkInterfaces()).find(x => x.kind === 'lan');
+  const ts = net.detectInterfaces(os.networkInterfaces()).find(x => x.kind === 'tailscale');
+  net.setTailscaleStatusReader(() => ({ ips: ts ? [ts.address] : [], names: [] }));
   const v = new Vault();
-  v.updateSettings({ network: { enabled: true, hosts: lan ? [lan.address] : [], accessKey: 'ik-FAKEnetworkKEY00000000000000000000001' } });
+  v.updateSettings({ network: { enabled: true, hosts: [lan?.address, ts?.address].filter(Boolean), accessKey: 'ik-FAKEnetworkKEY00000000000000000000001' } });
   v.addKey({ name: 'netgood', provider: 'custom', secret: 'fake-net-good-0000000001', baseUrl: 'https://fake.example/v1' });
   v.setChain([{ keyId: v.getKey('netgood').id, model: 'm' }]);
   const gw = createGateway({ vault: v, fetchImpl: async () => new Response('{"ok":true}', { status: 200, headers: { 'content-type': 'application/json' } }) });
-  const port = await gw.start(0, { extraHosts: lan ? [lan.address, '127.0.0.1'] : [] });
+  const port = await gw.start(0, { extraHosts: [lan?.address, ts?.address, '127.0.0.1'].filter(Boolean) });
   try {
     const uk = v.getSettings().universalKey; const nk = v.getSettings().network.accessKey;
     const call = (host, key, extra = {}) => fetch(`http://${host}:${port}/v1/models`, { headers: { Authorization: `Bearer ${key}`, ...extra } });
     assert.equal((await call('127.0.0.1', uk)).status, 200, 'universal key works locally');
     assert.equal((await call('127.0.0.1', uk, { Origin: 'https://evil.example' })).status, 403);
-    if (!lan) return;
-    assert.deepEqual(gw.hosts, ['127.0.0.1', lan.address]);
-    const bad = await call(lan.address, uk);
+    if (lan) {
+      assert.ok(!gw.hosts.includes(lan.address), 'plain LAN addresses are not bound');
+      await assert.rejects(call(lan.address, nk), /fetch failed|ECONNREFUSED|EHOSTUNREACH/);
+    }
+    if (!ts || !gw.hosts.includes(ts.address)) return;
+    assert.deepEqual(gw.hosts, ['127.0.0.1', ts.address]);
+    const bad = await call(ts.address, uk);
     assert.equal(bad.status, 401); assert.match((await bad.json()).error.message, /only works on this (Mac|PC|computer)\./);
-    assert.equal((await call(lan.address, nk)).status, 200, 'network key works over the LAN');
-    assert.equal((await call(lan.address, nk, { Origin: `http://${lan.address}:${port}` })).status, 403, 'no browser requests over the network');
+    assert.equal((await call(ts.address, nk)).status, 200, 'network key works over verified Tailscale');
+    assert.equal((await call(ts.address, nk, { Origin: `http://${ts.address}:${port}` })).status, 403, 'no browser requests over the network');
+    net.setTailscaleStatusReader(() => ({ ips: [], names: [] }));
+    assert.equal((await call(ts.address, nk)).status, 421, 'a bound Tailscale Host is refused once the daemon no longer confirms it');
+    net.setTailscaleStatusReader(() => ({ ips: [ts.address], names: [] }));
     const http = await import('node:http');
-    const rebind = await new Promise((res, rej) => http.get({ host: lan.address, port, path: '/v1/models', headers: { Authorization: `Bearer ${nk}`, Host: 'evil.example' } }, r => { r.resume(); res(r.statusCode); }).on('error', rej));
+    const rebind = await new Promise((res, rej) => http.get({ host: ts.address, port, path: '/v1/models', headers: { Authorization: `Bearer ${nk}`, Host: 'evil.example' } }, r => { r.resume(); res(r.statusCode); }).on('error', rej));
     assert.equal(rebind, 421, 'DNS-rebinding host names are refused');
-    const chat = await fetch(`http://${lan.address}:${port}/v1/chat/completions`, { method: 'POST', headers: { Authorization: `Bearer ${nk}`, 'content-type': 'application/json' }, body: '{"messages":[]}' });
+    const chat = await fetch(`http://${ts.address}:${port}/v1/chat/completions`, { method: 'POST', headers: { Authorization: `Bearer ${nk}`, 'content-type': 'application/json' }, body: '{"messages":[]}' });
     assert.equal(chat.status, 200);
-    const stats = await fetch(`http://${lan.address}:${port}/infinitykeys/stats`, { headers: { Authorization: `Bearer ${nk}` } });
+    const stats = await fetch(`http://${ts.address}:${port}/infinitykeys/stats`, { headers: { Authorization: `Bearer ${nk}` } });
     assert.equal(stats.status, 403, 'network key cannot read stats or request approvals');
-  } finally { await gw.stop(); v.updateSettings({ network: { enabled: false, hosts: [], accessKey: '' } }); }
+  } finally { await gw.stop(); net.setTailscaleStatusReader(null); v.updateSettings({ network: { enabled: false, hosts: [], accessKey: '' } }); }
 });

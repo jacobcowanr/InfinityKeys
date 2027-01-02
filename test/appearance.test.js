@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { tempHome } from './helpers.js';
-import { normalizeAppearance, THEME_IDS, DEFAULT_APPEARANCE, effectiveTheme, WINDOW_BG } from '../src/core/appearance.js';
+import { normalizeAppearance, THEME_IDS, DEFAULT_APPEARANCE, effectiveTheme, WINDOW_BG, LIGHT_THEMES } from '../src/core/appearance.js';
 
 const css = fs.readFileSync(path.join(import.meta.dirname, '..', 'src', 'renderer', 'themes.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 function block(id) {
@@ -70,11 +70,15 @@ test('Onyx is an accepted dark theme and has a matching first-paint background',
   assert.equal(WINDOW_BG.onyx, block('onyx')['--void']);
 });
 
-test('appearance persists in the vault settings and old vaults get the default', async () => {
+test('new vaults start with Steel, appearance persists, and old vaults without appearance fall back to system', async () => {
   tempHome();
   const { Vault } = await import('../src/core/vault.js');
   const v = new Vault().init();
-  assert.deepEqual(v.getSettings().appearance, DEFAULT_APPEARANCE);
+  assert.deepEqual(v.getSettings().appearance, { ...DEFAULT_APPEARANCE, theme: 'steel' });
+  const raw = v.read();
+  delete raw.settings.appearance;
+  v.write(raw);
+  assert.deepEqual(new Vault().getSettings().appearance, DEFAULT_APPEARANCE);
   v.updateSettings({ appearance: normalizeAppearance({ theme: 'onyx', radius: 'round' }, v.getSettings().appearance) });
   assert.equal(new Vault().getSettings().appearance.theme, 'onyx');
   assert.equal(new Vault().getSettings().appearance.radius, 'round');
@@ -106,4 +110,44 @@ test('appearance preserves legacy colors and designs and rejects arbitrary CSS',
   assert.equal(both.savedTheme, 'onyx');
   const cleared = normalizeAppearance({ linkColor: null, buttonColor: null, theme: 'onyx' }, both);
   assert.deepEqual(cleared, { ...DEFAULT_APPEARANCE, theme: 'onyx' });
+});
+
+test('Steel is a standard dark mode with a matching first-paint background', () => {
+  assert.equal(normalizeAppearance({ theme: 'steel' }).theme, 'steel');
+  assert.equal(effectiveTheme({ theme: 'steel' }, false), 'steel');
+  assert.equal(WINDOW_BG.steel, block('steel')['--void']);
+  assert.ok(!LIGHT_THEMES.includes('steel'));
+  assert.equal(normalizeAppearance({ theme: 'light' }, { theme: 'steel' }).savedTheme, undefined);   // not an old design
+  assert.equal(normalizeAppearance({}, { theme: 'from-a-newer-version' }).theme, 'system');
+});
+
+test('the steel plate and its red line are readable', () => {
+  const v = block('steel');
+  const stops = v['--steel-plate'].match(/linear-gradient\(.*$/)[0].match(/#[0-9a-f]{6}/g);
+  assert.equal(stops.length, 5);
+  const icon = fs.readFileSync(new URL('../build/icon.svg', import.meta.url), 'utf8').match(/id="steel".*?<\/linearGradient>/)[0].match(/#[0-9a-f]{6}/g);
+  assert.deepEqual(stops, icon, 'the same dark steel as the app icon');
+  const brightest = '#56616d';   // the lightest steel with the brushed lines on it
+  for (const stop of [...stops, brightest]) for (const ink of ['--steel-ink', '--steel-ink-soft']) assert.ok(ratio(v[ink], stop) >= 4.5);
+  assert.ok(ratio(v['--steel-line'], v['--panel-solid']) >= 3);
+  for (const stop of stops) assert.ok(ratio(v['--steel-logo'], stop) >= 3, `the logo on ${stop}`);
+});
+
+test('the logo is a smooth loop with a dot in the right eye, everywhere it is drawn', () => {
+  for (const [file, times] of [['index.html', 3], ['app.js', 1], ['styles.css', 2]]) {
+    const text = fs.readFileSync(new URL(`../src/renderer/${file}`, import.meta.url), 'utf8');
+    assert.equal(text.split('M200 120c-27-36-45-49.5').length - 1, times, `${file} draws the logo ${times} times`);
+    assert.ok(!text.includes('145.4A50'), `${file} has no key with teeth left`);
+    assert.equal(text.split('M267.5 120h.01').length - 1, times, `${file} draws the dot each time`);
+  }
+});
+
+test('the app icon is the same loop and dot, in red on dark steel, and every size is there', () => {
+  const file = (f) => fs.readFileSync(new URL(`../${f}`, import.meta.url));
+  const size = (png) => [png.readUInt32BE(16), png.readUInt32BE(20)];
+  for (const f of ['build/icon.svg', 'build/icon-small.svg', 'src/remote/icon.svg']) assert.ok(/M32 16c-6-8-10-11-15-11/.test(file(f)) && /M47 16h\.01/.test(file(f)) && /#dc162b/.test(file(f)), f);
+  assert.deepEqual(size(file('build/icon.png')), [1024, 1024]);
+  for (const [name, w, h] of [['BadgeLogo', 24, 24], ['LargeTile', 310, 310], ['SmallTile', 71, 71], ['Square150x150Logo', 150, 150], ['Square44x44Logo', 44, 44], ['StoreLogo', 50, 50], ['Wide310x150Logo', 310, 150]]) assert.deepEqual(size(file(`build/appx/${name}.png`)), [w, h], name);
+  const ico = file('build/icon.ico'); const sizes = Array.from({ length: ico.readUInt16LE(4) }, (_, i) => size(ico.subarray(ico.readUInt32LE(6 + 16 * i + 12)))[0]);
+  assert.deepEqual(sizes, [16, 20, 24, 32, 40, 48, 64, 128, 256]);
 });

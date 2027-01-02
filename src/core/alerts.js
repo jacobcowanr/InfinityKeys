@@ -11,7 +11,12 @@ export function validWebhookUrl(raw) {
   let u; try { u = new URL(s); } catch { throw new Error('The alert webhook must be a full https:// URL'); }
   if (u.protocol !== 'https:') throw new Error('The alert webhook must use https://');
   if (u.username || u.password) throw new Error('Put no user name or password in the webhook URL');
-  if (/^(localhost|127\.|10\.|192\.168\.|169\.254\.|\[?::1\]?$)/i.test(u.hostname)) throw new Error('The alert webhook must be a public https host');
+  const host = u.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  const oct = host.match(/^172\.(\d+)\./);
+  if (host === 'localhost' || host === '::1' || host.endsWith('.localhost') || /^(127\.|10\.|192\.168\.|169\.254\.|0\.)/.test(host)
+      || (oct && Number(oct[1]) >= 16 && Number(oct[1]) <= 31) || /^(fc|fd|fe80:)/.test(host)) {
+    throw new Error('The alert webhook must be a public https host');
+  }
   return u.toString();
 }
 

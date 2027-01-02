@@ -29,8 +29,9 @@
 // material is passed to `security` / PowerShell on stdin, never on the command line.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { keyFile, home, profileId, DEFAULT_PROFILE, validProfileId } from './paths.js';
+import { keyFile, replaceFile, home, profileId, DEFAULT_PROFILE, validProfileId } from './paths.js';
 
 // A second install (e.g. "InfinityKeys (Testing)") sets INFINITYKEYS_KEYCHAIN_SERVICE so it gets its own
 // Keychain item and can never read, overwrite or re-wrap the main app's data key.
@@ -69,6 +70,14 @@ export { keystoreMode };
 let dpapiTest = null;
 export function setDpapiForTests(hook) { dpapiTest = hook; }
 
+/** Resolve the system PowerShell absolutely, never through PATH or the caller's working directory. */
+export function windowsPowerShellPath(env = process.env, exists = fs.existsSync) {
+  const absWin = (root) => /^[A-Za-z]:[\\/]/.test(root) || /^\\\\[^\\]+\\[^\\]+/.test(root);
+  const roots = [...new Set([env.SystemRoot, env.windir, 'C:\\Windows'].filter(Boolean).map(String).filter(absWin))];
+  const exe = root => path.win32.join(root, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  return roots.map(exe).find(candidate => exists(candidate)) || exe(roots[0]);
+}
+
 function dpapiCall(op, b64) {
   // Every failure becomes the user-facing message (the underlying error stays on .cause for logs).
   const fail = (cause) => { const e = new Error(dpapiUnavailable(op)); if (cause) e.cause = cause; return e; };
@@ -91,7 +100,7 @@ function dpapiCall(op, b64) {
       '[Console]::Out.Write([Convert]::ToBase64String($o))',
     ].join('\n');
     const encoded = Buffer.from(script, 'utf16le').toString('base64');
-    const out = execFileSync('powershell.exe',
+    const out = execFileSync(windowsPowerShellPath(),
       ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encoded],
       { input: `${b64}\n`, encoding: 'utf8', timeout: 30000, windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
     const v = String(out).trim();
@@ -150,7 +159,7 @@ function writeStoredRaw(mode, account, raw) {
     const { args, input } = keychainWriteCommand(raw, account);
     execFileSync('security', args, { input, stdio: ['pipe', 'ignore', 'ignore'] });
   } else {
-    fs.writeFileSync(keyFile(), raw, { mode: 0o600 });
+    replaceFile(keyFile(), raw);   // without this file the vault can't be opened, so it is never half written
   }
 }
 
@@ -212,6 +221,7 @@ function writeStoredVerified(mode, account, value, previous = readStored(mode, a
   invalidateProtection(mode);
 }
 
+const FULL_TAG = { authTagLength: 16 };   // without this, Node also accepts a tag that was cut short
 const aad = (h) => Buffer.from(JSON.stringify({ wrapped: true, v: h.v, kdf: h.kdf }));
 
 /** Wrap a 32-byte data key with a passphrase → a JSON string (no raw key bytes in it). */
@@ -233,7 +243,7 @@ export function unwrapKey(blob, passphrase) {
   const N = Number(b.kdf.N), r = Number(b.kdf.r), p = Number(b.kdf.p);
   if (!(N >= 2 ** 14 && N <= 2 ** 20 && r >= 1 && r <= 16 && p >= 1 && p <= 4)) throw new Error('Unsupported wrap settings');
   const dk = crypto.scryptSync(String(passphrase ?? '').normalize('NFKC'), Buffer.from(b.kdf.salt, 'base64'), 32, { N, r, p, maxmem: KDF.maxmem });
-  const d = crypto.createDecipheriv('aes-256-gcm', dk, Buffer.from(b.iv, 'base64'));
+  const d = crypto.createDecipheriv('aes-256-gcm', dk, Buffer.from(b.iv, 'base64'), FULL_TAG);
   d.setAAD(aad(b)); d.setAuthTag(Buffer.from(b.tag, 'base64'));
   let key;
   try { key = Buffer.concat([d.update(Buffer.from(b.data, 'base64')), d.final()]); } catch { throw new Error(WRONG_PASSPHRASE); }
@@ -260,6 +270,7 @@ export function keyProtection() {
     : s.dpapi ? 'dpapi'
     : s.wrapped ? 'passphrase'
     : mode === 'dpapi' ? 'file'      // legacy bare key: honest label until the automatic migration
+    : mode === 'file' ? 'file'
     : 'keychain';
   if (r !== 'none') protectionCache.set(slot, r);   // "none" isn't remembered: a key may be created next
   return r;
@@ -415,7 +426,7 @@ export function encrypt(plain, key) {
 
 export function decrypt(blob, key) {
   const { iv, tag, data } = JSON.parse(blob);
-  const d = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(iv, 'base64'));
+  const d = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(iv, 'base64'), FULL_TAG);
   d.setAuthTag(Buffer.from(tag, 'base64'));
   return Buffer.concat([d.update(Buffer.from(data, 'base64')), d.final()]).toString('utf8');
 }

@@ -1,6 +1,8 @@
 // The Agent Workspace's Local / Uncensored choice: the models in the owner's ik:uncensored list that run on this
 // computer, and nothing else. An address on the network, a rented server and a relay to a cloud service don't count.
 import { EXPLICIT_ALIAS, resolveAlias } from './routing.js';
+import { secretSafeUrl, fetchSameOrigin } from './net.js';
+import { keyDestinationConfirmed } from './providers.js';
 
 const HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']), RELAYS = new Set(['omniroute']);
 const REMOTE_MODEL = /(^|[:._\/-])(?:cloud|remote)([:._\/-]|$)/i;   // Ollama's own names for models it doesn't run here
@@ -18,9 +20,13 @@ export function localTargets(data, { gatewayPort, keyId = '', model = '' } = {})
 
 /** How many tokens the local server says this model can take, or 0 when it doesn't say. */
 export async function localContext({ key, model }, fetchImpl = fetch) {
+  if (!keyDestinationConfirmed(key)) return 0;
   try {
-    const r = await fetchImpl(`${key.baseUrl.replace(/\/+$/, '')}/models`, { headers: { Authorization: `Bearer ${key.secret}` }, redirect: 'error', signal: AbortSignal.timeout(3000) });
-    const m = r.ok && (await r.json())?.data?.find(x => x.id === model), n = Number(m?.max_model_len || m?.context_length || m?.context_window);
+    const url = `${key.baseUrl.replace(/\/+$/, '')}/models`;
+    if (!secretSafeUrl(url).ok) return 0;
+    const r = await fetchSameOrigin(fetchImpl, url, { headers: { Authorization: `Bearer ${key.secret}` }, signal: AbortSignal.timeout(3000) });
+    const body = r.ok ? await readJsonLimited(r, 1024 * 1024) : null;
+    const m = body?.data?.find(x => x.id === model), n = Number(m?.max_model_len || m?.context_length || m?.context_window);
     return Number.isSafeInteger(n) && n > 0 ? n : 0;
   } catch { return 0; }
 }
@@ -40,4 +46,22 @@ export function fitHistory(history, { context, now }) {
   while (from < history.length && cut > 0) cut -= sizes[from++];
   while (from < history.length && history[from].role !== 'user') from++;
   return history.slice(from);
+}
+
+async function readJsonLimited(res, max) {
+  if (!res.body?.getReader) {
+    const text = await res.text();
+    if (Buffer.byteLength(text) > max) throw new Error('Response too large');
+    return JSON.parse(text);
+  }
+  const reader = res.body.getReader();
+  const chunks = []; let n = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    n += value.byteLength;
+    if (n > max) { try { await reader.cancel(); } catch {} throw new Error('Response too large'); }
+    chunks.push(Buffer.from(value));
+  }
+  return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }

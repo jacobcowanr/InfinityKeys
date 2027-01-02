@@ -14,6 +14,8 @@ const MAX_TEXT = 5 * 1024 * 1024;
 const MAX_ZIP_ENTRIES = 200;
 const MAX_ZIP_BYTES = 25 * 1024 * 1024;
 const MAX_XLSX_COLUMNS = 16384;
+const MAX_DELIMITED_ROWS = 100_000;
+const MAX_DELIMITED_CELLS = 1_000_000;
 const OCR_SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'ocr-vision.jxa.js');
 
 export class UnsupportedFile extends Error {}
@@ -46,42 +48,134 @@ export function sniff(buf, name = '') {
 // ---------- helpers ----------
 const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
 export function decodeXml(s) {
-  return s.replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos);/gi, (m, e) =>
-    e[0] === '#' ? String.fromCodePoint(e[1].toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10)) : ENT[e.toLowerCase()]);
+  return String(s).replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos);/gi, (m, e) => {
+    if (e[0] !== '#') return ENT[e.toLowerCase()];
+    const code = e[1].toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+    return Number.isInteger(code) && code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : m;
+  });
+}
+
+function parseXmlTag(raw) {
+  const s = raw.trim();
+  if (!s) return null;
+  let closing = false, body = s;
+  if (body[0] === '/') { closing = true; body = body.slice(1).trimStart(); }
+  let selfClosing = false;
+  if (!closing) {
+    const end = /\/\s*$/.exec(body);
+    if (end) { selfClosing = true; body = body.slice(0, end.index).trimEnd(); }
+  }
+  if (!body || body[0] === '!' || body[0] === '?') return null;
+  const name = /^[A-Za-z_][\w:.-]*/.exec(body);
+  return name ? { name: name[0], closing, selfClosing } : null;
+}
+
+/** Single-pass XML scanner: skips comments/PIs, emits CDATA literally, and reads tags quote-aware. */
+function scanXml(xml, { text, tag } = {}) {
+  const n = xml.length;
+  let i = 0, textStart = 0;
+  const emitText = end => { if (end > textStart && text) text(xml.slice(textStart, end)); };
+  while (i < n) {
+    const lt = xml.indexOf('<', i);
+    if (lt === -1) { if (text) text(xml.slice(textStart)); break; }
+    emitText(lt);
+    if (xml.startsWith('<!--', lt)) {
+      const end = xml.indexOf('-->', lt + 4);
+      if (end === -1) return;
+      i = end + 3; textStart = i; continue;
+    }
+    if (xml.startsWith('<?', lt)) {
+      const end = xml.indexOf('?>', lt + 2);
+      if (end === -1) return;
+      i = end + 2; textStart = i; continue;
+    }
+    if (xml.startsWith('<![CDATA[', lt)) {
+      const end = xml.indexOf(']]>', lt + 9);
+      if (end === -1) { if (text) text(xml.slice(lt + 9)); return; }
+      if (text) text(xml.slice(lt + 9, end));
+      i = end + 3; textStart = i; continue;
+    }
+    let j = lt + 1, quote = '';
+    for (; j < n; j++) {
+      const ch = xml[j];
+      if (quote) { if (ch === quote) quote = ''; }
+      else if (ch === '"' || ch === "'") quote = ch;
+      else if (ch === '>') break;
+    }
+    if (j >= n) return;
+    const info = parseXmlTag(xml.slice(lt + 1, j));
+    if (info && tag) tag({ ...info, start: lt, end: j + 1 });
+    i = j + 1; textStart = i;
+  }
+}
+
+/** Strip XML tags/comments/PIs while emitting CDATA content literally. Does not decode entities. */
+export function stripXmlTags(xml) {
+  let out = '';
+  scanXml(String(xml ?? ''), { text: raw => { out += raw; } });
+  return out;
 }
 
 const cellText = s => s.replace(/[\t\r\n]+/g, ' ').trim();
+const CELL_TAGS = new Set(['w:tc', 'table:table-cell', 'a:tc']);
+const PARAGRAPH_END_TAGS = new Set(['w:p', 'text:p', 'text:h', 'a:p']);
+const ROW_END_TAGS = new Set(['w:tr', 'table:table-row', 'a:tr']);
+const TAB_TAGS = new Set(['w:tab', 'text:tab']);
+const BREAK_TAGS = new Set(['w:br', 'text:line-break', 'a:br']);
 
 /** Word/PowerPoint/OpenDocument XML → text. Table rows become tab-separated lines. */
 export function officeXmlToText(xml) {
   if (xml.length > MAX_TEXT) throw new UnsupportedFile('Office XML text is larger than 5 MB');
-  return decodeXml(xml
-    // a table cell (which may hold several paragraphs) collapses to one tab-terminated value
-    .replace(/<(w:tc|table:table-cell|a:tc)\b[\s\S]*?<\/\1>/g, m =>
-      cellText(decodeXml(m.replace(/<\/(w:p|text:p|a:p)>/g, ' ').replace(/<[^>]+>/g, ''))) + '\t')
-    .replace(/<(w:tab|text:tab)\/>/g, '\t')
-    .replace(/<(w:br|text:line-break|a:br)\b[^>]*\/>/g, '\n')
-    .replace(/<\/(w:p|text:p|text:h|a:p|w:tr|table:table-row|a:tr)>/g, '\n')
-    .replace(/<[^>]+>/g, ''))
-    .replace(/\t+\n/g, '\n');
+  let out = '', cell = '', cellDepth = 0;
+  const append = (s) => { if (cellDepth > 0) cell += s; else out += s; };
+  const flushCell = () => { out += cellText(decodeXml(cell)) + '\t'; cell = ''; };
+  scanXml(xml, {
+    text: raw => append(cellDepth > 0 ? raw : decodeXml(raw)),
+    tag: ({ name, closing, selfClosing }) => {
+      if (closing) {
+        if (CELL_TAGS.has(name)) {
+          if (cellDepth > 0) { cellDepth--; if (cellDepth === 0) flushCell(); }
+        } else if (PARAGRAPH_END_TAGS.has(name)) append(cellDepth > 0 ? ' ' : '\n');
+        else if (ROW_END_TAGS.has(name)) append('\n');
+        return;
+      }
+      if (selfClosing) {
+        if (TAB_TAGS.has(name)) append('\t');
+        else if (BREAK_TAGS.has(name)) append('\n');
+        return;
+      }
+      if (CELL_TAGS.has(name)) { cellDepth++; if (cellDepth === 1) cell = ''; }
+    }
+  });
+  if (cellDepth > 0) flushCell();
+  return out.replace(/\t+\n/g, '\n');
 }
 
 /** Minimal RFC-4180 CSV/TSV parser → rows of cells. */
 export function parseDelimited(text) {
   const firstLine = text.slice(0, text.indexOf('\n') >>> 0 || text.length);
-  const delim = (firstLine.match(/\t/g) || []).length > (firstLine.match(/,/g) || []).length ? '\t'
-    : (firstLine.match(/;/g) || []).length > (firstLine.match(/,/g) || []).length ? ';' : ',';
-  const rows = []; let row = []; let cell = ''; let q = false;
+  const count = (ch) => { let n = 0; for (let i = 0; i < firstLine.length; i++) if (firstLine[i] === ch) n++; return n; };
+  const tabs = count('\t'), commas = count(','), semis = count(';');
+  const delim = tabs > commas ? '\t' : semis > commas ? ';' : ',';
+  const rows = []; let row = []; let cell = ''; let q = false; let cells = 0;
+  const pushCell = () => {
+    if (++cells > MAX_DELIMITED_CELLS) throw new UnsupportedFile('Delimited text has too many cells');
+    row.push(cell); cell = '';
+  };
+  const pushRow = () => {
+    if (rows.length >= MAX_DELIMITED_ROWS) throw new UnsupportedFile('Delimited text has too many rows');
+    rows.push(row); row = [];
+  };
   for (let i = 0; i < text.length; i++) {
     const ch = text[i];
     if (q) {
       if (ch === '"' && text[i + 1] === '"') { cell += '"'; i++; } else if (ch === '"') q = false; else cell += ch;
     } else if (ch === '"' && cell === '') q = true;
-    else if (ch === delim) { row.push(cell); cell = ''; }
-    else if (ch === '\n' || ch === '\r') { if (ch === '\r' && text[i + 1] === '\n') i++; row.push(cell); rows.push(row); row = []; cell = ''; }
+    else if (ch === delim) pushCell();
+    else if (ch === '\n' || ch === '\r') { if (ch === '\r' && text[i + 1] === '\n') i++; pushCell(); pushRow(); }
     else cell += ch;
   }
-  if (cell !== '' || row.length) { row.push(cell); rows.push(row); }
+  if (cell !== '' || row.length) { pushCell(); pushRow(); }
   return rows;
 }
 
@@ -104,7 +198,28 @@ function zipBudget(zip) {
   };
   const takeBytes = async (f, asText) => {
     if (declaredSize(f) > bytesLeft) throw new ZipLimit('Zip contents exceed the 25 MB decompressed limit');
-    const out = await f.async(asText ? 'string' : 'uint8array');
+    const limit = bytesLeft, chunks = []; let total = 0;
+    await new Promise((resolve, reject) => {
+      let done = false;
+      const stream = f.nodeStream('nodebuffer');
+      const stop = (err) => {
+        if (done) return;
+        done = true;
+        try { stream.destroy?.(); } catch {}
+        reject(err);
+      };
+      stream.on('data', (chunk) => {
+        if (done) return;
+        const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+        total += buf.length;
+        if (total > limit) { stop(new ZipLimit('Zip contents exceed the 25 MB decompressed limit')); return; }
+        chunks.push(buf);
+      });
+      stream.on('error', (err) => { if (!done) { done = true; reject(err); } });
+      stream.on('end', () => { if (!done) { done = true; resolve(); } });
+    });
+    const raw = Buffer.concat(chunks, total);
+    const out = asText ? raw.toString('utf8') : raw;
     const size = asText ? Buffer.byteLength(out) : out.length;
     if (size > bytesLeft) throw new ZipLimit('Zip contents exceed the 25 MB decompressed limit');
     bytesLeft -= size;
@@ -124,11 +239,61 @@ function zipBudget(zip) {
   };
 }
 
-async function xlsxToText(zip, budget) {
+function xlsxSharedStrings(ss) {
   const shared = [];
+  let inSi = 0, siText = '', tDepth = 0, tStart = -1;
+  scanXml(ss, {
+    tag: ({ name, closing, selfClosing, start, end }) => {
+      if (name === 'si') {
+        if (!closing && !selfClosing) {
+          inSi++;
+          if (inSi === 1) { siText = ''; tDepth = 0; tStart = -1; }
+        } else if (closing && inSi > 0) {
+          inSi--;
+          if (inSi === 0) shared.push(siText);
+        } else if (selfClosing && inSi === 0) shared.push('');
+        return;
+      }
+      if (inSi <= 0 || name !== 't') return;
+      if (!closing && !selfClosing) {
+        if (tDepth === 0) tStart = end;
+        tDepth++;
+      } else if (closing && tDepth > 0) {
+        tDepth--;
+        if (tDepth === 0 && tStart >= 0) {
+          siText += decodeXml(stripXmlTags(ss.slice(tStart, start)));
+          tStart = -1;
+        }
+      }
+    }
+  });
+  return shared;
+}
+
+function firstXmlTagText(xml, tagName) {
+  let out = '', found = false, depth = 0, start = -1;
+  scanXml(xml, {
+    tag: ev => {
+      if (found || ev.name !== tagName) return;
+      if (!ev.closing && !ev.selfClosing) {
+        if (depth === 0) start = ev.end;
+        depth++;
+      } else if (ev.closing && depth > 0) {
+        depth--;
+        if (depth === 0 && start >= 0) {
+          out = decodeXml(stripXmlTags(xml.slice(start, ev.start)));
+          found = true; start = -1;
+        }
+      } else if (ev.selfClosing && depth === 0) { out = ''; found = true; }
+    }
+  });
+  return out;
+}
+
+async function xlsxToText(zip, budget) {
   const ssFile = zip.file('xl/sharedStrings.xml');
   const ss = ssFile ? await budget.text(ssFile) : '';
-  if (ss) for (const si of ss.match(/<si\b[\s\S]*?<\/si>/g) || []) shared.push(decodeXml((si.match(/<t\b[^>]*>[\s\S]*?<\/t>/g) || []).map(t => t.replace(/<[^>]+>/g, '')).join('')));
+  const shared = ss ? xlsxSharedStrings(ss) : [];
   const wbFile = zip.file('xl/workbook.xml');
   const wb = wbFile ? await budget.text(wbFile) : '';
   const names = [...wb.matchAll(/<sheet\b[^>]*name="([^"]*)"/g)].map(m => decodeXml(m[1]));
@@ -139,18 +304,22 @@ async function xlsxToText(zip, budget) {
     const xml = await budget.text(zip.file(f));
     const rows = [];
     for (const r of xml.match(/<row\b[\s\S]*?<\/row>/g) || []) {
-      const cells = [];
+      const cells = []; let rawRowSize = 0;
       for (const c of r.match(/<c\b[^>]*?(?:\/>|>[\s\S]*?<\/c>)/g) || []) {
         const ref = (c.match(/\br="([A-Z]+)\d+"/i) || [, 'A'])[1];
         const type = (c.match(/\bt="([^"]+)"/) || [])[1];
         let v = '';
-        if (type === 'inlineStr') v = decodeXml((c.match(/<t\b[^>]*>([\s\S]*?)<\/t>/) || [, ''])[1]);
+        if (type === 'inlineStr') v = firstXmlTagText(c, 't');
         else {
           const raw = (c.match(/<v>([\s\S]*?)<\/v>/) || [, ''])[1];
           v = type === 's' ? (shared[Number(raw)] ?? '') : decodeXml(raw);
         }
         const column = colIndex(ref);
-        if (column >= 0 && column < MAX_XLSX_COLUMNS) cells[column] = v;
+        if (column >= 0 && column < MAX_XLSX_COLUMNS) {
+          if (v.length + 1 > MAX_TEXT - outputSize - rawRowSize) throw new UnsupportedFile('Spreadsheet text exceeds the 5 MB limit');
+          rawRowSize += v.length + 1;
+          cells[column] = v;
+        }
       }
       const line = rowsToTsv([Array.from(cells, x => x ?? '')]);
       outputSize += line.length + 1;

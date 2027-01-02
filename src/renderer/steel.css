@@ -1,0 +1,297 @@
+/* Steel theme: brushed dark steel plates, carbon surfaces and red markers.
+   Every rule is scoped to [data-theme="steel"] so other themes remain unchanged. */
+
+html[data-effects="off"][data-theme="steel"] {
+  --steel-plate: var(--steel-flat);
+  --steel-carbon: #0e0f11;
+}
+
+/* ---------- Page header plate (Seat 1) ---------- */
+[data-theme="steel"] main {
+  --main-top: max(12px, calc(32px - env(titlebar-area-height, 0px)));
+  --main-side: max(var(--pad-x), calc((100vw - var(--rail-w) - 1440px) / 2));
+}
+@media (min-width: 960px) {
+  [data-theme="steel"] main { --main-top: max(16px, calc(24px - env(titlebar-area-height, 0px))); }
+}
+@media (max-width: 719px) {
+  [data-theme="steel"] main { --main-top: 16px; }
+}
+
+[data-theme="steel"] main .head:has(h1) {
+  box-sizing: border-box;
+  width: auto;
+  max-width: none;
+  margin: calc(-1 * var(--main-top)) calc(-1 * var(--main-side)) 20px;
+  padding: var(--main-top) var(--main-side) 18px;
+  background: var(--steel-plate);
+  color: var(--steel-ink-soft);
+  border-bottom: 4px solid var(--steel-line);
+}
+/* The plate is as tall as the logo's, so the two red lines are one line on every page. */
+@media (min-width: 720px) {
+  [data-theme="steel"] main .head:has(h1) { min-height: 104px; padding-bottom: 12px; }
+}
+/* One sheet of steel lies across the top of the window. The logo plate and the page header each show their part of it,
+   lined up by these offsets, and the strip beside the scrollbar shows the sheet itself (.app::after). */
+[data-theme="steel"] {
+  --stick: 0px;
+  --sheet-x: calc(-1 * var(--rail-w));
+  --sheet-y: round(-1 * var(--main-at, 0px), 1px);
+  --sheet-h: calc(var(--main-at, 0px) + var(--head-h, 104px));
+}
+@media (min-width: 720px) {
+  [data-theme="steel"] main .head:has(h1) { min-height: calc(104px - env(titlebar-area-height, 0px)); }
+}
+[data-theme="steel"] main .head:has(h1) {
+  background-origin: border-box;
+  background-position: var(--sheet-x) var(--sheet-y);
+  background-size: auto, 100vw round(var(--sheet-h), 1px);
+}
+[data-theme="steel"] .home-head { display: contents; }
+
+/* The header stays and the page scrolls under it. A very short window keeps that room for the page. */
+@media (min-height: 480px) {
+  [data-theme="steel"] { --stick: var(--head-h, 104px); }
+  [data-theme="steel"] main .head:has(h1) { position: sticky; top: calc(-1 * var(--main-top)); z-index: 35; }
+  [data-theme="steel"] main { scroll-padding-top: calc(var(--stick) + 8px); }
+  [data-theme="steel"] main::-webkit-scrollbar-track { margin-top: var(--stick); }
+  [data-theme="steel"] .app::after {
+    content: "";
+    position: fixed;
+    inset: 0 0 auto;
+    z-index: -1;
+    box-sizing: border-box;
+    height: var(--sheet-h);
+    background: var(--steel-plate);
+    background-origin: border-box;
+    background-size: auto, 100vw round(var(--sheet-h), 1px);
+    border-bottom: 4px solid var(--steel-line);
+  }
+  [data-theme="steel"] :is(.settings-index, .uk-anchors) { top: calc(var(--stick) + 12px); }
+}
+
+[data-theme="steel"] main .head:has(h1) h1 {
+  color: var(--steel-ink);
+  text-shadow: none;
+}
+[data-theme="steel"] main .head:has(h1) :is(.sub, .muted, .vault-protect, .vault-protect-line, .settings-version) {
+  color: var(--steel-ink-soft);
+}
+[data-theme="steel"] main .head:has(h1) :is(a, summary, .inline-details > summary, .btn.link) {
+  color: var(--steel-ink);
+}
+[data-theme="steel"] main .head:has(h1) :is(.gw-state, .gw-state:has(.off)) {
+  color: var(--steel-ink);
+  background: rgba(255, 255, 255, .08);
+  border: 1px solid rgba(255, 255, 255, .28);
+}
+[data-theme="steel"] main .head:has(h1) .btn:not(.link):not(.primary) {
+  background: rgba(20, 22, 25, .9);
+  border-color: var(--field-line);
+  color: var(--text);
+  box-shadow: none;
+}
+[data-theme="steel"] main .head:has(h1) .btn:not(.link):not(.primary):hover {
+  background: #141619;
+  border-color: var(--steel-ink);
+}
+/* A menu or field on the plate is dark, so its words are light. */
+[data-theme="steel"] main .head:has(h1) :is(select, input) {
+  background-color: #1a1c20;
+  border-color: var(--field-line);
+  color: var(--text);
+}
+[data-theme="steel"] main .head:has(h1) .btn.primary {
+  background: var(--grad-btn);
+  border-color: var(--steel-ink);
+  color: var(--on-accent);
+  box-shadow: none;
+}
+html[data-theme="steel"]:not([data-custom-buttons]) main [data-act="add"].btn.primary {
+  background: linear-gradient(180deg, #e0182d, #c41226);
+  border-color: #8f0e1c;
+  color: #ffffff;
+}
+html[data-theme="steel"]:not([data-custom-buttons]) main [data-act="add"].btn.primary:hover {
+  background: linear-gradient(180deg, #c91427, #ad0f20);
+  border-color: #700a15;
+  filter: none;
+}
+[data-theme="steel"] main .head:has(h1) :is(button, a, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--steel-ink);
+  outline-offset: 2px;
+}
+
+/* ---------- Carbon tokens for controls (Seat 2) ----------
+   A person's own link color is set inline on <html>, so it still wins over --focus, --nav-edge and --selected-bg. */
+[data-theme="steel"] {
+  --wm-a: 0;
+  --focus: #ff5263;
+  --nav-edge: var(--steel-line);
+  --selected-bg: #22262b;
+  --hover-bg: #1c1f23;
+  --line: #2c3035;
+  --divider: #2c3035;
+  --line-strong: #6b727a;
+  --field-line: #6b727a;
+  --inset: #0e0f11;
+}
+
+/* ---------- Sidebar ---------- */
+[data-theme="steel"] :is(.sidebar, .tp-side),
+html[data-effects="off"][data-theme="steel"] .sidebar {
+  background: var(--steel-carbon);
+  backdrop-filter: none;
+}
+/* The plate covers the sidebar's top and side padding, so it reaches the window edge behind the Mac window buttons. */
+[data-theme="steel"] .brand {
+  --pad: 12px;
+  height: auto;
+  min-height: max(104px, var(--sheet-h));
+  margin: -40px calc(-1 * var(--pad) - 1px) 10px calc(-1 * var(--pad));   /* 1px: over the sidebar's own edge, which would cut the sheet */
+  padding: 40px 20px 0;
+  background: var(--steel-plate);
+  background-origin: border-box;
+  background-size: auto, 100vw round(var(--sheet-h), 1px);
+  border-bottom: 4px solid var(--steel-line);
+}
+@media (min-width: 720px) and (max-width: 959px) {
+  [data-theme="steel"] .brand { --pad: 8px; padding-inline: 0; }
+}
+[data-theme="steel"] .brand-name {
+  background: none;
+  color: var(--steel-ink);
+  -webkit-text-fill-color: var(--steel-ink);
+}
+[data-theme="steel"] .brand .logo { filter: none; }
+[data-theme="steel"] .brand .logo g { stroke: var(--steel-logo); stroke-width: 22; }
+[data-theme="steel"] .brand:focus-visible,
+[data-theme="steel"] .brand :focus-visible { outline-color: var(--steel-ink); }
+
+[data-theme="steel"] .sidebar .ico { color: currentColor; text-shadow: none; }
+[data-theme="steel"] .sidebar nav button.active::before { box-shadow: none; }
+[data-theme="steel"] .nav-bottom { border-top-color: var(--steel-line); }
+/* The gear is a picture, so it is tinted to the logo's red and keeps its shading. */
+[data-theme="steel"] .gear-ic,
+[data-theme="steel"] .nav-icon-btn:is(:focus-visible, .active) .gear-ic { filter: grayscale(1) brightness(.6) sepia(1) hue-rotate(-56deg) saturate(6); }
+[data-theme="steel"] .nav-icon-btn:hover .gear-ic { filter: grayscale(1) brightness(.72) sepia(1) hue-rotate(-56deg) saturate(5.5); }
+/* Settings sits outside #nav, so the open-page marker is repeated for it. */
+[data-theme="steel"] .nav-bottom .nav-icon-btn.active { background: var(--selected-bg); color: var(--hi); }
+[data-theme="steel"] .nav-bottom .nav-icon-btn.active::before {
+  content: "";
+  position: absolute;
+  inset-block: 8px;
+  inset-inline-start: 0;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--nav-edge);
+}
+
+@media (max-width: 719px) {
+  [data-theme="steel"] { --drawer-bg: #0e0f11; }
+  /* The strip with Menu, Search and Settings is the top of the same sheet. */
+  [data-theme="steel"] .sidebar,
+  html[data-effects="off"][data-theme="steel"] .sidebar { background: var(--steel-plate); background-size: auto, 100vw round(var(--sheet-h), 1px); border-bottom: 0; }
+  [data-theme="steel"] .sidebar :is(.nav-menu-btn, .nav-pal-btn) { color: var(--steel-ink); }
+  [data-theme="steel"] .sidebar :is(.nav-menu-btn, .nav-pal-btn, .nav-icon-btn):hover { background: rgba(255, 255, 255, .1); }
+  [data-theme="steel"] .sidebar :is(.nav-menu-btn, .nav-pal-btn, .nav-icon-btn):focus-visible { outline-color: var(--steel-ink); }
+  [data-theme="steel"] #nav { background: var(--drawer-bg); }
+}
+
+/* ---------- Buttons ----------
+   :where() keeps these weak enough that the server start, stop and quiet buttons keep their own meaning. */
+[data-theme="steel"] .btn,
+[data-theme="steel"] .btn:hover { box-shadow: none; }
+[data-theme="steel"] .btn:where(:not(.primary, .link, .srv-go, .srv-halt, .quiet, .ws-gpt)) {
+  background: var(--panel-2);
+  border-color: var(--field-line);
+}
+[data-theme="steel"] .btn:where(:not(.primary, .link, .srv-go, .srv-halt, .quiet, .ws-gpt)):hover {
+  background: var(--selected-bg);
+  border-color: var(--muted);
+}
+[data-theme="steel"] .btn.ws-gpt,
+[data-theme="steel"] .btn.ws-gpt:hover {
+  background: #fff;
+  color: #000;
+  border-color: #fff;
+}
+[data-theme="steel"] .btn.tone .btn-ic { color: currentColor; }
+[data-theme="steel"] .btn:is(.danger, .swap):not(.primary) {
+  color: var(--bad-text);
+  border-color: rgba(var(--bad-rgb), .6);
+}
+
+/* ---------- Forms, dialogs and the short message ---------- */
+[data-theme="steel"] :is(input, select, textarea):focus { box-shadow: none; }
+[data-theme="steel"] dialog { background: var(--panel-solid); border-color: var(--field-line); }
+[data-theme="steel"] #toast { background: var(--panel-solid); color: var(--hi); border: 1px solid var(--field-line); }
+
+/* ---------- Panels, cards and tables: flat, one gray edge ---------- */
+[data-theme="steel"] :is(.card, .panel, .tablewrap) { box-shadow: none; backdrop-filter: none; }
+/* Panels that warn keep their own tint and edge. */
+[data-theme="steel"] :is(.card, .panel, .tablewrap):where(:not(.swap-panel, .team-warning)) {
+  background: var(--panel-solid);
+  border-color: var(--divider);
+}
+[data-theme="steel"] .panel.danger-zone { border-color: rgba(var(--bad-rgb), .6); }
+[data-theme="steel"] :is(.prov, .free-model-card):hover { box-shadow: none; transform: none; border-color: var(--field-line); }
+[data-theme="steel"] main :is(.home-agent, .uk-conn) { background: var(--panel-solid); border-color: var(--divider); }
+[data-theme="steel"] .drop:is(:hover, :focus-visible) { box-shadow: none; }
+[data-theme="steel"] :is(.chain-pos, .meter > span, .dot, .badge:not(.server-on)::before) { box-shadow: none; }
+
+/* ---------- Selected tabs, rows and options ----------
+   Drawn as backgrounds, not shadows, so they stay when "Background effects" is off. */
+[data-theme="steel"] main .subtabs button[aria-selected="true"] {
+  background: linear-gradient(var(--nav-edge), var(--nav-edge)) bottom / 100% 3px no-repeat, var(--selected-bg);
+  box-shadow: none;
+}
+/* The Vault's own tabs are red, and the open one is a piece of the steel above.
+   Words and focus rings are white on both: a red ring or a chosen link color could not be seen on them. */
+[data-theme="steel"] main .vault-tabs { background: #5c0a14; border-color: var(--steel-line); }
+[data-theme="steel"] main .vault-tabs button { background: #8a0d1b linear-gradient(180deg, #a81022, #8a0d1b); color: #fff; outline-color: #5c0a14; }
+[data-theme="steel"] main .vault-tabs button:hover { background: #a30f20 linear-gradient(180deg, #c41226, #a30f20); color: #fff; }
+[data-theme="steel"] main .vault-tabs button[data-empty="1"]:not([aria-selected="true"]) { opacity: 1; color: #ffd9dd; }
+[data-theme="steel"] main .vault-tabs button[aria-selected="true"] {
+  background: var(--steel-plate);
+  background-size: auto, 100% 100%;
+  background-color: var(--steel-flat);
+  color: var(--steel-ink);
+}
+[data-theme="steel"] main .vault-tabs button:focus-visible { outline-color: #fff; }
+/* The Remote connections panel and window have the same steel. */
+:root[data-theme="steel"] .steel:is(.panel, .remote-dialog) { --plate: var(--steel-plate); --plate-ink: var(--steel-ink); }
+/* An empty tab is dimmed, but not below 4.5:1. */
+[data-theme="steel"] .subtabs button[data-empty="1"]:not([aria-selected="true"]) { opacity: .75; }
+[data-theme="steel"] .vrow:has(.vrow-open[aria-current="true"]),
+[data-theme="steel"] .ws-chat-item.on button {
+  background: linear-gradient(var(--nav-edge), var(--nav-edge)) left / 3px 100% no-repeat, var(--selected-bg);
+  box-shadow: none;
+}
+[data-theme="steel"] .settings-index button[aria-current="true"] {
+  background: linear-gradient(var(--nav-edge), var(--nav-edge)) left / 3px 100% no-repeat, var(--selected-bg);
+}
+[data-theme="steel"] :is(input[type=checkbox], input[type=radio]) { accent-color: #d6dadd; }
+[data-theme="steel"] .seg button[aria-pressed="true"] {
+  background: linear-gradient(var(--nav-edge), var(--nav-edge)) bottom / 100% 2px no-repeat, var(--selected-bg);
+}
+
+@media (forced-colors: active) {
+  [data-theme="steel"] main .head:has(h1) {
+    background: Canvas;
+    color: CanvasText;
+    border-bottom-color: Highlight;
+  }
+  [data-theme="steel"] :is(.sidebar, .brand),
+  html[data-effects="off"][data-theme="steel"] .sidebar { background: Canvas; }
+  [data-theme="steel"] .app::after { background: Canvas; border-bottom-color: Highlight; }
+  [data-theme="steel"] .brand-name { color: CanvasText; -webkit-text-fill-color: CanvasText; }
+  [data-theme="steel"] .brand .logo g { stroke: CanvasText; }
+  [data-theme="steel"] .sidebar :is(nav button.active, .nav-icon-btn.active)::before { background: Highlight; }
+  [data-theme="steel"] main [data-act="add"].btn.primary { background: Highlight; color: HighlightText; border-color: ButtonBorder; }
+  [data-theme="steel"] main .vault-tabs button:is(button, [data-empty], [aria-selected]) { background: ButtonFace; color: ButtonText; }
+  [data-theme="steel"] main .vault-tabs button:focus-visible { outline-color: Highlight; }
+  [data-theme="steel"] main .subtabs button[aria-selected="true"] { border-block-end: 3px solid Highlight; }
+  [data-theme="steel"] .vrow:has(.vrow-open[aria-current="true"]) { border-inline-start: 3px solid Highlight; }
+}

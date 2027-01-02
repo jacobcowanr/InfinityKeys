@@ -7,7 +7,7 @@ import { HarnessError } from '../harness-error.js';
 import { wrapHarness } from '../sandbox.js';
 import { startToolServer } from '../tool-server.js';
 
-const START_MS = 45_000, STOP_MS = 2500, LINE_MAX = 32 * 1024 * 1024;
+const START_MS = 45_000, STOP_MS = 2500, LINE_MAX = 32 * 1024 * 1024, OUT_MAX = 2 * 1024 * 1024;
 const seed = history => (history.length ? `Earlier in this conversation:\n\n${history.map(m => `${m.role === 'user' ? 'Me' : 'You'}: ${m.text}`).join('\n\n')}\n\nMy new message:\n\n` : '');
 
 /** locate() → { program, args, readable } or { missing: 'node' | 'program' }. prepare(ctx, at) → { args, env }. */
@@ -65,20 +65,40 @@ export function acpAdapter({ id, name, version = null, folder = null, locate, pr
           get alive() { return !dead; }, capabilities: caps, stop,
           async prompt({ history, text, images = [], system, emit, signal }) {
             if (images.length && !caps.images) throw new HarnessError('no-images', `${name} can't read pictures.`);
-            let out = '', gap = false; turn = signal || new AbortController().signal;
+            let out = '', gap = false, overflow = false;
+            const active = new AbortController(), follow = () => active.abort(signal?.reason);
+            if (signal) { if (signal.aborted) follow(); else signal.addEventListener('abort', follow, { once: true }); }
+            turn = active.signal;
             on = u => {
-              if (u.sessionUpdate === 'agent_message_chunk' && u.content?.type === 'text') { const t = (gap && out ? '\n\n' : '') + u.content.text; gap = false; out += t; emit({ type: 'text', text: t }); }
+              if (u.sessionUpdate === 'agent_message_chunk' && u.content?.type === 'text') {
+                const t = (gap && out ? '\n\n' : '') + u.content.text; gap = false;
+                if (out.length + t.length > OUT_MAX) { overflow = true; stop(); return; }
+                out += t; emit({ type: 'text', text: t });
+              }
               else if (/^tool_call/.test(u.sessionUpdate || '')) gap = true;
             };
             const lead = first ? `${system ? `${system}\n\n` : ''}${seed(history)}` : ''; first = false;
             const cancel = () => { send({ method: 'session/cancel', params: { sessionId } }); };
-            let force; const forced = new Promise(resolve => { if (signal) signal.addEventListener('abort', () => { cancel(); force = setTimeout(() => { stop(); resolve({ stopReason: 'cancelled' }); }, STOP_MS); }, { once: true }); });
+            let force, onAbort = null;
+            const forced = new Promise(resolve => {
+              onAbort = () => { cancel(); force = setTimeout(() => { stop(); resolve({ stopReason: 'cancelled' }); }, STOP_MS); };
+              if (active.signal.aborted) onAbort(); else active.signal.addEventListener('abort', onAbort, { once: true });
+            });
             try {
               const asked = request('session/prompt', { sessionId, prompt: [{ type: 'text', text: lead + text }, ...images.map(i => ({ type: 'image', mimeType: i.mime, data: i.data }))] });
-              if (signal?.aborted) cancel();
+              if (active.signal.aborted) cancel();
               const r = await Promise.race([asked, forced]);
-              return { text: out, stopped: signal?.aborted === true || r.stopReason === 'cancelled' };
-            } catch (e) { if (signal?.aborted) return { text: out, stopped: true }; throw e; } finally { clearTimeout(force); turn = null; on = null; }
+              if (overflow) throw new HarnessError('too-large', 'The agent engine returned too much text.');
+              return { text: out, stopped: active.signal.aborted || r.stopReason === 'cancelled' };
+            } catch (e) { if (active.signal.aborted) return { text: out, stopped: true }; throw e; }
+            finally {
+              clearTimeout(force);
+              if (onAbort) active.signal.removeEventListener('abort', onAbort);
+              if (signal) signal.removeEventListener('abort', follow);
+              active.abort();   // no tool call from this finished turn stays authorized
+              if (turn === active.signal) turn = null;
+              on = null;
+            }
           },
         };
       } catch (e) { await stop(); throw e; }

@@ -13,7 +13,7 @@ const plain = s => s.replace(/\\n/g, '\n').replace(/\\(.)/g, '$1');
 
 test('every tr() text in the app has Spanish', () => {
   const missing = new Set();
-  for (const file of ['app.js', 'response-performance.js', 'member-cards.js', 'workspace.js', 'update-row.js', 'server-row.js'])
+  for (const file of ['app.js', 'response-performance.js', 'member-cards.js', 'workspace.js', 'update-row.js', 'server-row.js', 'remote-connections.js'])
     for (const m of read(file).matchAll(/\btr[fb]?\((?:[^()'"`]*\?\s*)?(['"])((?:\\.|(?!\1).)*)\1(?:\s*:\s*(['"])((?:\\.|(?!\3).)*)\3)?/g))
       for (const text of [m[2], m[4]]) if (/[a-z]{2}/i.test(text || '') && !hasSpanish(plain(text))) missing.add(plain(text));
   assert.deepEqual([...missing], []);

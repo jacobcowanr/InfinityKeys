@@ -1,0 +1,26 @@
+{
+  "note": "Test key only: RFC 8032 section 7.1, TEST 1. Signatures made with OpenSSL.",
+  "privateKey": "nWGxne_9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A",
+  "publicKey": "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
+  "profileId": "If4x36FUomFia_hUBG_SJxt77UtqvkWqWId-9H-XIbk",
+  "link": {
+    "input": {
+      "host": "mcp.infinitykeys.app",
+      "requestId": "01ABCDEFGH",
+      "redirectHost": "client.example.com",
+      "access": "manage",
+      "connectionId": "c_AAECAwQFBgcICQoLDA0ODw",
+      "expiresAt": 1798725600000
+    },
+    "text": "infinitykeys-link-v1\nmcp.infinitykeys.app\n01ABCDEFGH\nclient.example.com\nmanage\nc_AAECAwQFBgcICQoLDA0ODw\n1798725600000",
+    "signature": "mykF-Ghjaup5E3urt9OPxqAqdy9kUmX9LOysdT9h6AnmZjqvGONo6IZIts1EWqDtI25CRHw3-3DdTINwJ_NoAw"
+  },
+  "connect": {
+    "input": {
+      "host": "mcp.infinitykeys.app",
+      "challenge": "Y2hhbGxlbmdlLWZvci10ZXN0cw"
+    },
+    "text": "infinitykeys-connect-v1\nmcp.infinitykeys.app\nY2hhbGxlbmdlLWZvci10ZXN0cw\n1",
+    "signature": "yBTdcXq4F9mfcr0HURtGIlUzE5mchrfBqJXpv6a_A604dS0XrMM3xvVnF2MAbSr5yrfWb05jG-G0yssGT7s-Bw"
+  }
+}

@@ -34,7 +34,16 @@ const BAD_ENV = /^(NODE_|ELECTRON_|DYLD_|LD_|PATH$|HOME$|TMPDIR$|INFINITYKEYS_)/
 /** Reads and checks <folder>/infinitykeys-harness.json. Returns an adapter, or throws with the reason. */
 export function readCustomHarness(folder) {
   const dir = fs.realpathSync(folder), file = path.join(dir, HARNESS_FILE);
-  let j; try { if (fs.statSync(file).size > 65536) throw 0; j = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { throw new Error(`That folder has no readable ${HARNESS_FILE}.`); }
+  let j;
+  try {
+    const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0) | (fs.constants.O_NONBLOCK || 0));
+    try {
+      const st = fs.fstatSync(fd);
+      if (!st.isFile() || st.size > 65536) throw 0;
+      const buf = Buffer.alloc(st.size), n = fs.readSync(fd, buf, 0, buf.length, 0);
+      j = JSON.parse(buf.subarray(0, n).toString('utf8'));
+    } finally { fs.closeSync(fd); }
+  } catch { throw new Error(`That folder has no readable ${HARNESS_FILE}.`); }
   const text = (v, max) => typeof v === 'string' && v.length > 0 && v.length <= max && !/[\0-\x1f]/.test(v);
   if (j?.apiVersion !== HARNESS_API) throw new Error(`This harness needs interface version ${j?.apiVersion}. InfinityKeys supports version ${HARNESS_API}.`);
   if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(j.id || '') || !text(j.name, 60)) throw new Error('The harness file needs a valid id and name.');
@@ -59,11 +68,36 @@ export function readCustomHarness(folder) {
   });
 }
 
-/** Every harness this computer can use. custom: folders the owner added; one that can't be read is listed with its error. */
+const registered = new Map();   // custom harness real folder -> id it registered with
+
+/** Every harness this computer can use. custom: folders the owner added; one that can't be read, changed its id or duplicates an id is listed with its error. */
 export function createHarnesses({ custom = [] } = {}) {
-  const all = [chatAdapter(), dshAdapter()], broken = [];
+  const all = [chatAdapter(), dshAdapter()], broken = [], customAdapters = [];
+  const duplicate = 'An agent engine with that id is already added.';
+  const changed = 'This agent engine changed its id after it was added. Remove and add it again to use the new id.';
+  const listed = new Set();
+  for (const folder of custom) { try { listed.add(fs.realpathSync(folder)); } catch { listed.add(path.resolve(folder)); } }
+  for (const folder of [...registered.keys()]) if (!listed.has(folder)) registered.delete(folder);
+  const reserved = new Map();
+  for (const [folder, id] of registered) if (!reserved.has(id)) reserved.set(id, folder);
   for (const folder of custom) {
-    try { const a = readCustomHarness(folder); if (!all.some(x => x.id === a.id)) all.push(a); } catch (e) { broken.push({ folder, error: e.message }); }
+    try {
+      const a = readCustomHarness(folder);
+      if (all.some(x => x.id === a.id)) { broken.push({ folder, error: duplicate }); continue; }
+      const bound = registered.get(a.folder);
+      if (bound && bound !== a.id) { broken.push({ folder, error: changed }); continue; }
+      const owner = reserved.get(a.id);
+      if (owner && owner !== a.folder) { broken.push({ folder, error: duplicate }); continue; }
+      customAdapters.push({ folder, adapter: a });
+    } catch (e) { broken.push({ folder, error: e.message }); }
+  }
+  // An id registered to one folder must not let another folder claim it, even if the first manifest changed.
+  // Duplicate ids among newly seen folders resolve to none of them rather than whichever sorts first.
+  const counts = new Map();
+  for (const { adapter } of customAdapters) counts.set(adapter.id, (counts.get(adapter.id) || 0) + 1);
+  for (const { folder, adapter } of customAdapters) {
+    if (counts.get(adapter.id) > 1) broken.push({ folder, error: duplicate });
+    else { all.push(adapter); if (!registered.has(adapter.folder)) registered.set(adapter.folder, adapter.id); }
   }
   return { list: () => [...all], broken, get: id => all.find(a => a.id === id) || null };
 }

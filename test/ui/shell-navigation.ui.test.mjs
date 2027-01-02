@@ -205,9 +205,9 @@ test('Vault rows keep their status and buttons in straight columns', async () =>
   await nav('vault');
   await page.locator('[data-vault-cat="regular"]').first().click();   // an earlier test leaves another tab open
   await page.locator('#vaultList .vrow').first().waitFor();
-  const edges = await page.$$eval('#vaultList .vrow:not([hidden])', els => ['.badge', '.vrow-copy'].map(s => [...new Set(els.map(e => Math.round(e.querySelector(s).getBoundingClientRect().right)))]));
+  const edges = await page.$$eval('#vaultList .vrow:not([hidden])', els => [['.badge', 'left'], ['.vrow-copy', 'right']].map(([s, side]) => [...new Set(els.map(e => Math.round(e.querySelector(s).getBoundingClientRect()[side])))]));
   assert.ok(await page.locator('#vaultList .vrow').count() > 1);
-  for (const at of edges) assert.equal(at.length, 1, `columns end at ${at}`);
+  for (const at of edges) assert.equal(at.length, 1, `columns line up at ${at}`);
 });
 
 test('Settings offers Open downloads only when a newer release is waiting', async () => {

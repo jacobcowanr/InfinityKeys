@@ -18,7 +18,9 @@ function canonical(v) {
 }
 
 export function cacheKey({ scope = 'master', route, path: p, body }) {
-  return crypto.createHash('sha256').update(`${scope}\n${route}\n${p}\n${canonical(body)}`).digest('hex');
+  const material = `${scope}\n${route}\n${p}\n${canonical(body)}`;
+  try { return crypto.createHmac('sha256', dataKey()).update(material).digest('hex'); }
+  catch { return crypto.createHash('sha256').update(material).digest('hex'); }
 }
 
 /** Requests that must never be cached: streaming, explicit opt-out headers or body flag. */

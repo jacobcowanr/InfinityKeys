@@ -42,7 +42,9 @@ test('secretSafeUrl allows https and local http only', () => {
   assert.equal(secretSafeUrl('https://api.openai.com/v1').ok, true);
   assert.equal(secretSafeUrl('http://127.0.0.1:11434/v1').ok, true);
   assert.equal(secretSafeUrl('http://localhost:1234').ok, true);
-  assert.equal(secretSafeUrl('http://192.168.1.20:8080').ok, true);
+  assert.equal(secretSafeUrl('http://192.168.1.20:8080').ok, false);
+  assert.equal(secretSafeUrl('http://10.0.2.2:11434/v1').ok, false);
+  assert.equal(secretSafeUrl('http://box.local:11434/v1').ok, false);
   assert.equal(secretSafeUrl('http://[::1]:9000').ok, true);
   assert.equal(secretSafeUrl('http://example.com/v1').ok, false);
   assert.equal(secretSafeUrl('http://8.8.8.8/v1').ok, false);
@@ -120,7 +122,8 @@ test('provider feed cannot redirect a bundled provider or add insecure endpoints
   assert.equal(n.check, undefined);
   assert.equal(n.signupUrl, undefined);
   assert.equal(n.anthropic, undefined);
-  assert.equal(merged.providers.find(x => x.id === 'goodnew').openaiBaseUrl, 'https://api.goodnew.example/v1');
+  assert.equal(merged.providers.find(x => x.id === 'goodnew').openaiBaseUrl, undefined);
+  assert.equal(merged.providers.find(x => x.id === 'goodnew').unconfirmed, true);
   fs.rmSync(`${home}/providers-cache.json`);
 });
 

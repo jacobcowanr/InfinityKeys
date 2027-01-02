@@ -4,6 +4,7 @@ User-facing changes, newest first.
 
 ### Unreleased
 
+- **Steel color mode:** A brushed-steel, carbon, and red look in **Settings → Appearance → Color mode**, with steel headers, a carbon sidebar and lock screen, red markers and `+ Add key` button, and flat carbon tables and panels. New profiles start in Steel; existing profiles keep their chosen mode, and all other themes are unchanged.
 - **ChatGPT plan:** Sign in with ChatGPT and chat with its models in Agent Workspace, with no API key. Chats count toward your ChatGPT plan, and the sign-in works only in Agent Workspace.
 - **Agent Workspace, Local / Uncensored:** Chat with the models in your `ik:uncensored` list that run on this computer. If they fail you get an error, never a cloud model, and the other choices never use them. Long chats are shortened to what the model can read; the saved chat keeps everything.
 - **Provider switches:** Usage shows what it cost when a chat moved to another key or model and the prompt had to be read again without a cache. Keys Audit marks each switched answer. When the cost can't be known it says so and never shows $0.

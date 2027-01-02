@@ -30,7 +30,7 @@ function baseClass(provider, model) {
   const m = norm(model);
   if (provider === 'openrouter' && (m === 'openrouter/free' || m.endsWith(':free'))) return 'free';
   const p = getProvider(provider);
-  if (p?.free && m && p.defaultModel && norm(p.defaultModel) === m) return 'free';
+  if (p?.free && p.bundled === true && m && p.defaultModel && norm(p.defaultModel) === m) return 'free';
   const lp = strictListPriceFor(m);
   return lp ? classifyPrice({ price: { input: lp.in, output: lp.out } }) : 'unknown';
 }

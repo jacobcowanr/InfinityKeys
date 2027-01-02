@@ -14,12 +14,14 @@ export function createHistory({ dir, key }) {
     list() {
       let names = []; try { names = fs.readdirSync(dir()); } catch {}
       const out = [];
-      for (const n of names) { const id = n.replace(/\.chat$/, ''); if (!ID.test(id)) continue; try { out.push(JSON.parse(decrypt(fs.readFileSync(file(id), 'utf8').split('\n', 1)[0], key()))); } catch {} }
+      for (const n of names) { const id = n.replace(/\.chat$/, ''); if (!ID.test(id)) continue; try { const meta = JSON.parse(decrypt(fs.readFileSync(file(id), 'utf8').split('\n', 1)[0], key())); if (meta.id === id) out.push(meta); } catch {} }
       return out.sort((a, b) => b.updated - a.updated);
     },
     get(id) {
       let body; try { body = fs.readFileSync(file(id), 'utf8').split('\n'); } catch { throw new Error('That conversation does not exist.'); }
-      return { ...JSON.parse(decrypt(body[0], key())), ...JSON.parse(decrypt(body[1], key())) };
+      const meta = JSON.parse(decrypt(body[0], key()));
+      if (meta.id !== id) throw new Error('That conversation does not exist.');
+      return { ...meta, ...JSON.parse(decrypt(body[1], key())) };
     },
     save(chat) {
       last = Math.max(Date.now(), last + 1);

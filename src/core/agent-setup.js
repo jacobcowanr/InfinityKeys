@@ -6,6 +6,7 @@ import crypto from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import { parseEnv } from 'node:util';
+import { throughLink } from './paths.js';
 
 // Each format was checked against the released tool: Claude Code 2.1, Codex CLI 0.174, OpenCode 2.3, Hermes Agent 1.0,
 // Gemini CLI 0.72.
@@ -22,6 +23,15 @@ export const TOOLS = {
   goose:    { name: 'Goose', bin: 'goose' }
 };
 const ALIASES = { 'claude-code': 'claude', 'codex-cli': 'codex', 'qwen-code': 'qwen', 'gemini-cli': 'gemini', 'deepseek-harness': 'dsh', dssh: 'dsh' };
+const SECRET_PATH = /(?:sk-|ik-|gsk_|ghp_|xox[baprs]-|AKIA)[A-Za-z0-9_\-]{8,}|[A-Za-z0-9_\-]{24,}/;
+export const previewUrl = (value) => {
+  try {
+    const u = new URL(String(value));
+    u.username = ''; u.password = ''; u.search = ''; u.hash = '';
+    u.pathname = u.pathname.split('/').map(seg => SECRET_PATH.test(seg) ? '[redacted]' : seg).join('/');
+    return u.toString();
+  } catch { return '[invalid URL]'; }
+};
 
 /** The tool id for a name the user typed, or null. */
 export function toolId(name = '') {
@@ -108,10 +118,19 @@ export function geminiSignIn(env = process.env) {
   return `Gemini CLI uses a custom address only when it signs in with a Gemini API key${now ? ` (it is set to "${now}")` : ''}. Set that once with: infinitykeys configure gemini  (or in Gemini CLI: /auth, then "Use Gemini API key").`;
 }
 
-/** The child's environment: the current one plus the plan's settings. */
+const CUSTODY_ENV = /^(?:INFINITYKEYS_PASSPHRASE|INFINITYKEYS_SECRET|INFINITYKEYS_KEYSTORE|INFINITYKEYS_KEYCHAIN_SERVICE)$/i;
+
+/** Copy an environment without vault-custody variables, matching names case-insensitively (Windows). */
+export function sanitizedEnv(base = process.env) {
+  const env = {};
+  for (const [k, v] of Object.entries(base)) if (!CUSTODY_ENV.test(k)) env[k] = v;
+  return env;
+}
+
+/** The child's environment: the sanitized current one plus the plan's settings. */
 export function launchEnv(plan, base = process.env) {
-  const env = { ...base, ...plan.env.set };
-  for (const k of plan.env.unset) delete env[k];
+  const env = { ...sanitizedEnv(base), ...plan.env.set };
+  for (const k of plan.env.unset) { const up = String(k).toUpperCase(); for (const key of Object.keys(env)) if (key.toUpperCase() === up) delete env[key]; }
   return env;
 }
 
@@ -146,12 +165,66 @@ export function configPath(tool, env = process.env) {
   return null;
 }
 
+export const UNIVERSAL_KEY_AGENT_RETIREMENT_DATE = '2027-03-31';
+
+/** Plain-English warning for an agent still using the legacy internal Universal Key. */
+export function universalKeyMigrationNotice({ retirementDate = UNIVERSAL_KEY_AGENT_RETIREMENT_DATE, tool = '' } = {}) {
+  const name = tool || '<tool>';
+  return `This agent configuration is using the legacy internal Universal Key. Migrate it to a revocable scoped agent key before ${retirementDate}: run "infinitykeys configure ${name}" or "infinitykeys run ${name}". The internal Universal Key is retained, but integrations still using it should be updated before ${retirementDate}.`;
+}
+
+const INVENTORY_TOOLS = Object.keys(TOOLS).filter(id => TOOLS[id].configure && id !== 'gemini');
+const TOOL_PATH_ENV = { claude: 'CLAUDE_CONFIG_DIR', codex: 'CODEX_HOME', opencode: 'XDG_CONFIG_HOME', hermes: 'HERMES_HOME', dsh: 'DSH_HOME' };
+
+/** Read-only inventory of agent config files that still hold the internal Universal Key. Never returns secrets. */
+export function inventoryLegacyAgentConfigs({ universalKey, env = null, readFile = fs.readFileSync, exists = fs.existsSync } = {}) {
+  if (!universalKey || !env) return [];
+  const key = String(universalKey);
+  const fileFor = (tool) => {
+    const specific = TOOL_PATH_ENV[tool];
+    if ((specific && env[specific]) || env.HOME || env.USERPROFILE) return configPath(tool, env);
+    return null;   // no explicit home or tool dir: never fall back to the real user home
+  };
+  const status = (tool, file, value) => ({ tool, name: TOOLS[tool].name, file, status: value,
+    retirementDate: UNIVERSAL_KEY_AGENT_RETIREMENT_DATE, migrateCommand: `infinitykeys configure ${tool}` });
+  return INVENTORY_TOOLS.map(tool => {
+    const file = fileFor(tool);
+    if (!file) return status(tool, null, 'not_configured');
+    const files = [file];
+    if (tool === 'hermes') files.push(path.join(path.dirname(file), '.env'));
+    const existing = []; let unreadable = false;
+    for (const f of files) {
+      try { if (exists(f)) existing.push(f); } catch { unreadable = true; }
+    }
+    if (!existing.length) return status(tool, file, unreadable ? 'unreadable' : 'not_configured');
+    const contents = [];
+    for (const f of existing) {
+      try { contents.push(String(readFile(f, 'utf8') ?? '')); } catch { unreadable = true; }
+    }
+    if (contents.some(c => c.includes(key))) return status(tool, file, 'uses_universal_key');
+    if (unreadable) return status(tool, file, 'unreadable');
+    const combined = contents.join('\n');
+    const mentionsInfinityKeys = /infinitykeys/i.test(combined) || /127\.0\.0\.1/.test(combined);
+    const hasScopedKey = (combined.match(/ik-[A-Za-z0-9_-]+/g) || []).some(t => t !== key);
+    return status(tool, file, mentionsInfinityKeys && hasScopedKey ? 'uses_scoped_key' : 'not_configured');
+  });
+}
+
 function readJsonFile(file, tool) {
   if (!fs.existsSync(file)) return {};
   const text = fs.readFileSync(file, 'utf8');
   if (!text.trim()) return {};
   try { const v = JSON.parse(text); if (v && typeof v === 'object' && !Array.isArray(v)) return v; } catch {}
   throw new Error(`${file} isn't plain JSON (comments or a syntax error?), so it was left alone. Add the settings by hand: infinitykeys configure ${tool} --print`);
+}
+
+/** The settings in the backups applyConfigChange made of this file, newest first. */
+function backupsOf(file) {
+  let names = []; try { names = fs.readdirSync(path.dirname(file)); } catch {}
+  const start = `${path.basename(file)}.infinitykeys-backup-`;
+  return names.filter(n => n.startsWith(start)).sort().reverse().map(n => {
+    try { return JSON.parse(fs.readFileSync(path.join(path.dirname(file), n), 'utf8')) || {}; } catch { return null; }
+  }).filter(Boolean);
 }
 
 /**
@@ -166,13 +239,14 @@ export function configChange(tool, { baseUrl, key, model = 'auto', remove = fals
     // A separate profile file, layered on the normal config with `codex -p infinitykeys`: config.toml is never touched.
     const exists = fs.existsSync(file);
     if (exists && !fs.readFileSync(file, 'utf8').startsWith(MARK)) throw new Error(`${file} wasn't written by InfinityKeys, so it was left alone.`);
-    if (remove) return { file, content: exists ? null : undefined, use: 'Removed the infinitykeys Codex profile.' };
+    if (remove) return { file, content: exists ? null : undefined, preview: exists ? 'infinitykeys Codex profile: [removed]\n' : 'Nothing to remove.\n', use: 'Removed the infinitykeys Codex profile.' };
     const q = (s) => JSON.stringify(String(s));
-    return { file, use: 'codex -p infinitykeys', content: [
+    const content = [
       `${MARK} (infinitykeys configure codex). Use it with: codex -p infinitykeys`,
       `model = ${q(m)}`, 'model_provider = "infinitykeys"', '',
       '[model_providers.infinitykeys]', 'name = "InfinityKeys"', `base_url = ${q(v1)}`,
-      `experimental_bearer_token = ${q(key)}`, 'wire_api = "responses"', ''].join('\n') };
+      `experimental_bearer_token = ${q(key)}`, 'wire_api = "responses"', ''].join('\n');
+    return { file, use: 'codex -p infinitykeys', content, preview: content };
   }
   if (tool === 'hermes') return hermesChange(file, { v1, key, m, remove, setDefault });
   if (tool === 'dsh') return dshChange(file, { baseUrl, key, remove });
@@ -181,39 +255,60 @@ export function configChange(tool, { baseUrl, key, model = 'auto', remove = fals
     // Only the sign-in choice: the address and key stay in the environment of each `infinitykeys run gemini`.
     const next = { ...cur, security: { ...(cur.security || {}), auth: { ...(cur.security?.auth || {}) } } };
     if (remove) {
-      if (next.security.auth.selectedType === 'gemini-api-key') delete next.security.auth.selectedType;
+      const had = next.security.auth.selectedType === 'gemini-api-key';
+      if (had) delete next.security.auth.selectedType;
       if (!Object.keys(next.security.auth).length) delete next.security.auth;
       if (!Object.keys(next.security).length) delete next.security;
-      return { file, content: JSON.stringify(next, null, 2) + '\n', use: 'Gemini CLI will ask how to sign in next time it starts.' };
+      return { file, removing: true, content: JSON.stringify(next, null, 2) + '\n',
+        preview: had ? 'security.auth.selectedType: [removed]\n' : 'Nothing to remove.\n', use: 'Gemini CLI will ask how to sign in next time it starts.' };
     }
     next.security.auth.selectedType = 'gemini-api-key';
     return { file, content: JSON.stringify(next, null, 2) + '\n',
+      preview: 'security.auth.selectedType = "gemini-api-key"\n',
       use: 'infinitykeys run gemini  (Gemini CLI now signs in with an API key; plain `gemini` needs GEMINI_API_KEY set. Undo: infinitykeys configure gemini --remove)' };
   }
   if (tool === 'claude') {
+    const NAMES = ['ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN'];
+    // Ours: this gateway's address, or any address on this computer with one of our tokens (the port may have changed since).
+    const isOurs = (e) => String(e?.ANTHROPIC_BASE_URL || '').startsWith(`${baseUrl}/`)
+      || (/^https?:\/\/(127\.0\.0\.1|localhost|\[::1\]):\d+\/anthropic\/?$/.test(e?.ANTHROPIC_BASE_URL || '') && /^ik-/.test(e?.ANTHROPIC_AUTH_TOKEN || ''));
     const next = { ...cur, env: { ...(cur.env || {}) } };
     if (remove) {
-      if (String(next.env.ANTHROPIC_BASE_URL || '').startsWith(baseUrl)) { delete next.env.ANTHROPIC_BASE_URL; delete next.env.ANTHROPIC_AUTH_TOKEN; }
+      const url = next.env.ANTHROPIC_BASE_URL;
+      if (!isOurs(next.env)) return { file, content: undefined, preview: 'Nothing to remove.\n', use: url ? `It points Claude Code at ${previewUrl(url)}, which InfinityKeys didn't set.` : 'Claude Code was not set to go through InfinityKeys.' };
+      const before = backupsOf(file).map(b => b.env || {}).find(e => !isOurs(e)) || {};
+      for (const n of NAMES) { if (typeof before[n] === 'string') next.env[n] = before[n]; else delete next.env[n]; }
       if (!Object.keys(next.env).length) delete next.env;
-      return { file, content: JSON.stringify(next, null, 2) + '\n', use: 'Claude Code no longer goes through InfinityKeys (new sessions).' };
+      const preview = [
+        'env.ANTHROPIC_BASE_URL: [removed]', 'env.ANTHROPIC_AUTH_TOKEN: [removed]',
+        ...(typeof before.ANTHROPIC_BASE_URL === 'string' ? [`env.ANTHROPIC_BASE_URL: restored to ${previewUrl(before.ANTHROPIC_BASE_URL)}`] : []),
+        ...(typeof before.ANTHROPIC_AUTH_TOKEN === 'string' ? ['env.ANTHROPIC_AUTH_TOKEN: [previous token restored, redacted]'] : [])
+      ].join('\n') + '\n';
+      return { file, removing: true, content: JSON.stringify(next, null, 2) + '\n', preview,
+        use: `Claude Code no longer goes through InfinityKeys (new sessions).${before.ANTHROPIC_BASE_URL ? ` Your earlier address is back: ${previewUrl(before.ANTHROPIC_BASE_URL)}` : ''}` };
     }
     next.env.ANTHROPIC_BASE_URL = `${baseUrl}/anthropic`; next.env.ANTHROPIC_AUTH_TOKEN = key;
     return { file, content: JSON.stringify(next, null, 2) + '\n',
+      preview: `env.ANTHROPIC_BASE_URL = ${baseUrl}/anthropic\nenv.ANTHROPIC_AUTH_TOKEN = ${key}\n`,
       use: 'claude  (every new Claude Code session now goes through InfinityKeys; the app must be running. Undo: infinitykeys configure claude --remove)' };
   }
   // opencode
   const next = { ...cur, provider: { ...(cur.provider || {}) } };
   if (remove) {
+    const had = !!next.provider.infinitykeys, hadModel = String(next.model || '').startsWith('infinitykeys/');
     delete next.provider.infinitykeys;
     if (!Object.keys(next.provider).length) delete next.provider;
-    if (String(next.model || '').startsWith('infinitykeys/')) delete next.model;
-    return { file, content: JSON.stringify(next, null, 2) + '\n', use: 'Removed the InfinityKeys provider from OpenCode.' };
+    if (hadModel) delete next.model;
+    return { file, removing: true, content: JSON.stringify(next, null, 2) + '\n',
+      preview: (had || hadModel) ? [had && 'provider.infinitykeys: [removed]', hadModel && 'model: [removed]'].filter(Boolean).join('\n') + '\n' : 'Nothing to remove.\n',
+      use: 'Removed the InfinityKeys provider from OpenCode.' };
   }
   const p = opencodeProvider(v1, key, m, setDefault);
   next.$schema ||= p.$schema;
   next.provider.infinitykeys = p.provider.infinitykeys;
   if (setDefault) next.model = p.model;
-  return { file, content: JSON.stringify(next, null, 2) + '\n',
+  const shown = { provider: { infinitykeys: p.provider.infinitykeys }, ...(setDefault ? { model: p.model } : {}) };
+  return { file, content: JSON.stringify(next, null, 2) + '\n', preview: JSON.stringify(shown, null, 2) + '\n',
     use: setDefault ? 'opencode  (infinitykeys/' + m + ' is the default model)' : `opencode, then pick infinitykeys/${m} in /models (or add --default)` };
 }
 
@@ -231,9 +326,9 @@ function dshChange(file, { baseUrl, key, remove }) {
   }
   if (remove) {
     if (!current.length || parseEnv(current[0][1]).DEEPSEEK_BASE_URL !== url || parseEnv(prev).DEEPSEEK_BASE_URL !== url) {
-      return { file, content: undefined, use: 'No active InfinityKeys block for this gateway.' };
+      return { file, content: undefined, preview: 'Nothing to remove.\n', use: 'No active InfinityKeys block for this gateway.' };
     }
-    return { file, content: prev.replace(DSH_BLOCK, ''), preview: '# Remove only the managed InfinityKeys block.',
+    return { file, removing: true, content: prev.replace(DSH_BLOCK, ''), preview: '# Remove only the managed InfinityKeys block.',
       use: 'Removed the InfinityKeys block. Any previous DSH settings remain.' };
   }
   if (!/^ik-[\w-]+$/.test(key) || !/^https?:\/\/[^\s#'"]+$/.test(url)) throw new Error('Invalid InfinityKeys endpoint or key for DSH.');
@@ -253,13 +348,25 @@ function dshChange(file, { baseUrl, key, remove }) {
 // so `configure hermes` runs Hermes's own `hermes config set` / `unset` rather than editing the file.
 const HERMES_PROVIDER = 'infinitykeys';
 const HERMES_KEY_REF = /\$\{(?:env:)?(HERMES_PROVIDER_INFINITYKEYS_[0-9A-Za-z]+_API_KEY)\}/;
+const YAML_BLOCKS = {
+  model: /^model:[ \t]*\r?\n((?:(?:[ \t]+[^\r\n]*|[ \t]*)\r?\n)*)/m,
+  providers: /^providers:[ \t]*\r?\n((?:(?:[ \t]+[^\r\n]*|[ \t]*)\r?\n)*)/m,
+};
+const YAML_VALUES = {
+  provider: /^[ \t]+provider:[ \t]*["']?([^"'\r\n#]*?)["']?[ \t]*(?:#.*)?$/m,
+};
+const HERMES_ENV_VAR_LINE = /^\s*(?:export\s+)?([A-Z0-9_]+)\s*=/;
 
 /** A top-level YAML block's indented lines ("model:" -> its body), or ''. Enough for the few keys we look for. */
 function yamlBlock(text, name) {
-  const m = text.match(new RegExp(`^${name}:[ \\t]*\\r?\\n((?:(?:[ \\t]+[^\\r\\n]*|[ \\t]*)\\r?\\n)*)`, 'm'));
+  if (!Object.hasOwn(YAML_BLOCKS, name)) throw new Error(`Unsupported YAML block: ${name}`);
+  const m = text.match(YAML_BLOCKS[name]);
   return m ? m[1] : '';
 }
-const yamlValue = (block, key) => (block.match(new RegExp(`^[ \\t]+${key}:[ \\t]*["']?([^"'\\r\\n#]*?)["']?[ \\t]*(?:#.*)?$`, 'm')) || [])[1];
+function yamlValue(block, key) {
+  if (!Object.hasOwn(YAML_VALUES, key)) throw new Error(`Unsupported YAML key: ${key}`);
+  return (block.match(YAML_VALUES[key]) || [])[1];
+}
 
 function hermesChange(file, { v1, key, m, remove, setDefault }) {
   const text = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
@@ -298,7 +405,7 @@ export function applyHermesSteps(change, { gitWorkTreeOf, run, now = new Date() 
   const { file, steps } = change;
   if (!steps.length) return { file, backup: null, output: [], unchanged: true };
   const adding = steps.some(a => a[1] === 'set');
-  const repo = adding && gitWorkTreeOf(path.dirname(file));
+  const repo = gitWorkTreeOf(path.dirname(file));
   if (repo) throw new Error(`${path.dirname(file)} is inside the git work tree ${repo}; the key could end up in a commit, so nothing was written.`);
   let backup = null;
   if (fs.existsSync(file)) {
@@ -317,8 +424,7 @@ export function applyHermesSteps(change, { gitWorkTreeOf, run, now = new Date() 
     const name = change.privateEnv.name;
     if (!/^[A-Z0-9_]+$/.test(name) || /[\r\n]/.test(change.privateEnv.value)) throw new Error('Invalid Hermes credential.');
     const eol = previous.includes('\r\n') ? '\r\n' : '\n';
-    const matcher = new RegExp('^\\s*(?:export\\s+)?' + name + '\\s*=');
-    const rest = previous.split(/\r?\n/).filter(line => !matcher.test(line)).join(eol);
+    const rest = previous.split(/\r?\n/).filter(line => line.match(HERMES_ENV_VAR_LINE)?.[1] !== name).join(eol);
     const temp = envFile + '.ik-' + crypto.randomBytes(8).toString('hex');
     fs.writeFileSync(temp, rest + (rest.endsWith(eol) || !rest ? '' : eol) + name + '=' + change.privateEnv.value + eol, { mode: 0o600, flag: 'wx' });
     fs.renameSync(temp, envFile);
@@ -351,8 +457,9 @@ export function applyHermesSteps(change, { gitWorkTreeOf, run, now = new Date() 
 export function applyConfigChange(change, { gitWorkTreeOf, writePrivate, now = new Date() }) {
   const { file, content } = change;
   if (content === undefined) return { file, backup: null, removed: false, unchanged: true };
-  const repo = gitWorkTreeOf(path.dirname(file));
-  if (repo && content !== null) throw new Error(`${file} is inside the git work tree ${repo}; the key could end up in a commit, so nothing was written.`);
+  const real = throughLink(file);                       // a link into a dotfiles folder stays a link
+  const repo = gitWorkTreeOf(path.dirname(file)) || gitWorkTreeOf(path.dirname(real));
+  if (repo) throw new Error(`${file} is inside the git work tree ${repo}; the key could end up in a commit, so nothing was written.`);
   let backup = null;
   if (fs.existsSync(file)) {
     backup = `${file}.infinitykeys-backup-${now.toISOString().replace(/[:.]/g, '-')}`;
@@ -360,6 +467,96 @@ export function applyConfigChange(change, { gitWorkTreeOf, writePrivate, now = n
     try { fs.chmodSync(backup, 0o600); } catch {}
   }
   if (content === null) { fs.rmSync(file, { force: true }); return { file, backup, removed: true }; }
-  writePrivate(file, content);
+  writePrivate(real, content);
   return { file, backup, removed: false };
+}
+
+const WIN_BATCH = /\.(?:bat|cmd)$/i;
+const WIN_TRAILING_DOTS_SPACES = /[.\s]+$/;
+
+function isRegularFile(filePath) {
+  try { return fs.statSync(filePath).isFile(); } catch { return false; }
+}
+
+function winPathExts(env = process.env) {
+  const key = Object.keys(env).find(k => k.toUpperCase() === 'PATHEXT');
+  const raw = (key ? env[key] : '') || '.COM;.EXE;.BAT;.CMD';
+  const exts = raw.split(';').map(e => e.trim()).filter(Boolean);
+  const list = exts.length ? exts : ['.COM', '.EXE', '.BAT', '.CMD'];
+  return [...new Set(list.flatMap(ext => ext === ext.toLowerCase() ? [ext] : [ext.toLowerCase(), ext]))];
+}
+
+/** Resolve a Windows command on PATH/PATHEXT without relying on `shell: true`. */
+export function resolveWinCommand(command, { env = process.env, exists = isRegularFile } = {}) {
+  const cleaned = String(command || '').replace(/"/g, '').replace(WIN_TRAILING_DOTS_SPACES, '');
+  if (!cleaned || /[\r\n]/.test(cleaned)) return null;
+  const exts = winPathExts(env);
+  const hasKnownExt = exts.some(ext => cleaned.toLowerCase().endsWith(ext.toLowerCase()));
+  const suffixes = hasKnownExt ? [''] : exts;
+  if (/[\\/]/.test(cleaned) || /^[A-Za-z]:/.test(cleaned)) {
+    const normalized = path.win32.normalize(cleaned);
+    for (const ext of suffixes) {
+      const candidate = normalized + ext;
+      if (exists(candidate)) return candidate;
+    }
+    return hasKnownExt ? null : (exists(normalized) ? normalized : null);
+  }
+  const pathKey = Object.keys(env).find(k => k.toUpperCase() === 'PATH');
+  const dirs = String(pathKey ? env[pathKey] : '').split(';').map(d => d.trim().replace(/^"+|"+$/g, ''))
+    .filter(d => /^[A-Za-z]:[\\/]/.test(d) || /^\\\\[^\\]+\\[^\\]+/.test(d));
+  for (const dir of dirs) {
+    for (const ext of suffixes) {
+      const candidate = path.win32.join(dir, cleaned + ext);
+      if (exists(candidate)) return candidate;
+    }
+  }
+  return null;
+}
+
+function quoteBatchString(arg, doubledQuote) {
+  let out = '"';
+  let backslashes = 0;
+  for (const ch of String(arg)) {
+    if (ch === '\\') { backslashes += 1; continue; }
+    if (ch === '"') out += '\\'.repeat(backslashes * 2) + doubledQuote;
+    else out += '\\'.repeat(backslashes) + ch;
+    backslashes = 0;
+  }
+  return `${out}${'\\'.repeat(backslashes * 2)}"`;
+}
+
+function escapeBatchArg(value, { isCommand = false } = {}) {
+  const s = String(value);
+  if (/[\r\n]/.test(s)) throw new Error('Windows batch arguments cannot contain line breaks.');
+  const quoted = isCommand ? `"${s}"` : quoteBatchString(s, '""');
+  return quoted.replace(/%/g, '%%cd:~,%');
+}
+
+/**
+ * Prepare arguments and options for `spawn` / `spawnSync` without `shell: true`.
+ * On Windows, direct `.exe`/`.com` executables run with argv arrays and only `.cmd`/`.bat` shims invoke `cmd.exe`
+ * with batch-safe quoting and `windowsVerbatimArguments: true`.
+ */
+export function spawnSpec(command, args = [], { platform = process.platform, env = process.env, exists = isRegularFile } = {}) {
+  if (platform !== 'win32') return { command, args: [...args], options: {} };
+  const cleaned = String(command || '').replace(/"/g, '').replace(WIN_TRAILING_DOTS_SPACES, '');
+  if (!cleaned || /[\r\n]/.test(cleaned)) throw new Error('Invalid Windows command.');
+  const resolved = resolveWinCommand(cleaned, { env, exists });
+  if (!resolved) throw Object.assign(new Error(`${cleaned} was not found on an absolute PATH directory.`), { code: 'ENOENT' });
+  const target = resolved;
+  const trimmed = target.replace(WIN_TRAILING_DOTS_SPACES, '');
+  if (WIN_BATCH.test(trimmed)) {
+    const cmdLine = [escapeBatchArg(path.win32.normalize(trimmed), { isCommand: true }), ...args.map(a => escapeBatchArg(a))].join(' ');
+    const comspecKey = Object.keys(env).find(k => k.toUpperCase() === 'COMSPEC');
+    const comspec = comspecKey ? String(env[comspecKey] || '') : '';
+    const absWin = (p) => /^[A-Za-z]:[\\/]/.test(p) || /^\\\\[^\\]+\\[^\\]+/.test(p);
+    const rootKey = Object.keys(env).find(k => k.toUpperCase() === 'SYSTEMROOT') || Object.keys(env).find(k => k.toUpperCase() === 'WINDIR');
+    const root = rootKey && absWin(String(env[rootKey] || '')) ? String(env[rootKey]) : 'C:\\Windows';
+    return {
+      command: absWin(comspec) ? comspec : path.win32.join(root, 'System32', 'cmd.exe'),
+      args: ['/d', '/e:on', '/v:off', '/s', '/c', `"${cmdLine}"`],
+      options: { windowsVerbatimArguments: true },
+    };
+  }
+  return { command: target, args: [...args], options: {} };
 }

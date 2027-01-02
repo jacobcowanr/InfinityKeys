@@ -27,6 +27,8 @@ const q = JSON.stringify, under = list => list.map(p => `(subpath ${q(p)})`).joi
 // The Keychain is reached through these services, not through files.
 const NO_KEYCHAIN = '(deny mach-lookup (global-name "com.apple.SecurityServer") (global-name "com.apple.securityd.xpc") (global-name "com.apple.secd"))';
 const DEVICES = '(literal "/dev/null") (literal "/dev/zero") (literal "/dev/tty") (literal "/dev/dtracehelper") (subpath "/dev/fd")';
+// Linux: only the standard system runtime is mounted read-only; the host root is never mounted wholesale.
+const LINUX_SYSTEM_DIRS = ['/usr', '/bin', '/sbin', '/lib', '/lib64', '/lib32', '/etc'];
 // Installed programs people keep in the home folder. Read-only, and never a folder that holds sign-ins.
 const TOOLCHAINS = ['.nvm/versions', '.volta/tools', '.cargo/bin', '.rustup/toolchains', '.pyenv/versions', '.local/bin', '.local/opt', '.bun/bin', '.deno/bin'];
 
@@ -34,22 +36,26 @@ const TOOLCHAINS = ['.nvm/versions', '.volta/tools', '.cargo/bin', '.rustup/tool
  * The agent engine (a Node program): it reads its own install, reads and writes its runtime folder, talks to the given
  * local ports, and starts no other program. In Seatbelt the last matching rule wins, so the denials come first.
  */
+const OS_READ = ['/System', '/usr', '/Library/Apple', '/private/etc', '/private/var/db/timezone', '/private/var/db/dyld'];
 export function wrapHarness({ program, args = [], readable = [], runtime, hidden = [], ports = [], home = os.homedir() }) {
-  const run = realish(runtime);
+  const run = realish(runtime), exe = realish(program);
+  const readAllow = [...OS_READ, ...readable, run].map(realish);
   const profile = ['(version 1)', '(allow default)',
-    `(deny file-read* ${under([realish(home), path.dirname(realish(home)), '/Volumes', realish(os.tmpdir()), ...hidden.map(realish)])})`, '(allow file-read-metadata)',
-    `(allow file-read* ${under([...readable.map(realish), run])})`,
+    '(deny file-read*)',
+    `(allow file-read* (literal "/") ${under(readAllow)} ${DEVICES} (literal "/dev/urandom") (literal "/dev/random") (literal ${q(exe)}))`,
+    '(allow file-read-metadata)',
     `(deny file-write*)`, `(allow file-write* ${under([run])} ${DEVICES})`,
     hidden.length ? `(deny file-read* file-write* ${under(hidden.map(realish))})` : '',
-    '(deny process-exec*)', `(allow process-exec (literal ${q(realish(program))}))`,
+    '(deny process-exec*)', `(allow process-exec (literal ${q(exe)}))`,
     '(deny network*)', ports.length ? `(allow network-outbound ${ports.map(p => `(remote ip "localhost:${Number(p)}")`).join(' ')})` : '', NO_KEYCHAIN].filter(Boolean).join('\n');
-  return { cmd: SEATBELT, args: ['-p', profile, realish(program), ...args] };
+  return { cmd: SEATBELT, args: ['-p', profile, exe, ...args] };
 }
 
 /** One shell command: it changes only the chosen folder and its temp folder, can't read the home folder or anything hidden, and is offline unless allowed. */
 export function wrapCommand({ command, root, temp, hidden = [], home = os.homedir(), network = false }, { platform = process.platform } = {}) {
   if (platform === 'linux') return { cmd: 'bwrap', args: ['--unshare-all', ...(network ? ['--share-net'] : []), '--die-with-parent', '--new-session',
-    '--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc', '--tmpfs', '/tmp', '--tmpfs', '/run', ...(network ? ['--ro-bind-try', '/run/systemd/resolve', '/run/systemd/resolve'] : []),
+    ...LINUX_SYSTEM_DIRS.flatMap(p => ['--ro-bind-try', p, p]),
+    '--dev', '/dev', '--proc', '/proc', '--tmpfs', '/tmp', '--tmpfs', '/run', ...(network ? ['--ro-bind-try', '/run/systemd/resolve', '/run/systemd/resolve'] : []),
     '--tmpfs', home, '--bind', root, root, '--bind', temp, temp, ...hidden.flatMap(h => ['--tmpfs', h]), '--chdir', root, '/bin/sh', '-c', command] };
   if (platform !== 'darwin') throw new Error('Commands can\'t be confined on this computer.');
   const h = realish(home), dirs = [realish(root), realish(temp)];

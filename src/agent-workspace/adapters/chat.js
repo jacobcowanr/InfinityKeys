@@ -2,32 +2,41 @@
 // Nothing extra to install and no separate program, so it works the same on every computer.
 import { HarnessError } from '../harness-error.js';
 import { sseReader } from '../live-text.js';
+import { fetchSameOrigin } from '../../core/net.js';
 
 const ROUNDS = 40;
 const content = (text, images = []) => (images.length ? [{ type: 'text', text }, ...images.map(i => ({ type: 'image_url', image_url: { url: `data:${i.mime};base64,${i.data}` } }))] : text);
 
 async function ask(ctx, messages, tools, emit, signal) {
-  const res = await fetch(`${ctx.gatewayUrl}/v1/chat/completions`, { method: 'POST', signal, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${ctx.key}` },
+  const res = await fetchSameOrigin(fetch, `${ctx.gatewayUrl}/v1/chat/completions`, { method: 'POST', signal, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${ctx.key}` },
     body: JSON.stringify({ model: 'auto', stream: true, messages, ...(tools.length ? { tools } : {}) }) });
   if (!res.ok) {
     const e = (await res.json().catch(() => null))?.error || {};
     throw Object.assign(new HarnessError(e.type || e.code || `http_${res.status}`, e.message || `The gateway answered ${res.status}.`), { kind: e.kind });
   }
   const calls = []; let text = '';
-  const say = t => { if (t) { text += t; emit({ type: 'text', text: t }); } };
+  const TEXT_MAX = 2 * 1024 * 1024;
+  const say = t => { if (t) { if (text.length + String(t).length > TEXT_MAX) throw new HarnessError('too-large', 'The model returned too much text.'); text += t; emit({ type: 'text', text: t }); } };
+  const takeCall = (c, idx) => {
+    if (!Number.isInteger(idx) || idx < 0 || idx > 31) throw new HarnessError('bad_answer', 'The model returned an invalid tool call.');
+    const at = calls[idx] ||= { id: '', type: 'function', function: { name: '', arguments: '' } };
+    if (c.id) at.id = c.id;
+    if (c.function?.name) at.function.name += c.function.name;
+    if (c.function?.arguments) at.function.arguments += c.function.arguments;
+    if (at.function.name.length > 200 || at.function.arguments.length > 1_000_000) throw new HarnessError('too-large', 'The model returned too much tool data.');
+  };
   if (!/event-stream/.test(res.headers.get('content-type') || '')) {
     const m = (await res.json().catch(() => null))?.choices?.[0]?.message; if (!m) throw new HarnessError('bad_answer', 'The model did not return an answer.');
-    say(m.content); return { text, calls: m.tool_calls || [] };
+    say(m.content);
+    for (const [i, c] of (m.tool_calls || []).entries()) takeCall(c, c.index ?? i);
+    return { text, calls: calls.filter(Boolean) };
   }
   const read = sseReader();
   try {
     for await (const chunk of res.body) for (const e of read(chunk)) {
       if (e?.error) throw new HarnessError(e.error.type || 'model_error', e.error.message || 'The model stopped with an error.');
       const d = e?.choices?.[0]?.delta; if (typeof d?.content === 'string') say(d.content);
-      for (const c of d?.tool_calls || []) {
-        const at = calls[c.index ?? 0] ||= { id: '', type: 'function', function: { name: '', arguments: '' } };
-        if (c.id) at.id = c.id; if (c.function?.name) at.function.name += c.function.name; if (c.function?.arguments) at.function.arguments += c.function.arguments;
-      }
+      for (const c of d?.tool_calls || []) takeCall(c, c.index ?? 0);
     }
   } catch (e) { if (signal?.aborted) return { text, calls: [], stopped: true }; throw e; }
   return { text, calls: calls.filter(Boolean) };

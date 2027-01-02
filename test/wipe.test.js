@@ -106,13 +106,13 @@ test('keepSafetyCopy:false makes no copy', () => {
 });
 
 test('if the safety copy cannot be made, NOTHING is removed', () => {
-  // macOS/Linux: a read-only folder. chmod can't make a Windows folder read-only, so there a folder sits at the copy's path.
+  // A folder sits at the copy's path. A read-only folder would not stop root, or Windows.
   const now = new Date('2026-01-02T03:04:05Z');
   const blocker = path.join(home, 'vault.enc.bak-pre-removeall-2026-01-02_03-04-05');
-  if (process.platform === 'win32') fs.mkdirSync(blocker); else fs.chmodSync(home, 0o500);
+  fs.mkdirSync(blocker);
   try {
     assert.throws(() => W.removeAllData(vault, { confirm: 'REMOVE ALL', now }), /nothing was removed/);
-  } finally { if (process.platform === 'win32') fs.rmdirSync(blocker); else fs.chmodSync(home, 0o700); }
+  } finally { fs.rmdirSync(blocker); }
   assert.equal(vault.listKeys().length, 3, 'keys still there');
   assert.equal(vault.getChain().length, 2);
   assert.equal(vault.listCredentials().length, 1);
@@ -178,4 +178,20 @@ test('wiring: Touch ID / passcode gate, locked refusal, typed phrase and the Set
   assert.match(app, /value="remove"[^>]*disabled/, 'the confirm button starts disabled');
   assert.match(app, /go\.disabled = ph\.value !== p\.phrase/, 'enabled only once the phrase matches exactly');
   assert.match(app, /data:removeAll', \{ confirm: ph\.value/, 'the typed phrase is sent to (and re-checked by) the main process');
+});
+
+test('Remove all data ends every remote connection and queues it for the relay', async () => {
+  const R = await import('../src/core/remote-connections.js');
+  const id = (c) => `c_${c.repeat(22)}`;
+  const me = R.identity(vault);
+  R.setRemote(vault, { on: true });
+  for (const c of ['a', 'b', 'c']) R.addConnection(vault, { id: id(c), name: c, redirectHost: 'client.example.com', access: 'manage' });
+  R.removeConnection(vault, id('a'));
+  assert.equal(W.previewRemoveAll(vault).remoteConnections, 2, 'the window says so first');
+  W.removeAllData(vault, { confirm: 'REMOVE ALL', keepSafetyCopy: false });
+  const { remote } = vault.read();
+  assert.deepEqual(remote.connections, []);
+  assert.deepEqual(remote.removals.sort(), [id('a'), id('b'), id('c')]);
+  assert.deepEqual(R.identity(vault), me, 'the key pair signs those removals');
+  assert.equal(remote.on, true, 'settings are never touched');
 });

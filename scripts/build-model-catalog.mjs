@@ -3,11 +3,13 @@
 // Usage: node scripts/build-model-catalog.mjs [folder with <source>.json files, instead of downloading]
 import fs from 'node:fs';
 import path from 'node:path';
-import { SOURCES, readSource } from '../src/core/model-catalog.js';
+import { SOURCES, fetchJsonBounded, readSource } from '../src/core/model-catalog.js';
 
 const dir = process.argv[2], sources = {}, at = new Date().toISOString();
 for (const [id, s] of Object.entries(SOURCES)) {
-  const json = dir ? JSON.parse(fs.readFileSync(path.join(dir, `${id}.json`), 'utf8')) : await (await fetch(s.url, { redirect: 'error' })).json();
+  const json = dir
+    ? JSON.parse(fs.readFileSync(path.join(dir, `${id}.json`), 'utf8'))
+    : (await fetchJsonBounded(s.url, { maxBytes: s.max, headers: { Accept: 'application/json' } })).json;
   sources[id] = { at, data: readSource(id, json) };
 }
 const file = path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'data', 'models-catalog.json');

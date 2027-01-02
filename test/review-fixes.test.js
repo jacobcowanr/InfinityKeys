@@ -77,7 +77,8 @@ test('a vault lock is only taken over when the process that holds it is gone', a
   fs.writeFileSync(lf, '999999');
   assert.equal(lockIsStale(lf, { isAlive: () => false }), true);
   assert.equal(lockIsStale(path.join(home, 'missing.lock')), false);
-  assert.match(read('src/core/vault.js'), /fs\.fsyncSync\(fd\)/, 'temp file is fsynced before the rename');
+  assert.match(read('src/core/vault.js'), /replaceFile\(file, encrypt\(/);
+  assert.match(read('src/core/paths.js'), /fs\.fsyncSync\(fd\);[^]*fs\.renameSync\(tmp, file\)/, 'temp file is fsynced before the rename');
 });
 
 // ---------------------------------------------------------------- secrets never in argv
@@ -149,6 +150,8 @@ async function ui(remote, opts) {
 
 test('remote dashboard: universal key refused remotely, sessions bound to IP, stronger passcode KDF with migration, locked = read-only', async () => {
   const remoteui = await import('../src/core/remoteui.js');
+  const { setTailscaleStatusReader } = await import('../src/core/net.js');
+  setTailscaleStatusReader(() => ({ ips: ['100.64.0.1'], names: [] }));
   const v = new Vault();
   const PASS = 'correct-horse-9';
   const legacy = remoteui.hashPasscode(PASS, { N: 2 ** 14 });
@@ -174,6 +177,7 @@ test('remote dashboard: universal key refused remotely, sessions bound to IP, st
   const lockedPost = await ui(r, { method: 'POST', url: '/ui/api/check', ip: '100.64.0.7', host, cookie, body: {}, ctx });
   assert.equal(lockedPost.status, 423);
   v.updateSettings({ network: { enabled: false, remoteUi: false, hosts: [], accessKey: '', uiPass: null } });
+  setTailscaleStatusReader(null);
 });
 
 // ---------------------------------------------------------------- gateway
@@ -196,7 +200,7 @@ test('gateway: hung provider fails over after the short first-byte timeout; redi
   assert.equal(r.status, 200);
   assert.equal(r.headers.get('x-infinitykeys-key'), 'good');
   assert.ok(Date.now() - t0 < 5000, 'did not wait minutes on the hung provider');
-  assert.ok(inits.every(i => i.redirect === 'error'), 'fetch never follows redirects');
+  assert.ok(inits.every(i => i.redirect === 'manual'), 'fetch follows redirects only through the same-origin guard');
   await gw.stop();
   v.removeKey(hang.id); v.removeKey(good.id);
 });
@@ -216,22 +220,55 @@ test('approval dialogs are rate-limited: one at a time, a cap per window, cool-o
   t = 2000; assert.equal(l.check(info), null);
 });
 
+test('a local approval request takes the dialog from a waiting remote connection', async () => {
+  const { createApprovalLimiter } = await import('../src/core/gateway.js');
+  let t = 0;
+  const l = createApprovalLimiter({ now: () => t, max: 10, windowMs: 1000, deniedCooloffMs: 100 });
+  const remoteInfo = { action: 'set_chain', requester: 'Composio', keyName: '' }, localInfo = { action: 'read_secret', requester: 'an MCP agent', keyName: 'A' };
+  let cancelled = 0;
+  const remoteSlot = l.start({ remote: true });
+  l.whenReplaced(() => { cancelled++; });
+  assert.match(l.check(remoteInfo, { remote: true }), /already waiting/, 'a second remote connection waits its turn');
+  assert.equal(l.check(localInfo), null, 'a local request may ask');
+  const localSlot = l.start();
+  assert.equal(cancelled, 1, 'the remote dialog is closed for it');
+  assert.match(l.check(localInfo), /already waiting/, 'one dialog at a time');
+  l.finish(remoteInfo, false, remoteSlot);
+  assert.match(l.check(localInfo), /already waiting/, 'the replaced remote request no longer owns the slot');
+  l.finish(localInfo, true, localSlot);
+  assert.equal(l.check(localInfo), null, 'the slot is free again');
+  const localOnly = l.start();
+  assert.match(l.check(remoteInfo, { remote: true }), /already waiting/, 'a remote request never replaces a local one');
+  l.finish(localInfo, true, localOnly);
+});
+
 test('/health from the network needs a key and reveals nothing but ok', async (t) => {
-  const lan = Object.values(os.networkInterfaces()).flat().find(i => i && i.family === 'IPv4' && !i.internal);
-  if (!lan) return t.skip('no non-loopback IPv4 address on this machine');
+  const net = await import('../src/core/net.js');
+  const lan = Object.values(os.networkInterfaces()).flat().find(i => i && (i.family === 'IPv4' || i.family === 4) && !i.internal && net.isTailscaleIp(i.address) === false && /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(i.address));
+  const ts = Object.values(os.networkInterfaces()).flat().find(i => i && (i.family === 'IPv4' || i.family === 4) && !i.internal && net.isTailscaleIp(i.address));
   const { createGateway } = await import('../src/core/gateway.js');
   const v = new Vault();
-  v.updateSettings({ network: { enabled: true, hosts: [lan.address], accessKey: 'ik-FAKEhealthNetKey0000000000000000001' } });
+  if (lan) {
+    const gwLan = createGateway({ vault: v });
+    const portLan = await gwLan.start(0, { extraHosts: [lan.address] });
+    assert.ok(!gwLan.hosts.includes(lan.address), 'plain LAN HTTP is not bound');
+    await gwLan.stop();
+    void portLan;
+  }
+  if (!ts) return t.skip('no Tailscale IPv4 address on this machine');
+  net.setTailscaleStatusReader(() => ({ ips: [ts.address], names: [] }));
+  v.updateSettings({ network: { enabled: true, hosts: [ts.address], accessKey: 'ik-FAKEhealthNetKey0000000000000000001' } });
   const gw = createGateway({ vault: v });
-  const port = await gw.start(0, { extraHosts: [lan.address] });
-  if (!gw.hosts.includes(lan.address)) { await gw.stop(); return t.skip('could not bind the LAN address'); }
+  const port = await gw.start(0, { extraHosts: [ts.address] });
+  if (!gw.hosts.includes(ts.address)) { await gw.stop(); net.setTailscaleStatusReader(null); return t.skip('could not bind the Tailscale address'); }
   const local = await (await fetch(`http://127.0.0.1:${port}/health`, { headers: { Authorization: `Bearer ${v.getSettings().universalKey}` } })).json();
   assert.equal(typeof local.requests, 'number', 'loopback still gets counters');
-  const anon = await fetch(`http://${lan.address}:${port}/health`);
+  const anon = await fetch(`http://${ts.address}:${port}/health`);
   assert.equal(anon.status, 401);
-  const keyed = await (await fetch(`http://${lan.address}:${port}/health`, { headers: { Authorization: 'Bearer ik-FAKEhealthNetKey0000000000000000001' } })).json();
+  const keyed = await (await fetch(`http://${ts.address}:${port}/health`, { headers: { Authorization: 'Bearer ik-FAKEhealthNetKey0000000000000000001' } })).json();
   assert.deepEqual(keyed, { ok: true });
   await gw.stop();
+  net.setTailscaleStatusReader(null);
   v.updateSettings({ network: { enabled: false, hosts: [], accessKey: '' } });
 });
 

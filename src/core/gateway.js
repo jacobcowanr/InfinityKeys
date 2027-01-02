@@ -9,11 +9,14 @@ import http from 'node:http';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { Readable, Transform } from 'node:stream';
-import { getProvider, isDirectNonChatCredential } from './providers.js';
+import { StringDecoder } from 'node:string_decoder';
+import { getProvider, isDirectNonChatCredential, keyDestinationConfirmed } from './providers.js';
+import { UNIVERSAL_KEY_AGENT_RETIREMENT_DATE, universalKeyMigrationNotice } from './agent-setup.js';
 import path from 'node:path';
 import { gatewayLogFile, profileId, APP_ROOT } from './paths.js';
-import { secretSafeUrl, allowedGatewayHost, allowedHostFor, isLoopbackAddress, isLocalHost } from './net.js';
+import { secretSafeUrl, fetchSameOrigin, allowedGatewayHost, allowedHostFor, isLoopbackAddress, isLocalHost, canBindRemoteHost, isVerifiedSelfTailscaleHost, hostFromHeader, isTailscaleIp } from './net.js';
 import { startAttempt, keyGeneration, flushPerformance, outcomeFor } from './performance.js';
+import { createUse } from './server-use.js';
 import { usageFromJson, SseUsage, promptChars, estimateTokens, recordUsage, capStatus, spent } from './usage.js';
 import { estimateCost, isFree, priceFor, listPriceCost, rebuildCost } from './pricing.js';
 import { createSwitchTracker } from './cache-switch.js';
@@ -47,12 +50,16 @@ const ANTHROPIC_BASE = 'https://api.anthropic.com';
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com';
 const MASTER = { agent: 'master', agentLabel: 'Universal key', scoped: null, master: true, slot: 1 };
 const NETWORK = { agent: 'network', agentLabel: 'Network access key', scoped: null };
-const REQUEST_ERRORS = new Set([400, 404, 405, 422]);   // this provider can't take this request: try the next key, no cooldown
+const REQUEST_ERRORS = new Set([400, 404, 405, 409, 413, 415, 422, 431]);   // this provider can't take this request: try the next key, no cooldown
 
 // Bodies that mean "this key is out of tokens / credits / quota", whatever the status code
 // (OpenAI 429 insufficient_quota, Anthropic 400 "credit balance is too low", 403 billing errors,
 // OpenRouter 402, DeepSeek "Insufficient Balance", ...).
 const OUT_OF_CREDIT = /insufficient[_ ]quota|exceeded your current quota|quota (has been )?exceeded|out of (credits|tokens|quota)|credit balance (is )?too low|insufficient (credits?|balance|funds)|insufficient_balance|not enough credits|billing (hard )?limit|billing[_ ]not[_ ]active|payment required|requires (more )?credits|no credits|account (is )?(suspended|deactivated) for (non-?payment|billing)/i;
+
+// A 403 about what was written (OpenRouter moderation, content policies) says nothing about the key, unless it is the account that was flagged.
+const REFUSED_TEXT = /moderation|flagged|content[_ ]policy|safety system/i;
+const REFUSED_ACCOUNT = /\b(account|organi[sz]ation|api[_ ]key|user)\b[^.]{0,60}\b(flagged|suspended|disabled|deactivated|banned|blocked)\b/i;
 
 /**
  * Why an upstream request failed: 'no_credits' | 'rate_limited' | 'auth' | 'request' | 'server' (provider_down).
@@ -61,6 +68,7 @@ const OUT_OF_CREDIT = /insufficient[_ ]quota|exceeded your current quota|quota (
  */
 export function classifyFailure(status, text = '') {
   const body = String(text || '').slice(0, 4000);
+  if (status === 403 && REFUSED_TEXT.test(body) && !REFUSED_ACCOUNT.test(body)) return 'request';
   if (status === 402 || ([400, 403, 429].includes(status) && OUT_OF_CREDIT.test(body))) return 'no_credits';
   if (status === 429) return 'rate_limited';
   if (status === 401 || status === 403) return 'auth';
@@ -94,9 +102,74 @@ export function readRateLimit(headers, nowMs = Date.now()) {
   return { remaining: Number(rem), limit: lim != null && !Number.isNaN(Number(lim)) ? Number(lim) : null, resetAt: reset == null ? null : nowMs + reset, seenAt: nowMs };
 }
 
+/** Only comments so far (": OPENROUTER PROCESSING")? They say that the provider is still working, not what it answers. */
+const onlyComments = text => text.split(/\r?\n/).every(l => !l.trim() || l.startsWith(':'));
+
+/** Incremental check: has the SSE prelude seen only comment/blank lines so far? (0 = line start, 1 = whitespace, 2 = comment) */
+function preludeOnlyCommentsStill(state, buf) {
+  if (!state.ok) return false;
+  for (let i = 0; i < buf.length; i++) {
+    const b = buf[i];
+    if (b === 0x0a || b === 0x0d) { state.kind = 0; continue; }
+    if (state.kind === 2) continue;
+    if (state.kind === 0) {
+      if (b === 0x3a) state.kind = 2;
+      else if (b === 0x20 || b === 0x09 || b === 0x0b || b === 0x0c) state.kind = 1;
+      else { state.ok = false; return false; }
+    } else if (b !== 0x20 && b !== 0x09 && b !== 0x0b && b !== 0x0c) { state.ok = false; return false; }
+  }
+  return state.ok;
+}
+
+/** A shared streaming reply must not echo a provider's late error text. Sanitises SSE `data:` error payloads. */
+function sharedSseErrorPayload(j) {
+  if (!j || typeof j !== 'object' || Array.isArray(j)) return null;
+  const failed = j.type === 'response.failed' || (j.response && (j.response.status === 'failed' || j.response.error));
+  if (!j.error && j.type !== 'error' && !failed) return null;
+  const message = 'The provider could not complete the stream.';
+  if (failed) return { type: 'response.failed', response: { status: 'failed', error: { code: 'server_error', message } } };
+  if (j.type === 'error') return { type: 'error', error: { type: 'api_error', message } };
+  if (j.error && typeof j.error === 'object' && !j.error.type && (typeof j.error.code === 'number' || typeof j.error.status === 'string')) {
+    return { error: { code: 500, message, status: 'INTERNAL' } };
+  }
+  return { error: { type: 'infinitykeys_upstream', message } };
+}
+
+function createSharedSseSanitizer() {
+  const decoder = new StringDecoder('utf8');
+  let pending = '';
+  const line = (raw, ending) => {
+    const m = /^data:(.*)$/.exec(raw);
+    if (!m) return raw + ending;
+    const payload = m[1].trim();
+    if (!payload || payload === '[DONE]') return raw + ending;
+    let j; try { j = JSON.parse(payload); } catch { return raw + ending; }
+    const replacement = sharedSseErrorPayload(j);
+    return replacement ? `data: ${JSON.stringify(replacement)}${ending}` : raw + ending;
+  };
+  const process = (text) => {
+    pending += text;
+    let out = ''; let at;
+    while ((at = pending.indexOf('\n')) >= 0) {
+      const raw = pending.slice(0, at); pending = pending.slice(at + 1);
+      const cr = raw.endsWith('\r');
+      out += line(cr ? raw.slice(0, -1) : raw, cr ? '\r\n' : '\n');
+    }
+    return out;
+  };
+  return {
+    push(data) { return process(typeof data === 'string' ? data : decoder.write(data)); },
+    end() {
+      let out = process(decoder.end());
+      if (pending) { out += line(pending, ''); pending = ''; }
+      return out;
+    }
+  };
+}
+
 /** Does the first SSE event report an error (some providers answer 200 and then stream an error)? */
 export function sseStartsWithError(text = '') {
-  const ev = String(text).replace(/\r/g, '').split('\n\n').map(x => x.trim()).find(Boolean) || '';
+  const ev = String(text).replace(/\r/g, '').split('\n').filter(l => !l.startsWith(':')).join('\n').split('\n\n').map(x => x.trim()).find(Boolean) || '';
   if (/^event:\s*error\s*$/m.test(ev)) return true;
   const data = ev.split('\n').filter(l => l.startsWith('data:')).map(l => l.slice(5).trim()).join('');
   if (!data || data === '[DONE]') return false;
@@ -136,6 +209,49 @@ function readBody(req, limit = 32 * 1024 * 1024, signal) {
     req.once('end', onEnd);
     req.once('error', err => finish(err));
   });
+}
+
+const MAX_PROVIDER_RESPONSE_BYTES = 32 * 1024 * 1024;
+const MAX_PROVIDER_ERROR_BYTES = 256 * 1024;
+const MAX_APPROVAL_RESPONSE_BYTES = 64 * 1024;
+const MAX_SSE_PRELUDE_BYTES = 256 * 1024;
+
+/** Read a buffered provider response, aborting as soon as it exceeds the byte budget. */
+async function readResponseBuffer(body, limit, onChunk) {
+  if (!body) return Buffer.alloc(0);
+  const reader = body.getReader(); const chunks = []; let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const chunk = Buffer.from(value);
+      onChunk?.(chunk);
+      total += chunk.length;
+      if (total > limit) throw Object.assign(new Error('Provider response exceeds the size limit'), { code: 'IK_RESPONSE_TOO_LARGE' });
+      chunks.push(chunk);
+    }
+    return Buffer.concat(chunks, total);
+  } finally { await reader.cancel().catch(() => {}); }
+}
+
+/** Read at most `limit` bytes of a response body as UTF-8 text (used for errors and approval answers). */
+async function readResponseText(body, limit) {
+  if (!body) return { text: '', truncated: false };
+  const reader = body.getReader(); const chunks = []; let total = 0; let truncated = false;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const chunk = Buffer.from(value);
+      const remain = limit - total;
+      if (chunk.length > remain) {
+        if (remain > 0) chunks.push(chunk.subarray(0, remain));
+        total = limit; truncated = true; break;
+      }
+      chunks.push(chunk); total += chunk.length;
+    }
+  } finally { await reader.cancel().catch(() => {}); }
+  return { text: Buffer.concat(chunks, total).toString('utf8'), truncated };
 }
 
 /** A request path as a route only: no query string or fragment, and long IDs or numbers replaced by :id. */
@@ -215,13 +331,29 @@ export function readGatewayLog(limit = 100) {
 
 export { modelAllowed };
 
+const METHODS = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']);
+
+/** What is wrong with the shape of a request, or ''. Entries that are empty or not objects can't be checked, translated or answered. */
+function brokenShape(body) {
+  const isObject = x => !!x && typeof x === 'object' && !Array.isArray(x);
+  for (const k of ['messages', 'contents']) if (Array.isArray(body[k]) && !body[k].every(isObject)) return `Every entry in "${k}" must be an object.`;
+  for (const k of ['messages', 'contents', 'input', 'system', 'tools']) {
+    if (!Array.isArray(body[k])) continue;
+    for (const entry of body[k]) {
+      if (entry === null) return `"${k}" has an empty (null) entry.`;
+      for (const inner of ['content', 'parts']) if (Array.isArray(entry[inner]) && entry[inner].includes(null)) return `"${inner}" in "${k}" has an empty (null) entry.`;
+    }
+  }
+  return '';
+}
+
 // Upstream timeouts: a dead or hung provider must not stall failover. Until the provider sends response
 // headers (and, for streams, the first chunk) the wait is short; once bytes flow the long limit applies.
 // A key on this machine or the local network (Ollama, LM Studio, llama.cpp…) gets the longer `local` wait:
 // a local model may have to load into memory and read a long agent prompt before its first token.
 // Settings → Universal Key can change all three (settings.gateway.firstByteStreamSec / firstBytePlainSec / localFirstByteSec).
 export const FIRST_BYTE_MS = { stream: 15_000, plain: 60_000, local: 180_000 };
-export const TOTAL_MS = 600_000;
+export const TOTAL_MS = 600_000;   // the longest silence once an answer has started, and the most a first-byte setting can ask for
 
 /**
  * How long one attempt may wait for its first byte, in ms. A setting (seconds, 1–600) wins over `defaults`;
@@ -239,23 +371,40 @@ export function isLocalUpstream(url) {
   try { return isLocalHost(new URL(url).hostname); } catch { return false; }
 }
 
-/** Approval-dialog limiter: one dialog at a time, a cap per window, and a cool-off after a denial. */
+/** Approval-dialog limiter: one dialog at a time, a cap per window, and a cool-off after a denial.
+ *  A request from this computer may ask while a remote connection's window waits, and starting it closes
+ *  the remote one (onReplaced), so a connected app can never keep local agents from asking. */
 export function createApprovalLimiter({ now = () => Date.now(), max = 10, windowMs = 10 * 60_000, deniedCooloffMs = 30_000 } = {}) {
-  let pending = false; let recent = []; const denied = new Map();
+  let pending = null;   // { remote, onReplaced } while a dialog is waiting
+  let recent = []; const denied = new Map();
+  let recentRemote = [];
+  const remoteMax = Math.max(1, Math.floor(max / 2));
   const keyOf = (info) => `${info.action}|${info.requester}|${info.keyName}`;
   return {
     /** null = may ask; otherwise the reason to refuse without showing a dialog */
-    check(info) {
+    check(info, { remote = false } = {}) {
       const t = now();
-      if (pending) return 'another approval request is already waiting';
-      recent = recent.filter(x => t - x < windowMs);
-      if (recent.length >= max) return `too many approval requests (max ${max} per ${Math.round(windowMs / 60_000)} minutes)`;
+      if (pending && (remote || !pending.remote)) return 'another approval request is already waiting';
+      if (remote) {
+        recentRemote = recentRemote.filter(x => t - x < windowMs);
+        if (recentRemote.length >= remoteMax) return `too many approval requests (max ${remoteMax} per ${Math.round(windowMs / 60_000)} minutes)`;
+      } else {
+        recent = recent.filter(x => t - x < windowMs);
+        if (recent.length >= max) return `too many approval requests (max ${max} per ${Math.round(windowMs / 60_000)} minutes)`;
+      }
       const d = denied.get(keyOf(info));
       if (d !== undefined && t - d < deniedCooloffMs) return 'denied a moment ago; wait before asking again';
       return null;
     },
-    start() { pending = true; recent.push(now()); },
-    finish(info, approved) { pending = false; if (!approved) denied.set(keyOf(info), now()); else denied.delete(keyOf(info)); }
+    /** Take the dialog. A local start replaces a waiting remote one; the slot object returned is this request's claim. */
+    start({ remote = false, onReplaced = null } = {}) {
+      if (pending?.remote && !remote) { const old = pending; pending = null; try { old.onReplaced?.(); } catch { /* already closed */ } }
+      pending = { remote, onReplaced }; (remote ? recentRemote : recent).push(now());
+      return pending;
+    },
+    /** Let the dialog opener of a waiting remote request be told when a local request takes its place. */
+    whenReplaced(fn) { if (pending?.remote) pending.onReplaced = fn; },
+    finish(info, approved, slot) { if (!slot || pending === slot) pending = null; if (!approved) denied.set(keyOf(info), now()); else denied.delete(keyOf(info)); }
   };
 }
 
@@ -293,14 +442,29 @@ const encodedDotSegment = (raw) => /%2f|%5c|%2e/i.test(raw) && /(^|\/|%2f|%5c)(\
  */
 function worstCost(list, modelOf, parsed, bytes, subPath, overrides) {
   const limits = [parsed?.max_completion_tokens, parsed?.max_tokens, parsed?.max_output_tokens, parsed?.generationConfig?.maxOutputTokens].map(Number).filter(x => x > 0);
-  const copies = Math.max(1, Number(parsed?.n) || 1, Number(parsed?.best_of) || 1);
+  const copies = Math.max(1, Number(parsed?.n) || 1, Number(parsed?.best_of) || 1, Number(parsed?.generationConfig?.candidateCount) || 1);
   const out = /^\/embeddings/.test(subPath) ? 0 : limits.length ? Math.max(...limits) * copies : Infinity;
-  const inp = Math.ceil(bytes / 3);
+  const inp = Math.max(0, bytes - 4);   // near byte-level upper bound: tokenizers never exceed the request bytes, minus outer JSON framing
   return Math.max(0, ...list.map(c => {
     const price = priceFor(c.key.provider, modelOf(c), overrides);
     return price ? (inp * price.in + (price.out && out ? out * price.out : 0)) / 1e6 : Infinity;
   }));
 }
+
+/** The most a request may cost, for the caps: of the models it can go to, the dearest with a known price (others never count towards a cap). */
+function mostItCosts(list, modelOf, parsed, bytes, subPath, overrides) {
+  return Math.max(0, ...list.map(c => {
+    const most = worstCost([c], modelOf, parsed, bytes, subPath, overrides);
+    if (Number.isFinite(most)) return most;
+    // No output limit: count a long answer, or every such request would have to run on its own.
+    const guess = worstCost([c], modelOf, { max_tokens: OPEN_ENDED_TOKENS, n: parsed?.n }, bytes, subPath, overrides);
+    return Number.isFinite(guess) ? guess : 0;
+  }));
+}
+const OPEN_ENDED_TOKENS = 16_000;
+
+/** Would what is still running take this cap past its limit? st: one entry of capStatus. */
+const capFilledBy = (st, cost) => cost > 0 && ((st.dailyUsd > 0 && st.spentToday + cost >= st.dailyUsd) || (st.monthlyUsd > 0 && st.spentMonth + cost >= st.monthlyUsd));
 
 /** A provider's short error code, when it is plainly a code and nothing secret. Never its message. */
 function safeErrorCode(text, secrets = []) {
@@ -310,7 +474,7 @@ function safeErrorCode(text, secrets = []) {
   return c;
 }
 
-export function createGateway({ vault, switchTracker, fetchImpl = fetch, localFetchImpl, renderSpeech = ['darwin', 'win32'].includes(process.platform) ? renderLocalSpeech : null, transcribe = process.platform === 'darwin' ? transcribeLocalWav : null, recognizeImage = process.platform === 'darwin' ? recognizeLocalImageText : null, recognizeVideo = process.platform === 'darwin' ? recognizeLocalVideoText : null, labelImage = process.platform === 'darwin' ? recognizeLocalImageLabels : null, now = () => Date.now(), approver = null, approvalTimeoutMs = 60_000, ui = null, firstByteMs = FIRST_BYTE_MS, approvalLimiter = null, use = null, clock = () => performance.now() }) {
+export function createGateway({ vault, switchTracker, fetchImpl = fetch, localFetchImpl, renderSpeech = ['darwin', 'win32'].includes(process.platform) ? renderLocalSpeech : null, transcribe = process.platform === 'darwin' ? transcribeLocalWav : null, recognizeImage = process.platform === 'darwin' ? recognizeLocalImageText : null, recognizeVideo = process.platform === 'darwin' ? recognizeLocalVideoText : null, labelImage = process.platform === 'darwin' ? recognizeLocalImageLabels : null, now = () => Date.now(), approver = null, approvalTimeoutMs = 60_000, ui = null, firstByteMs = FIRST_BYTE_MS, approvalLimiter = null, use = createUse({ now }), quietMs = TOTAL_MS, capWaitMs = 30_000, clock = () => performance.now() }) {
   const limiter = approvalLimiter || createApprovalLimiter({ now });
   const cooldown = new Map();               // keyId -> until (ms)
   // Per-source bad-auth cool-off (defense in depth, F-2). Keyed by remote address.
@@ -319,6 +483,28 @@ export function createGateway({ vault, switchTracker, fetchImpl = fetch, localFe
   const AUTH_FAIL_WINDOW_MS = 60_000;
   const AUTH_COOLDOWN_MS = 60_000;
   const stats = { started: new Date().toISOString(), requests: 0, served: 0, failovers: 0, failed: 0, cacheHits: 0, blocked: 0 };
+  const legacyUniversal = new Map();
+  const sanitizeLegacyLabel = (req) => {
+    const header = req.headers?.['x-infinitykeys-agent'] ?? req.headers?.['user-agent'] ?? '';
+    const raw = Array.isArray(header) ? header[0] : header;
+    const label = String(raw || '').replace(/[^A-Za-z0-9._ \/-]/g, '').trim().slice(0, 60);
+    if (!label) return 'unknown-client';
+    if (/(?:^|[\s/._-])(?:ik-|sk-|gsk_|ghp_|xox[baprs]-|AKIA)[A-Za-z0-9_-]{8,}/i.test(label) || /[A-Za-z0-9_-]{32,}/.test(label)) return 'unknown-client';
+    return label;
+  };
+  const recordLegacyUniversal = (req) => {
+    const label = sanitizeLegacyLabel(req);
+    const at = new Date(now()).toISOString();
+    const existing = legacyUniversal.get(label);
+    if (existing) { existing.count++; existing.lastSeenAt = at; return; }
+    if (legacyUniversal.size >= 100) return;
+    legacyUniversal.set(label, { label, count: 1, firstSeenAt: at, lastSeenAt: at });
+  };
+  const legacyUniversalUsage = () => ({
+    retirementDate: UNIVERSAL_KEY_AGENT_RETIREMENT_DATE,
+    warning: universalKeyMigrationNotice(),
+    affectedIntegrations: [...legacyUniversal.values()].map(v => ({ ...v }))
+  });
   const listeners = new Set();
   const testTickets = new Map();
   const clientConnections = new Map();
@@ -328,6 +514,8 @@ export function createGateway({ vault, switchTracker, fetchImpl = fetch, localFe
   const warned = new Set();                 // "scope|period-id|state" already announced
   const touched = new Map();                // scoped key id -> last lastUsedAt write
   const pending = new Map();                // budgeted unique key id -> Set of { cost } for requests still running
+  const running = new Set();                // { cost, keyId, keyCost } of every request under way: spending is only known when one ends
+  const waiting = new Set();                // requests waiting for one of those to end
   const lastHoneyAlert = new Map();         // honey token id -> last alert time (throttled)
   const rate = new Map();                   // keyId -> last rate-limit headers seen
   const comboState = createComboState();    // combo strategies: turns, decks, last good target, timings
@@ -373,6 +561,30 @@ export function createGateway({ vault, switchTracker, fetchImpl = fetch, localFe
     if (sk.revokedAt) return { error: 'revoked', label: sk.label };
     if (sk.expiresAt && Date.parse(sk.expiresAt) <= now()) return { error: 'expired', label: sk.label };
     return { agent: sk.id, agentLabel: sk.label, scoped: sk };
+  }
+
+  /** Re-check a request's key against the current vault after waiting for its body or a dispatch slot. */
+  function revalidatePrincipal(req, principal) {
+    const fresh = vault.read();
+    const current = authenticate(req, fresh, !isLoopbackAddress(req.socket.remoteAddress));
+    if (current.error || current.honey) {
+      const message = current.error === 'revoked' ? `Unique key "${current.label}" was revoked.`
+        : current.error === 'expired' ? `Unique key "${current.label}" has expired.`
+        : 'This key is no longer valid.';
+      return { status: 401, type: 'infinitykeys_auth', message };
+    }
+    if (principal.scoped) {
+      if (!current.scoped || current.scoped.id !== principal.scoped.id) return { status: 401, type: 'infinitykeys_auth', message: 'This key is no longer valid.' };
+      const authFields = ['providers', 'models', 'budgetUsd', 'budgetPeriod', 'tier', 'client', 'kind', 'allowLocalWorkflows', 'revokedAt', 'expiresAt'];
+      if (authFields.some(f => JSON.stringify(principal.scoped[f] ?? null) !== JSON.stringify(current.scoped[f] ?? null))) {
+        return { status: 403, type: 'infinitykeys_scope', message: `Unique key "${current.scoped.label}" changed while the request was waiting. Try again.` };
+      }
+    } else if (principal.master) {
+      if (!current.master || (current.slot ?? 1) !== (principal.slot ?? 1)) return { status: 401, type: 'infinitykeys_auth', message: 'This key is no longer valid.' };
+    } else if (principal.agent === 'network') {
+      if (current.master || current.agent !== 'network') return { status: 401, type: 'infinitykeys_auth', message: 'This key is no longer valid.' };
+    }
+    return null;
   }
 
   /** Fraction of the rate limit left, from fresh headers only (null = unknown or stale). */
@@ -470,6 +682,7 @@ export function createGateway({ vault, switchTracker, fetchImpl = fetch, localFe
   function upstreamFor(route, cand, subPath, clientHeaders) {
     const k = cand.key;
     const provider = getProvider(k.provider) || {};
+    if (!keyDestinationConfirmed(k, provider)) return null;
     const headers = { 'Content-Type': clientHeaders['content-type'] || 'application/json', Accept: clientHeaders.accept || '*/*' };
     if (route === 'anthropic') {
       headers['x-api-key'] = k.secret;
@@ -494,6 +707,13 @@ export function createGateway({ vault, switchTracker, fetchImpl = fetch, localFe
     return secretSafeUrl(url).ok ? { url, headers } : null;
   }
 
+  /** Save a key's state when it changed. Each save encrypts the whole vault, so a key that stays limited is saved once a minute at most. */
+  function saveState(key, next) {
+    const old = key.status || {}; const age = Date.now() - Date.parse(old.checkedAt);
+    if (old.state === next.state && old.message === next.message && (old.httpStatus ?? null) === (next.httpStatus ?? null) && age >= 0 && age < 60_000) return;
+    vault.setStatus(key.id, { ...next, checkedAt: new Date().toISOString() });
+  }
+
   function penalize(cand, status, retryAfter, text = '', model = '') {
     const t = now();
     const kind = status ? classifyFailure(status, text) : 'server';
@@ -510,20 +730,20 @@ export function createGateway({ vault, switchTracker, fetchImpl = fetch, localFe
     if (kind === 'no_credits') {
       const secs = Number(retryAfter) > 0 ? Math.min(Number(retryAfter), 3600) : 600;
       cooldown.set(cand.key.id, t + secs * 1000);
-      vault.setStatus(cand.key.id, { state: 'no_credits', checkedAt: new Date().toISOString(), httpStatus: status, message: 'Out of credits or quota (seen by gateway)' });
+      saveState(cand.key, { state: 'no_credits', httpStatus: status, message: 'Out of credits or quota (seen by gateway)' });
       return;
     }
     if (kind === 'request') return;   // the request doesn't fit this provider; the key itself is fine
     if (kind === 'auth') {
-      vault.setStatus(cand.key.id, { state: 'invalid', checkedAt: new Date().toISOString(), httpStatus: status, message: 'Rejected during a gateway request' });
+      saveState(cand.key, { state: 'invalid', httpStatus: status, message: 'Rejected during a gateway request' });
     } else if (status === 429) {
       const secs = Number(retryAfter) > 0 ? Math.min(Number(retryAfter), 3600) : 60;
       cooldown.set(cand.key.id, t + secs * 1000);
-      vault.setStatus(cand.key.id, { state: 'rate_limited', checkedAt: new Date().toISOString(), httpStatus: status, message: 'Rate-limited (seen by gateway)' });
+      saveState(cand.key, { state: 'rate_limited', httpStatus: status, message: 'Rate-limited (seen by gateway)' });
     } else {
       const secs = Number(retryAfter) > 0 ? Math.min(Number(retryAfter), 3600) : 15;
       cooldown.set(cand.key.id, t + secs * 1000);
-      vault.setStatus(cand.key.id, { state: 'provider_down', checkedAt: new Date().toISOString(), httpStatus: status || null, message: status ? `Provider error ${status}` : 'Provider unreachable (seen by gateway)' });
+      saveState(cand.key, { state: 'provider_down', httpStatus: status || null, message: status ? `Provider error ${status}` : 'Provider unreachable (seen by gateway)' });
     }
   }
 
@@ -560,11 +780,13 @@ export function createGateway({ vault, switchTracker, fetchImpl = fetch, localFe
   /** Did this answer move its conversation to another key or model? Only for the log, so it never gets in the way of recording what was spent. */
   function switchOf(turn) { try { return switches.observe(turn); } catch { return null; } }
 
-  function meter({ principal, cand, route, subPath, status, ok, usage, model, cached = false, attempts = [], latencyMs, settings, timing, cachedProvider, turn = null }) {
+  function meter({ principal, cand, route, subPath, status, ok, usage, model, asked = model, cached = false, attempts = [], latencyMs, settings, timing, cachedProvider, turn = null, costOverride = null }) {
     const tokensIn = usage?.tokensIn || 0; const tokensOut = usage?.tokensOut || 0;
     const provider = cand?.key.provider || cachedProvider || null;
     const promptCache = { ...(usage?.cacheRead != null ? { cacheRead: usage.cacheRead } : {}), ...(usage?.cacheWrite != null ? { cacheWrite: usage.cacheWrite } : {}) };
-    const cost = cached ? 0 : (ok && cand ? estimateCost({ provider, model, tokensIn, tokensOut, ...promptCache }, settings.pricingOverrides) : 0);
+    // A reply may name a model with no known price. It is then charged as the model that was asked for, or it would never count towards a budget.
+    const priced = m => estimateCost({ provider, model: m, tokensIn, tokensOut, ...promptCache }, settings.pricingOverrides);
+    const cost = cached ? 0 : costOverride != null ? costOverride : (ok && cand ? priced(model) ?? priced(asked) : 0);
     // Savings: a cache hit saves what the provider would have charged; a free-tier answer saves the model's list price.
     const savedCache = cached && ok && provider ? estimateCost({ provider, model, tokensIn, tokensOut, ...promptCache }, settings.pricingOverrides) || 0 : 0;
     const savedFree = !cached && ok && cost === 0 && provider && tokensIn + tokensOut ? listPriceCost({ model, tokensIn, tokensOut }) || 0 : 0;
@@ -592,6 +814,22 @@ export function createGateway({ vault, switchTracker, fetchImpl = fetch, localFe
     if (ok && !cached) announce(settings, principal, entry.keyId);
   }
 
+  /**
+   * Wait for a running request to end. false: too long, or the client left. Look again afterwards, and take the room in the
+   * same step: several waiting requests wake up together, and the first ones may fill it again.
+   */
+  async function requestEnds(res, until) {
+    const left = until - Date.now();
+    if (left <= 0 || res.destroyed) return false;
+    await new Promise(resolve => {
+      const go = () => { clearTimeout(timer); waiting.delete(go); res.off('close', go); resolve(); };
+      const timer = setTimeout(go, left);
+      waiting.add(go); res.once('close', go);
+    });
+    return !res.destroyed;
+  }
+  const costOf = (field, pick = () => true) => { let n = 0; for (const r of running) if (pick(r)) n += r[field]; return n; };
+
   async function forward(req, res, route, subPath, principal, data, { dsh = false, pinnedTest = null } = {}) {
     stats.requests++;
     const t0 = now();
@@ -610,7 +848,13 @@ export function createGateway({ vault, switchTracker, fetchImpl = fetch, localFe
     }
 
     if (ws?.onUsage) principal = { ...principal, onUsage: ws.onUsage };
-    const raw = req.method === 'GET' ? null : await readBody(req);
+    if (!METHODS.has(req.method)) {
+      res.setHeader('Allow', [...METHODS].join(', '));
+      return deny(405, 'infinitykeys_method', `The gateway does not take ${req.method} requests.`);
+    }
+    const raw = req.method === 'GET' || req.method === 'HEAD' ? null : await readBody(req);   // neither can carry a body to a provider
+    const staleAfterBody = revalidatePrincipal(req, principal);
+    if (staleAfterBody) return deny(staleAfterBody.status, staleAfterBody.type, staleAfterBody.message);
     let parsed = null;
     if (raw && raw.length) { try { parsed = JSON.parse(raw.toString('utf8')); } catch {} }
     // Shared (unique or network) keys: listed endpoints only, a JSON object body only, so what is checked is what is sent.
@@ -619,10 +863,15 @@ export function createGateway({ vault, switchTracker, fetchImpl = fetch, localFe
       if (req.method !== 'POST' || !SHARED_PATHS[route].test(subPath.split('?')[0])) {
         return deny(403, 'infinitykeys_endpoint', 'This key may only send chat, completion, response, embedding and message requests. Use the universal key on the Mac for anything else.');
       }
+      if (route === 'openai' && subPath.split('?')[0] === '/responses' && (parsed?.previous_response_id != null || parsed?.conversation != null)) {
+        return deny(403, 'infinitykeys_endpoint', 'Stored Responses requests are only for the universal key on this Mac.');
+      }
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || (parsed.model != null && typeof parsed.model !== 'string')) {
         return deny(400, 'infinitykeys_body', 'Send the request as a plain JSON object (UTF-8, no byte-order mark) with the model as text.');
       }
     }
+    const broken = parsed && typeof parsed === 'object' ? brokenShape(parsed) : '';
+    if (broken) return deny(400, 'infinitykeys_body', broken);
     // Guardrails: secrets, personal info and prompt injection in what is about to leave the Mac. The log gets counts only.
     let rewritten = false;
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
@@ -673,12 +922,28 @@ export function createGateway({ vault, switchTracker, fetchImpl = fetch, localFe
     }
 
     // Spend caps
-    const caps = capStatus(settings.caps);
+    let caps = capStatus(settings.caps);
+    // Requests under way count with the most they may cost. When they could use up what is left, this one waits for
+    // one of them to end: most cost far less than they might.
+    const roomUntil = Date.now() + capWaitMs; let crowded = false;
+    if (caps.global.state !== 'over' && ws?.mode !== 'local') {
+      const full = () => { caps = capStatus(settings.caps); return caps.global.state !== 'over' && capFilledBy(caps.global, costOf('cost')); };
+      while ((crowded = full()) && await requestEnds(res, roomUntil));
+      if (res.destroyed) return;
+    }
     let freeOnly = false;
+    if (crowded && caps.action === 'block') {
+      res.setHeader('Retry-After', '5');
+      return deny(429, 'infinitykeys_cap_busy', 'Other requests are running that could use up the rest of your usage cap. Retry when they finish, or raise the cap in InfinityKeys → Usage.');
+    }
+    if (crowded) freeOnly = true;
     if (caps.global.state === 'over') {
       if (caps.action === 'block') return deny(429, 'infinitykeys_cap', `Usage cap reached ($${caps.global.trigger.cap} ${caps.global.trigger.period}). Raise it in InfinityKeys → Usage.`);
       freeOnly = true;
     }
+    if (res.destroyed) return;
+    const staleAfterCapWait = revalidatePrincipal(req, principal);
+    if (staleAfterCapWait) return deny(staleAfterCapWait.status, staleAfterCapWait.type, staleAfterCapWait.message);
 
     // Candidates
     let anthropicModel = null;
@@ -806,12 +1071,13 @@ export function createGateway({ vault, switchTracker, fetchImpl = fetch, localFe
     const ck = useCache ? cacheKey({ scope: principal.agent, route: dsh ? 'deepseek' : route, path: subPath, body: parsed }) : null;
     if (useCache) {
       const hit = cacheGet(ck, Number(cacheCfg.ttlSeconds) || 3600, now());
-      if (hit) {
+      const hitCand = hit && list.find(c => c.key.id === hit.meta?.keyId && c.key.provider === hit.meta?.provider
+        && effModel(c) === (hit.meta?.asked ?? hit.meta?.model)) || null;
+      if (hit && hitCand) {
         stats.cacheHits++; stats.served++;
         res.writeHead(hit.status, { ...(shared ? sharedHeaders(hit.headers) : hit.headers), 'x-infinitykeys-cache': 'hit' });
         res.end(hit.body);
-        const cand = list.find(c => c.key.id === hit.meta?.keyId) || null;
-        meter({ principal, cand, route, subPath, status: hit.status, ok: true, usage: hit.meta?.usage, model: hit.meta?.model, cached: true, latencyMs: now() - t0, settings, cachedProvider: hit.meta?.provider });
+        meter({ principal, cand: hitCand, route, subPath, status: hit.status, ok: true, usage: hit.meta?.usage, model: hit.meta?.model, cached: true, latencyMs: now() - t0, settings, cachedProvider: hit.meta?.provider });
         log({ type: 'cache_hit', route, path: subPath, key: hit.meta?.keyName, provider: hit.meta?.provider });
         return;
       }
@@ -823,34 +1089,54 @@ export function createGateway({ vault, switchTracker, fetchImpl = fetch, localFe
     //    and one such request can still end a little over it.
     //  - While other requests of this key are running, a new one must fit beside their worst cases, so a request
     //    with no output limit runs on its own.
+    let budgetSlot = null; let budgetAccounted = false;
     if (sk?.budgetUsd > 0 && !atHome) {
       if (res.destroyed) return;
       const open = pending.get(sk.id) || new Set();
-      const slot = { cost: worstCost(list, effModel, parsed, raw?.length || 0, subPath, settings.pricingOverrides) };
+      const slot = { cost: worstCost(list, effModel, parsed, raw?.length || 0, subPath, settings.pricingOverrides), charge: 0 };
       const used = spent({ agent: sk.id }, sk.budgetPeriod === 'total' ? 'all' : sk.budgetPeriod === 'daily' ? 'today' : 'month');
       if (!open.size) {
         const alone = Number.isFinite(slot.cost) ? slot.cost : worstCost(list, effModel, null, raw?.length || 0, '/embeddings', settings.pricingOverrides);
+        slot.charge = Number.isFinite(slot.cost) ? slot.cost : Math.max(alone, sk.budgetUsd - used);
         if (used + alone > sk.budgetUsd) {
           const left = Math.max(0, sk.budgetUsd - used).toFixed(4);
           return deny(429, 'infinitykeys_budget', `This request could take unique key "${sk.label}" over its ${sk.budgetPeriod} budget ($${sk.budgetUsd}, about $${left} left). Lower max_tokens or raise the budget.`);
         }
       } else {
+        slot.charge = slot.cost;
         if (!(used + [...open].reduce((n, s) => n + s.cost, 0) + slot.cost <= sk.budgetUsd)) {
           res.setHeader('Retry-After', '1');
           return deny(429, 'infinitykeys_budget_busy', `Unique key "${sk.label}" has other requests running that could use up its budget. Retry when they finish, or set max_tokens to run requests side by side.`);
         }
       }
-      open.add(slot); pending.set(sk.id, open);
+      open.add(slot); pending.set(sk.id, open); budgetSlot = slot;
       res.once('close', () => { open.delete(slot); if (!open.size) pending.delete(sk.id); });
     }
 
+    const slot = { cost: atHome ? 0 : mostItCosts(list, effModel, parsed, raw?.length || 0, subPath, settings.pricingOverrides), keyId: null, keyCost: 0 };
+    running.add(slot);
+    res.once('close', () => { running.delete(slot); for (const go of [...waiting]) go(); });
+
     const abort = new AbortController();
     let timing = null;   // the attempt being timed (performance.js); it only watches and never throws
-    res.on('close', () => { if (!res.writableFinished) { timing?.finish(pinnedTest?.speed?.stopped || 'cancelled'); abort.abort(); } });
-    const timed = req.method === 'POST' && !!TEXT_PATHS[route]?.test(subPath.split('?')[0]) && (!pinnedTest || !!pinnedTest.speed);
-    const keyUnchanged = ({ k, g }) => { if (pinnedTest?.speed?.discard) return false; const key = vault.read().keys.find(x => x.id === k); return !!key && keyGeneration(key) === g; };
     const attempts = [];
     let last = null;
+    let activeCand = null; let activeModel = null; let dispatched = false; let responseStreaming = false;
+    res.on('close', () => {
+      if (res.writableFinished) return;
+      timing?.finish(pinnedTest?.speed?.stopped || 'cancelled');
+      abort.abort();
+      // A non-streaming provider may already be doing the work: bill the reservation if the caller leaves first.
+      if (budgetSlot && !budgetAccounted && dispatched && !wantStream && !responseStreaming && budgetSlot.charge > 0) {
+        budgetAccounted = true;
+        try {
+          meter({ principal, cand: activeCand, route, subPath, status: 499, ok: false, usage: null, model: activeModel, asked: activeModel,
+            attempts, latencyMs: now() - t0, settings, costOverride: budgetSlot.charge });
+        } catch {}
+      }
+    });
+    const timed = req.method === 'POST' && !!TEXT_PATHS[route]?.test(subPath.split('?')[0]) && (!pinnedTest || !!pinnedTest.speed);
+    const keyUnchanged = ({ k, g }) => { if (pinnedTest?.speed?.discard) return false; const key = vault.read().keys.find(x => x.id === k); return !!key && keyGeneration(key) === g; };
 
     const path0 = subPath.split('?')[0];
     // /v1/responses (Codex CLI): OpenAI keys get it as-is; every other chain key gets it as Chat Completions, translated back.
@@ -898,19 +1184,40 @@ export function createGateway({ vault, switchTracker, fetchImpl = fetch, localFe
       } else if (parsed && route === 'anthropic' && (anthropicModel || cand.nativeModel || cand.dshNative) && !cand.translate) {
         body = Buffer.from(JSON.stringify({ ...parsed, model }));
       }
-      if (cand.translate) body = Buffer.from(JSON.stringify(route === 'gemini' ? geminiToOpenAIRequest(parsed, model, { stream: gemSse }) : anthropicToOpenAIRequest(parsed, model, { dsh })));
-      const rx = rsp ? responsesToChatRequest(parsed, model) : null;
-      if (rx) body = Buffer.from(JSON.stringify(rx.body));
+      let rx = null;
+      try {
+        if (cand.translate) body = Buffer.from(JSON.stringify(route === 'gemini' ? geminiToOpenAIRequest(parsed, model, { stream: gemSse }) : anthropicToOpenAIRequest(parsed, model, { dsh })));
+        rx = rsp ? responsesToChatRequest(parsed, model) : null;
+        if (rx) body = Buffer.from(JSON.stringify(rx.body));
+      } catch { return deny(400, 'infinitykeys_body', 'This request could not be read. Check the shape of its messages and tools.'); }
       const shownModel = requested || model;   // a translated reply names the model the client asked for
       // Short wait for the first byte, long wait after that (see FIRST_BYTE_MS and firstByteWaitMs).
+      // A cap on this key counts its other requests too. The next key takes over; only the last one waits.
+      if (settings.caps?.perKey?.[cand.key.id] && !atHome) {
+        const fits = () => { const st = capStatus(settings.caps).keys[cand.key.id]; return st.state !== 'over' && !capFilledBy(st, costOf('keyCost', r => r !== slot && r.keyId === cand.key.id)); };
+        let room; while (!(room = fits()) && await requestEnds(res, cand === list.at(-1) ? roomUntil : 0));
+        if (res.destroyed) return;
+        if (!room) {
+          attempts.push({ key: cand.key.name, provider: cand.key.provider, error: 'usage cap of this key reached, or about to be by requests still running' });
+          last = { status: 429, text: JSON.stringify({ error: { type: 'infinitykeys_cap_busy', message: 'The usage cap of this key is reached, or other requests could use up the rest of it.' } }), type: 'application/json', cand, idx: attempts.length - 1 };
+          continue;
+        }
+        slot.keyId = cand.key.id; slot.keyCost = mostItCosts([cand], effModel, parsed, raw?.length || 0, subPath, settings.pricingOverrides);
+      }
+      const staleBeforeAttempt = revalidatePrincipal(req, principal);
+      if (staleBeforeAttempt) return deny(staleBeforeAttempt.status, staleBeforeAttempt.type, staleBeforeAttempt.message);
       const firstByte = new AbortController();
       const fbWait = firstByteWaitMs({ stream: cand.translate && gem ? gemSse : wantStream, local: isLocalUpstream(up.url), gw: settings.gateway, defaults: firstByteMs });
-      const fbTimer = setTimeout(() => firstByte.abort(new DOMException('first byte timeout', 'TimeoutError')), fbWait);
-      fbTimer.unref?.();
+      let fbTimer;
+      const waitMore = () => { clearTimeout(fbTimer); fbTimer = setTimeout(() => firstByte.abort(new DOMException('first byte timeout', 'TimeoutError')), fbWait); fbTimer.unref?.(); };
+      waitMore();
+      // An answer may take as long as it needs while it keeps coming: every piece starts this wait again.
+      const silence = new AbortController(); let quietTimer;
+      const alive = () => { clearTimeout(quietTimer); quietTimer = setTimeout(() => silence.abort(new DOMException('the answer stopped coming', 'TimeoutError')), quietMs); quietTimer.unref?.(); };
       const tAttempt = now();
       const note = (ok) => { if (combo) comboState.record(combo, cand, ok, now() - tAttempt); };
       // Counted until this attempt is over, a whole stream included, so an idle stop never cuts a reply off.
-      const release = cand.key.server ? use?.begin(cand.key.id) : null;
+      const release = cand.key.server ? use.begin(cand.key.id) : null;
       // The state read when the request arrived may be old by now. Counted first, then looked at again with no
       // pause between, so either a stop sees this request or this request sees the stop.
       if (cand.key.server && serverDown(vault.getKey(cand.key.id))) {
@@ -922,12 +1229,15 @@ export function createGateway({ vault, switchTracker, fetchImpl = fetch, localFe
         let tFirst = 0;
         timing = timed ? startAttempt({ key: cand.key, model, source: pinnedTest ? 'benchmark' : 'passive', clock, stillCurrent: keyUnchanged, onSample: pinnedTest?.speed?.onSample }) : null;
         const track = timing;
-        const upRes = await fetchImpl(up.url, { method: req.method, headers: up.headers, body: body && body.length ? body : undefined,
-          redirect: 'error',   // never replay a prompt to wherever a 3xx points
-          signal: AbortSignal.any([abort.signal, firstByte.signal, AbortSignal.timeout(TOTAL_MS)]) });
+        alive();
+        activeCand = cand; activeModel = model; dispatched = true;
+        const upRes = await fetchSameOrigin(fetchImpl, up.url, { method: req.method, headers: up.headers, body: body && body.length ? body : undefined,
+          signal: AbortSignal.any([abort.signal, firstByte.signal, silence.signal]) });
+        alive();
         const tHead = now();   // response headers in: the first byte for answers that aren't streamed
         const isSseResp = upRes.ok && /text\/event-stream/i.test(upRes.headers.get('content-type') || '');
-        if (!isSseResp) clearTimeout(fbTimer);   // headers arrived; streams also wait for their first chunk below
+        // Headers arrived. Streams also wait for their first event below, and the text of an error has to arrive in time too.
+        if (!upRes.ok) waitMore(); else if (!isSseResp) clearTimeout(fbTimer);
         const rl = readRateLimit(upRes.headers, now());
         if (rl) rate.set(cand.key.id, rl);
         const isSse = upRes.ok && /text\/event-stream/i.test(upRes.headers.get('content-type') || '');
@@ -935,8 +1245,26 @@ export function createGateway({ vault, switchTracker, fetchImpl = fetch, localFe
         if (isSse && upRes.body) {
           // Nothing has been sent to the client yet, so a stream that dies (or opens with an error
           // event) before its first byte can still fall over to the next key.
+          responseStreaming = true;
           reader = upRes.body.getReader();
-          try { first = await reader.read(); clearTimeout(fbTimer); tFirst = now(); if (first.value) track?.chunk(first.value); } catch (e) {
+          try {
+            // Signs of life are kept back: each one starts the wait again, and silence after one moves on to the next key.
+            // When they go on for longer than a whole answer may take, they are passed on, so the client knows it isn't stuck.
+            const held = []; let heldBytes = 0; let lastDone = false; const prelude = { kind: 0, ok: true };
+            const holdMs = firstByteWaitMs({ local: isLocalUpstream(up.url), gw: settings.gateway, defaults: firstByteMs }); const t = Date.now();
+            for (;;) {
+              first = await reader.read(); alive(); lastDone = first.done;
+              if (first.value) {
+                const piece = Buffer.from(first.value);
+                track?.chunk(piece); held.push(piece); heldBytes += piece.length;
+                preludeOnlyCommentsStill(prelude, piece);
+              }
+              if (first.done || !prelude.ok || heldBytes > MAX_SSE_PRELUDE_BYTES || Date.now() - t >= holdMs) break;
+              waitMore();
+            }
+            clearTimeout(fbTimer); tFirst = now();
+            if (held.length) first = { value: held.length === 1 ? held[0] : Buffer.concat(held, heldBytes), done: lastDone };
+          } catch (e) {
             clearTimeout(fbTimer);
             track?.finish(e?.name === 'TimeoutError' || firstByte.signal.aborted ? 'timeout' : 'error', { stream: true });
             if (abort.signal.aborted) return;
@@ -956,6 +1284,27 @@ export function createGateway({ vault, switchTracker, fetchImpl = fetch, localFe
           }
         }
         if (upRes.ok) {
+          let preBuf = null; let preUsage = null; let preTDone = 0;
+          if (!reader) {
+            try { preBuf = await readResponseBuffer(upRes.body, MAX_PROVIDER_RESPONSE_BYTES, () => alive()); }
+            finally { clearTimeout(quietTimer); }
+            preTDone = clock();
+            let providerError = false;
+            try {
+              const j = JSON.parse(preBuf.toString('utf8'));
+              preUsage = usageFromJson(j);
+              const hasOutput = !!j && typeof j === 'object' && ['choices', 'data', 'content', 'candidates', 'output'].some(k => Array.isArray(j[k]) && j[k].length > 0);
+              providerError = !!(j && typeof j === 'object' && j.error && !hasOutput);
+            } catch {}
+            if (providerError && shared) {
+              const text = preBuf.subarray(0, MAX_PROVIDER_ERROR_BYTES).toString('utf8');
+              track?.end({ status: upRes.status, failed: true, at: preTDone });
+              if (!pinnedTest) penalize(cand, 0, upRes.headers.get('retry-after'), text, model); note(false);
+              attempts.push({ key: cand.key.name, provider: cand.key.provider, status: upRes.status, error: 'provider error in successful response' });
+              last = { status: 502, text, retryAfter: upRes.headers.get('retry-after'), type: upRes.headers.get('content-type') || 'application/json', cand, idx: attempts.length - 1 };
+              continue;
+            }
+          }
           const headers = {};
           upRes.headers.forEach((v, k) => { if (!HOP_HEADERS.has(k) && (!shared || SHARED_RESPONSE_HEADERS.test(k))) headers[k] = v; });
           if (cand.translate || rx) {
@@ -980,26 +1329,38 @@ export function createGateway({ vault, switchTracker, fetchImpl = fetch, localFe
           const firstByteMs = (tFirst || tHead) - tAttempt;
           let recorded = false;
           const done = (usage, hasOutput = false, { ok = true, timed = true } = {}) => {
-            if (recorded) return; recorded = true;
+            if (recorded) return; recorded = true; budgetAccounted = true;
             const turn = ok && !pinnedTest && TEXT_PATHS[route]?.test(path0) ? switchOf({ agent: principal.agent, session: conversation, body: parsed, usage,
               target: { keyId: cand.key.id, keyName: cand.key.name, provider: cand.key.provider, model }, failover: attempts.length > 0 }) : null;
             meter({ principal, cand, route, subPath, status: upRes.status, ok, usage, timing: timed ? { firstByteMs, totalMs: now() - tAttempt } : null,
-              model: usage?.model || model, attempts, latencyMs: now() - t0, settings, turn });
+              model: usage?.model || model, asked: model, attempts, latencyMs: now() - t0, settings, turn });
             if (hasOutput) principal.onCompletion?.();
           };
           if (reader) {
             const sse = new SseUsage();
             const pc = promptChars(parsed); let broke = false;
             const tr = cand.translate ? (route === 'gemini' ? new OpenAIToGeminiStream(shownModel) : new OpenAIToAnthropicStream(shownModel)) : rx ? new ChatToResponsesStream(shownModel, rx.custom) : null;
+            const sharedSse = shared ? createSharedSseSanitizer() : null;
             const tap = new Transform({
               transform(chunk, _enc, cb) {
                 try { sse.feed(chunk); if (!res.destroyed && (sse.chars > 0 || sse.tokensOut > 0)) principal.onCompletion?.(); } catch {}
-                const o = tr ? tr.feed(chunk) : chunk;
+                let o;
+                try { o = tr ? tr.feed(chunk) : chunk; } catch (e) { broke = true; return cb(e); }
+                if (o && sharedSse) o = sharedSse.push(o);
                 if (o && ws?.onChunk) { try { ws.onChunk(o); } catch {} }
                 cb(null, o ? Buffer.from(o) : undefined);
               },
-              flush(cb) { try { done(sse.result(pc), sse.chars > 0 || sse.tokensOut > 0); } catch {} if (tr) { const o = tr.end(); if (o) this.push(Buffer.from(o)); } cb(); }
+              flush(cb) {
+                try { done(sse.result(pc), sse.chars > 0 || sse.tokensOut > 0); } catch {}
+                try {
+                  let o = tr?.end() || '';
+                  if (sharedSse) o = (o ? sharedSse.push(o) : '') + sharedSse.end();
+                  if (o) this.push(Buffer.from(o));
+                } catch (e) { return cb(e); }
+                cb();
+              }
             });
+            tap.on('error', () => res.destroy());   // a reply that can't be translated ends here, not the whole app
             res.writeHead(upRes.status, headers);
             async function* rest() {
               if (first.value) yield Buffer.from(first.value);
@@ -1007,12 +1368,14 @@ export function createGateway({ vault, switchTracker, fetchImpl = fetch, localFe
               for (;;) {
                 let r;
                 try { r = await reader.read(); } catch (e) { broke = !abort.signal.aborted; track?.finish(e?.name === 'TimeoutError' ? 'timeout' : 'error', { stream: true }); throw e; }
-                if (r.done) { track?.end({ status: upRes.status, stream: true }); return; }
+                if (r.done) { clearTimeout(quietTimer); track?.end({ status: upRes.status, stream: true }); return; }
+                alive();
                 track?.chunk(r.value);
                 yield Buffer.from(r.value);
               }
             }
             res.on('close', () => {
+              clearTimeout(quietTimer);
               if (res.writableFinished) return;
               reader.cancel().catch(() => {});
               // The client left first (Codex and Hermes do, right after the last event) or the provider died. It still used
@@ -1021,9 +1384,9 @@ export function createGateway({ vault, switchTracker, fetchImpl = fetch, localFe
             });
             Readable.from(rest()).on('error', () => res.destroy()).pipe(tap).pipe(res);
           } else {
-            let buf = upRes.body ? Buffer.from(await upRes.arrayBuffer()) : Buffer.alloc(0);
-            let usage = null; let refused = false;
-            const tDone = clock();
+            let buf = preBuf;
+            let usage = preUsage; let refused = false;
+            const tDone = preTDone;
             try { const j = JSON.parse(buf.toString('utf8')); usage = usageFromJson(j); refused = !!j?.error && !j.choices; } catch {}
             track?.end({ status: upRes.status, tokens: usage?.tokensOut || null, failed: refused, at: tDone });
             if (cand.translate && route === 'gemini') {
@@ -1056,19 +1419,20 @@ export function createGateway({ vault, switchTracker, fetchImpl = fetch, localFe
             res.end(buf);
             if (useCache && upRes.status === 200) {
               try { cachePut(ck, { status: upRes.status, headers: { ...headers, 'x-infinitykeys-cache': undefined }, body: buf,
-                meta: { keyId: cand.key.id, keyName: cand.key.name, provider: cand.key.provider, model: usage?.model || model, usage } }, cacheCfg.maxMb, now()); } catch {}
+                meta: { keyId: cand.key.id, keyName: cand.key.name, provider: cand.key.provider, model: usage?.model || model, asked: model, usage } }, cacheCfg.maxMb, now()); } catch {}
             }
             done(usage, hasReply);
           }
           return;
         }
         track?.finish(outcomeFor(upRes.status), { status: upRes.status });
-        const text = await upRes.text().catch(() => '');
+        const text = (await readResponseText(upRes.body, MAX_PROVIDER_ERROR_BYTES).catch(() => ({ text: '' }))).text;
+        clearTimeout(fbTimer); clearTimeout(quietTimer);
         if (!pinnedTest) penalize(cand, upRes.status, upRes.headers.get('retry-after'), text, model); note(false);
         attempts.push({ key: cand.key.name, provider: cand.key.provider, status: upRes.status, ...(classifyFailure(upRes.status, text) === 'no_credits' ? { reason: 'out_of_credits' } : modelUnavailable(upRes.status, text) ? { reason: 'model_unavailable' } : {}) });
         last = { status: upRes.status, text, retryAfter: upRes.headers.get('retry-after'), type: upRes.headers.get('content-type') || 'application/json', cand, idx: attempts.length - 1 };
       } catch (e) {
-        clearTimeout(fbTimer);
+        clearTimeout(fbTimer); clearTimeout(quietTimer);
         if (abort.signal.aborted) return;   // client went away
         if (!pinnedTest) penalize(cand, 0); note(false);
         const timedOut = e.name === 'TimeoutError' || firstByte.signal.aborted;
@@ -1091,6 +1455,7 @@ export function createGateway({ vault, switchTracker, fetchImpl = fetch, localFe
     const probe = !isModelRequest(route, req.method, subPath);
     log({ type: pinnedTest ? 'test_prompt_failed' : 'all_failed', route, path: subPath, attempts, ...(probe ? { probe: true } : {}) });
     meter({ principal, cand: last?.cand || null, route, subPath, status: failStatus, ok: false, usage: null, model: null, attempts, latencyMs: now() - t0, settings });
+    budgetAccounted = true;
     const hdr = { 'x-infinitykeys-attempts': String(attempts.length) };
     if (pinnedTest) {
       if (last?.retryAfter && (/^\d{1,5}$/.test(last.retryAfter) || Number.isFinite(Date.parse(last.retryAfter)))) hdr['retry-after'] = last.retryAfter;
@@ -1119,9 +1484,14 @@ export function createGateway({ vault, switchTracker, fetchImpl = fetch, localFe
   async function approval(req, res, src = 'unknown', rawText = null) {
     let body = {};
     try { body = JSON.parse((rawText ?? (await readBody(req, 64 * 1024)).toString('utf8')) || '{}'); } catch {}
+    if (Array.isArray(body.lines) && body.lines.length > 150) {
+      return json(res, 400, { approved: false, reason: 'Too many approval lines to display without truncation.' });
+    }
+    const lines = Array.isArray(body.lines) ? body.lines.map(l => String(l ?? '').slice(0, 320)).filter(Boolean) : undefined;
     const info = { action: APPROVAL_ACTIONS.includes(body.action) ? body.action : 'read_secret',
       keyId: String(body.keyId || ''), keyName: String(body.keyName || '').slice(0, 100), provider: String(body.provider || '').slice(0, 60),
-      requester: String(body.requester || 'an MCP agent').slice(0, 100), summary: String(body.summary || '').slice(0, 300) };
+      requester: String(body.requester || 'an MCP agent').slice(0, 100), summary: String(body.summary || '').slice(0, 300),
+      ...(lines?.length ? { lines } : {}) };
     const rec = (ok, reason) => appendAudit({ event: 'approval', agentLabel: String(info.requester).slice(0, 60), ok, action: info.action, reason, keyId: info.keyId || undefined, source: src });
     if (!approver) { rec(false, 'no approver running'); return json(res, 503, { approved: false, reason: 'No approver is running. Open the InfinityKeys app to approve secret requests.' }); }
     const refused = limiter.check(info);
@@ -1196,10 +1566,10 @@ export function createGateway({ vault, switchTracker, fetchImpl = fetch, localFe
         plan = planLocalDsh(body, route.model);
       } catch { return fail(400, 'invalid_request_error', 'Local DSH accepts a bounded text conversation and function tools, not files or images.'); }
       if (route.countTokens) return json(res, 200, { input_tokens: estimateInputTokens(body) }, { 'x-infinitykeys-estimate': 'true' });
-      const secrets = [...data.keys.map(k => ({ value: k.secret })), ...universalSecrets(data).map(value => ({ value })), { value: data.settings.network?.accessKey }];
+      const secrets = vaultSecrets(data);
       // Keep real vault credentials out of the local daemon, but respect the user's pattern-scanning mode.
       // Treating every key-like pattern as an exact secret breaks DSH on ordinary temp filenames or tool IDs.
-      const known = secrets.map(s => s.value).filter(v => typeof v === 'string' && v.length >= 12);
+      const known = secrets.map(s => s.value).filter(v => typeof v === 'string' && v.length >= 1);
       const queue = [plan];
       while (queue.length) {
         const value = queue.pop();
@@ -1253,7 +1623,7 @@ export function createGateway({ vault, switchTracker, fetchImpl = fetch, localFe
       const result = await recognizeImage(raw, { format, signal: controller.signal });
       if (res.destroyed) return;
       if (!validImageTextResult(result)) throw new Error('Invalid OCR result.');
-      const secrets = [...data.keys.map(k => ({ value: k.secret })), ...universalSecrets(data).map(value => ({ value })), { value: data.settings.network?.accessKey }];
+      const secrets = vaultSecrets(data);
       const g = applyGuardrails({ messages: [{ role: 'user', content: result.text }] }, { ...data.settings.guardrails, secrets: 'block' }, { secrets });
       if (g.blocked) return fail(400, 'guardrail', 'A guardrail blocked the recognized text. Matched text is not shown.');
       return json(res, 200, { text: g.body.messages[0].content, width: result.width, height: result.height, provider: 'apple-vision-local' }, { 'Cache-Control': 'no-store' });
@@ -1295,7 +1665,7 @@ export function createGateway({ vault, switchTracker, fetchImpl = fetch, localFe
       const result = await labelImage(raw, { format, signal: controller.signal });
       if (res.destroyed) return;
       if (!validImageLabelsResult(result)) throw new Error('Invalid image label result.');
-      const secrets = [...data.keys.map(k => ({ value: k.secret })), ...universalSecrets(data).map(value => ({ value })), { value: data.settings.network?.accessKey }];
+      const secrets = vaultSecrets(data);
       const g = applyGuardrails({ messages: result.labels.map(l => ({ role: 'user', content: l.label })) },
         { ...data.settings.guardrails, secrets: 'block' }, { secrets });
       if (g.blocked) return fail(400, 'guardrail', 'A guardrail blocked an image label. Matched text is not shown.');
@@ -1338,7 +1708,7 @@ export function createGateway({ vault, switchTracker, fetchImpl = fetch, localFe
       const result = await recognizeVideo(video, { signal: controller.signal });
       if (res.destroyed) return;
       if (!validVideoTextResult(result)) throw new Error('Invalid video OCR result.');
-      const secrets = [...data.keys.map(k => ({ value: k.secret })), ...universalSecrets(data).map(value => ({ value })), { value: data.settings.network?.accessKey }];
+      const secrets = vaultSecrets(data);
       const g = applyGuardrails({ messages: result.frames.map(f => ({ role: 'user', content: f.text })) },
         { ...data.settings.guardrails, secrets: 'block' }, { secrets });
       if (g.blocked) return fail(400, 'guardrail', 'A guardrail blocked text in the video. Matched text is not shown.');
@@ -1383,7 +1753,7 @@ export function createGateway({ vault, switchTracker, fetchImpl = fetch, localFe
       const transcript = await transcribe(wav, { signal: controller.signal });
       if (res.destroyed) return;
       if (typeof transcript !== 'string' || Buffer.byteLength(transcript, 'utf8') > 256 * 1024) throw new Error('Invalid backend response.');
-      const secrets = [...data.keys.map(k => ({ value: k.secret })), ...universalSecrets(data).map(value => ({ value })), { value: data.settings.network?.accessKey }];
+      const secrets = vaultSecrets(data);
       const g = applyGuardrails({ messages: [{ role: 'user', content: transcript }] }, { ...data.settings.guardrails, secrets: 'block' }, { secrets });
       if (g.blocked) {
         log({ type: 'transcription_blocked', reason: g.blocked });
@@ -1416,7 +1786,7 @@ export function createGateway({ vault, switchTracker, fetchImpl = fetch, localFe
     const cap = capStatus(data.settings.caps);
     if (cap.global.state === 'over' && cap.action === 'block') return fail(429, 'infinitykeys_speech_cap', 'The global cap is set to block requests.');
 
-    const secrets = [...data.keys.map(k => ({ value: k.secret })), ...universalSecrets(data).map(value => ({ value })), { value: data.settings.network?.accessKey }];
+    const secrets = vaultSecrets(data);
     const guarded = applyGuardrails({ messages: [{ role: 'user', content: input }] }, { ...data.settings.guardrails, secrets: 'block' }, { secrets });
     if (guarded.blocked) {
       log({ type: 'speech_blocked', reason: guarded.blocked });
@@ -1478,8 +1848,7 @@ export function createGateway({ vault, switchTracker, fetchImpl = fetch, localFe
     const disconnected = () => controller.abort();
     res.once('close', disconnected);
     try {
-      const secrets = [...data.keys.map(k => ({ value: k.secret })),
-        ...universalSecrets(data).map(value => ({ value })), { value: data.settings.network?.accessKey }];
+      const secrets = vaultSecrets(data);
       const authorizeStage = (stage, n) => {
         if (master) return;
         const fresh = vault.matchScopedToken(presentedToken(req));
@@ -1505,7 +1874,8 @@ export function createGateway({ vault, switchTracker, fetchImpl = fetch, localFe
   }
 
   async function handle(req, res) {
-    const url = new URL(req.url, 'http://localhost');
+    let url;
+    try { url = new URL(req.url, 'http://localhost'); } catch { return rejectEarly(req, res, '/', 400, 'infinitykeys_path', 'That path is not allowed.'); }
     const p = url.pathname;
     // Only answer to loopback host names, and never to web pages: a browser tab
     // (or a DNS-rebinding site) must not be able to drive the local gateway.
@@ -1515,13 +1885,16 @@ export function createGateway({ vault, switchTracker, fetchImpl = fetch, localFe
     let snapshot;
     const readVault = () => snapshot ??= vault.read();
     const usesDashboard = ui && (p === '/ui' || p.startsWith('/ui/'));
-    const magicDns = remote || usesDashboard ? String(readVault().settings.network?.magicDns || '').toLowerCase().replace(/\.$/, '') : '';
+    const storedDns = remote || usesDashboard ? String(readVault().settings.network?.magicDns || '').toLowerCase().replace(/\.$/, '') : '';
+    const magicDns = storedDns && isVerifiedSelfTailscaleHost(storedDns, { maxAgeMs: 5000 }) ? storedDns : '';
     if (usesDashboard) {
       if (await ui.handle(req, res, { remote, hosts: networkHosts(), magicDns })) return;
       snapshot = undefined; // Do not keep a pre-await authorization snapshot.
     }
     if (remote) {
-      if (!allowedHostFor(req.headers.host, [...networkHosts(), ...(magicDns ? [magicDns] : [])])) return rejectEarly(req, res, p, 421, 'infinitykeys_host', 'Use the gateway\'s LAN or Tailscale IP address shown in InfinityKeys.');
+      if (!allowedHostFor(req.headers.host, [...networkHosts(), ...(magicDns ? [magicDns] : [])])) return rejectEarly(req, res, p, 421, 'infinitykeys_host', 'Use the gateway\'s Tailscale IP address or verified MagicDNS name shown in InfinityKeys.');
+      const remoteHost = hostFromHeader(req.headers.host);
+      if (isTailscaleIp(remoteHost) && !isVerifiedSelfTailscaleHost(remoteHost, { maxAgeMs: 5000 })) return rejectEarly(req, res, p, 421, 'infinitykeys_host', 'Use the gateway\'s Tailscale IP address or verified MagicDNS name shown in InfinityKeys.');
       if (req.headers.origin) return rejectEarly(req, res, p, 403, 'infinitykeys_origin', 'Browser requests are not allowed over the network.');
     } else {
       if (!allowedGatewayHost(req.headers.host)) return rejectEarly(req, res, p, 421, 'infinitykeys_host', 'Use http://127.0.0.1 to reach the InfinityKeys gateway.');
@@ -1537,8 +1910,17 @@ export function createGateway({ vault, switchTracker, fetchImpl = fetch, localFe
     // From the network it needs a key and says nothing more than "ok".
     if (p === '/health' && !remote) {
       const token = presentedToken(req);
-      const full = token && universalSecrets(readVault()).some(k => safeEqual(token, k));
-      return json(res, 200, { ok: true, name: 'InfinityKeys', ...(full ? { profile: safeProfileId(), ...stats } : {}) });
+      const extra = {};
+      const challenge = req.headers['x-infinitykeys-challenge'];
+      const wantProof = typeof challenge === 'string' && /^[A-Za-z0-9_-]{16,128}$/.test(challenge);
+      // Public probes stay cheap: decrypt the vault only for a universal-key request or a CLI proof.
+      if (!token && !wantProof) return json(res, 200, { ok: true, name: 'InfinityKeys' });
+      const data = readVault();
+      const full = token && universalSecrets(data).some(k => safeEqual(token, k));
+      if (wantProof && data.settings?.universalKey) {
+        extra['X-InfinityKeys-Proof'] = crypto.createHmac('sha256', data.settings.universalKey).update(`infinitykeys-gateway-health-v1:${challenge}`).digest('hex');
+      }
+      return json(res, 200, { ok: true, name: 'InfinityKeys', ...(full ? { profile: safeProfileId(), ...stats } : {}) }, extra);
     }
     // Per-source bad-auth cool-off (defense in depth). It throttles BAD logins only: a request that authenticates
     // with a valid key is never refused because of it, so a stray script on the same address cannot lock the
@@ -1578,6 +1960,9 @@ export function createGateway({ vault, switchTracker, fetchImpl = fetch, localFe
       const coolingStarts = af2.count >= AUTH_FAIL_THRESHOLD && !(af2.cooldownUntil > nowT);
       if (af2.count >= AUTH_FAIL_THRESHOLD) af2.cooldownUntil = nowT + AUTH_COOLDOWN_MS;
       authFailures.set(src, af2);
+      if (authFailures.size > 10_000) {
+        for (const [k, v] of authFailures) if (!v.cooldownUntil || nowT >= v.cooldownUntil) authFailures.delete(k);
+      }
       // Every failed login counts as blocked and is audited with its reason and source. The presented key is
       // never recorded. Per-source volume is bounded by the cool-off, which is itself audited once when it starts.
       stats.blocked++;
@@ -1591,6 +1976,15 @@ export function createGateway({ vault, switchTracker, fetchImpl = fetch, localFe
     }
     // A good request does not clear the count of bad ones: it expires with its window.
     const master = !!principal.master;
+    if (!remote && principal.master && (principal.slot ?? 1) === 1 && !principal.testPrompt
+      && p !== '/health' && p !== '/infinitykeys/test-prompt' && p !== '/infinitykeys/approval' && p !== '/infinitykeys/stats'
+      && req.headers['x-infinitykeys-agent'] !== 'monitor') {
+      recordLegacyUniversal(req);
+      if (!res.headersSent) {
+        res.setHeader('Deprecation', 'true');
+        res.setHeader('X-InfinityKeys-Warning', universalKeyMigrationNotice());
+      }
+    }
     if (p === '/infinitykeys/test-prompt' && req.method === 'POST') {
       if (!master || remote || req.headers.origin) return json(res, 403, { error: { message: 'Local test access required.' } });
       const ticket = String(req.headers['x-infinitykeys-test-ticket'] || '');
@@ -1614,11 +2008,16 @@ export function createGateway({ vault, switchTracker, fetchImpl = fetch, localFe
     }
     if (p === '/infinitykeys/stats') {
       if (!master) return json(res, 403, { error: { message: 'Only the universal key can read gateway stats.' } });
-      return json(res, 200, { ...stats, cooldowns: [...cooldown.entries()].map(([id, until]) => ({ id, until })), ...resilience.snapshot() });
+      const usage = legacyUniversalUsage();
+      return json(res, 200, { ...stats, cooldowns: [...cooldown.entries()].map(([id, until]) => ({ id, until })), ...resilience.snapshot(),
+        legacyUniversal: { retirementDate: usage.retirementDate, affectedCount: usage.affectedIntegrations.length, affectedIntegrations: usage.affectedIntegrations } });
     }
     const geminiList = /^\/gemini\/v1(beta|alpha)?\/models\/?$/.test(p);
     if ((p === '/v1/models' || geminiList) && req.method === 'GET') {
       const sk = principal.scoped;
+      if (sk?.client === 'agent-workspace' && (!workspaces.get(sk.id) || !isLoopbackAddress(req.socket.remoteAddress))) {
+        return json(res, 403, { error: { type: 'infinitykeys_workspace_closed', message: 'This key belongs to the Agent Workspace and only works while InfinityKeys is running a chat with it.' } });
+      }
       const byId = new Map(data.keys.map(k => [k.id, k]));
       const chain = data.chain.map(c => ({ ...c, key: byId.get(c.keyId) })).filter(c => c.key)
         .filter(c => !sk?.providers?.length || sk.providers.includes(c.key.provider))
@@ -1677,6 +2076,7 @@ export function createGateway({ vault, switchTracker, fetchImpl = fetch, localFe
 
   return {
     stats,
+    legacyUniversalUsage,
     resilience: () => resilience.snapshot(),
     resetResilience: (what) => resilience.reset(what),
     /** Lets one unique key in for the Agent Workspace: pick = { mode, keyId?, model?, order?, capabilities?, allowTool?, onServed?, onUsage?, onChunk? }. */
@@ -1720,8 +2120,8 @@ export function createGateway({ vault, switchTracker, fetchImpl = fetch, localFe
       testTickets.set(ticket, { keyId: key.id, model: chosen, expires: now() + 30000 });
       const start = now();
       try {
-        const response = await fetch(`http://127.0.0.1:${server.address().port}/infinitykeys/test-prompt`, {
-          method: 'POST', redirect: 'error', signal: AbortSignal.timeout(Math.max(1, timeoutMs)),
+        const response = await fetchSameOrigin(fetch, `http://127.0.0.1:${server.address().port}/infinitykeys/test-prompt`, {
+          method: 'POST', signal: AbortSignal.timeout(Math.max(1, timeoutMs)),
           headers: { Authorization: `Bearer ${vault.getSettings().universalKey}`, 'Content-Type': 'application/json', 'x-infinitykeys-test-ticket': ticket },
           body: JSON.stringify({ model: chosen, max_tokens: maxTokens, messages: [{ role: 'user', content: prompt }] })
         });
@@ -1753,8 +2153,8 @@ export function createGateway({ vault, switchTracker, fetchImpl = fetch, localFe
       try {
         if (stop.signal.aborted) return { reason: 'cancelled' };
         sent = true;
-        const response = await fetch(`http://127.0.0.1:${server.address().port}/infinitykeys/test-prompt`, {
-          method: 'POST', redirect: 'error', signal: stop.signal,
+        const response = await fetchSameOrigin(fetch, `http://127.0.0.1:${server.address().port}/infinitykeys/test-prompt`, {
+          method: 'POST', signal: stop.signal,
           headers: { Authorization: `Bearer ${vault.getSettings().universalKey}`, 'Content-Type': 'application/json', 'x-infinitykeys-test-ticket': ticket },
           body: JSON.stringify({ model, stream: true, stream_options: { include_usage: true }, [key.provider === 'openai' ? 'max_completion_tokens' : 'max_tokens']: maxTokens, messages: [{ role: 'user', content: prompt }] })
         });
@@ -1773,7 +2173,7 @@ export function createGateway({ vault, switchTracker, fetchImpl = fetch, localFe
     /** Addresses actually listening, 127.0.0.1 first. */
     get hosts() { return servers.filter(s => s.server.listening).map(s => s.host); },
     listenErrors: [],
-    /** Listen on 127.0.0.1, plus (network mode) each LAN / Tailscale address in extraHosts on the same port. */
+    /** Listen on 127.0.0.1, plus (network mode) each verified Tailscale address in extraHosts on the same port. */
     async start(port, { extraHosts = [] } = {}) {
       const mk = () => http.createServer((req, res) => handle(req, res).catch(e => {
         if (!res.headersSent) json(res, e.status || 500, { error: { message: e.message } }, e.status === 413 ? { Connection: 'close' } : {}); else res.destroy();
@@ -1784,13 +2184,24 @@ export function createGateway({ vault, switchTracker, fetchImpl = fetch, localFe
       servers = [{ host: '127.0.0.1', server }];
       this.listenErrors = [];
       for (const host of [...new Set(extraHosts)].filter(h => h && !isLoopbackAddress(h))) {
+        if (!canBindRemoteHost(host)) { this.listenErrors.push({ host, error: 'unencrypted' }); continue; }
         const srv = mk();
         try { await listen(srv, bound, host); servers.push({ host, server: srv }); }
         catch (e) { this.listenErrors.push({ host, error: e.code || e.message }); }
       }
       return bound;
     },
-    stop() { flushPerformance(); const all = servers; servers = []; return Promise.all(all.map(s => new Promise(r => s.server.close(() => r())))).then(() => {}); }
+    /** Stops listening at once. Replies under way get graceMs to finish; after that they are cut off. */
+    async stop({ graceMs = 2000 } = {}) {
+      flushPerformance();
+      const all = servers; servers = [];
+      const closed = Promise.all(all.map(s => new Promise(r => s.server.close(() => r()))));
+      // A connection whose reply has just ended stays open for the client's next request, so idle ones are closed again and again.
+      const idle = setInterval(() => { for (const s of all) s.server.closeIdleConnections(); }, 50);
+      const cut = setTimeout(() => { for (const s of all) s.server.closeAllConnections(); }, graceMs);
+      await closed;
+      clearInterval(idle); clearTimeout(cut);
+    }
   };
 }
 
@@ -1802,11 +2213,13 @@ export async function requestApproval({ port, info, timeoutMs = 75_000, fetchImp
   try {
     const nonce = crypto.randomBytes(24).toString('base64url');
     const body = JSON.stringify({ ...info, nonce, at: Date.now() });
-    const r = await fetchImpl(`http://127.0.0.1:${port}/infinitykeys/approval`, {
+    const r = await fetchSameOrigin(fetchImpl, `http://127.0.0.1:${port}/infinitykeys/approval`, {
       method: 'POST', headers: { [APPROVAL_HEADER]: approvalMac('request', body), 'Content-Type': 'application/json' },
-      body, redirect: 'error', signal: AbortSignal.timeout(timeoutMs)
+      body, signal: AbortSignal.timeout(timeoutMs)
     });
-    const j = await r.json().catch(() => ({}));
+    const { text: answerText, truncated } = await readResponseText(r.body, MAX_APPROVAL_RESPONSE_BYTES);
+    let j = {};
+    if (!truncated) { try { j = JSON.parse(answerText) || {}; } catch {} }
     const reason = j.reason || j.error?.message || `HTTP ${r.status}`;
     if (!(r.ok && j.approved === true)) return { approved: false, reason };
     // "Approved" is believed only when it is signed for this very request.

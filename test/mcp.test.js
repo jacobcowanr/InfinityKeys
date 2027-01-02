@@ -126,10 +126,10 @@ test('universal endpoint, free providers, chain and health', async () => {
   assert.equal(new Vault().getChain().length, 0);
   const add = await client.callTool({ name: 'add_key', arguments: { secret: 'gsk_fakeMcpAddRefused000000000000000' } });
   assert.equal(add.isError, true, 'add_key needs approval too');
-  new Vault().updateSettings({ secretAccess: 'on' });   // "Always allow" lets writes through without a dialog
+  new Vault().updateSettings({ agentWriteAccess: 'on' });   // separate write mode lets writes through without a dialog
   const chain = JSON.parse(text(await client.callTool({ name: 'set_fallback_chain', arguments: { entries: [{ key: 'groq', model: 'llama' }] } })));
   assert.equal(chain[0].model, 'llama');
-  new Vault().updateSettings({ secretAccess: 'ask' });
+  new Vault().updateSettings({ agentWriteAccess: 'ask' });
   const h = JSON.parse(text(await client.callTool({ name: 'health_report', arguments: {} })));
   assert.equal(h.counts.total, 1);
   assert.ok(h.issues.some(i => /fewer than 2/.test(i)));
@@ -143,7 +143,7 @@ test('import_keys_from_text stores grouped cloud variables as one cloud credenti
     'CLOUDFLARE_R2_BUCKET=fake-mcp-bucket'
   ].join('\n');
   const keysBefore = new Vault().read().keys.length;
-  new Vault().updateSettings({ secretAccess: 'on' });   // no approver in tests: let the write through
+  new Vault().updateSettings({ agentWriteAccess: 'on' });   // no approver in tests: let the write through
   try {
     const r = await client.callTool({ name: 'import_keys_from_text', arguments: { text: env, filename: '.env', dryRun: false } });
     assert.ok(!r.isError, text(r));
@@ -158,11 +158,11 @@ test('import_keys_from_text stores grouped cloud variables as one cloud credenti
     const out = JSON.parse(text(r));
     assert.equal(out.added.length, 1);
     assert.equal(out.added[0].kind, 'cloud');
-  } finally { new Vault().updateSettings({ secretAccess: 'ask' }); }
+  } finally { new Vault().updateSettings({ agentWriteAccess: 'ask' }); }
 });
 
 test('add_key with addToChain never puts a key that is not chain-ready into the fallback chain', async () => {
-  new Vault().updateSettings({ secretAccess: 'on' });   // no approver in tests: let the write through
+  new Vault().updateSettings({ agentWriteAccess: 'on' });   // no approver in tests: let the write through
   try {
     // A custom key with no base URL has no chat endpoint, so set_fallback_chain would refuse it; add_key must not slip it in.
     const r = await client.callTool({ name: 'add_key', arguments: { secret: 'FAKEcustomNoBaseUrl00000000000001', name: 'FAKE plain custom', provider: 'custom', addToChain: true } });
@@ -174,7 +174,7 @@ test('add_key with addToChain never puts a key that is not chain-ready into the 
     assert.ok(!d.chain.some(c => c.keyId === k.id), 'not in the chain');
     assert.equal(out.inChain, false);
     assert.match(out.chainNote, /not chain-ready/);
-  } finally { new Vault().updateSettings({ secretAccess: 'ask' }); }
+  } finally { new Vault().updateSettings({ agentWriteAccess: 'ask' }); }
 });
 
 test('import_leaked_key takes one file: a folder is refused before anything under it is read', async () => {
@@ -184,7 +184,7 @@ test('import_leaked_key takes one file: a folder is refused before anything unde
   fs.mkdirSync(path.join(dir, 'sub'));
   const file = path.join(dir, 'sub', 'notes.env');
   fs.writeFileSync(file, 'MY_SERVICE_API_KEY=FAKEleakDirKey000000000000000001\n');
-  new Vault().updateSettings({ secretAccess: 'on' });   // no approver in tests: let the write through
+  new Vault().updateSettings({ agentWriteAccess: 'on' });   // no approver in tests: let the write through
   try {
     const before = new Vault().read().keys.length;
     const r = await client.callTool({ name: 'import_leaked_key', arguments: { file: dir, line: 1 } });
@@ -194,5 +194,5 @@ test('import_leaked_key takes one file: a folder is refused before anything unde
     const ok = await client.callTool({ name: 'import_leaked_key', arguments: { file, line: 1 } });
     assert.ok(!ok.isError, text(ok));
     assert.ok(new Vault().read().keys.some(k => k.secret === 'FAKEleakDirKey000000000000000001'), 'the file itself still works');
-  } finally { new Vault().updateSettings({ secretAccess: 'ask' }); fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { new Vault().updateSettings({ agentWriteAccess: 'ask' }); fs.rmSync(dir, { recursive: true, force: true }); }
 });

@@ -40,7 +40,7 @@ test('wrapKey / unwrapKey round-trips and never stores the raw key', () => {
 
 test('no passphrase: behaves exactly as before', () => {
   freshVault();
-  assert.equal(C.keyProtection(), 'keychain');       // a raw key now exists
+  assert.equal(C.keyProtection(), 'file');       // a raw key now exists
   const k1 = C.getDataKey({ allowCreate: false });
   C.resetKeyCache();
   const k2 = C.getDataKey({ allowCreate: false });
@@ -104,7 +104,7 @@ test('change and disable the passphrase', () => {
   assert.deepEqual(C.getDataKey({ allowCreate: false }), key);
 
   C.disablePassphrase(PASS2);
-  assert.equal(C.keyProtection(), 'keychain');
+  assert.equal(C.keyProtection(), 'file');
   C.resetKeyCache();
   assert.deepEqual(C.getDataKey({ allowCreate: false }), key, 'raw key restored, unchanged');
   assert.throws(() => C.changePassphrase(PASS2, 'x'), /does not use a passphrase/);
@@ -274,26 +274,27 @@ test('key-changing writes update in place (-U) and are verified; a failed write 
   // behaviourally (file keystore): a blocked write leaves the previous key in place
   freshVault();
   const before = fs.readFileSync(keyFilePath, 'utf8');
-  fs.chmodSync(keyFilePath, 0o400);                       // make the key file read-only so the write fails
+  const inTheWay = `${keyFilePath}.${process.pid}.tmp`;   // a folder where the new copy would go: no write can succeed, not even as root
+  fs.mkdirSync(inTheWay);
   try {
-    assert.throws(() => C.enablePassphrase(PASS), /previous key was left in place|EACCES|EPERM/);
-  } finally { fs.chmodSync(keyFilePath, 0o600); }
+    assert.throws(() => C.enablePassphrase(PASS), /previous key was left in place/);
+  } finally { fs.rmdirSync(inTheWay); }
   assert.equal(fs.readFileSync(keyFilePath, 'utf8'), before, 'the stored key is unchanged after a failed change');
-  assert.equal(C.keyProtection(), 'keychain', 'still a raw key, not half-wrapped');
+  assert.equal(C.keyProtection(), 'file', 'still a raw key, not half-wrapped');
 });
 
 test('keyProtection is remembered (the app asks on every IPC call) and kept current by our own writes', () => {
   freshVault();
-  assert.equal(C.keyProtection(), 'keychain');
+  assert.equal(C.keyProtection(), 'file');
   fs.rmSync(keyFilePath);                                  // if it re-read the store it would now say 'none'
-  assert.equal(C.keyProtection(), 'keychain', 'served from memory, not re-read');
+  assert.equal(C.keyProtection(), 'file', 'served from memory, not re-read');
   C.resetKeyCache();
   assert.equal(C.keyProtection(), 'none', 'a reset forgets it');
   freshVault();
   C.enablePassphrase(PASS);
   assert.equal(C.keyProtection(), 'passphrase', 'enabling updates the remembered state');
   C.disablePassphrase(PASS);
-  assert.equal(C.keyProtection(), 'keychain', 'disabling updates it too');
+  assert.equal(C.keyProtection(), 'file', 'disabling updates it too');
   // and the app checks the cheap "is the key already unlocked?" first
   const main = fs.readFileSync(path.join(ROOT, 'src/main/main.js'), 'utf8');
   assert.match(main, /function sealed\(\) \{ try \{ return !keyAvailable\(\) && keyProtection\(\) === 'passphrase'/);

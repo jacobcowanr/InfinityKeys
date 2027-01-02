@@ -158,6 +158,7 @@ test('vault category tabs filter and count keys by kind, and a tag can refile a 
     await page.fill('#fSecret', 'fixture-key-only-8');
     await page.selectOption('#fProvider', 'custom');   // not a recognised shape, so it needs a provider
     await page.fill('#fName', 'HandFiled');
+    await page.click('#fMore > summary');   // the filing fields are under More options when adding
     await page.selectOption('#fCategory', 'secrets');
     await page.locator('#fSave').click();
     await tab('secrets').click();

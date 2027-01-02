@@ -7,9 +7,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { disarmServer } from './server-link.js';
+import { replaceFile, throughLink } from './paths.js';
 
 export const BACKUP_FORMAT = 'infinitykeys-backup';
 const KDF = { N: 2 ** 17, r: 8, p: 1, maxmem: 256 * 1024 * 1024 };
+const FULL_TAG = { authTagLength: 16 };
 export const MIN_PASSPHRASE = 10;
 const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const isRecord = value => !!value && typeof value === 'object' && !Array.isArray(value);
@@ -41,6 +43,28 @@ function backupBytes(value, bytes, label) {
   return out;
 }
 
+const SCOPED_HASH = /^[0-9a-f]{64}$/i;
+function cleanScopedKeys(list) {
+  if (list === undefined) return;
+  const ids = new Set(); const hashes = new Set();
+  for (const s of list) {
+    const bad = () => new Error('This backup contains a malformed scoped-key record.');
+    if (!isRecord(s) || typeof s.id !== 'string' || !s.id || typeof s.label !== 'string' || !SCOPED_HASH.test(String(s.hash || ''))) throw bad();
+    if (s.kind !== undefined && !['agent', 'member'].includes(s.kind)) throw bad();
+    for (const field of ['providers', 'models']) if (s[field] !== undefined && (!Array.isArray(s[field]) || !s[field].every(x => typeof x === 'string'))) throw bad();
+    if (s.budgetUsd !== undefined && (typeof s.budgetUsd !== 'number' || !Number.isFinite(s.budgetUsd) || s.budgetUsd < 0)) throw bad();
+    if (s.budgetPeriod !== undefined && !['daily', 'monthly', 'total'].includes(s.budgetPeriod)) throw bad();
+    for (const field of ['expiresAt', 'revokedAt', 'lastUsedAt']) if (s[field] !== undefined && s[field] !== null && typeof s[field] !== 'string') throw bad();
+    if (s.createdAt !== undefined && typeof s.createdAt !== 'string') throw bad();
+    if (s.tier !== undefined && s.tier !== null && !['free', 'cheap', 'paid'].includes(s.tier)) throw bad();
+    for (const field of ['client', 'hint', 'sealed']) if (s[field] !== undefined && typeof s[field] !== 'string') throw bad();
+    for (const field of ['agentLaunch', 'allowLocalWorkflows']) if (s[field] !== undefined && typeof s[field] !== 'boolean') throw bad();
+    const idKey = s.id, hashKey = String(s.hash).toLowerCase();
+    if (ids.has(idKey) || hashes.has(hashKey)) throw new Error('This backup contains duplicate scoped-key identities.');
+    ids.add(idKey); hashes.add(hashKey);
+  }
+}
+
 function cleanVaultPayload(data) {
   const records = list => Array.isArray(list) && list.every(isRecord);
   if (!isRecord(data) || data.version !== 1 || !records(data.keys)) throw new Error('This backup does not contain a supported vault.');
@@ -51,6 +75,7 @@ function cleanVaultPayload(data) {
   for (const key of data.keys) if (typeof key.id !== 'string' || typeof key.secret !== 'string' || !key.secret) throw new Error('This backup does not contain a supported vault.');
   for (const entry of data.chain || []) if (typeof entry.keyId !== 'string') throw new Error('This backup does not contain a supported vault.');
   for (const u of data.universals || []) if (u.chain !== undefined && !records(u.chain)) throw new Error('This backup does not contain a supported vault.');
+  cleanScopedKeys(data.scopedKeys);
   return data;
 }
 
@@ -64,7 +89,7 @@ const derive = (pass, salt, kdf) => crypto.scryptSync(String(pass).normalize('NF
 
 export function encryptBackup(vaultData, passphrase, { kdf = KDF, createdAt = new Date().toISOString() } = {}) {
   if (!passphrase || String(passphrase).length < MIN_PASSPHRASE) throw new Error(`Use a passphrase of at least ${MIN_PASSPHRASE} characters`);
-  const { chatgptPlan, ...data } = vaultData;   // a ChatGPT sign-in belongs to one computer
+  const { chatgptPlan, remote, ...data } = vaultData;   // a ChatGPT sign-in and the relay connections belong to one computer
   const salt = crypto.randomBytes(16); const iv = crypto.randomBytes(12);
   const key = derive(passphrase, salt, kdf);
   const c = crypto.createCipheriv('aes-256-gcm', key, iv);
@@ -86,7 +111,7 @@ export function decryptBackup(blob, passphrase) {
   const tag = backupBytes(b.tag, 16, 'authentication tag');
   const body = backupBytes(b.data, null, 'data');
   const key = derive(passphrase, salt, kdf);
-  const d = crypto.createDecipheriv('aes-256-gcm', key, iv);
+  const d = crypto.createDecipheriv('aes-256-gcm', key, iv, FULL_TAG);
   d.setAAD(Buffer.from(JSON.stringify({ format: b.format, v: b.v, kdf: b.kdf })));
   d.setAuthTag(tag);
   let data;
@@ -99,7 +124,7 @@ export function decryptBackup(blob, passphrase) {
 export function writeBackup(vault, file, passphrase, opts) {
   const blob = encryptBackup(vault.read(), passphrase, opts);
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-  fs.writeFileSync(file, blob, { mode: 0o600 });
+  replaceFile(throughLink(file), blob);   // an older backup stays until the new one is complete
   return { file, ...JSON.parse(blob).counts };
 }
 
@@ -109,7 +134,7 @@ export function writeBackup(vault, file, passphrase, opts) {
  * 'recover' moves vault contents to an empty profile without bringing over device settings or access keys.
  */
 export function restoreBackup(vault, blob, passphrase, { mode = 'merge' } = {}) {
-  const { chatgptPlan, ...data } = cleanVaultPayload(decryptBackup(blob, passphrase));   // never taken from a file
+  const { chatgptPlan, remote, ...data } = cleanVaultPayload(decryptBackup(blob, passphrase));   // never taken from a file
   if (mode === 'recover') {
     const fields = ['keys', 'chain', 'credentials', 'oauthTokens'];
     const records = list => Array.isArray(list) && list.every(item => item && typeof item === 'object' && !Array.isArray(item));
@@ -138,7 +163,7 @@ export function restoreBackup(vault, blob, passphrase, { mode = 'merge' } = {}) 
   }
   return vault.mutate(d => {
     if (mode === 'replace') {
-      for (const k of Object.keys(d)) if (k !== 'chatgptPlan') delete d[k];
+      for (const k of Object.keys(d)) if (k !== 'chatgptPlan' && k !== 'remote') delete d[k];
       Object.assign(d, data, { keys: (data.keys || []).map(disarmServer), credentials: data.credentials || [], oauthTokens: data.oauthTokens || [], scopedKeys: data.scopedKeys || [] });
       return { mode, keys: d.keys.length, credentials: d.credentials.length, oauthTokens: d.oauthTokens.length, scopedKeys: d.scopedKeys.length };
     }
@@ -152,15 +177,23 @@ export function restoreBackup(vault, blob, passphrase, { mode = 'merge' } = {}) 
       const from = (Array.isArray(data.universals) ? data.universals : []).find(x => x?.slot === u.slot);
       for (const c of from?.chain || []) if (addedKeys.some(k => k.id === c.keyId) && !u.chain.some(x => x.keyId === c.keyId)) u.chain.push(c);
     }
+    // Renewed since the backup: what is here stays. Two records with one id would also be deleted together.
+    const known = (list, x) => !!x.id && (list || []).some(y => y.id === x.id);
     const credSecrets = new Set((d.credentials || []).map(c => c.fields?.secretAccessKey || c.fields?.apiToken));
-    const addedCreds = (data.credentials || []).filter(c => !credSecrets.has(c.fields?.secretAccessKey || c.fields?.apiToken));
+    const addedCreds = (data.credentials || []).filter(c => !known(d.credentials, c) && !credSecrets.has(c.fields?.secretAccessKey || c.fields?.apiToken));
     d.credentials = [...(d.credentials || []), ...addedCreds];
     d.oauthTokens = d.oauthTokens || [];
     const haveTok = new Set(d.oauthTokens.flatMap(t => [t.fields?.accessToken, t.fields?.refreshToken].filter(Boolean)));
-    const addedTokens = (data.oauthTokens || []).filter(t => ![t.fields?.accessToken, t.fields?.refreshToken].filter(Boolean).some(v => haveTok.has(v)));
+    const addedTokens = (data.oauthTokens || []).filter(t => !known(d.oauthTokens, t) && ![t.fields?.accessToken, t.fields?.refreshToken].filter(Boolean).some(v => haveTok.has(v)));
     d.oauthTokens.push(...addedTokens);
-    const hashes = new Set(d.scopedKeys.map(s => s.hash));
-    const addedScoped = (data.scopedKeys || []).filter(s => !hashes.has(s.hash));
+    const scopedIds = new Set(d.scopedKeys.map(s => s.id).filter(Boolean));
+    const hashes = new Set(d.scopedKeys.map(s => String(s.hash).toLowerCase()));
+    const addedScoped = [];
+    for (const s of data.scopedKeys || []) {
+      const hash = String(s.hash).toLowerCase();
+      if (scopedIds.has(s.id) || hashes.has(hash)) continue;
+      scopedIds.add(s.id); hashes.add(hash); addedScoped.push(s);
+    }
     d.scopedKeys.push(...addedScoped);
     return { mode, keys: addedKeys.length, credentials: addedCreds.length, oauthTokens: addedTokens.length, scopedKeys: addedScoped.length };
   });

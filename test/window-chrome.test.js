@@ -17,6 +17,7 @@ test('Mac and Linux windows stay as they were', () => {
 test('the window buttons are dark on light themes and light on dark ones', () => {
   assert.equal(titleBarOverlay('light').symbolColor, '#1b1b1f');
   assert.equal(titleBarOverlay('daybreak').symbolColor, '#1b1b1f');
+  assert.equal(titleBarOverlay('steel').symbolColor, '#ffffff');
   assert.equal(titleBarOverlay('dark').symbolColor, '#ffffff');
   assert.equal(titleBarOverlay('pro-terminal').symbolColor, '#ffffff');
 });

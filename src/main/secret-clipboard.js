@@ -4,19 +4,27 @@
 /** Windows can hand multi-line text back with \r\n. */
 const sameText = (a, b) => String(a ?? '').replaceAll('\r\n', '\n') === b.replaceAll('\r\n', '\n');
 
-/** Returns copyThenClear(text): copies a secret, then clears it after clearMs() unless something else was copied since. */
+/**
+ * Returns copyThenClear(text): copies a secret, then clears it after clearMs() unless something else was copied since.
+ * copyThenClear.pending(): a secret is still waiting to be cleared. copyThenClear.clearNow(): don't wait (the app is quitting).
+ */
 export function createSecretCopy({ clipboard, clearMs }) {
-  let timer = null;
-  return async function copyThenClear(text) {
+  let timer = null, held = null;
+  async function clearNow() {
+    const v = held; clearTimeout(timer); held = null;
+    if (v === null) return;
+    try { if (sameText(await clipboard.readText(), v)) clipboard.clear(); } catch { /* clipboard unavailable */ }
+  }
+  async function copyThenClear(text) {
     const v = String(text ?? '');
     await clipboard.writeText(v);
     clearTimeout(timer);   // only the latest copy can still be on the clipboard
     const ms = clearMs();
-    if (ms) timer = setTimeout(async () => {
-      try { if (sameText(await clipboard.readText(), v)) clipboard.clear(); } catch { /* clipboard unavailable */ }
-    }, ms);
+    held = ms ? v : null;
+    if (ms) timer = setTimeout(clearNow, ms);
     return true;
-  };
+  }
+  return Object.assign(copyThenClear, { clearNow, pending: () => held !== null });
 }
 
 /** Calls onText(text) when the clipboard text changes. What is there at the start is not reported. */

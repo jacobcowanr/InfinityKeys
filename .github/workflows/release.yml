@@ -45,7 +45,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-          cache: npm
+          package-manager-cache: false   # a release never reuses files from other runs
 
       - run: npm ci
 
@@ -102,7 +102,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-          cache: npm
+          package-manager-cache: false   # a release never reuses files from other runs
 
       - run: npm ci
 
@@ -143,6 +143,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
       - name: Download macOS packages
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -223,6 +225,12 @@ jobs:
           fs.writeFileSync(path.join(root, sumsName), sums);
           console.log(`Verified ${assets.length} desktop assets and generated ${sumsName} and ${manifestName}.`);
           NODE
+
+      - name: Sign a record of where these files were built
+        # Anyone can check a download with: gh attestation verify <file> --repo jacobcowanr/InfinityKeys
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: release/*
 
       - name: Upload to the GitHub Release (draft)
         uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5

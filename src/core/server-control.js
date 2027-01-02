@@ -7,8 +7,13 @@
 //  - when something is unclear, say the server may be billing and change nothing else.
 import { createThunder } from './hosts/thunder.js';
 import { createRunpod } from './hosts/runpod.js';
-import { SERVER_HOSTS, stoppedStatus, thunderAddress } from './server-link.js';
+import { SERVER_HOSTS, stoppedStatus, thunderAddress, isRunPodAccountKey } from './server-link.js';
+import { keyDestinationConfirmed } from './providers.js';
 import { isPodAddress } from '../renderer/pod-key.js';
+import { secretSafeUrl, fetchSameOrigin, REDIRECT_REFUSED } from './net.js';
+import { home } from './paths.js';
+import fs from 'node:fs';
+import path from 'node:path';
 
 const MIN = 60_000;
 const START_LIMIT = 20 * MIN;
@@ -35,6 +40,15 @@ export function createServerControl({
 }) {
   const ops = new Map();   // keyId -> { kind, promise, cancelled }
   const warned = new Map();   // keyId -> last use at the time of the warning (one warning per idle spell)
+  const accountTail = new Map();   // Thunder accountKeyId -> last mutation, so positional IDs cannot shift under another key
+
+  function withThunderAccount(accountKeyId, fn) {
+    const prev = accountTail.get(accountKeyId) || Promise.resolve();
+    let release;
+    const held = new Promise(r => { release = r; });
+    accountTail.set(accountKeyId, prev.then(() => held, () => held));
+    return prev.then(fn, fn).finally(release);
+  }
 
   const adapterFor = hostFor || ((link, token) => (link.host === 'runpod' ? createRunpod : createThunder)({ token, fetchImpl }));
 
@@ -61,12 +75,12 @@ export function createServerControl({
     };
   }
 
-  /** Repeat `check` until it returns something. Errors are retried until the deadline. null when cancelled. */
-  async function waitFor(check, { deadline, every, op, late }) {
+  /** Repeat `check` until it returns something. Errors are retried until the deadline unless fatal. null when cancelled. */
+  async function waitFor(check, { deadline, every, op, late, fatal = () => false }) {
     let last = null;
     for (;;) {
       if (op?.cancelled) return null;
-      try { const v = await check(); if (v) return v; last = null; } catch (e) { last = e; }
+      try { const v = await check(); if (v) return v; last = null; } catch (e) { if (fatal(e)) throw e; last = e; }
       if (now() >= deadline) throw last || new Error(late);
       await sleep(every);
     }
@@ -76,9 +90,12 @@ export function createServerControl({
     const current = ops.get(keyId);
     if (current?.kind === kind) return current.promise;
     if (current) return Promise.reject(new Error(`Wait: this server is still busy (${current.kind}).`));
+    const lock = path.join(home(), `server-${keyId}.lock`);
+    try { fs.writeFileSync(lock, String(process.pid), { flag: 'wx', mode: 0o600 }); }
+    catch { return Promise.reject(new Error('Wait: this server is still busy (another InfinityKeys process).')); }
     const op = { kind, cancelled: false };
     ops.set(keyId, op);
-    op.promise = (async () => fn(open(getVault(), keyId), op))().finally(() => { ops.delete(keyId); onChange(keyId); });
+    op.promise = (async () => fn(open(getVault(), keyId), op))().finally(() => { ops.delete(keyId); try { fs.rmSync(lock, { force: true }); } catch {} onChange(keyId); });
     return op.promise;
   }
 
@@ -134,7 +151,12 @@ export function createServerControl({
       const late = 'The server was not ready within 20 minutes';
       const inst = await waitFor(async () => { const i = await s.instance(uuid); return i?.status === 'RUNNING' ? i : null; }, { deadline, every: POLL, op, late });
       if (!inst) return cancelled(s, 'server');
-      if (!inst.httpPorts.includes(link.port)) await host.addPort(inst.id, link.port);
+      if (!inst.httpPorts.includes(link.port)) {
+        await withThunderAccount(s.link().accountKeyId, async () => {
+          const fresh = await s.instance(uuid);
+          if (fresh && !fresh.httpPorts.includes(link.port)) await host.addPort(fresh.id, link.port);
+        });
+      }
       const base = thunderAddress(uuid, link.port);
       vault.updateKey(keyId, { baseUrl: base });
       if (!(await waitForModel(s, base, { deadline, op, late }))) return cancelled(s, 'server');
@@ -146,13 +168,21 @@ export function createServerControl({
     }
   }
 
-  const waitForModel = (s, base, opts) => waitFor(async () => {
-    const res = await fetchImpl(`${base.replace(/\/+$/, '')}/models`, {
-      headers: { Authorization: `Bearer ${s.key().secret}` }, redirect: 'error', signal: AbortSignal.timeout(POLL)
-    });
-    await res.body?.cancel().catch(() => {});
-    return res.ok;
-  }, { ...opts, every: POLL });
+  const waitForModel = async (s, base, opts) => {
+    const key = s.key();
+    if (!keyDestinationConfirmed(key)) throw new Error('Not checked: confirm this key’s destination before sending the credential.');
+    if (isRunPodAccountKey(key)) throw new Error('A RunPod account key cannot be sent to a model server.');
+    const url = `${String(base || '').replace(/\/+$/, '')}/models`;
+    const safe = secretSafeUrl(url);
+    if (!safe.ok) throw new Error(`Not checking the model: ${safe.reason}.`);
+    return waitFor(async () => {
+      const res = await fetchSameOrigin(fetchImpl, url, {
+        headers: { Authorization: `Bearer ${key.secret}` }, signal: AbortSignal.timeout(POLL)
+      });
+      await res.body?.cancel().catch(() => {});
+      return res.ok;
+    }, { ...opts, every: POLL, fatal: (e) => e?.code === REDIRECT_REFUSED });
+  };
 
   function finishStart(s, message = '') {
     use.touch(s.keyId);
@@ -265,7 +295,7 @@ export function createServerControl({
 
     const snaps = await host.snapshots();
     const saving = link.savingSnapshot;
-    if (saving && now() - saving.at < SNAPSHOT_LIMIT && snaps.some(x => x.name === saving.name && !isReady(x))) {
+    if (saving && now() - saving.at < SNAPSHOT_LIMIT && (!snaps.some(x => x.name === saving.name) || snaps.some(x => x.name === saving.name && !isReady(x)))) {
       throw new Error('A snapshot is still being saved, so the server was not deleted. Stop it when the snapshot is ready.');
     }
     if (!snaps.some(x => x.name === link.snapshotName && isReady(x))) {
@@ -279,8 +309,10 @@ export function createServerControl({
     // A request may have arrived while we were asking the host: an automatic stop then stands down.
     if (auto && !idleFor(keyId)) { s.set({ state: before }); return { skipped: 'busy' }; }
     try {
-      const inst = await s.instance(link.uuid);
-      if (inst) await host.remove(inst.id);
+      await withThunderAccount(link.accountKeyId, async () => {
+        const inst = await s.instance(link.uuid);
+        if (inst) await host.remove(inst.id);
+      });
       await waitFor(async () => !(await s.instance(link.uuid)),
         { deadline: now() + DELETE_LIMIT, every: POLL, late: `${SERVER_HOSTS.thunder.name} has not confirmed the delete` });
     } catch (e) {
@@ -333,7 +365,11 @@ export function createServerControl({
     const name = `${link.snapshotName.replace(/-\d{12}$/, '')}-${stamp}`;
     s.set({ savingSnapshot: { name, at: now() }, message: 'Saving a snapshot…' });
     try {
-      await host.saveSnapshot(inst.id, name);
+      await withThunderAccount(link.accountKeyId, async () => {
+        const fresh = await s.instance(link.uuid);
+        if (fresh?.status !== 'RUNNING') throw new Error('Start the server before saving a snapshot.');
+        await host.saveSnapshot(fresh.id, name);
+      });
       const done = await waitFor(async () => (await host.snapshots()).find(x => x.name === name && isReady(x)),
         { deadline: now() + SNAPSHOT_LIMIT, every: SNAPSHOT_POLL, late: 'The snapshot was not ready within 60 minutes' });
       s.set({ snapshotName: name, snapshotAt: done.createdAt ?? now(), savingSnapshot: null, message: '' });

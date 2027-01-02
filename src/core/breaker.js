@@ -77,8 +77,14 @@ export function createResilience({ now = () => Date.now(), cfg = BREAKER, lockMs
     locks.delete(lockId(key, model));
   }
 
+  function pruneLocks() {
+    const t = now();
+    for (const [id, l] of locks) if (l.until <= t) locks.delete(id);
+  }
+
   function lockModel(key, model, status) {
     if (!model) return null;
+    pruneLocks();
     const l = { keyId: key.id, keyName: key.name, provider: key.provider, model, until: now() + lockMs, status };
     locks.set(lockId(key, model), l);
     return l;
@@ -86,6 +92,7 @@ export function createResilience({ now = () => Date.now(), cfg = BREAKER, lockMs
 
   /** For the app: providers paused or on trial, and locked-out models. No secrets, no addresses of hosted providers. */
   function snapshot() {
+    pruneLocks();
     const t = now();
     const name = (p) => getProvider(p)?.name || p;
     return {

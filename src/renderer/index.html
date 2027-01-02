@@ -7,6 +7,9 @@
   <title>InfinityKeys</title>
   <link rel="stylesheet" href="themes.css">
   <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="steel.css">
+  <link rel="stylesheet" href="steel-workspace.css">
+  <link rel="stylesheet" href="steel-lock.css">
   <script src="theme-boot.js"></script>
 </head>
 <body>
@@ -15,7 +18,7 @@
   <div class="ik-watermark" aria-hidden="true">
     <svg viewBox="70 40 260 160" class="wm-logo" aria-hidden="true">
           <defs><linearGradient id="ikwm" gradientUnits="userSpaceOnUse" x1="79" y1="0" x2="321" y2="0"><stop offset="0" class="ik-s1"/><stop offset=".5" class="ik-s2"/><stop offset="1" class="ik-s3"/></linearGradient></defs>
-          <g fill="none" stroke="url(#ikwm)" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"><path d="M164.6 145.4A50 50 0 1 1 164.6 74.6L262 172M244 154l-12 12M262 172l-12 12"/><path d="M235.4 145.4A50 50 0 1 0 235.4 74.6L138 172M156 154l12 12M138 172l12 12"/></g>
+          <g fill="none" stroke="url(#ikwm)" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"><path d="M200 120c-27-36-45-49.5-67.5-49.5a49.5 49.5 0 0 0 0 99c22.5 0 40.5-13.5 67.5-49.5Zm0 0c27 36 45 49.5 67.5 49.5a49.5 49.5 0 0 0 0-99c-22.5 0-40.5 13.5-67.5 49.5Z"/><path class="ik-eye" stroke-width="31" d="M267.5 120h.01"/></g>
         </svg>
   </div>
   <!-- The logo gradient, kept outside the sidebar: a small window hides the sidebar logo, and a gradient inside something hidden paints nothing. -->
@@ -26,7 +29,7 @@
       <button type="button" id="navMenuBtn" class="nav-menu-btn" aria-controls="nav" aria-expanded="false" data-i18n-title="Menu" title="Menu"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg><span class="sr-only" data-i18n="Menu">Menu</span><span id="navMenuLabel" class="nav-menu-label"></span></button>
       <div class="brand">
         <svg viewBox="70 40 260 160" class="logo" aria-hidden="true">
-          <g fill="none" stroke="url(#ikg)" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"><path d="M164.6 145.4A50 50 0 1 1 164.6 74.6L262 172M244 154l-12 12M262 172l-12 12"/><path d="M235.4 145.4A50 50 0 1 0 235.4 74.6L138 172M156 154l12 12M138 172l12 12"/></g>
+          <g fill="none" stroke="url(#ikg)" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"><path d="M200 120c-27-36-45-49.5-67.5-49.5a49.5 49.5 0 0 0 0 99c22.5 0 40.5-13.5 67.5-49.5Zm0 0c27 36 45 49.5 67.5 49.5a49.5 49.5 0 0 0 0-99c-22.5 0-40.5 13.5-67.5 49.5Z"/><path class="ik-eye" stroke-width="31" d="M267.5 120h.01"/></g>
         </svg>
         <div class="brand-name">InfinityKeys</div>
       </div>
@@ -49,6 +52,7 @@
         <button type="button" id="navProfilePill" class="nav-profile-pill" hidden title="Active profile — click to manage"></button>
         <button type="button" id="navPalBtn" class="nav-pal-btn" title="Search" aria-label="Search" aria-controls="palette" aria-expanded="false">
           <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/></svg>
+          <span class="nav-pal-label" data-i18n="Search">Search</span><kbd class="nav-pal-key" aria-hidden="true"></kbd>
         </button>
       </div>
     </aside>
@@ -56,7 +60,7 @@
     <main id="main" tabindex="-1"></main>
   </div>
 
-  <div class="drag-veil" aria-hidden="true"><div><svg viewBox="70 40 260 160" class="ik-mark ik-mark-lg" aria-hidden="true"><g fill="none" stroke="url(#ikg)" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"><path d="M164.6 145.4A50 50 0 1 1 164.6 74.6L262 172M244 154l-12 12M262 172l-12 12"/><path d="M235.4 145.4A50 50 0 1 0 235.4 74.6L138 172M156 154l12 12M138 172l12 12"/></g></svg><b data-i18n="Drop to scan for API keys">Drop to scan for API keys</b><span>PDF · Word · Excel · screenshots · .env · JSON · CSV · zip</span></div></div>
+  <div class="drag-veil" aria-hidden="true"><div><svg viewBox="70 40 260 160" class="ik-mark ik-mark-lg" aria-hidden="true"><g fill="none" stroke="url(#ikg)" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"><path d="M200 120c-27-36-45-49.5-67.5-49.5a49.5 49.5 0 0 0 0 99c22.5 0 40.5-13.5 67.5-49.5Zm0 0c27 36 45 49.5 67.5 49.5a49.5 49.5 0 0 0 0-99c-22.5 0-40.5 13.5-67.5 49.5Z"/><path class="ik-eye" stroke-width="31" d="M267.5 120h.01"/></g></svg><b data-i18n="Drop to scan for API keys">Drop to scan for API keys</b><span>PDF · Word · Excel · screenshots · .env · JSON · CSV · zip</span></div></div>
   <dialog id="modal"><form method="dialog" id="modalForm"></form></dialog>
   <div id="navTip" class="nav-tip" hidden aria-hidden="true"></div>
   <div id="toast" role="status" aria-live="polite"></div>

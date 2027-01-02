@@ -7,22 +7,29 @@ import { isRetired } from './lifecycle.js';
 
 const DAY = 24 * 3600 * 1000;
 
+/** Days on the local calendar from a to b. The clock time doesn't count, and a day is a day when the clocks change too. */
+function calendarDays(a, b) {
+  const day = (t) => { const d = new Date(t); return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()); };
+  return Math.round((day(b) - day(a)) / DAY);
+}
+
 /** Keys due within leadDays (or overdue), soonest first. */
 export function dueKeys(keys, { now = Date.now(), leadDays = 7 } = {}) {
   const out = [];
   for (const k of keys) {
     if (isRetired(k)) continue;   // no expiry / rotation reminders for superseded or revoked keys
     const items = [];
-    if (k.expiresAt && !Number.isNaN(Date.parse(k.expiresAt))) items.push({ kind: 'expires', dueAt: Date.parse(k.expiresAt) });
+    if (k.expiresAt && !Number.isNaN(Date.parse(k.expiresAt))) items.push({ kind: 'expires', dueAt: Date.parse(k.expiresAt),
+      ...(/^\d{4}-\d{2}-\d{2}$/.test(k.expiresAt) ? { day: Date.parse(`${k.expiresAt}T12:00:00`) } : {}) });   // a date alone is that day here, not midnight in London
     if (Number(k.rotateEveryDays) > 0) {
       const base = Date.parse(k.rotatedAt || k.createdAt || '') || now;
       items.push({ kind: 'rotate', dueAt: base + Number(k.rotateEveryDays) * DAY });
     }
     for (const it of items) {
-      const daysLeft = Math.ceil((it.dueAt - now) / DAY);
+      const daysLeft = calendarDays(now, it.day ?? it.dueAt);
       if (daysLeft <= leadDays) {
         out.push({ id: k.id, name: k.name, provider: k.provider, kind: it.kind, dueAt: new Date(it.dueAt).toISOString(),
-          daysLeft, overdue: it.dueAt <= now, keyPageUrl: keyPageFor(k) });
+          daysLeft, overdue: daysLeft < 0, keyPageUrl: keyPageFor(k) });
       }
     }
   }

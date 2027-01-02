@@ -4,6 +4,7 @@ export const THEMES = [
   { id: 'system', name: 'System default', note: 'Follows system light or dark' },
   { id: 'dark', name: 'Dark', note: 'Deep-space violet' },
   { id: 'light', name: 'Light', note: 'Soft white and violet' },
+  { id: 'steel', name: 'Steel', note: 'Brushed steel, carbon and red' },
   { id: 'dark-red', name: 'Dark & Red', note: 'Black with crimson, red sidebar' },
   { id: 'modern-galaxy', name: 'Modern Galaxy', note: 'Parchment pages, purple-galaxy nav' },
   { id: 'pro-terminal', name: 'Pro Terminal', note: 'Terminal “Pro” style: dark gray, mono' },
@@ -38,7 +39,7 @@ export function normalizeAppearance(patch = {}, base = DEFAULT_APPEARANCE) {
   if (patch.effects !== undefined) out.effects = !!patch.effects;
   if (patch.radius !== undefined) { if (!RADII.includes(patch.radius)) throw new Error('Roundness must be sharp, normal or round'); out.radius = patch.radius; }
   // Keep a legacy design available to its owner when they try a standard color mode.
-  const modes = ['system', 'light', 'dark', 'colorblind'];
+  const modes = ['system', 'light', 'dark', 'steel', 'colorblind'];
   const saved = migrateTheme(base?.theme);
   const legacy = THEME_IDS.includes(saved) && !modes.includes(saved) ? saved : base?.savedTheme;
   for (const k of Object.keys(out)) if (!Object.hasOwn(DEFAULT_APPEARANCE, k)) delete out[k];
@@ -57,4 +58,4 @@ export function normalizeAppearance(patch = {}, base = DEFAULT_APPEARANCE) {
 export const effectiveTheme = (a, systemDark) => ((a?.theme || 'system') === 'system' ? (systemDark ? 'dark' : 'light') : a.theme);
 
 /** Window background before the page paints (avoids a flash). */
-export const WINDOW_BG = { dark: '#0d1020', light: '#f5f7fc', 'dark-red': '#000000', 'modern-galaxy': '#fffdf6', 'pro-terminal': '#1e1e1e', colorblind: '#05060a' , 'cotton-candy': '#fff8fc', 'lagoon': '#081c23', 'matcha': '#cbd7c1', 'blue-hour': '#f8f9fc', 'daybreak': '#fff6eb', 'graphite': '#111315', onyx: '#131110', 'california-coast': '#faf6ee' };
+export const WINDOW_BG = { dark: '#0d1020', light: '#f5f7fc', steel: '#0e0f11', 'dark-red': '#000000', 'modern-galaxy': '#fffdf6', 'pro-terminal': '#1e1e1e', colorblind: '#05060a' , 'cotton-candy': '#fff8fc', 'lagoon': '#081c23', 'matcha': '#cbd7c1', 'blue-hour': '#f8f9fc', 'daybreak': '#fff6eb', 'graphite': '#111315', onyx: '#131110', 'california-coast': '#faf6ee' };

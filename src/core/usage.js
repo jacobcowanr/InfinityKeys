@@ -1,7 +1,8 @@
 // Token usage: read it from provider responses (JSON or SSE streams), keep a
 // local per-day ledger (~/.infinitykeys/usage.json), and evaluate spend caps.
 import fs from 'node:fs';
-import { usageFile } from './paths.js';
+import path from 'node:path';
+import { usageFile, replaceFile } from './paths.js';
 
 const KEEP_DAYS = 400;
 
@@ -74,6 +75,7 @@ export class SseUsage {
   }
   feed(chunk) {
     this.buf += chunk.toString('utf8');
+    if (this.buf.length > 1024 * 1024) this.buf = this.buf.slice(-1024);
     let i;
     while ((i = this.buf.indexOf('\n')) >= 0) {
       const line = this.buf.slice(0, i).trim(); this.buf = this.buf.slice(i + 1);
@@ -169,26 +171,113 @@ function mergeHist(into, from) {
   return into;
 }
 
-export function readLedger() {
-  try {
-    const d = JSON.parse(fs.readFileSync(usageFile(), 'utf8'));
-    return { days: d.days || {}, totals: d.totals || { byAgent: {} } };
-  } catch { return { days: {}, totals: { byAgent: {} } }; }
+// The ledger is kept in memory and saved every few seconds: reading and writing a year of history for every request would
+// take most of the gateway's time. The app, the CLI and the MCP server share the file, so its date is looked at each time.
+const SAVE_MS = 2000;
+const COPY_MS = 10 * 60_000;                             // how old the spare copy may get
+const books = new Map();                                 // file -> { file, stamp, data, pending, timer }
+const emptyLedger = () => ({ days: {}, totals: { byAgent: {} } });
+const copyOf = file => file.replace(/\.json$/, '.copy.json');
+let repairListener = null;
+/** Called with { at, kept, from, copyAt } when this process finds the usage file damaged and replaces it. */
+export function onUsageRepair(fn) { repairListener = fn; }
+
+function stampOf(file) { try { const s = fs.statSync(file); return `${s.ino}:${s.size}:${s.mtimeMs}`; } catch { return ''; } }
+
+function parseLedger(text) {
+  const d = JSON.parse(text);
+  if (!d || typeof d !== 'object' || Array.isArray(d)) throw new Error('not a usage file');
+  const out = { ...d, days: d.days || {}, totals: d.totals || {} };
+  if (!out.totals.byAgent) {                             // a file from before lifetime totals: count the days it has
+    out.totals.byAgent = {};
+    for (const b of Object.values(out.days)) merge(out.totals.byAgent, b.byAgent);
+  }
+  return out;
 }
 
-function writeLedger(d) {
-  const tmp = `${usageFile()}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(d), { mode: 0o600 });
-  fs.renameSync(tmp, usageFile());
+/** The ledger as it is now: this process's own requests, and whatever another process saved. */
+function book() {
+  const file = usageFile(); const stamp = stampOf(file);
+  let b = books.get(file);
+  if (b && b.stamp === stamp) return b;
+  const known = b?.data;
+  if (!b) books.set(file, b = { file, stamp: '', data: emptyLedger(), pending: [], timer: null });
+  if (!stamp) { b.data = emptyLedger(); b.pending = []; b.stamp = ''; return b; }   // the file was removed
+  let text;
+  try { text = fs.readFileSync(file, 'utf8'); } catch { b.data = known || emptyLedger(); return b; }   // can't be read right now: look again next time
+  try { b.data = parseLedger(text); } catch { repair(b, known); return b; }
+  b.stamp = stamp;
+  for (const e of b.pending) apply(b.data, e);
+  return b;
 }
+
+/** The file is damaged (a power cut, a full disk). Keep it under another name and go on from what this process knows, or else from the spare copy. */
+function repair(b, known) {
+  const at = new Date().toISOString();
+  const kept = `usage.damaged-${at.replace(/[:.]/g, '-')}.json`;
+  let from = null, copyAt = null;
+  if (known) { b.data = known; from = 'memory'; } else {
+    b.data = emptyLedger();
+    try { b.data = parseLedger(fs.readFileSync(copyOf(b.file), 'utf8')); copyAt = fs.statSync(copyOf(b.file)).mtime.toISOString(); from = 'copy'; } catch {}
+    for (const e of b.pending) apply(b.data, e);
+  }
+  b.data.repaired = { at, kept, from, ...(copyAt ? { copyAt } : {}) };
+  try { fs.renameSync(b.file, path.join(path.dirname(b.file), kept)); write(b); } catch {}
+  try { repairListener?.(b.data.repaired); } catch {}
+}
+
+function write(b) {
+  const text = JSON.stringify(b.data);
+  replaceFile(b.file, text);
+  b.stamp = stampOf(b.file); b.pending = [];
+  let age = Infinity; try { age = Date.now() - fs.statSync(copyOf(b.file)).mtimeMs; } catch {}
+  if (!(age < COPY_MS)) try { replaceFile(copyOf(b.file), text); } catch {}
+}
+
+function save(b) {
+  clearTimeout(b.timer); b.timer = null;
+  if (!b.pending.length) return;
+  // Another process may have saved in the meantime. Its requests are read first, then this process's are added again.
+  const stamp = stampOf(b.file);
+  if (stamp && stamp !== b.stamp) {
+    let text;
+    try { text = fs.readFileSync(b.file, 'utf8'); } catch { return later(b); }   // busy: not damaged, so tried again
+    try { const d = parseLedger(text); for (const e of b.pending) apply(d, e); b.data = d; } catch { return repair(b, b.data); }
+  }
+  const again = stampOf(b.file);
+  if (again && b.stamp && again !== b.stamp) return later(b);
+  try { write(b); } catch { later(b); }                  // a full disk: still in memory, tried again
+}
+function later(b) { if (!b.timer) { b.timer = setTimeout(() => save(b), SAVE_MS); b.timer.unref?.(); } }
+
+/** Save what is still only in memory. Also runs when the program ends. */
+export function saveUsage() { for (const b of books.values()) save(b); }
+process.once('exit', saveUsage);
+
+/** Erase the history: the file, its copies, and what is not saved yet. */
+export function forgetUsage() {
+  const file = usageFile(); const b = books.get(file);
+  if (b) { clearTimeout(b.timer); books.delete(file); }
+  const dir = path.dirname(file);
+  for (const f of fs.readdirSync(dir)) if (/^usage(\.copy|\.damaged-.*)?\.json$/.test(f)) try { fs.rmSync(path.join(dir, f), { force: true }); } catch {}
+}
+
+/** A copy of the whole ledger, after saving it. */
+export function readLedger() { const b = book(); save(b); return structuredClone(b.data); }
 
 /**
  * Record one request. e = { at?, keyId, keyName, provider, model, agent, tokensIn, tokensOut, cost, ok, cached }
- * Returns the updated ledger.
+ * Returns the updated ledger (not a copy).
  */
 export function recordUsage(e) {
-  const d = readLedger();
-  const day = localDay(e.at ? Date.parse(e.at) : Date.now());
+  const b = book(); const entry = { ...e, at: e.at || new Date().toISOString() };
+  apply(b.data, entry); b.pending.push(entry);
+  if (!b.stamp) save(b); else later(b);                  // the first one makes the file
+  return b.data;
+}
+
+function apply(d, e) {
+  const day = localDay(Date.parse(e.at)); const fresh = !d.days[day];
   const b = d.days[day] || (d.days[day] = { total: emptyBucket(), byKey: {}, byProvider: {}, byModel: {}, byAgent: {} });
   addTo(b, 'total', e);   // b.total
   addTo(b.byKey, e.keyId, e); addTo(b.byProvider, e.provider, e);
@@ -203,10 +292,9 @@ export function recordUsage(e) {
   }
   d.totals.byAgent = d.totals.byAgent || {};
   addTo(d.totals.byAgent, e.agent || 'master', e);
+  if (!fresh) return;
   const days = Object.keys(d.days).sort();
   for (const old of days.slice(0, Math.max(0, days.length - KEEP_DAYS))) delete d.days[old];
-  writeLedger(d);
-  return d;
 }
 
 function merge(into, from) {
@@ -218,9 +306,9 @@ function merge(into, from) {
 }
 
 /** Aggregate for 'today' | 'month' | 'all' | a YYYY-MM-DD | a YYYY-MM. */
-export function usageSummary(period = 'today', { ledger = readLedger(), now = Date.now() } = {}) {
+export function usageSummary(period = 'today', { ledger = book().data, now = Date.now() } = {}) {
   const want = period === 'today' ? localDay(now) : period === 'month' ? localMonth(now) : period === 'all' ? '' : String(period);
-  const out = { period, total: emptyBucket(), byKey: {}, byProvider: {}, byModel: {}, byAgent: {}, days: [] };
+  const out = { period, ...(ledger.repaired ? { repaired: ledger.repaired } : {}), total: emptyBucket(), byKey: {}, byProvider: {}, byModel: {}, byAgent: {}, days: [] };
   const fb = {}; const tot = {}; const afb = {}; const atot = {};
   for (const [day, b] of Object.entries(ledger.days).sort()) {
     if (want && !day.startsWith(want)) continue;
@@ -230,6 +318,8 @@ export function usageSummary(period = 'today', { ledger = readLedger(), now = Da
     mergeHist(afb, b.latency?.agentFirstByte); mergeHist(atot, b.latency?.agentTotal);
     out.days.push({ day, ...b.total });
   }
+  // What one unique key spent in all is kept apart from the days, which are only kept for so long.
+  if (!want) for (const [id, b] of Object.entries(ledger.totals?.byAgent || {})) out.byAgent[id] = { ...out.byAgent[id], ...b };
   // Response times per provider, busiest first. "measured" counts the answers that were timed.
   const speedOf = (first, total, id) => ({ measured: (total[id] || first[id] || []).reduce((a, c) => a + c, 0),
     firstByteMs: { p50: percentile(first[id], 0.5), p95: percentile(first[id], 0.95) },
@@ -242,11 +332,16 @@ export function usageSummary(period = 'today', { ledger = readLedger(), now = Da
 }
 
 /** Spend in USD for a scope over a period. scope: { agent } | { keyId } | {} (global). */
-export function spent(scope = {}, period = 'today', opts = {}) {
-  const s = usageSummary(period === 'total' ? 'all' : period, opts);
-  if (scope.agent) return s.byAgent[scope.agent]?.cost || 0;
-  if (scope.keyId) return s.byKey[scope.keyId]?.cost || 0;
-  return s.total.cost;
+export function spent(scope = {}, period = 'today', { ledger = book().data, now = Date.now() } = {}) {
+  const all = period === 'all' || period === 'total';
+  // A key's lifetime total is kept apart from the days, which are only kept for so long.
+  if (all && scope.agent) return ledger.totals?.byAgent?.[scope.agent]?.cost || 0;
+  const want = period === 'today' ? localDay(now) : period === 'month' ? localMonth(now) : all ? '' : String(period);
+  let sum = 0;
+  for (const [day, b] of Object.entries(ledger.days)) {
+    if (day.startsWith(want)) sum += (scope.agent ? b.byAgent?.[scope.agent] : scope.keyId ? b.byKey?.[scope.keyId] : b.total)?.cost || 0;
+  }
+  return sum;
 }
 
 export const DEFAULT_CAPS = { dailyUsd: 0, monthlyUsd: 0, warnAtPct: 80, action: 'fallback', perKey: {} };
@@ -257,7 +352,7 @@ export const DEFAULT_CAPS = { dailyUsd: 0, monthlyUsd: 0, warnAtPct: 80, action:
  */
 export function capStatus(caps = {}, opts = {}) {
   const c = { ...DEFAULT_CAPS, ...caps };
-  const ledger = opts.ledger || readLedger();
+  const ledger = opts.ledger || book().data;
   const o = { ...opts, ledger };
   const judge = (spentDay, spentMonth, daily, monthly) => {
     const checks = [];

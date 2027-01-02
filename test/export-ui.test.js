@@ -115,7 +115,7 @@ test('logo watermark sits behind every page, tilted in 3D, and takes its colors 
   assert.match(css, /\.wm-logo \{[^}]*rotateX\(/);
   assert.match(css, /\.wm-logo \{[^}]*drop-shadow\(0 1px 0/, 'stacked offset shadows extrude the strokes');
   assert.match(css, /html\[data-effects="off"\] \.wm-logo \{ filter: none;/);
-  for (const t of ['dark', 'light', 'dark-red', 'modern-galaxy', 'pro-terminal', 'colorblind', 'cotton-candy', 'lagoon', 'matcha', 'blue-hour', 'daybreak', 'graphite', 'onyx', 'california-coast']) {
+  for (const t of ['dark', 'light', 'steel', 'dark-red', 'modern-galaxy', 'pro-terminal', 'colorblind', 'cotton-candy', 'lagoon', 'matcha', 'blue-hour', 'daybreak', 'graphite', 'onyx', 'california-coast']) {
     const block = themes.split(`[data-theme="${t}"]`)[1] || '';
     for (const v of ['--a1', '--a3', '--a4']) assert.match(block.split('}')[0], new RegExp(`${v}:`), `${t} ${v}`);
   }

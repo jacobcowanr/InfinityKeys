@@ -33,6 +33,7 @@ export function securityLowering(channel, args = [], settings = {}) {
         const cur = settings.secretAccess || (settings.allowAgentSecretRead === true ? 'on' : 'ask');
         if ((ACCESS_RANK[a.secretAccess] ?? 0) > (ACCESS_RANK[cur] ?? 1)) return 'give agents more access to raw secrets';
       }
+      if (a.agentWriteAccess === 'on' && settings.agentWriteAccess !== 'on') return 'grant global broad write access (lets every agent change the vault without asking)';
       if (a.autoUpdate === true && settings.autoUpdate !== true) return 'turn on automatic app updates';
       if (a.providersFeedUrl !== undefined && a.providersFeedUrl !== (settings.providersFeedUrl || '')) return 'change the provider feed';
       return null;
@@ -41,12 +42,12 @@ export function securityLowering(channel, args = [], settings = {}) {
       if (a.touchId === false && sec.touchId) return 'turn Touch ID off';
       if (a.windowsHello === false && sec.windowsHello === true) return 'turn Windows Hello off';
       if (a.autoLockMin !== undefined) {
-        const cur = Number(sec.autoLockMin) || 0; const next = Number(a.autoLockMin) || 0;
-        if (cur > 0 && (next === 0 || next > cur)) return 'relax auto-lock';
+        const cur = Number(sec.autoLockMin) || 0; const next = Number(a.autoLockMin);
+        if (!Number.isFinite(next) || (cur > 0 && (next === 0 || next > cur))) return 'relax auto-lock';
       }
       if (a.clipboardClearSec !== undefined) {
-        const cur = Number(sec.clipboardClearSec ?? 30) || 0; const next = Number(a.clipboardClearSec) || 0;
-        if (cur > 0 && (next === 0 || next > cur)) return 'keep copied secrets on the clipboard longer';
+        const cur = Number(sec.clipboardClearSec ?? 30) || 0; const next = Number(a.clipboardClearSec);
+        if (!Number.isFinite(next) || (cur > 0 && (next === 0 || next > cur))) return 'keep copied secrets on the clipboard longer';
       }
       if (a.clipboardWatch === true && !settings.clipboardWatch) return 'let InfinityKeys watch the clipboard';
       if (a.webhookUrl !== undefined && a.webhookUrl !== (settings.alerts?.webhookUrl || '')) return 'change the alert webhook';
@@ -74,7 +75,10 @@ export function securityLowering(channel, args = [], settings = {}) {
       return a.network === 'on' && cur.network !== 'on' ? 'let the agent\'s commands use the internet' : null;
     }
     case 'agentws:addHarness': return 'add another agent engine';
+    case 'remote:approve': return 'connect an app to InfinityKeys';
+    case 'remote:set': return a.on === true ? 'turn on remote connections' : a.viewWhileLocked === true ? 'answer remote connections while InfinityKeys is locked' : null;
     case 'scoped:create': return null;
+    case 'writeGrants:create': return 'grant scoped expiring write access to an agent';
     default: return null;
   }
 }

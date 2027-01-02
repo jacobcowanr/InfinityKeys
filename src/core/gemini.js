@@ -4,6 +4,7 @@
 // Text, images, function calling, JSON output and streaming are translated. Google-only tools
 // (Google Search, code execution, URL context) and thinking settings are left out for other providers.
 import crypto from 'node:crypto';
+import { StringDecoder } from 'node:string_decoder';
 
 const FINISH = { stop: 'STOP', length: 'MAX_TOKENS', content_filter: 'SAFETY', tool_calls: 'STOP', function_call: 'STOP' };
 const METHODS = ['generateContent', 'streamGenerateContent', 'countTokens'];
@@ -149,7 +150,10 @@ export function geminiToOpenAIRequest(body = {}, model, { stream = false } = {})
     const mode = String(fcc.mode || '').toUpperCase();
     const allowed = fcc.allowedFunctionNames || fcc.allowed_function_names || [];
     if (mode === 'NONE') out.tool_choice = 'none';
-    else if (mode === 'ANY') out.tool_choice = allowed.length === 1 ? { type: 'function', function: { name: allowed[0] } } : 'required';
+    else if (mode === 'ANY') {
+      if (allowed.length) out.tools = tools.filter(t => allowed.includes(t.function.name));
+      out.tool_choice = allowed.length === 1 ? { type: 'function', function: { name: allowed[0] } } : 'required';
+    }
   }
 
   const g = body.generationConfig || body.generation_config || {};
@@ -214,7 +218,7 @@ export function geminiToSse(resp) { return event(resp); }
  */
 export class OpenAIToGeminiStream {
   constructor(model) {
-    this.model = model; this.buf = ''; this.finished = false; this.sent = false;
+    this.model = model; this.buf = ''; this.decoder = new StringDecoder('utf8'); this.finished = false; this.sent = false;
     this.calls = new Map();   // OpenAI tool_call index -> { id, name, args }
     this.finish = null; this.usage = null; this.id = `ik${crypto.randomBytes(8).toString('hex')}`;
   }
@@ -239,7 +243,8 @@ export class OpenAIToGeminiStream {
     const thought = d.reasoning_content || d.reasoning;
     if (typeof thought === 'string' && thought) out += this.chunkOf([{ text: thought, thought: true }]);
     if (typeof d.content === 'string' && d.content) out += this.chunkOf([{ text: d.content }]);
-    for (const tc of d.tool_calls || []) {
+    for (const tc of Array.isArray(d.tool_calls) ? d.tool_calls : []) {
+      if (!tc || typeof tc !== 'object') continue;
       const i = tc.index ?? 0;
       const c = this.calls.get(i) || { id: '', name: '', args: '' };
       if (tc.id) c.id = tc.id;
@@ -253,7 +258,7 @@ export class OpenAIToGeminiStream {
 
   feed(bytes) {
     if (this.finished) return '';
-    this.buf += Buffer.isBuffer(bytes) ? bytes.toString('utf8') : String(bytes);
+    this.buf += ArrayBuffer.isView(bytes) ? this.decoder.write(bytes) : String(bytes);   // the decoder keeps a character cut in two until the rest arrives
     let out = '';
     let m;
     while ((m = this.buf.match(/\r?\n\r?\n/))) {
@@ -262,6 +267,7 @@ export class OpenAIToGeminiStream {
       if (!data) continue;
       if (data === '[DONE]') { out += this.end(); continue; }
       let j; try { j = JSON.parse(data); } catch { continue; }
+      if (!j || typeof j !== 'object') continue;
       out += this.chunk(j);
       if (this.finished) break;
     }

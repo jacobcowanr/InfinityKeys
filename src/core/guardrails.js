@@ -10,13 +10,23 @@ import { loadProviders } from './providers.js';
 
 export const GUARD_KINDS = ['secrets', 'pii', 'injection'];
 export const GUARD_MODES = { secrets: ['off', 'log', 'redact', 'block'], pii: ['off', 'log', 'redact', 'block'], injection: ['off', 'log', 'block'] };
-export const GUARD_DEFAULTS = { secrets: 'log', pii: 'off', injection: 'log' };
+export const GUARD_DEFAULTS = { secrets: 'block', pii: 'redact', injection: 'log' };
 const RANK = { off: 0, log: 1, redact: 2, block: 3 };
+const MAX_DEPTH = 64;
 
-/** Settings as stored, cleaned: every kind present, unknown modes back to the default. */
+/**
+ * Settings as stored, cleaned: every kind present.
+ * Missing values keep the documented defaults. An unrecognized non-empty mode fails closed to block
+ * instead of silently falling back to a weaker default.
+ */
 export function guardrailSettings(s = {}) {
   const out = {};
-  for (const k of GUARD_KINDS) out[k] = GUARD_MODES[k].includes(s?.[k]) ? s[k] : GUARD_DEFAULTS[k];
+  for (const k of GUARD_KINDS) {
+    const v = s?.[k];
+    if (v == null || v === '') out[k] = GUARD_DEFAULTS[k];
+    else if (GUARD_MODES[k].includes(v)) out[k] = v;
+    else out[k] = 'block';
+  }
   return out;
 }
 
@@ -28,16 +38,29 @@ export function guardrailsLoosened(cur = {}, next = {}) {
 
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 let prefixCache = null;
+let prefixKey = '';
 function prefixRe() {
-  if (prefixCache) return prefixCache;
   const prefixes = [...new Set([...loadProviders().providers.flatMap(p => p.keyPrefixes || []), 'sk-', 'ik-'])].sort((a, b) => b.length - a.length);
+  const key = prefixes.join('\0');
+  if (prefixCache && key === prefixKey) return prefixCache;
+  prefixKey = key;
   // A known prefix, then a long run of key characters with a digit in it (so "sk-learn-pipeline" isn't a key).
   prefixCache = new RegExp(`(?<![A-Za-z0-9_-])(?:${prefixes.map(esc).join('|')})(?=[A-Za-z0-9_-]*\\d)[A-Za-z0-9_-]{16,}`, 'g');
   return prefixCache;
 }
 
+const PRIVATE_KEY = /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]{20,}?-----END [A-Z ]*PRIVATE KEY-----/g;
+const PRIVATE_KEY_END = /-----END [A-Z ]*PRIVATE KEY-----/g;
+/** text.replace(re, fn). Private keys are only looked for up to the last end line: without one, every start line would search all of the text. */
+function replaceIn(text, re, fn) {
+  if (re !== PRIVATE_KEY) return text.replace(re, fn);
+  let end = 0;
+  for (const m of text.matchAll(PRIVATE_KEY_END)) end = m.index + m[0].length;
+  return end ? text.slice(0, end).replace(re, fn) + text.slice(end) : text;
+}
+
 const SECRET_PATTERNS = [
-  /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]{20,}?-----END [A-Z ]*PRIVATE KEY-----/g,
+  PRIVATE_KEY,
   /(?<![A-Z0-9])(?:AKIA|ASIA)[0-9A-Z]{16}(?![A-Z0-9])/g,                       // AWS access key id
   /(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g   // JWT
 ];
@@ -68,13 +91,23 @@ const INJECTION_PATTERNS = [
   /[\u{E0000}-\u{E007F}]/u                                                      // invisible Unicode tag characters
 ];
 
-// Keys whose string values are never user text: ids, roles, base64 data, signatures, addresses, model names.
-const SKIP_KEYS = new Set(['data', 'signature', 'thinking', 'redacted_thinking', 'encrypted_content', 'url', 'image_url', 'file_id', 'fileUri', 'file_uri',
-  'id', 'tool_use_id', 'tool_call_id', 'call_id', 'previous_response_id', 'model', 'type', 'role', 'name', 'media_type', 'mime_type', 'mimeType',
-  'stop', 'stop_sequences', 'stopSequences', 'detail', 'format', 'cache_control', 'service_tier', 'user', 'metadata']);
-// Request fields that describe tools or settings, not the conversation.
+// Protocol tokens that must keep their exact values. Saved keys are still matched; pattern/PII scans are not,
+// so ids, roles and model names are not rewritten.
+const STRUCTURAL_KEYS = new Set(['id', 'tool_use_id', 'tool_call_id', 'call_id', 'previous_response_id', 'model', 'type', 'role',
+  'stop', 'stop_sequences', 'stopSequences', 'detail', 'format', 'cache_control', 'service_tier']);
+// Request fields that describe tools or settings, not the conversation. Saved keys are still matched.
 const SKIP_TOP = new Set(['tools', 'functions', 'tool_choice', 'response_format', 'text', 'reasoning', 'thinking', 'output_config', 'generationConfig',
-  'safetySettings', 'toolConfig', 'metadata', 'stream_options', 'dsh_plugin_packages', 'dsh_session_log']);
+  'safetySettings', 'toolConfig', 'stream_options', 'dsh_plugin_packages', 'dsh_session_log']);
+// Encoded, signed or encrypted data: never rewritten, or the provider would refuse it.
+const SEALED = new Set(['signature', 'thinking', 'redacted_thinking', 'encrypted_content']);
+const MEDIA_MIME = /^(image|audio|video)\//i;
+const MEDIA_PART = new Set(['image', 'audio', 'video', 'document', 'input_image', 'image_url']);
+const looksEncoded = (s) => typeof s === 'string' && s.length >= 24 && /^[A-Za-z0-9+/_\-\s]+=*$/.test(s);
+const mediaMime = (v) => {
+  const mime = v?.mimeType ?? v?.mime_type ?? v?.media_type;
+  return typeof mime === 'string' && MEDIA_MIME.test(mime);
+};
+const encodedEnvelope = (v) => !!(v && typeof v === 'object' && looksEncoded(v.data) && mediaMime(v));
 // Top-level fields that are the agent's own instructions (secrets and PII are checked there; injection is not).
 const SYSTEM_TOP = new Set(['system', 'instructions', 'systemInstruction', 'system_instruction']);
 const OWN_ROLES = new Set(['system', 'developer', 'assistant', 'model']);
@@ -87,16 +120,18 @@ export function applyGuardrails(body, settings = {}, { secrets = [] } = {}) {
   const cfg = guardrailSettings(settings);
   const counts = { secrets: 0, pii: 0, injection: 0 };
   if (!body || typeof body !== 'object' || GUARD_KINDS.every(k => cfg[k] === 'off')) return { counts, body, changed: false, blocked: null };
-  const exact = secrets.filter(s => s?.value && s.value.length >= 12).sort((a, b) => b.value.length - a.value.length);
+  const exact = secrets.filter(s => s?.value && s.value.length >= 1).sort((a, b) => b.value.length - a.value.length);
   let changed = false;
+  let sealedHit = false;
+  let overDeep = false;
 
   const scanString = (s, own) => {
-    if (s.length < 6) return s;
+    if (s.length < 6 && !exact.some(({ value }) => value.length <= s.length)) return s;
     // `work` has every match replaced, so nothing is counted twice; `out` (what is sent) only for kinds set to redact.
     let work = s; let out = s;
     const step = (kind, re, fn) => {
-      work = work.replace(re, (m) => { const r = fn(m); if (r !== m) counts[kind]++; return r; });
-      if (cfg[kind] === 'redact') out = out.replace(re, fn);
+      work = replaceIn(work, re, (m) => { const r = fn(m); if (r !== m) counts[kind]++; return r; });
+      if (cfg[kind] === 'redact') out = replaceIn(out, re, fn);
     };
     if (cfg.secrets !== 'off') {
       for (const { value, label } of exact) {
@@ -119,32 +154,90 @@ export function applyGuardrails(body, settings = {}, { secrets = [] } = {}) {
     return out;
   };
 
-  const walk = (v, own, depth) => {
-    if (depth > 64) return v;
+  /** Saved keys only. Used for structural tokens and tool/settings documents. */
+  const savedKeys = (v, depth = 0) => {
+    if (cfg.secrets === 'off' || depth > MAX_DEPTH) {
+      if (depth > MAX_DEPTH) overDeep = true;
+      return v;
+    }
+    if (typeof v === 'string') {
+      let out = v;
+      for (const { value, label } of exact) if (out.includes(value)) { counts.secrets++; out = out.split(value).join(`[REDACTED ${label || 'API'} key]`); }
+      if (out === v || cfg.secrets !== 'redact') return v;
+      changed = true; return out;
+    }
+    if (Array.isArray(v)) return v.map(x => savedKeys(x, depth + 1));
+    if (!v || typeof v !== 'object') return v;
+    return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, SEALED.has(k) ? inspectSealed(x) : savedKeys(x, depth + 1)]));
+  };
+
+  /** Sealed bytes stay unchanged. A saved key inside them still counts, and redact/block fail closed. */
+  const inspectSealed = (v) => {
+    if (cfg.secrets === 'off') return v;
+    if (typeof v === 'string') {
+      for (const { value } of exact) if (v.includes(value)) { counts.secrets++; sealedHit = true; }
+      return v;
+    }
+    if (Array.isArray(v)) { for (const x of v) inspectSealed(x); return v; }
+    if (v && typeof v === 'object') for (const x of Object.values(v)) inspectSealed(x);
+    return v;
+  };
+
+  const canSealMedia = (parent, key, child) => {
+    if (!child || typeof child !== 'object') return false;
+    if (key === 'source' && child.type === 'base64' && MEDIA_PART.has(parent?.type)) return looksEncoded(child.data) && (mediaMime(child) || mediaMime(parent));
+    if ((key === 'inlineData' || key === 'inline_data') && looksEncoded(child.data) && mediaMime(child)) return true;
+    if ((key === 'image_url' || key === 'input_image') && encodedEnvelope(child)) return true;
+    return false;
+  };
+
+  const walk = (v, own, depth, inToolInput = false, inToolResult = false) => {
+    if (depth > MAX_DEPTH) { overDeep = true; return v; }
     if (typeof v === 'string') return scanString(v, own);
-    if (Array.isArray(v)) return v.map(x => walk(x, own, depth + 1));
+    if (Array.isArray(v)) return v.map(x => walk(x, own, depth + 1, inToolInput, inToolResult));
     if (!v || typeof v !== 'object') return v;
     // A message or content item names who wrote it: the agent's own (system/assistant) or someone else's (user/tool).
-    const roleOwn = typeof v.role === 'string' ? OWN_ROLES.has(v.role) : own;
+    // Nested roles inside a tool result stay untrusted, so a tool cannot hide an injection behind role: assistant.
+    const toolResult = inToolResult || v.role === 'tool' || v.type === 'tool_result' || v.type === 'function_call_output';
+    const roleOwn = typeof v.role === 'string' ? (!toolResult && OWN_ROLES.has(v.role)) : own;
     const out = Object.create(null);
     for (const [k, x] of Object.entries(v)) {
-      if (SKIP_KEYS.has(k) && typeof x !== 'object') { out[k] = x; continue; }
-      if (k === 'data' || k === 'signature' || k === 'thinking' || k === 'encrypted_content') { out[k] = x; continue; }
-      if (k === 'source' && x && typeof x === 'object' && x.type === 'base64') { out[k] = x; continue; }
-      if ((k === 'inlineData' || k === 'inline_data' || k === 'image_url' || k === 'input_image') && x && typeof x === 'object') { out[k] = x; continue; }
+      if (!inToolInput && k === 'data' && encodedEnvelope(v)) { out[k] = inspectSealed(x); continue; }
+      if (SEALED.has(k) && (typeof x !== 'object' || k !== 'redacted_thinking')) { out[k] = inspectSealed(x); continue; }
+      if (STRUCTURAL_KEYS.has(k) && typeof x !== 'object') { out[k] = savedKeys(x); continue; }
+      if (!inToolInput && canSealMedia(v, k, x)) {
+        const media = Object.create(null);
+        for (const [mk, mx] of Object.entries(x)) {
+          media[mk] = (mk === 'data' && looksEncoded(mx)) || (SEALED.has(mk) && typeof mx !== 'object') ? inspectSealed(mx) : walk(mx, roleOwn, depth + 1, false, toolResult);
+        }
+        out[k] = { ...media };
+        continue;
+      }
       // The model's own tool calls (their arguments are the model's output, not outside text).
-      const own2 = roleOwn || k === 'tool_calls' || k === 'functionCall' || (v.type === 'tool_use' && k === 'input') || (v.type === 'function_call' && k === 'arguments');
-      out[k] = walk(x, own2, depth + 1);
+      const toolInput = k === 'tool_calls' || k === 'functionCall' || (v.type === 'tool_use' && k === 'input') || (v.type === 'function_call' && k === 'arguments');
+      const own2 = roleOwn || toolInput;
+      out[k] = walk(x, own2, depth + 1, inToolInput || toolInput, toolResult);
     }
     return { ...out };
   };
 
   const next = Object.create(null);
   for (const [k, x] of Object.entries(body)) {
-    if (SKIP_TOP.has(k) || (k === 'model' && typeof x === 'string')) next[k] = x;
-    else next[k] = walk(x, SYSTEM_TOP.has(k), 0);
+    if (k === 'model' && typeof x === 'string') next[k] = savedKeys(x);
+    else if (SKIP_TOP.has(k)) next[k] = savedKeys(x);
+    else next[k] = walk(x, SYSTEM_TOP.has(k), 0, false);
   }
-  const blocked = GUARD_KINDS.find(k => cfg[k] === 'block' && counts[k] > 0) || null;
+  if (overDeep) {
+    if (cfg.secrets !== 'off') counts.secrets++;
+    if (cfg.pii !== 'off') counts.pii++;
+    if (cfg.injection !== 'off') counts.injection++;
+  }
+  let blocked = GUARD_KINDS.find(k => cfg[k] === 'block' && counts[k] > 0) || null;
+  // Sealed media cannot be rewritten. A saved key there, or an unscanned over-deep tree, fails closed.
+  if (!blocked && sealedHit && (cfg.secrets === 'redact' || cfg.secrets === 'block')) blocked = 'secrets';
+  if (!blocked && overDeep && (cfg.secrets === 'redact' || cfg.pii === 'redact' || cfg.secrets === 'block' || cfg.pii === 'block' || cfg.injection === 'block')) {
+    blocked = cfg.secrets !== 'off' ? 'secrets' : cfg.pii !== 'off' ? 'pii' : 'injection';
+  }
   return { counts, body: changed ? { ...next } : body, changed, blocked };
 }
 

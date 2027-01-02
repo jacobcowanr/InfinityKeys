@@ -21,6 +21,7 @@ export function hostRequest({ name, base, token, fetchImpl = fetch }) {
     } catch (e) {
       throw new HostError(`Could not reach ${name} (${clean(e.cause?.code || e.message)}).`);
     }
+    if (Buffer.byteLength(text) > 2 * 1024 * 1024) throw new HostError(`${name} sent a response that is too large.`);
     let data = null;
     try { data = text ? JSON.parse(text) : null; } catch {}
     if (!res.ok) {

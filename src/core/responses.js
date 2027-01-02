@@ -4,6 +4,7 @@
 // tools and streaming are translated. Tools a chat provider can't run (web search, file search, hosted MCP,
 // tool namespaces) are left out, and reasoning items are dropped (they need OpenAI's encrypted state).
 import crypto from 'node:crypto';
+import { StringDecoder } from 'node:string_decoder';
 
 const rid = (p) => `${p}_ik${crypto.randomBytes(12).toString('hex')}`;
 
@@ -161,7 +162,7 @@ export function chatToResponsesResponse(r = {}, model = r.model, custom = new Se
  */
 export class ChatToResponsesStream {
   constructor(model, custom = new Set()) {
-    this.model = model; this.custom = custom; this.buf = ''; this.seq = 0;
+    this.model = model; this.custom = custom; this.buf = ''; this.decoder = new StringDecoder('utf8'); this.seq = 0;
     this.id = rid('resp'); this.started = false; this.finished = false;
     this.items = [];                  // output items in order (finished form)
     this.text = null;                 // open message item: { index, id, text }
@@ -223,7 +224,8 @@ export class ChatToResponsesStream {
       this.text.text += d.content;
       out += this.ev('response.output_text.delta', { item_id: this.text.id, output_index: this.text.index, content_index: 0, delta: d.content });
     }
-    for (const tc of d.tool_calls || []) {
+    for (const tc of Array.isArray(d.tool_calls) ? d.tool_calls : []) {
+      if (!tc || typeof tc !== 'object') continue;
       const ci = tc.index ?? 0;
       let c = this.calls.get(ci);
       if (!c) {
@@ -249,7 +251,8 @@ export class ChatToResponsesStream {
 
   feed(bytes) {
     if (this.finished) return '';
-    this.buf += Buffer.isBuffer(bytes) ? bytes.toString('utf8') : String(bytes);
+    this.buf += ArrayBuffer.isView(bytes) ? this.decoder.write(bytes) : String(bytes);   // the decoder keeps a character cut in two until the rest arrives
+    if (this.buf.length > 1024 * 1024) { this.finished = true; this.buf = ''; return this.ev('response.failed', { response: envelope(this.id, this.model, { status: 'failed', error: { code: 'server_error', message: 'The provider stream exceeded the size limit.' } }) }); }
     let out = ''; let m;
     while ((m = this.buf.match(/\r?\n\r?\n/))) {
       const block = this.buf.slice(0, m.index); this.buf = this.buf.slice(m.index + m[0].length);
@@ -257,6 +260,7 @@ export class ChatToResponsesStream {
       if (!data) continue;
       if (data === '[DONE]') { out += this.end(); continue; }
       let j; try { j = JSON.parse(data); } catch { continue; }
+      if (!j || typeof j !== 'object') continue;
       out += this.chunk(j);
       if (this.finished) break;
     }

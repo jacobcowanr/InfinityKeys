@@ -61,7 +61,8 @@ export function normalizeSecret(raw) {
   step(/[​-‍⁠﻿­]/g, '', 'removed invisible characters');
   step(/ /g, ' ', 'removed invisible characters');
   step(/[‐-―−]/g, '-', 'replaced fancy dashes with -');
-  step(/^\s+|\s+$/g, '', 'trimmed whitespace');
+  // (?<!…) lets a run at the end match from its first character only, so a long run in the middle costs nothing.
+  step(/^\s+|(?<!\s)\s+$/g, '', 'trimmed whitespace');
   step(/^(export|set)\s+/i, '', 'removed variable name');
   step(/^\$env:/i, '', 'removed variable name');
   // "NAME=value": only when NAME looks like a real variable (has _ or is ALL CAPS).
@@ -74,12 +75,12 @@ export function normalizeSecret(raw) {
   step(/^(authorization|x-api-key|api-key|x-goog-api-key)\s*:\s*/i, '', 'removed header name');
   step(/^(bearer|token|basic)\s+/i, '', 'removed "Bearer" prefix');
   for (let i = 0; i < 3; i++) {
-    step(/[,;]+$/, '', 'removed trailing punctuation');
-    step(/^["'`“”‘’«»]+|["'`“”‘’«»]+$/g, '', 'removed quotes');
+    step(/(?<![,;])[,;]+$/, '', 'removed trailing punctuation');
+    step(/^["'`“”‘’«»]+|(?<!["'`“”‘’«»])["'`“”‘’«»]+$/g, '', 'removed quotes');
     step(/^[<([{](.*)[>)\]}]$/s, '$1', 'removed brackets');
   }
   step(/\s+/g, '', 'joined line breaks / removed spaces');
-  step(/[.,;:)\]}>]+$/, '', 'removed trailing punctuation');
+  step(/(?<![.,;:)\]}>])[.,;:)\]}>]+$/, '', 'removed trailing punctuation');
 
   // Prefix repair: wrong case, - vs _, or a doubled prefix (e.g. "GSK-…" → "gsk_…").
   const prefixes = allPrefixes();
@@ -123,6 +124,9 @@ const LABEL_NOT_SECRET = /(?:^|[^a-z0-9])((base|api|token)?ur[li]s?|host(name)?s
 // Things that look like a value but are links or identifiers: a path or domain fragment, or a Google OAuth client id.
 const NOT_A_KEY_VALUE = /^\/|^[\w.-]+\.(com|org|net|io|ai|dev|app|co|us|uk)(\/|$)|\.apps\.googleusercontent\.com$/i;
 const LONG_TOKEN = /^\S{16,}$/;
+const ENV_NAME = /^[A-Z][A-Z0-9]*(_[A-Z0-9]+)+$/;
+// A model name under a key (gpt-4o, claude-3-opus…) is not the rest of that key.
+const MODEL_NAME = /^(gpt|o\d|chatgpt|claude|gemini|gemma|llama|mistral|mixtral|codestral|qwen|deepseek|grok|command|phi|kimi|glm|sonar)[-_\d][a-z0-9._:-]*$/;
 const OCR_WARNING = 'Read by OCR: double-check look-alike characters (0/O, 1/l/I, 5/S). The health check will confirm it.';
 
 /** Lines → scan entries. Tab-separated tables are rewritten as "label header: value" lines. */
@@ -133,16 +137,20 @@ function toEntries(lines) {
     let j = i; while (j < lines.length && lines[j].includes('\t')) j++;
     const rows = lines.slice(i, j).map(l => l.split('\t').map(s => s.trim()));
     const header = rows[0];
-    const secretCols = header.map((c, ci) => (c.length < 40 && HEADER_SECRET.test(c) && !LABEL_NOT_SECRET.test(c) ? ci : -1)).filter(ci => ci >= 0);
+    // A first row that holds a key is data, not a header.
+    const headed = !header.some(c => LONG_TOKEN.test(c) && /\d/.test(c) && !ENV_NAME.test(c));
+    const secretCols = !headed ? [] : header.map((c, ci) => (c.length < 40 && HEADER_SECRET.test(c) && !LABEL_NOT_SECRET.test(c) ? ci : -1)).filter(ci => ci >= 0);
     rows.forEach((row, r) => {
       const lineNo = i + r + 1;
       if (secretCols.length && r === 0) return;               // header row
       const others = row.filter((c, ci) => !secretCols.includes(ci) && c);
       if (others.length) entries.push({ text: others.join(' '), lineNo, table: true });   // still scanned for known key formats
       if (secretCols.length) {
-        const label = others.find(c => !LONG_TOKEN.test(c)) || '';
-        for (const ci of secretCols) if (row[ci]) entries.push({ text: `${label} ${header[ci]}: ${row[ci]}`.trim(), lineNo, table: true });
-      } else if (row.length >= 2 && row[0] && !LONG_TOKEN.test(row[0])) {
+        for (const ci of secretCols) if (row[ci]) {
+          const label = others.find(c => !LONG_TOKEN.test(c)) || '';
+          entries.push({ text: `${label} ${header[ci]}: ${row[ci]}`.trim(), lineNo, table: true });
+        }
+      } else if (row.length >= 2 && row[0] && (ENV_NAME.test(row[0]) || !LONG_TOKEN.test(row[0]))) {
         for (const c of row.slice(1)) if (LONG_TOKEN.test(c)) entries.push({ text: `${row[0]}: ${c}`, lineNo, table: true });
       }
     });
@@ -151,10 +159,11 @@ function toEntries(lines) {
   return entries;
 }
 
-function walkJson(node, path, out) {
+function walkJson(node, path, out, left = { n: 20_000 }) {
+  if (left.n-- <= 0) return;
   if (typeof node === 'string') out.push({ name: path[path.length - 1] || '', value: node, path: path.join('.') });
-  else if (Array.isArray(node)) node.forEach((x, i) => walkJson(x, [...path, String(i)], out));
-  else if (node && typeof node === 'object') for (const [k, x] of Object.entries(node)) walkJson(x, [...path, k], out);
+  else if (Array.isArray(node)) node.forEach((x, i) => walkJson(x, [...path, String(i)], out, left));
+  else if (node && typeof node === 'object') for (const [k, x] of Object.entries(node)) walkJson(x, [...path, k], out, left);
 }
 
 /** Scan one file's text. Returns raw candidates (with secrets). */
@@ -174,7 +183,7 @@ export function extractFromText(text, filename = 'pasted text', { ocr = false, k
     if (commented) n.warnings.push('Was commented out in the file');
     if (ocr) n.warnings.unshift(OCR_WARNING);
     const tok = classifyToken(nameHint, n.value, { providerKnown: !!detectProvider(n.value) });
-    found.push({ value: n.value, original: String(rawValue).trim().slice(0, 200), provider, confidence, nameHint: nameHint || '', ...(tok ? { oauth: true, oauthField: tok.field, tokenProvider: tok.provider } : {}),
+    found.push({ value: n.value, original: String(rawValue).trim().slice(0, 200), provider, confidence, nameHint: nameHint || '', providerInferred: true, ...(tok ? { oauth: true, oauthField: tok.field, tokenProvider: tok.provider } : {}),
       fixes: n.fixes, warnings: n.warnings, placeholder: n.placeholder, source: { file: filename, line, kind } });
   };
 
@@ -194,21 +203,23 @@ export function extractFromText(text, filename = 'pasted text', { ocr = false, k
   const entries = toEntries(text.split(/\r?\n/));
   const consumed = new Set();
   // A wrapped key's remainder: a bare token with a digit in it (so ordinary words like "Groq" never get glued on).
-  const isContinuation = s => /^[A-Za-z0-9_\-+/]{4,}=*["'”]?[,;]?$/.test(s.trim()) && /\d/.test(s) && !/^[A-Z_]+$/.test(s.trim());
+  const isContinuation = s => /^[A-Za-z0-9_\-+/]{4,}=*["'”]?[,;]?$/.test(s.trim()) && /\d/.test(s) && !/^[A-Z_]+$/.test(s.trim())
+    && !startsKey.test(s.trim()) && !MODEL_NAME.test(s.trim());
+  const startsKey = new RegExp(`^(?:${prefixes.map(esc).join('|')})[A-Za-z0-9_\\-]{8,}`, 'i');
+  const isWhole = s => SHAPES.some(x => x.re.test(s.match(/[A-Za-z0-9_-]*$/)[0]));   // a key of a fixed length that is all there
   entries.forEach(({ text: rawLine, lineNo, table }, idx) => {
     if (consumed.has(idx)) return;
     const commented = /^\s*(#|\/\/|;|--|REM\s)/i.test(rawLine);
-    let line = rawLine.replace(/^\s*(#|\/\/|;|--|REM\s)\s*/i, '');
+    let line = rawLine.trim().replace(/^(#|\/\/|;|--|REM\s)\s*/i, '');
     // A key wrapped onto following line(s): the line ends in key characters and the next line is a bare fragment.
-    let j = idx + 1;
-    while (!table && j < entries.length && !entries[j].table && entries[j].lineNo === lineNo + (j - idx) && /[A-Za-z0-9_\-]$/.test(line.trimEnd())
-      && (prefixRe.test(line) || /=|:/.test(line)) && isContinuation(entries[j].text)) {
-      prefixRe.lastIndex = 0;
-      line = line.trimEnd() + '\n' + entries[j].text.trim(); consumed.add(j); j++;
+    const pieces = [line]; let j = idx + 1;
+    const mayWrap = !table && (prefixRe.test(line) || /=|:/.test(line)) && !isWhole(line); prefixRe.lastIndex = 0;
+    while (mayWrap && pieces.length < 32 && j < entries.length && !entries[j].table && entries[j].lineNo === lineNo + (j - idx) && /[A-Za-z0-9_\-]$/.test(pieces.at(-1)) && isContinuation(entries[j].text)) {
+      pieces.push(entries[j].text.trim()); consumed.add(j); j++;
     }
-    prefixRe.lastIndex = 0;
+    line = pieces.join('\n');
     const covered = [];
-    const m = line.match(/^\s*(?:export\s+|set\s+|\$env:)?["']?([A-Za-z_][A-Za-z0-9_.\-]*)["']?\s*(?:=|:=|:)\s*(.+?)\s*$/is);
+    const m = line.match(/^\s*(?:export\s+|set\s+|\$env:)?["']?([A-Za-z_][A-Za-z0-9_.\-]*)["']?\s*(?:=|:=|:)\s*(.+)$/is);
     if (m) {
       const [, name, value] = m;
       const hasPrefix = prefixRe.test(value); prefixRe.lastIndex = 0;
@@ -292,11 +303,12 @@ const f0 = (file = '') => String(file).split('/').pop() || 'pasted text';
 
 /** Renderer / MCP-safe view of a candidate: no secret values. Cloud candidates list each field (secrets masked). */
 export const publicCandidate = ({ value, original, cloud, values, ...rest }) => {
-  if (rest.kind !== 'cloud') return rest;
-  const masked = publicCredential({ fields: cloud, provider: rest.provider }).fields;
+  const candidate = rest.providerInferred !== undefined ? { ...rest, providerInferred: !!rest.providerInferred } : rest;
+  if (candidate.kind !== 'cloud') return candidate;
+  const masked = publicCredential({ fields: cloud, provider: candidate.provider }).fields;
   const fields = {};
-  for (const f of CLOUD_FIELDS) if (cloud?.[f.id]) fields[f.id] = { label: f.label, value: masked[f.id], secret: !!f.secret, from: rest.sources?.[f.id]?.name || '' };
-  return { ...rest, sources: undefined, fields };
+  for (const f of CLOUD_FIELDS) if (cloud?.[f.id]) fields[f.id] = { label: f.label, value: masked[f.id], secret: !!f.secret, from: candidate.sources?.[f.id]?.name || '' };
+  return { ...candidate, sources: undefined, fields };
 };
 
 /**

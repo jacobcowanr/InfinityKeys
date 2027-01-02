@@ -152,3 +152,20 @@ test('office XML and shared-string expansion have hard text caps', async () => {
   ]);
   await assert.rejects(extractDocument(xlsx, 'expanded.xlsx'), /Spreadsheet text exceeds the 5 MB limit/);
 });
+
+test('backup and export reject prefix-truncated real AES-GCM authentication tags', () => {
+  const b = backupFile();
+  const realBackupTag = Buffer.from(b.tag, 'base64');
+  for (const len of [4, 12, 15]) {
+    const truncated = structuredClone(b);
+    truncated.tag = realBackupTag.subarray(0, len).toString('base64');
+    assert.throws(() => decryptBackup(JSON.stringify(truncated), PASS), /Invalid backup authentication tag/, `backup len=${len}`);
+  }
+  const e = exportFile();
+  const realExportTag = Buffer.from(e.cipher.tag, 'base64');
+  for (const len of [4, 12, 15]) {
+    const truncated = structuredClone(e);
+    truncated.cipher.tag = realExportTag.subarray(0, len).toString('base64');
+    assert.throws(() => readExport(JSON.stringify(truncated), PASS), /Invalid export cipher authentication tag/, `export len=${len}`);
+  }
+});

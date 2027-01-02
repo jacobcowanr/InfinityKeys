@@ -11,7 +11,7 @@ const models = () => Response.json({ data: [{ id: 'auto' }] });
 test('local check uses the actual listener, reads only the authenticated models endpoint, and emits no secrets', async () => {
   const result = await checkClientConnection({ gateway, data, fetchImpl: async (url, request) => {
     assert.equal(url, 'http://127.0.0.1:19287/v1/models');
-    assert.equal(request.redirect, 'error');
+    assert.equal(request.redirect, 'manual');
     assert.equal(request.headers.Authorization, 'Bearer ' + settings.universalKey);
     assert.equal(request.method, undefined, 'only an HTTP GET');
     assert.equal(request.body, undefined, 'no prompt or provider request');

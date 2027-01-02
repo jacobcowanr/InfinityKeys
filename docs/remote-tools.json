@@ -1,0 +1,303 @@
+{
+  "version": 1,
+  "tools": [
+    {
+      "name": "connection_status",
+      "title": "Connection status",
+      "description": "Check whether InfinityKeys is reachable, locked or offline, and what this connection may do. Call this first when another tool fails.",
+      "scope": "ik:read",
+      "answeredBy": "relay",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "list_keys",
+      "title": "List keys",
+      "description": "List the saved API keys by name, with provider, health and place in the fallback chain. Never returns a key's secret.",
+      "scope": "ik:read",
+      "answeredBy": "app",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "description": "Only this provider ID, for example groq",
+            "type": "string",
+            "maxLength": 100
+          },
+          "state": {
+            "description": "Only keys in this health state",
+            "type": "string",
+            "enum": [
+              "valid",
+              "invalid",
+              "rate_limited",
+              "no_credits",
+              "provider_down",
+              "error",
+              "unchecked"
+            ]
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "health_report",
+      "title": "Health report",
+      "description": "Summarize key health: counts, fallback chain risks, keys that need replacing, and what the local gateway served in the last 24 hours.",
+      "scope": "ik:read",
+      "answeredBy": "app",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "get_fallback_chain",
+      "title": "Get fallback chain",
+      "description": "Show the keys behind a universal key, in the order the gateway tries them.",
+      "scope": "ik:read",
+      "answeredBy": "app",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "universal": {
+            "description": "Universal key 1, 2 or 3 (default 1)",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "usage_summary",
+      "title": "Usage summary",
+      "description": "Requests, tokens and estimated cost in US dollars, by provider, model and key.",
+      "scope": "ik:read",
+      "answeredBy": "app",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "period": {
+            "description": "Default: today",
+            "type": "string",
+            "enum": [
+              "today",
+              "month",
+              "all"
+            ]
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "key_reminders",
+      "title": "Key reminders",
+      "description": "List keys that expire soon or are due to be replaced.",
+      "scope": "ik:read",
+      "answeredBy": "app",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "withinDays": {
+            "description": "How many days ahead to look. Default: the app's setting",
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 365
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "gateway_doctor",
+      "title": "Gateway check",
+      "description": "Check whether the local gateway responds, how many keys in the fallback chain are usable, and whether a spending cap is blocking requests.",
+      "scope": "ik:read",
+      "answeredBy": "app",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "list_free_providers",
+      "title": "List free providers",
+      "description": "List providers with a free tier and where to sign up. \"unverified\" marks a community-listed company nobody has reviewed: prompts and the key pass through it. Free tiers change, so confirm on the provider's site.",
+      "scope": "ik:read",
+      "answeredBy": "app",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "category": {
+            "description": "For example llm, search or media",
+            "type": "string",
+            "maxLength": 60
+          },
+          "query": {
+            "description": "Words to look for in the name or free tier",
+            "type": "string",
+            "maxLength": 100
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "check_all_keys",
+      "title": "Check all keys",
+      "description": "Test every key with its provider and save the results. Runs at most once every 5 minutes. If finished is false, the rest continues in the app: call list_keys a little later.",
+      "scope": "ik:manage",
+      "answeredBy": "app",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "set_fallback_chain",
+      "title": "Change fallback chain",
+      "description": "Ask to replace a fallback chain. Nothing changes until the person clicks Allow in InfinityKeys on their computer. Returns a requestId right away: pass it to get_change_result.",
+      "scope": "ik:manage",
+      "answeredBy": "app",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "entries": {
+            "minItems": 1,
+            "maxItems": 12,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 300,
+                  "description": "Key ID from list_keys, or its exact name if no other key has it"
+                },
+                "model": {
+                  "description": "Model ID. Leave out for the provider's default",
+                  "type": "string",
+                  "maxLength": 120,
+                  "pattern": "^[\\x21-\\x7e]*$"
+                }
+              },
+              "required": [
+                "key"
+              ],
+              "additionalProperties": false
+            },
+            "description": "The whole new chain, in order"
+          },
+          "universal": {
+            "description": "Universal key 1, 2 or 3 (default 1)",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3
+          }
+        },
+        "required": [
+          "entries"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "get_change_result",
+      "title": "Get change result",
+      "description": "See what happened to a change you asked for: waiting_for_approval, allowed, denied, timed_out, refused, failed or unknown. Results are kept for 10 minutes.",
+      "scope": "ik:manage",
+      "answeredBy": "app",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          }
+        },
+        "required": [
+          "requestId"
+        ],
+        "additionalProperties": false
+      }
+    }
+  ]
+}

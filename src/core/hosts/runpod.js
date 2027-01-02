@@ -48,6 +48,7 @@ export function createRunpod({ token, fetchImpl = fetch }) {
         cursor = body.pagination?.nextCursor;
         if (!cursor) break;
       }
+      if (cursor) throw odd('the list of pods');
       return pods;
     },
     /** Makes a pod, which starts billing: { id, cost }. */

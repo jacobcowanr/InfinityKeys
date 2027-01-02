@@ -3,6 +3,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { tempHome } from './helpers.js';
+import { setTailscaleStatusReader } from '../src/core/net.js';
 
 let Vault, createGateway, remoteui, vault, gw, port;
 const SECRET = 'gsk_fakeRemoteSecret00000000000000000000001';
@@ -96,8 +97,15 @@ test('POSTs need the X-IK-UI header and same origin', async () => {
 
 test('foreign Host names are refused (DNS rebinding)', async () => {
   assert.equal((await req('/ui', { host: 'evil.example' })).status, 421);
+  setTailscaleStatusReader(() => ({ ips: [], names: [] }));
+  assert.ok(!remoteui.uiHostAllowed('100.101.102.103:8790', { remote: true, hosts: ['100.101.102.103'] }), 'unverified Tailscale IP is refused');
+  setTailscaleStatusReader(() => ({ ips: ['100.101.102.103'], names: [] }));
   assert.ok(remoteui.uiHostAllowed('100.101.102.103:8790', { remote: true, hosts: ['100.101.102.103'] }));
+  setTailscaleStatusReader(() => ({ ips: [], names: [] }));
+  assert.ok(!remoteui.uiHostAllowed('mac.tail1234.ts.net:8790', { remote: true, magicDns: 'mac.tail1234.ts.net.', hosts: [] }), 'unverified MagicDNS is refused');
+  setTailscaleStatusReader(() => ({ ips: [], names: ['mac.tail1234.ts.net'] }));
   assert.ok(remoteui.uiHostAllowed('mac.tail1234.ts.net:8790', { remote: true, magicDns: 'mac.tail1234.ts.net.', hosts: [] }));
+  setTailscaleStatusReader(null);
   assert.ok(!remoteui.uiHostAllowed('192.168.1.5:8790', { remote: true, hosts: ['192.168.1.5'] }), 'LAN addresses do not get the dashboard');
   assert.ok(!remoteui.uiHostAllowed('100.101.102.103', { remote: true, hosts: [] }), 'must be a bound address');
   assert.ok(!remoteui.uiHostAllowed('evil.ts.net', { remote: true, magicDns: 'mac.tail1234.ts.net', hosts: [] }));

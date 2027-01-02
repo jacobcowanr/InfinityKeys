@@ -79,6 +79,7 @@ export class StreamWatch {
     if (this.settled) { this.lastAt = at; if (this.firstAt === null) this.firstAt = at; return; }
     // Some models write their hidden reasoning into the text as <think>…</think>. That is not the answer yet.
     this.head += t;
+    if (this.head.length > 64 * 1024) this.head = this.head.slice(-64 * 1024);
     if (this.thinking) {
       const close = this.head.indexOf('</think>');
       if (close < 0) { this.head = this.head.slice(-8); return; }

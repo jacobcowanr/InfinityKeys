@@ -14,8 +14,9 @@ import { scanUploads, publicCandidate } from './importer.js';
 import { loadProviders } from './providers.js';
 import { Vault } from './vault.js';
 import { agentSnippets } from './agents.js';
-import { isTailscaleIp, isLoopbackAddress } from './net.js';
+import { isTailscaleIp, isLoopbackAddress, isVerifiedSelfTailscaleHost, hostFromHeader } from './net.js';
 import { statusLine } from '../renderer/status-line.js';
+import { inTurn } from './in-turn.js';
 
 const STATIC_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'remote');
 const STATIC = {
@@ -47,6 +48,14 @@ export function verifyPasscode(pass, stored) {
   const got = crypto.scryptSync(pass.normalize('NFKC'), Buffer.from(stored.salt, 'base64'), want.length, kdf(N));
   return crypto.timingSafeEqual(got, want);
 }
+/** verifyPasscode without stopping everything else while it computes. */
+async function checkPasscode(pass, stored) {
+  if (!stored?.salt || !stored?.hash || typeof pass !== 'string' || pass.length > 512) return false;
+  const N = [LEGACY_N, PASSCODE_N].includes(stored.N) ? stored.N : LEGACY_N;
+  const want = Buffer.from(stored.hash, 'base64');
+  const got = await new Promise((resolve, reject) => crypto.scrypt(pass.normalize('NFKC'), Buffer.from(stored.salt, 'base64'), want.length, kdf(N), (e, k) => (e ? reject(e) : resolve(k))));
+  return crypto.timingSafeEqual(got, want);
+}
 /** True when a stored hash was made with the old, weaker parameters and should be re-hashed. */
 export const passcodeNeedsRehash = (stored) => !!stored?.hash && stored.N !== PASSCODE_N;
 
@@ -59,10 +68,10 @@ function parseCookies(h = '') {
 /** Is this Host one the remote UI may answer to? loopback, a Tailscale IP, or the MagicDNS name. */
 export function uiHostAllowed(hostHeader, { remote, magicDns = '', hosts = [] } = {}) {
   if (!hostHeader) return false;
-  const host = String(hostHeader).toLowerCase().replace(/:\d+$/, '').replace(/^\[|\]$/g, '');
+  const host = hostFromHeader(hostHeader);
   if (!remote) return host === '127.0.0.1' || host === 'localhost' || host === '::1';
-  if (magicDns && host === String(magicDns).toLowerCase().replace(/\.$/, '')) return true;
-  return isTailscaleIp(host) && hosts.includes(host);
+  if (magicDns && host === String(magicDns).toLowerCase().replace(/\.$/, '') && isVerifiedSelfTailscaleHost(host, { maxAgeMs: 5000 })) return true;
+  return isTailscaleIp(host) && hosts.includes(host) && isVerifiedSelfTailscaleHost(host, { maxAgeMs: 5000 });
 }
 
 /**
@@ -89,6 +98,15 @@ export function createRemoteUI({ vault, gatewayInfo = () => ({}), now = () => Da
   const ipOf = (req) => String(req.socket.remoteAddress || '').replace(/^::ffff:/, '');
   const limited = (ip) => { const t = now(); const l = (fails.get(ip) || []).filter(x => t - x < FAIL_WINDOW_MS); fails.set(ip, l); return l.length >= MAX_FAILS; };
   const fail = (ip) => { const l = fails.get(ip) || []; l.push(now()); fails.set(ip, l); };
+  // One check at a time, and the limit is looked at again when its turn comes: tries sent together count like tries sent one by one.
+  const samePass = (a, b) => !!a && !!b && a.hash === b.hash && a.salt === b.salt && a.N === b.N;
+  const tryPasscode = inTurn(async (ip, pass) => {
+    if (limited(ip)) return 'limited';
+    const snap = remoteCfg().uiPass;
+    if (await checkPasscode(String(pass || ''), snap) && samePass(snap, remoteCfg().uiPass)) return 'ok';
+    fail(ip); return 'wrong';
+  });
+  const refused = (res, result) => (result === 'limited' ? send(res, 429, { error: 'Too many wrong passcodes. Try again in a few minutes.' }, { 'Retry-After': '300' }) : send(res, 401, { error: 'Wrong passcode' }));
   const session = (req) => {
     const tok = parseCookies(req.headers.cookie).ik_session;
     if (!tok || !/^[A-Za-z0-9_-]{20,100}$/.test(tok)) return null;
@@ -132,9 +150,11 @@ export function createRemoteUI({ vault, gatewayInfo = () => ({}), now = () => Da
     const lockedReply = () => send(res, 423, { error: 'InfinityKeys is locked on the Mac. Unlock it there first.' });
     if (p === '/ui/api/login' && req.method === 'POST') {
       if (isLocked()) return lockedReply();
-      if (limited(ip)) return send(res, 429, { error: 'Too many wrong passcodes. Try again in a few minutes.' }, { 'Retry-After': '300' });
+      if (limited(ip)) return refused(res, 'limited');
       const body = await readJson(req, 4096);
-      if (!verifyPasscode(String(body.passcode || ''), remoteCfg().uiPass)) { fail(ip); return send(res, 401, { error: 'Wrong passcode' }); }
+      const result = await tryPasscode(ip, body.passcode);
+      if (isLocked()) return lockedReply();
+      if (result !== 'ok') return refused(res, result);
       fails.delete(ip);
       if (passcodeNeedsRehash(remoteCfg().uiPass)) {   // migrate a pre-0.2.1 hash to the stronger KDF
         try { const pass = String(body.passcode); vault.updateSettings({ network: { ...remoteCfg(), uiPass: hashPasscode(pass) } }); } catch {}
@@ -153,10 +173,11 @@ export function createRemoteUI({ vault, gatewayInfo = () => ({}), now = () => Da
     if (req.method !== 'POST') return send(res, 405, { error: 'Method not allowed' });
     if (isLocked()) return lockedReply();
     const body = await readJson(req);
+    if (isLocked() || !session(req)) return isLocked() ? lockedReply() : send(res, 401, { error: 'Log in first' });
     switch (p) {
       case '/ui/api/check': {
-        if (body.id) { const r = await checkOne(vault, String(body.id), checkFetch ? { fetchImpl: checkFetch } : undefined); onChange('keys'); return send(res, 200, { results: [r] }); }
-        const results = await checkAllKeys(vault, checkFetch ? { fetchImpl: checkFetch } : {}); onChange('keys');
+        if (body.id) { const r = await checkOne(vault, String(body.id), checkFetch ? { fetchImpl: checkFetch } : undefined); if (isLocked() || !session(req)) return isLocked() ? lockedReply() : send(res, 401, { error: 'Log in first' }); onChange('keys'); return send(res, 200, { results: [r] }); }
+        const results = await checkAllKeys(vault, checkFetch ? { fetchImpl: checkFetch } : {}); if (isLocked() || !session(req)) return isLocked() ? lockedReply() : send(res, 401, { error: 'Log in first' }); onChange('keys');
         return send(res, 200, { results: results.map(({ id, name, state, message }) => ({ id, name, state, message })) });
       }
       case '/ui/api/chain': {
@@ -180,6 +201,7 @@ export function createRemoteUI({ vault, gatewayInfo = () => ({}), now = () => Da
         if (!text.trim()) return send(res, 400, { error: 'Paste some keys first' });
         if (text.length > 1024 * 1024) return send(res, 413, { error: 'Pasted text is larger than 1 MB' });
         const cands = await scanUploads([{ name: 'Pasted keys', text }], vault);
+        if (isLocked() || !session(req)) return isLocked() ? lockedReply() : send(res, 401, { error: 'Log in first' });
         const scanId = crypto.randomUUID();
         scans.set(scanId, cands); setTimeout(() => scans.delete(scanId), 15 * 60_000).unref?.();
         return send(res, 200, { scanId, candidates: cands.map(c => (c.skipped ? c : publicCandidate(c))) });
@@ -194,9 +216,10 @@ export function createRemoteUI({ vault, gatewayInfo = () => ({}), now = () => Da
           try {
             if (c.kind === 'cloud') { vault.addCredential({ provider: c.provider, name: c.name, fields: c.cloud, notes: 'Pasted from the remote dashboard' }); added.push(c.name); continue; }
             if (c.kind === 'oauth') { vault.addOAuthToken({ provider: c.oauthProvider, name: c.name, fields: { [c.oauthField || 'accessToken']: c.value }, notes: 'Pasted from the remote dashboard' }); added.push(c.name); continue; }
-            const k = vault.addKey({ name: c.name, provider: c.provider, secret: c.value, tags: ['imported', 'remote'], notes: 'Pasted from the remote dashboard' });
+            const k = vault.addKey({ name: c.name, provider: c.provider, secret: c.value, tags: ['imported', 'remote'], notes: 'Pasted from the remote dashboard',
+              ...(c.providerInferred !== false ? { destinationConfirmed: false, destinationSource: 'inferred' } : {}) });
             added.push(k.name);
-            if (body.addToChain && c.chainable) vault.setChain([...vault.read().chain, { keyId: k.id, model: '' }]);
+            if (body.addToChain && c.chainable) vault.mutate(d => { if (!d.chain.some(x => x.keyId === k.id)) d.chain.push({ keyId: k.id, model: '' }); });
             checkOne(vault, k.id, checkFetch ? { fetchImpl: checkFetch } : undefined).then(() => onChange('keys')).catch(() => {});
           } catch (e) { errors.push(`${c.name}: ${e.message}`); }
         }
@@ -205,8 +228,9 @@ export function createRemoteUI({ vault, gatewayInfo = () => ({}), now = () => Da
       }
       case '/ui/api/reveal-access-key': {
         // Re-enter the passcode to copy the key an agent uses. Provider keys are never available here.
-        if (limited(ip)) return send(res, 429, { error: 'Too many wrong passcodes. Try again in a few minutes.' });
-        if (!verifyPasscode(String(body.passcode || ''), remoteCfg().uiPass)) { fail(ip); return send(res, 401, { error: 'Wrong passcode' }); }
+        const result = await tryPasscode(ip, body.passcode);
+        if (isLocked() || !session(req)) return isLocked() ? lockedReply() : send(res, 401, { error: 'Log in first' });
+        if (result !== 'ok') return refused(res, result);
         // The universal key never leaves this Mac: a remote caller only ever gets the network key.
         if (body.which === 'universal' && (ctx.remote || !isLoopbackAddress(req.socket.remoteAddress))) {
           return send(res, 403, { error: 'The universal key can only be copied on the Mac itself. Use the network access key from other devices.' });

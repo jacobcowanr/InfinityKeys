@@ -405,7 +405,7 @@ export default Object.freeze({
   "Show one key": "N’afficher qu’une clé",
   "Additional keys · {n} in use": "Clés supplémentaires · {n} en service",
   "Additional keys (optional)": "Clés supplémentaires (facultatives)",
-  "Every agent, workflow tool and person that uses InfinityKeys, each with its own key. Change what one may do, or revoke it, without touching the others.": "Tous les agents, outils d’automatisation et personnes qui utilisent InfinityKeys ont chacun leur propre clé. Vous pouvez modifier les autorisations d’une clé ou la révoquer sans toucher aux autres.",
+  "Every agent, tool and person that uses InfinityKeys, each with its own key.": "Chaque agent, outil et personne qui utilise InfinityKeys, avec sa propre clé.",
   "These keys only send model requests, within the limits you set. They can’t read your provider keys, change the vault or use MCP tools. Tool access is set up separately in Agent Workspace.": "Ces clés servent uniquement à envoyer des requêtes aux modèles dans les limites fixées. Elles ne permettent ni de lire vos clés de fournisseur, ni de modifier le coffre-fort, ni d’utiliser les outils MCP. Configurez l’accès aux outils séparément dans l’espace de travail de l’agent.",
   "Open Agent Workspace": "Ouvrir l’espace de travail de l’agent",
   "Connect an agent or workflow": "Connecter un agent ou un flux de travail",

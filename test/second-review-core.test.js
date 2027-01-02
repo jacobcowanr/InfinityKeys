@@ -188,6 +188,7 @@ test('the Testing bundle always uses its own data, whatever the environment says
   assert.equal(env.INFINITYKEYS_KEYSTORE, 'file');
   assert.equal(env.INFINITYKEYS_GATEWAY_PORT, '18790');
   assert.equal(env.INFINITYKEYS_KEYCHAIN_SERVICE, 'InfinityKeys Vault (Testing)');
+  assert.deepEqual((await import('../src/main/relay-config.js')).relayConfig(env), { host: 'mcp-test.infinitykeys.app', scheme: 'infinitykeys-testing' });
   const real = { INFINITYKEYS_HOME: '/x' };
   assert.equal(applyTestingEnv(real, '/Applications/InfinityKeys.app/Contents/MacOS/InfinityKeys'), false);
   assert.deepEqual(real, { INFINITYKEYS_HOME: '/x' });

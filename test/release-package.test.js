@@ -166,3 +166,20 @@ test('publish manifest script verifies installers and hashes every release asset
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /Missing or empty required Linux deb installer/);
 });
+
+test('the package registers the link on macOS, Linux and the Microsoft Store', () => {
+  assert.deepEqual(require('../package.json').build.protocols, [{ name: 'InfinityKeys', schemes: ['infinitykeys'] }]);
+  const script = fs.readFileSync(new URL('../scripts/make-testing-app.sh', import.meta.url), 'utf8');
+  assert.match(script, /CFBundleURLSchemes:0 infinitykeys-testing/, 'the Testing app must not take links meant for the installed app');
+  assert.match(script, /INFINITYKEYS_LINK_SCHEME string infinitykeys-testing/); assert.match(script, /INFINITYKEYS_RELAY_HOST string mcp-test\.infinitykeys\.app/);
+});
+
+test('a release is built without the shared npm cache, and gets a signed record of where it was built', () => {
+  assert.doesNotMatch(releaseWorkflow, /^\s*cache: /m);
+  assert.equal(releaseWorkflow.match(/package-manager-cache: false/g)?.length, releaseWorkflow.match(/actions\/setup-node@/g).length, 'setup-node also caches by itself');
+  const publish = releaseJob('publish');
+  assert.match(publish, /uses: actions\/attest-build-provenance@[0-9a-f]{40} # v\d/); assert.match(publish, /subject-path: release\/\*/);
+  for (const p of ['contents', 'id-token', 'attestations']) assert.match(publish, new RegExp(`^      ${p}: write$`, 'm'));
+  for (const job of ['build', 'store']) assert.doesNotMatch(releaseJob(job), /: write/, job);
+  assert.ok(publish.indexOf('SHA256SUMS') < publish.indexOf('attest-build-provenance') && publish.indexOf('attest-build-provenance') < publish.indexOf('action-gh-release'), 'after the files are checked, before they are uploaded');
+});

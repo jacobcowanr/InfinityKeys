@@ -25,8 +25,14 @@ test('Settings preserves saved designs, custom colors, keyboard focus and reset 
     await page.evaluate(async () => window.IKTheme.apply(await window.ik.call('appearance:set', { theme: 'onyx' })));
     await page.locator('.nav-bottom [data-view="settings"]').click();
     assert.equal(await page.locator('.theme-card').count(), 0);
-    assert.deepEqual(await page.locator('.app-mode button').allTextContents(), ['Light', 'Dark', 'Follow system']);
+    assert.deepEqual(await page.locator('.app-mode button').allTextContents(), ['Light', 'Dark', 'Steel', 'Follow system']);
     assert.equal(await page.locator('#appSaved').getAttribute('aria-pressed'), 'true');
+    await page.locator('#app-theme-steel').click();
+    await page.waitForFunction(() => document.documentElement.dataset.theme === 'steel');
+    assert.equal(await page.locator('#app-theme-steel').getAttribute('aria-pressed'), 'true');
+    assert.equal(await page.locator('#buttonColor').inputValue(), '#f0f2f3');
+    await page.locator('#buttonColor').fill('#2060d0');
+    await page.waitForFunction(() => document.documentElement.style.getPropertyValue('--on-accent') === '#ffffff');
     await page.locator('#app-theme-dark').press('Space');
     await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
     await page.locator('#buttonColor').fill('#ffffff');

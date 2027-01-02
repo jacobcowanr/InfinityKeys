@@ -56,6 +56,14 @@
     "productName": "InfinityKeys",
     "publish": null,
     "asar": false,
+    "protocols": [
+      {
+        "name": "InfinityKeys",
+        "schemes": [
+          "infinitykeys"
+        ]
+      }
+    ],
     "afterPack": "./build/pack-native.cjs",
     "extraResources": [
       {

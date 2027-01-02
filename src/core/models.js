@@ -1,5 +1,5 @@
 // Model picker: ask a key's provider which models it serves (GET <base>/models).
-import { getProvider, isTypeSafeCredential, isDirectNonChatCredential } from './providers.js';
+import { getProvider, isTypeSafeCredential, isDirectNonChatCredential, keyDestinationConfirmed } from './providers.js';
 import { secretSafeUrl, fetchSameOrigin } from './net.js';
 import { LOW_COST_PER_MILLION, PRICE_CLASSES, priceClassFor } from './price-class.js';
 import { tierClass } from './tiers.js';
@@ -51,6 +51,7 @@ function tierLabel(provider, id, overrides) {
  * provider doesn't publish prices in a known unit. Only OpenRouter and Nous do, so nobody else is asked.
  */
 export async function modelPriceNow(key, model, { fetchImpl = fetch, timeoutMs = 15000, now = new Date() } = {}) {
+  if (!keyDestinationConfirmed(key, getProvider(key.provider))) return null;
   const base = (key.baseUrl || getProvider(key.provider)?.openaiBaseUrl || '').replace(/\/$/, '');
   let url; try { url = new URL(`${base}/models`); } catch { return null; }
   if (!TOKEN_PRICE_ORIGINS.has(url.origin) || !/^\/(?:api\/)?v1\/models$/.test(url.pathname)) return null;
@@ -64,6 +65,7 @@ export async function listModels(key, { fetchImpl = fetch, timeoutMs = 15000, wi
   if (isTypeSafeCredential(key)) throw new Error('TypeSafe uses a decision API, not a chat model list.');
   if (isDirectNonChatCredential(key)) throw new Error('This key is not used for AI requests, so it has no model list.');
   const p = getProvider(key.provider) || {};
+  if (!keyDestinationConfirmed(key, p)) throw new Error('Not checked: confirm this key’s destination before sending the credential.');
   const base = (key.baseUrl || p.openaiBaseUrl || '').replace(/\/$/, '');
   if (!base) throw new Error('This provider has no chat /v1 endpoint');
   const url = `${base}/models`;
@@ -71,7 +73,7 @@ export async function listModels(key, { fetchImpl = fetch, timeoutMs = 15000, wi
   const headers = { Accept: 'application/json', Authorization: `Bearer ${key.secret}` };
   const r = await fetchSameOrigin(fetchImpl, url, { headers, cache: 'no-store', signal: AbortSignal.timeout(timeoutMs) });
   if (!r.ok) throw new Error(`The provider answered HTTP ${r.status}`);
-  const j = await r.json().catch(() => { throw new Error('The provider did not return a model list.'); });
+  const j = await readJsonLimited(r, 2 * 1024 * 1024).catch(() => { throw new Error('The provider did not return a model list.'); });
   const list = Array.isArray(j) ? j : Array.isArray(j?.data) ? j.data : Array.isArray(j?.models) ? j.models : [];
   const available = new Map();
   const { origin, pathname } = new URL(url);
@@ -112,4 +114,22 @@ export async function listModels(key, { fetchImpl = fetch, timeoutMs = 15000, wi
   });
   const rank = m => PRICE_CLASSES.indexOf(m.priceClass);
   return choices.sort((a, b) => rank(a) - rank(b) || (b.created ?? -1) - (a.created ?? -1) || a.id.localeCompare(b.id)).slice(0, 2000);
+}
+
+async function readJsonLimited(res, max) {
+  if (!res.body?.getReader) {
+    const text = await res.text();
+    if (Buffer.byteLength(text) > max) throw new Error('Response too large');
+    return JSON.parse(text);
+  }
+  const reader = res.body.getReader();
+  const chunks = []; let n = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    n += value.byteLength;
+    if (n > max) { try { await reader.cancel(); } catch {} throw new Error('Response too large'); }
+    chunks.push(Buffer.from(value));
+  }
+  return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }

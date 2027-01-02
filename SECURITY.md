@@ -4,7 +4,7 @@
 
 Please report security issues privately with **Report a vulnerability** in the repository's Security tab (GitHub Security Advisories) rather than in a public issue. Include the InfinityKeys version, your operating system and version, and steps to reproduce. You can expect an initial response within a few days.
 
-Local-only API-key vault for one computer. No cloud account, no telemetry of secrets.
+API-key vault for one computer. No cloud account, no telemetry of secrets. Remote connections are the only part that uses a server run by the developer, and they are off until you connect something (see **Remote connections** below).
 
 **Platforms.** The desktop app runs on macOS (Apple Silicon), Windows and Linux. What protects the vault's data key differs:
 
@@ -28,6 +28,7 @@ On every platform the **vault passphrase** (below) wraps the data key, so the st
 - The universal gateway key and optional network access key
 - Clipboard copies of secrets
 - Gateway and MCP request traffic (prompts, not provider secrets)
+- The profile's signing key for remote connections (kept in the vault, never sent)
 
 ## Trust boundary
 
@@ -41,6 +42,7 @@ Everything running as your macOS user can, in the end, read the vault (see **Key
 | Gateway `:8790` | Semi-trusted | Universal key (this Mac only), network key, or unique key; Host and Origin checks (no web page but the gateway's own); `/health` counters need the universal key; approvals only as signed requests |
 | Network key | Powerful | Spends every key in the chain with no budget. Prefer a unique key with a budget for other machines. Tailscale addresses by default; plain LAN only after an explicit opt-in |
 | Remote `/ui` | Untrusted until passcode | scrypt N=2^17 passcode, HttpOnly SameSite=Strict cookie bound to the client IP, CSRF header, rate-limited login; never returns the universal key to a remote caller; read-only while the app is locked |
+| Relay and remote connections | Untrusted | A fixed list of tools, checked in the app. No tool returns a secret, and pieces typed into a name are hidden as described under Calls below. View only by default; a fallback chain change needs Allow in the app every time. Refused while the app is locked, unless you allow view-only calls |
 | Clipboard | Hostile after copy | Auto-clear (default 30s) on secret copy paths |
 
 ## Threats (STRIDE-ish)
@@ -63,6 +65,17 @@ Everything running as your macOS user can, in the end, read the vault (see **Key
 - The lock does **not** stop the gateway (agents keep working) and does not affect the MCP server or CLI, which are separate processes that open the vault themselves.
 - On a Mac without Touch ID, set an **app passcode** (Settings → Security). It is then needed to unlock and to approve security changes. Without Touch ID and without a passcode, the lock checks nothing; the Settings page says so.
 - On Windows 11, set an app passcode before enabling **Windows Hello**. In 0.3.6, Hello can unlock the app and confirm sensitive actions such as revealing/copying protected keys and changing security settings. The operating system verifies your PIN or biometric; InfinityKeys does not receive it. The app passcode remains a fallback. Hello protects access in the app, not the stored vault data key; enable the vault passphrase to protect that key at rest.
+
+## Remote connections
+
+In versions after 3.14.0, an agent on another service can ask this app for key names, health and usage through a relay the developer runs on Cloudflare. The app opens the connection out to the relay, so no port is opened on your computer. The app treats the relay as untrusted: whatever the relay says, the app decides.
+
+- **Approving a connection.** You approve in the app, which shows the address access goes to. The name shown is chosen by the service and isn't verified. The app signs the exact request, address and access level with a key that stays in your vault. Only the browser that started the request can finish it, so a link someone sends you doesn't connect them.
+- **Calls.** Only the published list in [docs/remote-tools.json](docs/remote-tools.json) can run. The app builds each answer from named fields, then hides any saved secret of 8 characters or more, any 12 characters in a row of one (punctuation included), and a shorter whole secret when it stands alone as a word, that someone typed into a name or environment. The shorter-secret rule never touches fixed values such as health states, dates, IDs or provider IDs. Web addresses count by their long parts only, so saved addresses don't blank out ordinary ones. Calls that reach the app are in the audit trail, except those over the call limit. The relay answers `connection_status` and refuses some calls by itself, so those aren't. A relay that sends too many messages is disconnected for at least a minute.
+- **Changes.** The only change a connection can ask for is a new fallback chain order. The Allow window shows the whole new order and the full address that asked, and nothing changes without it. Your answer is in the audit trail. This doesn't depend on the agent secret access setting. With **View and ask**, a connection can also start a check of all keys, at most once every 5 minutes, without asking.
+- **Lock.** While the app is locked, remote calls are refused, also one that was already running. **Answer view-only calls while locked** changes that for view-only tools, and turns off again when the last connection is removed. The relay can always say whether the app is online and locked.
+
+**Limits.** This isn't end-to-end encrypted between the app and the service: the relay can read answers while it passes them on. Someone who took over the relay could read key names, health and usage of connected apps, start key checks and open approval windows, and show a false name or address while you connect something. They couldn't get a key or change a chain without your Allow. If someone sends you a request code and you approve it and give them the finish code, they are connected. Never share that code. See [PRIVACY.md](PRIVACY.md) for what the relay stores.
 
 ## Packaged app
 

@@ -1,5 +1,6 @@
 import { Vault, chainHolder } from './vault.js';
 import { isRetired } from './lifecycle.js';
+import { fetchSameOrigin } from './net.js';
 
 export const CONNECTION_MODEL = 'auto';
 
@@ -14,8 +15,8 @@ export async function checkClientConnection({ gateway, data, slot = 1, portBusy 
   const key = from === data ? data.settings?.universalKey : from.key;
   if (!key) return { status: 'key_rejected' };
   try {
-    const r = await fetchImpl(`http://127.0.0.1:${port}/v1/models`, {
-      redirect: 'error', signal: AbortSignal.timeout(2000), headers: { Authorization: `Bearer ${key}` }
+    const r = await fetchSameOrigin(fetchImpl, `http://127.0.0.1:${port}/v1/models`, {
+      signal: AbortSignal.timeout(2000), headers: { Authorization: `Bearer ${key}` }
     });
     if (r.status === 401 || r.status === 403) return { status: 'key_rejected' };
     if (!r.ok) return { status: 'unreachable' };

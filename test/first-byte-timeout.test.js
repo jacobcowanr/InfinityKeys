@@ -25,11 +25,11 @@ test('firstByteWaitMs: defaults, settings override, local keys wait longer, limi
   assert.equal(firstByteWaitMs({ stream: true, local: true, defaults: { stream: 50, plain: 80 } }), 80);
 });
 
-test('isLocalUpstream: this machine and the LAN only', () => {
+test('isLocalUpstream: this machine only', () => {
   const { isLocalUpstream } = gwMod;
-  for (const u of ['http://127.0.0.1:11434/v1/chat', 'http://localhost:1234/v1', 'http://10.0.2.2:11434/v1', 'http://192.168.1.20:8080/v1', 'http://box.local:11434/v1'])
+  for (const u of ['http://127.0.0.1:11434/v1/chat', 'http://localhost:1234/v1', 'http://[::1]:11434/v1'])
     assert.ok(isLocalUpstream(u), u);
-  for (const u of ['https://api.groq.com/openai/v1', 'https://8.8.8.8/v1', 'not a url']) assert.ok(!isLocalUpstream(u), u);
+  for (const u of ['https://api.groq.com/openai/v1', 'https://8.8.8.8/v1', 'http://10.0.2.2:11434/v1', 'http://192.168.1.20:8080/v1', 'http://box.local:11434/v1', 'not a url']) assert.ok(!isLocalUpstream(u), u);
 });
 
 // A provider that answers after `delay` ms.

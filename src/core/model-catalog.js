@@ -84,15 +84,22 @@ function openCodeList(j) {
 /** Turns one downloaded catalog into { provider: { modelId: facts } }, or throws. */
 export function readSource(id, json) { if (!obj(json)) throw new Error('not a catalog'); return READ[id](json); }
 
+/** Fetch and parse JSON from a URL with redirect refusal, timeout, and strict byte limit. */
+export async function fetchJsonBounded(url, { fetchImpl = fetch, maxBytes, timeoutMs = 30_000, headers = {} } = {}) {
+  const r = await fetchImpl(url, { redirect: 'error', headers, signal: AbortSignal.timeout(timeoutMs) });
+  if (r.status === 304) return { same: true, status: 304, headers: r.headers };
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  if (maxBytes && Number(r.headers.get('content-length')) > maxBytes) throw new Error('too large');
+  const parts = []; let n = 0;
+  for await (const c of r.body) { n += c.length; if (maxBytes && n > maxBytes) throw new Error('too large'); parts.push(c); }
+  return { json: JSON.parse(Buffer.concat(parts).toString('utf8')), headers: r.headers };
+}
+
 async function download(id, { fetchImpl, etag, timeoutMs }) {
   const { url, max } = SOURCES[id];
-  const r = await fetchImpl(url, { redirect: 'error', headers: { Accept: 'application/json', ...(etag ? { 'If-None-Match': etag } : {}) }, signal: AbortSignal.timeout(timeoutMs) });
-  if (r.status === 304) return { same: true };
-  if (!r.ok) throw new Error(`HTTP ${r.status}`);
-  if (Number(r.headers.get('content-length')) > max) throw new Error('too large');
-  const parts = []; let n = 0;
-  for await (const c of r.body) { n += c.length; if (n > max) throw new Error('too large'); parts.push(c); }
-  return { json: JSON.parse(Buffer.concat(parts).toString('utf8')), etag: text(r.headers.get('etag'), 200) || null };
+  const res = await fetchJsonBounded(url, { fetchImpl, maxBytes: max, timeoutMs, headers: { Accept: 'application/json', ...(etag ? { 'If-None-Match': etag } : {}) } });
+  if (res.same) return { same: true };
+  return { json: res.json, etag: text(res.headers.get('etag'), 200) || null };
 }
 
 const valid = j => obj(j) && j.v === VERSION && obj(j.sources);

@@ -231,7 +231,7 @@ test('desktop DPAPI recovery gates vault IPC and startup services before vault r
     ['state:get', 'profiles:list', 'profiles:switch', 'providers:list', 'appearance:get'].sort());
   assert.match(main, /async function authorize\(channel, args\) \{\s+if \(dpapiRecovery\) \{[\s\S]{0,180}return;/);
   assert.match(main, /function servicesSealed\(\) \{ return dpapiRecovery \|\| sealed\(\); \}/);
-  assert.match(main, /async function startGateway\(\) \{[\s\S]{0,120}if \(servicesSealed\(\)\) return;/);
+  assert.match(main, /const startGateway = inTurn\(async \(\) => \{[\s\S]{0,120}if \(servicesSealed\(\)\) return;/);
   assert.match(main, /if \(dpapiRecovery\) return \{ \.\.\.lockedState\([\s\S]{0,90}dpapiRecovery: true/);
   assert.match(app, /if \(state\.dpapiRecovery\) \{[\s\S]{0,400}Windows vault recovery required/);
 });

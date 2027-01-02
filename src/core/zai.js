@@ -43,6 +43,24 @@ export function connectZaiService(service, apiKey, version = '1.0.0') {
   return { client, transport };
 }
 
+/**
+ * Wrap a startup-authenticated Z.ai MCP client so every tool invocation re-checks
+ * that the same active vault key is still selected, closing stale clients immediately.
+ */
+export function createZaiToolHandler({ getSelectedKey, expectedId, expectedSecret, client, serviceLabel, fail }) {
+  let closed = false;
+  return async (remoteName, args) => {
+    const current = getSelectedKey();
+    if (closed || !current || current.id !== expectedId || current.secret !== expectedSecret) {
+      closed = true;
+      try { await client.close(); } catch { /* ignore */ }
+      return fail(`The selected Z.ai key changed or is no longer active for ${serviceLabel}. Restart this MCP connection to load the current key.`);
+    }
+    try { return await client.callTool({ name: remoteName, arguments: args }); }
+    catch { return fail(`The Z.ai ${serviceLabel} request failed. Check the selected key and service access, then restart this MCP connection.`); }
+  };
+}
+
 /** Convert the JSON Schema used by remote MCP tools into local Zod schemas for the IK MCP registry. */
 export function jsonSchemaToZod(schema = {}, depth = 0) {
   if (!schema || typeof schema !== 'object' || depth > 14) return z.unknown();

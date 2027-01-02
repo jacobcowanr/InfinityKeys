@@ -6,11 +6,13 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { isBundledTrustedProvider } from './providers.js';
 
 export const EXPORT_FORMAT = 'infinitykeys-export';
 export const EXPORT_VERSION = 1;
 export const MIN_EXPORT_PASSWORD = 10;
 const KDF = { N: 2 ** 17, r: 8, p: 1, maxmem: 256 * 1024 * 1024 };
+const FULL_TAG = { authTagLength: 16 };
 const MAX_IMPORT_RECORDS = 5000;
 const MAX_SECRET_LENGTH = 16 * 1024;
 const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
@@ -152,7 +154,7 @@ export function readExport(text, password) {
   const tag = exportBytes(b.cipher.tag, 16, 'cipher authentication tag');
   const body = exportBytes(b.data, null, 'data');
   const key = derive(password || '', salt, kdf);
-  const d = crypto.createDecipheriv('aes-256-gcm', key, iv);
+  const d = crypto.createDecipheriv('aes-256-gcm', key, iv, FULL_TAG);
   d.setAAD(aadFor(b));
   d.setAuthTag(tag);
   let inner;
@@ -166,11 +168,11 @@ export function readExport(text, password) {
 // A value that itself holds a single quote goes in double quotes with the shell's four special characters escaped.
 const envValue = (v) => (/^[A-Za-z0-9_\-.:/+@%,=]*$/.test(v) ? v : !v.includes("'") ? `'${v}'` : `"${v.replace(/[\\"$`]/g, '\\$&')}"`);
 
-/** .env text: one NAME=value line per key (anything but plain characters is quoted). */
-export function toDotEnv(payload) {
-  const lines = [`# InfinityKeys export ${payload.exportedAt} — contains real secrets, keep private`];
+/** .env text: one NAME=value line per key (anything but plain characters is quoted). notes: false leaves out the comment lines. */
+export function toDotEnv(payload, { notes = true } = {}) {
+  const lines = !notes ? [] : [`# InfinityKeys export ${payload.exportedAt} — contains real secrets, keep private`];
   for (const k of payload.keys) {
-    if (k.note) lines.push(`# ${String(k.note).replace(/[\r\n]+/g, ' ').slice(0, 200)}`);
+    if (notes && k.note) lines.push(`# ${String(k.note).replace(/[\r\n]+/g, ' ').slice(0, 200)}`);
     lines.push(`${k.envVar}=${envValue(String(k.value))}`);
   }
   return lines.join('\n') + '\n';
@@ -189,13 +191,16 @@ export function importExport(vault, payload) {
     const rawDays = Number(k.rotateEveryDays);
     const rotateEveryDays = Number.isFinite(rawDays) ? Math.max(0, Math.min(3650, Math.floor(rawDays))) : 0;
     const provider = text(k.provider, 100) || 'custom';
+    const destinationUnconfirmed = k.destinationConfirmed === false || (!isBundledTrustedProvider(provider) && k.destinationConfirmed !== true);
+    const destination = destinationUnconfirmed ? { destinationConfirmed: false, destinationSource: 'inferred' }
+      : k.destinationConfirmed === true ? { destinationConfirmed: true, ...( ['user', 'bundled', 'inferred'].includes(k.destinationSource) ? { destinationSource: k.destinationSource } : {}) } : {};
     try {
       vault.addKey({ name: text(k.name, 200) || text(k.label, 200) || provider, provider, secret: value,
         tags: Array.isArray(k.tags) ? k.tags.slice(0, 20).map(tag => text(tag, 100)).filter(Boolean) : [], notes: text(k.note, 2000), baseUrl: text(k.baseUrl, 2048),
         expiresAt: text(k.expiresAt, 100) || null, rotateEveryDays,
         purpose: text(k.purpose, 200), environment: text(k.environment, 40), keyPageUrl: text(k.keyPageUrl, 2048),
         issuedAt: /^\d{4}-\d{2}-\d{2}$/.test(text(k.issuedAt, 10)) ? k.issuedAt : null,
-        lifecycle: ['active', 'superseded', 'revoked'].includes(k.lifecycle) ? k.lifecycle : 'active' });
+        lifecycle: ['active', 'superseded', 'revoked'].includes(k.lifecycle) ? k.lifecycle : 'active', ...destination });
       have.add(value); added++;
     } catch { skipped++; }
   }
@@ -271,9 +276,26 @@ export function writePrivate(file, text, { platform = process.platform, replace 
   return dest;
 }
 
+/** Resolve symlinks in the existing prefix of a path, keeping a not-yet-created tail. */
+function realDestination(file) {
+  const abs = path.resolve(file);
+  let cur = abs; const tail = [];
+  for (;;) {
+    try {
+      const real = fs.realpathSync(cur);
+      return tail.length ? path.join(real, ...tail) : real;
+    } catch (e) {
+      if (e.code !== 'ENOENT' && e.code !== 'ENOTDIR') return abs;
+      const up = path.dirname(cur);
+      if (up === cur) return abs;
+      tail.unshift(path.basename(cur)); cur = up;
+    }
+  }
+}
+
 /** Nearest folder at or above dir that contains .git (a Git work tree), or null. */
 export function gitWorkTreeOf(dir) {
-  let d = path.resolve(dir);
+  let d = realDestination(dir);
   for (;;) {
     if (fs.existsSync(path.join(d, '.git'))) return d;
     const up = path.dirname(d);
@@ -284,6 +306,6 @@ export function gitWorkTreeOf(dir) {
 
 /** Throw if a file of raw secrets would land inside a Git work tree, where it could be committed. */
 export function refuseInGitRepo(file) {
-  const repo = gitWorkTreeOf(path.dirname(path.resolve(file)));
+  const repo = gitWorkTreeOf(path.dirname(realDestination(file)));
   if (repo) throw new Error(`Refusing to write raw secrets inside the Git work tree ${repo}. Pick a folder outside any repository.`);
 }

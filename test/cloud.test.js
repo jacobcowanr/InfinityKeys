@@ -40,9 +40,9 @@ test('snippets: env vars, AWS CLI and rclone; masked view never has the secret',
   const c = { name: 'My R2', provider: 'cloudflare-r2', fields: { accessKeyId: 'FAKEACCESSKEYID0001', secretAccessKey: 'fake-secret-0000000000002', endpoint: 'https://a.r2.cloudflarestorage.com', bucket: 'b', region: 'auto' } };
   const real = cloud.cloudSnippets(c);
   assert.deepEqual(real.map(s => s.id), ['env', 'awscli', 'rclone']);
-  assert.match(real[0].text, /AWS_ACCESS_KEY_ID=FAKEACCESSKEYID0001/);
-  assert.match(real[0].text, /AWS_ENDPOINT_URL=https:\/\/a\.r2\.cloudflarestorage\.com/);
-  assert.match(real[0].text, /S3_BUCKET=b/);
+  assert.match(real[0].text, /AWS_ACCESS_KEY_ID='FAKEACCESSKEYID0001'/);
+  assert.match(real[0].text, /AWS_ENDPOINT_URL='https:\/\/a\.r2\.cloudflarestorage\.com'/);
+  assert.match(real[0].text, /S3_BUCKET='b'/);
   assert.match(real[2].text, /provider = Cloudflare/);
   const shown = cloud.cloudSnippets(cloud.maskedForSnippets(c)).map(s => s.text).join('\n');
   assert.ok(!shown.includes('fake-secret-0000000000002') && !shown.includes('FAKEACCESSKEYID0001'));

@@ -3,8 +3,10 @@
 // so separate processes can safely share one vault file.
 import { classifyKey, isTokenKey } from '../renderer/token-kind.js';
 import fs from 'node:fs';
+import os from 'node:os';
+import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
-import { vaultFile, lockFile } from './paths.js';
+import { vaultFile, lockFile, replaceFile } from './paths.js';
 import { getDataKey, encrypt, decrypt } from './crypto.js';
 import { keyPageFor, getProvider, isDirectNonChatCredential, isManagementCredential, isManagementSecret, vaultOnlyNotice } from './providers.js';
 import { newCredential, normalizeCredential, publicCredential, CLOUD_FIELDS } from './cloud.js';
@@ -13,16 +15,22 @@ import { newOAuthToken, normalizeOAuth, publicOAuth, OAUTH_FIELDS } from './oaut
 import { LIFECYCLES, ENVIRONMENT_SUGGESTIONS, isRetired, regLabel } from './lifecycle.js';
 import { statusLine } from '../renderer/status-line.js';
 import { TIER_IDS } from './tiers.js';
+import { emptyRemote } from './remote-connections.js';
 
 export const STATES = ['valid', 'invalid', 'rate_limited', 'no_credits', 'provider_down', 'error', 'unchecked'];
 
 // The filing categories a hand-set Category can take in the Add/Edit form ('' = Automatic: the
 // renderer's heuristics decide). Labels live in src/renderer/vault-categories.js; tests pin the two lists together.
 export const FILEABLE_CATEGORIES = ['providers', 'regular', 'uncensored', 'scrapers', 'secrets', 'ssh'];
+const DESTINATION_SOURCES = ['user', 'bundled', 'inferred'];
+export const WRITE_ACTIONS = ['add_key', 'import_keys', 'set_chain', 'create_scoped_key', 'revoke_scoped_key', 'scan_folders', 'set_rotation', 'set_combo', 'change_cache'];
+const MAX_WRITE_GRANT_MS = 90 * 86_400_000;
 
 // ---- key register fields (lifecycle, purpose, environment, issued date) ----------------------
 export { LIFECYCLES, ENVIRONMENT_SUGGESTIONS, isRetired, regLabel };
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+/** The expiry of a saved key. A date alone becomes noon of that day here, as the app saves it: midnight UTC is still the day before in the Americas. */
+const expiry = (v) => (!v ? null : DAY_RE.test(v) && !Number.isNaN(Date.parse(v)) ? new Date(`${v}T12:00:00`).toISOString() : v);
 function cleanDay(v, field) {
   if (v === null || v === '' || v === undefined) return null;
   const s = String(v).slice(0, 10);
@@ -58,9 +66,29 @@ const dropFromChains = (d, keyId) => { for (const h of allChains(d)) h.chain = (
 
 /** Every universal key's secret, so it can be recognised and kept from leaving. */
 export const universalSecrets = (d) => [d.settings?.universalKey, ...(d.universals || []).map(u => u.key)].filter(Boolean);
-/** Every key in this vault with a label, for the guardrails: none of them may leave inside a message. */
-export const vaultSecrets = (d) => [...d.keys.filter(k => k.secret).map(k => ({ value: k.secret, label: k.provider })),
-  ...universalSecrets(d).map(value => ({ value, label: 'InfinityKeys' })), { value: d.settings.network?.accessKey, label: 'InfinityKeys' }];
+/** Every secret in this vault with a label, for the guardrails: none of them may leave inside a message. */
+export const vaultSecrets = (d) => {
+  const found = [];
+  const add = (value, label) => { if (typeof value === 'string' && value) found.push({ value, label }); };
+  for (const k of d.keys || []) {
+    add(k.secret, k.provider);
+    for (const h of k.history || []) add(h.secret, k.provider);
+  }
+  for (const c of d.credentials || []) for (const f of CLOUD_FIELDS) if (f.secret || f.partial) add(c.fields?.[f.id], f.label || 'Cloud');
+  for (const t of d.oauthTokens || []) for (const f of OAUTH_FIELDS) if (f.secret || f.partial) add(t.fields?.[f.id], f.label || 'OAuth');
+  for (const value of universalSecrets(d)) add(value, 'InfinityKeys');
+  add(d.settings?.network?.accessKey, 'InfinityKeys');
+  for (const a of d.chatgptPlan?.accounts || []) {
+    add(a.accessToken, 'ChatGPT');
+    add(a.refreshToken, 'ChatGPT');
+    add(a.idToken, 'ChatGPT');
+  }
+  add(d.settings?.alerts?.webhookUrl, 'Webhook');
+  add(d.settings?.composioApiKey, 'Composio');
+  add(d.remote?.privateKey, 'InfinityKeys');
+  const seen = new Set();
+  return found.filter(({ value }) => !seen.has(value) && seen.add(value));
+};
 
 /** Usage-report names for the universal keys, by the agent id the gateway records. */
 export const universalNames = (d) => ({ master: d.settings?.universalName || 'Universal key', ...Object.fromEntries((d.universals || []).map(u => [`universal-${u.slot}`, u.name || `Universal key ${u.slot}`])) });
@@ -81,22 +109,25 @@ function defaults() {
     chain: [],          // [{ keyId, model }] — order = fallback order
     reports: [],        // Claude Code monitor reports
     scopedKeys: [],     // per-agent ik- keys (only a SHA-256 hash of each is stored)
+    writeGrants: [],    // scoped, revocable, expiring authorization for one MCP agent + one write action
     honeyTokens: [],    // canary ik- keys planted where a leak would surface (hash-only, never served)
     credentials: [],    // cloud / storage credentials (multi-field; never in the LLM chain)
     oauthTokens: [],    // OAuth access/refresh tokens kept for the owner (never in the LLM chain, never sent anywhere)
     chatgptPlan: { hostId: '', activeId: '', accounts: [] },   // ChatGPT sign-ins for Agent Workspace (chatgpt-accounts.js); never in a backup
+    remote: emptyRemote(),   // relay connections and this profile's signing key (remote-connections.js); never in a backup
     settings: {
       universalKey: newUniversalKey(),
       gatewayPort: Number(process.env.INFINITYKEYS_GATEWAY_PORT) || 8790,   // env: first-run default for a second install
       checkIntervalMin: 60,
       monitorIntervalMin: 0,
       allowAgentSecretRead: false,
+      agentWriteAccess: 'ask',
       providersFeedUrl: '',
       autoUpdate: false,         // off until builds are Developer ID signed and notarized
       updateNotices: true,       // say when a newer release is out (public GitHub release metadata, at most daily)
       caps: { dailyUsd: 0, monthlyUsd: 0, warnAtPct: 80, action: 'fallback', perKey: {} },
       cache: { enabled: false, ttlSeconds: 3600, maxMb: 50 },
-      guardrails: { secrets: 'log', pii: 'off', injection: 'log' },   // gateway request checks: off / log / redact / block (guardrails.js)
+      guardrails: { secrets: 'block', pii: 'redact', injection: 'log' },   // gateway request checks: off / log / redact / block (guardrails.js)
       routes: {},                // alias -> [{ provider, model, keyId? }]; empty = automatic except opt-in aliases
       combos: [],                // [{ name, strategy, targets: [{ keyId, model, weight }] }]; see combos.js
       pricingOverrides: {},      // model prefix -> { in, out } USD per 1M tokens
@@ -113,12 +144,20 @@ function defaults() {
   };
 }
 
+export function emptyVault() { return defaults(); }
+
 export const SECRET_ACCESS_MODES = ['off', 'ask', 'on'];
+export const WRITE_ACCESS_MODES = ['ask', 'on'];
 
 /** get_secret mode. Legacy vaults used allowAgentSecretRead (true = on); the default is 'ask'. */
 export function secretAccessMode(settings = {}) {
   if (SECRET_ACCESS_MODES.includes(settings.secretAccess)) return settings.secretAccess;
   return settings.allowAgentSecretRead === true ? 'on' : 'ask';
+}
+
+/** Agent write approval. Independent of raw-secret access. Default is ask. */
+export function agentWriteAccessMode(settings = {}) {
+  return WRITE_ACCESS_MODES.includes(settings.agentWriteAccess) ? settings.agentWriteAccess : 'ask';
 }
 
 const hashToken = (t) => crypto.createHash('sha256').update(String(t)).digest('hex');
@@ -130,16 +169,42 @@ export function maskSecret(secret = '') {
 
 function sleepSync(ms) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); }
 
-/** Is the process that wrote this lockfile gone? Only then may another process take the lock over. */
-export function lockIsStale(lf, { isAlive = pidAlive, now = Date.now() } = {}) {
+/**
+ * Is the process that wrote this lockfile gone? Only then may another process take the lock over.
+ * After a crash its number can belong to another program: a lock from before the computer last started is gone for
+ * sure, and `thorough` also asks the system (a few ms) whether that program started after the lock was written.
+ */
+export function lockIsStale(lf, { isAlive = pidAlive, now = Date.now(), thorough = false } = {}) {
   let text = ''; let st;
   try { st = fs.statSync(lf); text = fs.readFileSync(lf, 'utf8').trim(); } catch { return false; }
   const pid = Number(text);
-  if (Number.isInteger(pid) && pid > 0) return !isAlive(pid);
+  if (Number.isInteger(pid) && pid > 0) {
+    if (!isAlive(pid) || st.mtimeMs < now - os.uptime() * 1000 - 60_000) return true;
+    const ran = thorough ? runningFor(pid) : null;
+    return ran !== null && now - ran > st.mtimeMs + 5000;
+  }
   return now - st.mtimeMs > 5000;   // lockfile from an older version (no pid inside): age-based, as before
 }
 function pidAlive(pid) {
   try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; }
+}
+
+/** How long a program has been running, in ms; null when that can't be told (Windows). */
+function runningFor(pid) {
+  if (process.platform === 'win32') return null;
+  try {
+    const text = execFileSync('ps', ['-o', 'etime=', '-p', String(pid)], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 2000 }).trim();
+    const [, d = 0, h = 0, m, s] = /^(?:(?:(\d+)-)?(\d+):)?(\d+):(\d+)$/.exec(text).map(x => x ?? 0);
+    return (d * 86400 + h * 3600 + m * 60 + Number(s)) * 1000;
+  } catch { return null; }
+}
+/** Remove a dead lock. One process at a time, and it looks again first: another one may have taken the lock in the meantime. */
+function clearStaleLock(lf, opts) {
+  const turn = `${lf}.takeover`;
+  try { if (Date.now() - fs.statSync(turn).mtimeMs > 5000) fs.rmSync(turn, { force: true }); } catch {}   // left by a crash
+  let fd;
+  try { fd = fs.openSync(turn, 'wx'); } catch { return; }
+  try { if (lockIsStale(lf, opts)) fs.rmSync(lf, { force: true }); } finally { fs.closeSync(fd); fs.rmSync(turn, { force: true }); }
 }
 
 // Settings objects merged one level deep by updateSettings (a partial patch keeps the other fields).
@@ -155,12 +220,13 @@ export function mergeSettings(cur, patch) {
 
 function withLock(fn) {
   const lf = lockFile();
-  const start = Date.now();
+  const start = Date.now(); let look = start + 1000;
   let fd;
   for (;;) {
     try { fd = fs.openSync(lf, 'wx'); fs.writeSync(fd, String(process.pid)); break; } catch (e) {
       if (e.code !== 'EEXIST') throw e;
-      try { if (lockIsStale(lf)) fs.rmSync(lf, { force: true }); } catch {}
+      const thorough = Date.now() >= look; if (thorough) look = Date.now() + 1000;   // saves take milliseconds: after a second, look closer
+      try { if (lockIsStale(lf, { thorough })) clearStaleLock(lf, { thorough }); } catch {}
       if (Date.now() - start > 8000) throw new Error('Timed out waiting for vault lock');
       sleepSync(25);
     }
@@ -177,7 +243,7 @@ export class Vault {
     const d = defaults();
     const settings = { ...d.settings, ...data.settings };
     for (const k of NESTED_SETTINGS) if (d.settings[k] && data.settings?.[k] && typeof data.settings[k] === 'object') settings[k] = { ...d.settings[k], ...data.settings[k] };
-    const out = { ...d, ...data, settings, scopedKeys: data.scopedKeys || [], honeyTokens: data.honeyTokens || [], credentials: data.credentials || [], oauthTokens: data.oauthTokens || [] };
+    const out = { ...d, ...data, settings, scopedKeys: data.scopedKeys || [], writeGrants: data.writeGrants || [], honeyTokens: data.honeyTokens || [], credentials: data.credentials || [], oauthTokens: data.oauthTokens || [] };
     // Neither a token nor a management key is ever part of the fallback chain, even one chained before it was recognised: nothing reading the vault sees it there, and the next write drops it.
     const tokenIds = new Set((out.keys || []).filter(k => isTokenKey(k) || isManagementCredential(k)).map(k => k.id));
     if (tokenIds.size) for (const h of allChains(out)) h.chain = (h.chain || []).filter(c => !tokenIds.has(c.keyId));
@@ -187,10 +253,7 @@ export class Vault {
   write(data) {
     const file = vaultFile();
     const key = getDataKey({ allowCreate: !fs.existsSync(file) });
-    const tmp = `${file}.${process.pid}.tmp`;
-    const fd = fs.openSync(tmp, 'w', 0o600);
-    try { fs.writeSync(fd, encrypt(JSON.stringify(data), key)); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
-    fs.renameSync(tmp, file);
+    replaceFile(file, encrypt(JSON.stringify(data), key));
   }
 
   mutate(fn) {
@@ -203,7 +266,7 @@ export class Vault {
     });
   }
 
-  init() { if (!fs.existsSync(vaultFile())) this.mutate(() => {}); return this; }
+  init() { if (!fs.existsSync(vaultFile())) this.mutate(d => { d.settings.appearance.theme = 'steel'; }); return this; }
 
   // ---- keys ---------------------------------------------------------------
   static publicKey(k, chain = []) {
@@ -228,8 +291,17 @@ export class Vault {
     return d.keys.find(k => k.id === idOrName) || d.keys.find(k => k.name.toLowerCase() === String(idOrName).toLowerCase()) || null;
   }
 
+  /** Every key a person may mean: by long id, by number (K-002) or by name. Names don't have to be unique. */
+  matchKeys(ref) {
+    const want = String(ref ?? '').trim().toLowerCase(); const keys = this.read().keys;
+    const byId = keys.filter(k => String(k.id).toLowerCase() === want);
+    const number = Number(/^k-(\d+)$/.exec(want)?.[1]) || 0;
+    return byId.length || !want ? byId : keys.filter(k => k.name.toLowerCase() === want || (number && k.regNo === number));
+  }
+
   addKey({ name, provider = 'custom', secret, tags = [], notes = '', baseUrl = '', check = null, keyPageUrl = '', expiresAt = null, rotateEveryDays = 0,
-    purpose = '', environment = '', issuedAt = null, lifecycle = 'active', isApiKey = false, category = '', management = false }) {
+    purpose = '', environment = '', issuedAt = null, lifecycle = 'active', isApiKey = false, category = '', management = false,
+    destinationConfirmed, destinationSource = '' }) {
     if (!secret || typeof secret !== 'string') throw new Error('secret is required');
     if (!LIFECYCLES.includes(lifecycle)) throw new Error(`Status must be one of: ${LIFECYCLES.join(', ')}`);
     if (!FILEABLE_CATEGORIES.includes(category)) category = '';   // '' = Automatic: the renderer's heuristics file the key
@@ -239,13 +311,15 @@ export class Vault {
     const now = new Date().toISOString();
     const key = {
       id: crypto.randomUUID(), name: (name || provider).trim(), provider, secret,
-      tags, notes: String(notes ?? '').slice(0, 2000), baseUrl, check, keyPageUrl, expiresAt: expiresAt || null, rotateEveryDays: Number(rotateEveryDays) || 0,
+      tags, notes: String(notes ?? '').slice(0, 2000), baseUrl, check, keyPageUrl, expiresAt: expiry(expiresAt), rotateEveryDays: Number(rotateEveryDays) || 0,
       purpose: cleanText(purpose, 200), environment: cleanText(environment, 40), issuedAt: cleanDay(issuedAt, 'Issued date'),
       lifecycle, lifecycleAt: lifecycle === 'active' ? null : now, replacedBy: null,
       category,   // a filing set by hand; '' = Automatic
       createdAt: now, updatedAt: now, rotatedAt: now,
       ...(isApiKey ? { isApiKey: true } : {}),   // the user said it is an API key: never treat it as a token
       ...(management === true ? { management: true } : {}),   // marked by hand: stored, never used for requests
+      ...(typeof destinationConfirmed === 'boolean' ? { destinationConfirmed } : {}),
+      ...(DESTINATION_SOURCES.includes(destinationSource) ? { destinationSource } : {}),
       status: { state: 'unchecked', checkedAt: null, httpStatus: null, message: notice || 'Not checked yet', latencyMs: null }
     };
     return this.mutate(d => {
@@ -257,7 +331,7 @@ export class Vault {
   }
 
   updateKey(id, patch) {
-    const allowed = ['name', 'provider', 'secret', 'tags', 'notes', 'baseUrl', 'check', 'checkScanAt', 'keyPageUrl', 'expiresAt', 'rotateEveryDays', 'category'];
+    const allowed = ['name', 'provider', 'secret', 'tags', 'notes', 'baseUrl', 'check', 'checkScanAt', 'keyPageUrl', 'expiresAt', 'rotateEveryDays', 'category', 'destinationConfirmed', 'destinationSource'];
     if (patch.management !== undefined) patch = { ...patch, management: patch.management === true };
     return this.mutate(d => {
       const k = d.keys.find(x => x.id === id);
@@ -271,8 +345,15 @@ export class Vault {
       }
       const switchingToVaultOnly = !!vaultOnlyNotice(patch.provider) && k.provider !== patch.provider;
       const switchingToTypeSafe = patch.provider === 'typesafe' && k.provider !== 'typesafe';
-      for (const f of allowed) if (patch[f] !== undefined)
-        k[f] = f === 'notes' ? String(patch[f] ?? '').slice(0, 2000) : f === 'category' ? (FILEABLE_CATEGORIES.includes(patch[f]) ? patch[f] : '') : patch[f];
+      for (const f of allowed) if (patch[f] !== undefined) {
+        if (f === 'destinationConfirmed') {
+          if (typeof patch[f] === 'boolean') k[f] = patch[f];
+          else if (patch[f] === null) delete k[f];
+        } else if (f === 'destinationSource') {
+          if (DESTINATION_SOURCES.includes(patch[f])) k[f] = patch[f];
+          else if (patch[f] === null || patch[f] === '') delete k[f];
+        } else k[f] = f === 'notes' ? String(patch[f] ?? '').slice(0, 2000) : f === 'category' ? (FILEABLE_CATEGORIES.includes(patch[f]) ? patch[f] : '') : patch[f];
+      }
       if (k.provider === 'typesafe') {
         // Forget stale provider overrides, especially from a key previously filed as OpenRouter.
         k.baseUrl = ''; k.check = null; k.checkScanAt = null;
@@ -290,7 +371,7 @@ export class Vault {
       if (patch.management === true) k.management = true; else if (patch.management === false) delete k.management;
       if (isDirectNonChatCredential(k)) dropFromChains(d, k.id);
       if (patch.rotateEveryDays !== undefined) k.rotateEveryDays = Math.max(0, Number(patch.rotateEveryDays) || 0);
-      if (patch.expiresAt !== undefined) k.expiresAt = patch.expiresAt || null;
+      if (patch.expiresAt !== undefined) k.expiresAt = expiry(patch.expiresAt);
       // register fields
       if (patch.purpose !== undefined) k.purpose = cleanText(patch.purpose, 200);
       if (patch.environment !== undefined) k.environment = cleanText(patch.environment, 40);
@@ -314,6 +395,18 @@ export class Vault {
       }
       if (patch.markRotated) k.rotatedAt = new Date().toISOString();
       if (!k.regNo) k.regNo = nextRegNo(d);
+      k.updatedAt = new Date().toISOString();
+      return Vault.publicKey(k, d.chain);
+    });
+  }
+
+  /** The person confirmed where this key is sent, so checks and routing may use it. */
+  confirmKeyDestination(id) {
+    return this.mutate(d => {
+      const k = d.keys.find(x => x.id === id);
+      if (!k) throw new Error('Key not found');
+      k.destinationConfirmed = true;
+      k.destinationSource = 'user';
       k.updatedAt = new Date().toISOString();
       return Vault.publicKey(k, d.chain);
     });
@@ -426,10 +519,12 @@ export class Vault {
    * Replace the chain. Entries must point at saved keys: an unknown id throws, except for
    * stale entries already in the chain (their key was deleted), which are dropped. Duplicates
    * keep their first position.
+   * `check`, if given, sees the saved chain under the same lock and can throw to stop the change.
    */
-  setChain(chain, slot = 1) {
+  setChain(chain, slot = 1, check = null) {
     return this.mutate(d => {
       const h = chainHolder(d, slot);
+      check?.(h.chain);
       const ids = new Set(d.keys.map(k => k.id));
       const stale = new Set(h.chain.map(c => c.keyId).filter(id => !ids.has(id)));
       const seen = new Set(); const next = [];
@@ -555,7 +650,7 @@ export class Vault {
   }
 
   // ---- per-agent unique keys --------------------------------------------
-  static publicScoped(s) { const { hash, ...rest } = s; return rest; }
+  static publicScoped(s) { const { hash, sealed, ...rest } = s; return rest; }
 
   /** What a scoped key may do, checked and cleaned. tier null = no price limit. Throws on anything it can't enforce. */
   static scopedLimits({ providers = [], models = [], budgetUsd = 0, budgetPeriod = 'monthly', expiresAt = null, tier = null } = {}) {
@@ -563,6 +658,7 @@ export class Vault {
     if (tier !== null && tier !== undefined && tier !== '' && !TIER_IDS.includes(tier)) throw new Error('tier must be free, cheap or paid');
     if (!Array.isArray(providers) || !Array.isArray(models)) throw new Error('providers and models must be lists');
     if (!['daily', 'monthly', 'total'].includes(budgetPeriod)) throw new Error('budgetPeriod must be daily, monthly or total');
+    if (DAY_RE.test(expiresAt || '')) expiresAt = `${expiresAt}T23:59:59`;   // a date alone: until the end of that day here
     if (expiresAt && Number.isNaN(Date.parse(expiresAt))) throw new Error('expiresAt is not a valid date');
     const list = v => [...new Set(v.map(x => String(x).trim()).filter(Boolean))];
     return { providers: list(providers), models: list(models), budgetUsd: Math.max(0, Number(budgetUsd) || 0), budgetPeriod,
@@ -582,6 +678,24 @@ export class Vault {
       if (tier) s.tier = tier; else delete s.tier;
       return Vault.publicScoped(s);
     });
+  }
+
+  /** Reuse or mint a limited agent launch key. The plaintext is kept sealed in the vault so configure/run need not persist the universal key. */
+  ensureAgentKey(label) {
+    const name = String(label || '').trim().slice(0, 80);
+    if (!name) throw new Error('label is required');
+    const existing = this.read().scopedKeys.find(x => !x.revokedAt && x.agentLaunch === true && x.label.toLowerCase() === name.toLowerCase());
+    if (existing?.sealed) {
+      try { return { scoped: Vault.publicScoped(existing), key: decrypt(existing.sealed, getDataKey({ allowCreate: false })) }; }
+      catch { /* fall through and mint a replacement */ }
+    }
+    if (existing) this.revokeScopedKey(existing.id);
+    const created = this.createScopedKey({ label: name, kind: 'agent' });
+    this.mutate(d => {
+      const s = d.scopedKeys.find(x => x.id === created.scoped.id);
+      if (s) { s.agentLaunch = true; s.sealed = encrypt(created.key, getDataKey({ allowCreate: false })); }
+    });
+    return created;
   }
 
   /** Mint a scoped key. Returns { scoped, key }; the plaintext key is only returned here, once. */
@@ -691,6 +805,60 @@ export class Vault {
 
   touchScopedKey(id) {
     try { this.mutate(d => { const s = d.scopedKeys.find(x => x.id === id); if (s) s.lastUsedAt = new Date().toISOString(); }); } catch {}
+  }
+
+  // ---- scoped, revocable, expiring write grants ---------------------------
+  createWriteGrant({ agent, action, expiresAt, note = '' } = {}, nowMs = Date.now()) {
+    if (typeof agent !== 'string') throw new Error('Write grant agent must be a non-empty name of 80 characters or fewer, with no wildcards.');
+    const agentName = agent.trim();
+    if (!agentName || agentName.length > 80 || agentName.includes('*')) throw new Error('Write grant agent must be a non-empty name of 80 characters or fewer, with no wildcards.');
+    if (typeof action !== 'string' || !WRITE_ACTIONS.includes(action)) throw new Error('Write grant action is not allowed.');
+    const expiry = expiresAt instanceof Date ? expiresAt.getTime() : typeof expiresAt === 'number' ? expiresAt : Date.parse(expiresAt);
+    if (!Number.isFinite(expiry) || expiry <= nowMs || expiry > nowMs + MAX_WRITE_GRANT_MS) {
+      throw new Error('Write grant expiry must be in the future and within 90 days.');
+    }
+    const grant = {
+      id: crypto.randomUUID(), agent: agentName, action, note: cleanText(note, 200),
+      createdAt: new Date(nowMs).toISOString(), expiresAt: new Date(expiry).toISOString(),
+      revokedAt: null, lastUsedAt: null
+    };
+    return this.mutate(d => {
+      d.writeGrants = d.writeGrants || [];
+      d.writeGrants.push(grant);
+      return { ...grant, active: true };
+    });
+  }
+
+  revokeWriteGrant(id) {
+    return this.mutate(d => {
+      const g = (d.writeGrants || []).find(x => x.id === id);
+      if (!g) throw new Error('Write grant not found.');
+      if (!g.revokedAt) g.revokedAt = new Date().toISOString();
+      return { ...g, active: false };
+    });
+  }
+
+  listWriteGrants({ includeInactive = true, nowMs = Date.now() } = {}) {
+    return (this.read().writeGrants || []).map(g => ({
+      ...g, active: !g.revokedAt && Date.parse(g.expiresAt) > nowMs
+    })).filter(g => includeInactive || g.active);
+  }
+
+  matchWriteGrant({ agent, action } = {}, data = this.read(), nowMs = Date.now()) {
+    const who = String(agent || '').trim().toLowerCase();
+    if (!who || typeof action !== 'string') return null;
+    const g = (data.writeGrants || []).find(x => !x.revokedAt && Date.parse(x.expiresAt) > nowMs
+      && String(x.agent || '').trim().toLowerCase() === who && x.action === action);
+    return g ? { ...g, active: true } : null;
+  }
+
+  touchWriteGrant(id) {
+    return this.mutate(d => {
+      const g = (d.writeGrants || []).find(x => x.id === id);
+      if (!g) return false;
+      g.lastUsedAt = new Date().toISOString();
+      return true;
+    });
   }
 
   // ---- cloud / storage credentials ----------------------------------------

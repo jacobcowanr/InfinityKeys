@@ -4,6 +4,7 @@
 import { agentSnippet } from './agents.js';
 import { CONNECTION_MODEL } from './connection-check.js';
 import { memberRoutes } from './members.js';
+import { fetchSameOrigin } from './net.js';
 
 // kind: workflow | framework | coding. route: which gateway route the tool uses. docs: the official page the setup follows.
 export const WORKFLOW_TOOLS = [
@@ -102,8 +103,8 @@ export async function checkWorkflowConnection({ baseUrl, key, fetchImpl = fetch,
   if (!origin) return { status: 'unreachable' };
   if (!key) return { status: 'key_rejected' };
   try {
-    const r = await fetchImpl(`${origin}/v1/models`, {
-      redirect: 'error', signal: AbortSignal.timeout(2000), headers: { Authorization: `Bearer ${key}` }
+    const r = await fetchSameOrigin(fetchImpl, `${origin}/v1/models`, {
+      signal: AbortSignal.timeout(2000), headers: { Authorization: `Bearer ${key}` }
     });
     // The gateway answers 429 here only to a key it has just refused, after many bad logins.
     if ([401, 403, 429].includes(r.status)) return { status: 'key_rejected' };

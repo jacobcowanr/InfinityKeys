@@ -11,6 +11,7 @@
 - **[Agent Workspace](agent-workspace.md):** The built-in chat, its permissions, and the model catalog.
 - **[Agent engine interface](agent-harness-adapters.md):** Replace the built-in agent engine.
 - **[Agents, MCP, and CLI](agents-mcp-cli.md):** Connect clients and use the MCP tools or CLI.
+- **[Remote connections](remote-connections.md):** Let an agent on another service, such as Composio, see key health and usage.
 - **[Local AI and media](local-ai-and-media.md):** Ollama, local inference, speech, transcription, and image tools.
 - **[Vault and security](vault-and-security.md):** Vault protection, key scopes, backups, recovery, and threat model.
 - **[Agent platform research](agent-platform-research.md):** Which agent tools connect, and which hosted platforms were researched but are not supported.

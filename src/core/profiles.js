@@ -9,7 +9,7 @@ import { forgetPerformance } from './performance.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { baseHome, profilesIndexFile, profileDir, validProfileId, DEFAULT_PROFILE, setActiveProfile } from './paths.js';
+import { baseHome, profilesIndexFile, profileDir, validProfileId, DEFAULT_PROFILE, setActiveProfile, replaceFile } from './paths.js';
 
 export const MAX_PROFILES = 20;
 const NAME_MAX = 40;
@@ -18,11 +18,7 @@ function defaultEntry() { return { id: DEFAULT_PROFILE, name: 'Default', created
 function freshIndex() { return { version: 1, active: DEFAULT_PROFILE, profiles: [defaultEntry()] }; }
 
 function writeIndex(idx) {
-  const file = profilesIndexFile();
-  const tmp = `${file}.${process.pid}.tmp`;
-  const fd = fs.openSync(tmp, 'w', 0o600);
-  try { fs.writeSync(fd, JSON.stringify(idx, null, 2) + '\n'); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
-  fs.renameSync(tmp, file);
+  replaceFile(profilesIndexFile(), JSON.stringify(idx, null, 2) + '\n');
   return idx;
 }
 

@@ -50,6 +50,21 @@ export function profileId() {
   return indexedActive();
 }
 
+/** Replaces a private file in one step. When the new copy can't be written in full (a full disk), this fails and the old file stays as it was. */
+export function replaceFile(file, text) {
+  const tmp = `${file}.${process.pid}.tmp`;
+  try {
+    try { fs.rmSync(tmp, { force: true }); } catch {}
+    const fd = fs.openSync(tmp, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | (fs.constants.O_NOFOLLOW || 0), 0o600);
+    // writeFileSync goes on until every byte is out; writeSync may stop early and only say so in its return value.
+    try { fs.writeFileSync(fd, text); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+    fs.renameSync(tmp, file);
+  } catch (e) { try { fs.rmSync(tmp, { force: true }); } catch {} throw e; }
+}
+
+/** Where a file really is: a link (a dotfiles folder, a synced folder) is followed, so replacing the file keeps the link. */
+export function throughLink(file) { try { return fs.realpathSync(file); } catch { return path.resolve(file); } }
+
 /** The current profile's data folder. A non-default profile must already exist (it is never created here). */
 export function home() {
   const id = profileId();
@@ -70,7 +85,9 @@ export const bundledStorageFile = () => path.join(APP_ROOT, 'data', 'storage.jso
 export const mcpServerScript = () => path.join(APP_ROOT, 'src', 'mcp', 'server.js');
 export const usageFile = () => path.join(home(), 'usage.json');
 export const performanceFile = () => path.join(home(), 'performance.json');
+export const serverUseFile = () => path.join(home(), 'server-use.json');
 export const auditFile = () => path.join(home(), 'audit.jsonl');
+export const remoteAuditFile = () => path.join(home(), 'audit-remote.jsonl');
 export const cacheDir = () => { const d = path.join(home(), 'cache'); fs.mkdirSync(d, { recursive: true, mode: 0o700 }); return d; };
 export const cacheStatsFile = () => path.join(home(), 'cache-stats.json');
 export const remindersStateFile = () => path.join(home(), 'reminders-state.json');

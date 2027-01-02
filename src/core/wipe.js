@@ -10,9 +10,11 @@
 // so restoring it (quit the app, copy it back over vault.enc) only works while that key is unchanged.
 import fs from 'node:fs';
 import path from 'node:path';
-import { vaultFile, home, usageFile, auditFile, gatewayLogFile, cacheStatsFile, remindersStateFile } from './paths.js';
+import { vaultFile, home, auditFile, remoteAuditFile, gatewayLogFile, cacheStatsFile, remindersStateFile, serverUseFile } from './paths.js';
 import { cacheClear } from './cache.js';
 import { forgetPerformance } from './performance.js';
+import { forgetUsage } from './usage.js';
+import { clearConnections } from './remote-connections.js';
 
 export const CONFIRM_PHRASE = 'REMOVE ALL';
 
@@ -25,8 +27,9 @@ export function previewRemoveAll(vault) {
     oauthTokens: (d.oauthTokens || []).length,
     chain: d.chain.length,
     scopedKeys: (d.scopedKeys || []).length,
+    remoteConnections: d.remote.connections.length,
     reports: (d.reports || []).length,
-    history: ['usage.json', 'audit.jsonl', 'audit.1.jsonl', 'gateway-log.jsonl', 'agent-chats'].filter(f => fs.existsSync(path.join(home(), f))).length > 0
+    history: ['usage.json', 'audit.jsonl', 'audit.1.jsonl', 'audit-remote.jsonl', 'audit-remote.1.jsonl', 'gateway-log.jsonl', 'agent-chats'].filter(f => fs.existsSync(path.join(home(), f))).length > 0
       || (d.reports || []).length > 0
   };
 }
@@ -71,6 +74,7 @@ export function removeAllData(vault, { confirm, keepSafetyCopy = true, scopedKey
     d.credentials = [];
     d.oauthTokens = [];
     d.chatgptPlan = { hostId: d.chatgptPlan?.hostId || '', activeId: '', accounts: [] };
+    clearConnections(d);   // the switches and the key pair stay: the key signs the removals the relay still has to hear about
     if (d.settings?.caps?.perKey) d.settings.caps.perKey = {};   // per-key spend caps point at removed key ids
     if (scopedKeys) d.scopedKeys = [];
     if (history) d.reports = [];
@@ -81,11 +85,14 @@ export function removeAllData(vault, { confirm, keepSafetyCopy = true, scopedKey
 
   // 3. Optional history files.
   if (history) {
-    for (const f of [usageFile(), auditFile(), auditFile().replace(/\.jsonl$/, '.1.jsonl'), gatewayLogFile(), remindersStateFile(), cacheStatsFile()]) {
-      try { fs.rmSync(f, { force: true }); } catch {}
+    forgetUsage();
+    const failed = [];
+    for (const f of [auditFile(), auditFile().replace(/\.jsonl$/, '.1.jsonl'), remoteAuditFile(), remoteAuditFile().replace(/\.jsonl$/, '.1.jsonl'), gatewayLogFile(), remindersStateFile(), cacheStatsFile(), serverUseFile()]) {
+      try { fs.rmSync(f, { force: true }); } catch (e) { failed.push(e.code || 'error'); }
     }
-    try { fs.rmSync(path.join(home(), 'agent-chats'), { recursive: true, force: true }); } catch {}   // Agent Workspace conversations
-    try { cacheClear({ resetStats: true }); } catch {}
+    try { fs.rmSync(path.join(home(), 'agent-chats'), { recursive: true, force: true }); } catch (e) { failed.push(e.code || 'error'); }
+    try { cacheClear({ resetStats: true }); } catch (e) { failed.push(e.code || 'error'); }
+    if (failed.length) throw new Error('Some history files could not be removed.');
   }
 
   return {

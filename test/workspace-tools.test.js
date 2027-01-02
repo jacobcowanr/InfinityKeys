@@ -62,7 +62,7 @@ test('files that usually hold secrets ask every time and are left out of search'
   const s = await x.call('search_files', { query: 'alpha' }); assert.match(s.text, /a\.txt:1/); assert.doesNotMatch(s.text, /TOKEN|\.env/);
 });
 
-test('writing shows what will change, and an edit must match exactly once', async t => {
+test('writing shows what will change, and an edit must match exactly once', { skip: process.platform !== 'linux' }, async t => {
   const x = setup(t);
   assert.equal((await x.call('edit_file', { path: 'a.txt', old_text: 'beta', new_text: 'gamma' })).ok, true);
   assert.equal(fs.readFileSync(path.join(x.root, 'a.txt'), 'utf8'), 'alpha\ngamma\n');
@@ -141,4 +141,12 @@ test('attachments: text and pictures by content, never InfinityKeys\' own files 
   assert.deepEqual(readAttachment(f('n.md', 'hi')), { kind: 'text', name: 'n.md', text: 'hi' }); assert.equal(readAttachment(f('fake.txt', Buffer.from('89504e470d0a', 'hex'))).kind, 'image');
   for (const bad of [f('b.bin', Buffer.from([1, 0, 2])), f('big.txt', 'x'.repeat(200 * 1024)), x.root]) assert.throws(() => readAttachment(bad));
   fs.symlinkSync(path.join(x.vault, 'vault.enc'), path.join(x.root, 'l')); assert.throws(() => readAttachment(path.join(x.root, 'l'), [x.vault]), /own files/);
+});
+
+test('writes refuse when the destination folder cannot be guaranteed', { skip: process.platform === 'linux' }, async t => {
+  const x = setup(t, { policy: { read: 'allow', write: 'allow', run: 'off', network: 'off' } });
+  const r = await x.call('write_file', { path: 'b.txt', content: 'x' });
+  assert.equal(r.ok, false);
+  assert.match(r.text, /cannot guarantee the destination folder/);
+  assert.equal(fs.existsSync(path.join(x.root, 'b.txt')), false);
 });

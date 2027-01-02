@@ -2,13 +2,12 @@
 //
 // A key with no health check used to just say "add a custom check URL". Now the app scans for one, in a way that
 // never hands a key to a host nobody vetted. A key is only ever sent to:
-//   1. the key's own base URL (typed by you),
-//   2. the provider's own endpoint from the bundled provider list, or
-//   3. a short built-in list of well-known services, matched by the key's NAME (hosts and paths taken from each
-//      service's own documentation; see KNOWN_SERVICES).
-// Names that match none of these are not scanned: the message says what to add instead. Every probe is a plain GET
+//   1. the key's own base URL (typed by you), or
+//   2. the provider's own endpoint from the bundled provider list.
+// A key name is not enough to send the secret to a guessed host. Names that match none of these are not scanned:
+// the message says what to add instead. Every probe is a plain GET
 // that reads something (a model list, "who am I"), over https (or a local address), with a short timeout.
-import { getProvider } from './providers.js';
+import { getProvider, keyDestinationConfirmed } from './providers.js';
 import { secretSafeUrl, fetchSameOrigin } from './net.js';
 
 // Services we know by name. (Bot and OAuth tokens, such as Discord's, are not API keys: they are kept in Tokens and never checked.) `names` matches the key's name; `checks` are tried in order. Sources: each service's
@@ -40,18 +39,21 @@ export function scanPlan(key) {
     if (!secretSafeUrl(c.url).ok) return;
     if (!plan.some(p => p.url === c.url && p.auth === c.auth)) plan.push({ method: 'GET', auth: 'bearer', ...c, from });
   };
-  if (key.baseUrl) for (const p of BASE_PATHS) add({ url: trimSlash(key.baseUrl) + p }, 'your base URL');
+  if (key.baseUrl) {
+    // An explicit base URL is the credential's origin. Do not fall through to a
+    // name-matched service: a 404 on the guessed path must not send the secret elsewhere.
+    for (const p of BASE_PATHS) add({ url: trimSlash(key.baseUrl) + p }, 'your base URL');
+    return plan;
+  }
   const prov = getProvider(key.provider);
   if (prov?.openaiBaseUrl) for (const p of ['/models']) add({ url: trimSlash(prov.openaiBaseUrl) + p }, `${prov.name} provider list`);
-  const svc = KNOWN_SERVICES.find(s => s.names.test(String(key.name || '')));
-  if (svc) for (const c of svc.checks) add(c, svc.name);
   return plan;
 }
 
 /** Why a key can't be scanned (shown to the user), or null when there is something to try. */
 export function unscannableReason(key) {
   if (scanPlan(key).length) return null;
-  return 'No health check found: this key\'s name matches no service InfinityKeys knows. Add its API base URL under Edit → Advanced and the app will find the check.';
+  return 'No health check found: this key has no base URL or catalog endpoint. Add its API base URL under Edit → Advanced and the app will find the check.';
 }
 
 async function probe(c, secret, { fetchImpl, timeoutMs, buildRequest, classify }) {
@@ -69,6 +71,7 @@ async function probe(c, secret, { fetchImpl, timeoutMs, buildRequest, classify }
  * Returns { check, from, status, state } or null.
  */
 export async function discoverCheck(key, { fetchImpl = fetch, timeoutMs = 8000, buildRequest, classify } = {}) {
+  if (!keyDestinationConfirmed(key)) return null;
   let rejected = null;
   for (const c of scanPlan(key)) {
     const r = await probe(c, key.secret, { fetchImpl, timeoutMs, buildRequest, classify });

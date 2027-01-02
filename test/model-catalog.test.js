@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { tempHome, mockServer } from './helpers.js';
-import { SOURCES, createCatalog, accessibleModels } from '../src/core/model-catalog.js';
+import { SOURCES, createCatalog, accessibleModels, fetchJsonBounded } from '../src/core/model-catalog.js';
 import { estimateCost, priceFor } from '../src/core/pricing.js';
 import { tierClass } from '../src/core/tiers.js';
 
@@ -111,4 +111,19 @@ test('estimates find a dated model name, and leave out cache prices that cannot 
   assert.equal(p('gpt-q-max'), null, 'another model is not a dated one'); assert.equal(p('gpt-q-0613'), null, 'nor is a bare number');
   assert.deepEqual(p('zero-write'), [2, 0.2, 2]); assert.deepEqual(p('low-write'), [2, 0.2, 2]); assert.deepEqual(p('dear'), [2, 0.2, 2.5]);
   assert.deepEqual(p('zero-read'), [2, undefined, undefined]); assert.deepEqual(p('high-read'), [2, undefined, undefined]);
+});
+
+test('fetchJsonBounded enforces byte limits and timeout without buffering unbounded responses', async () => {
+  await assert.rejects(
+    fetchJsonBounded('https://example.invalid/big.json', {
+      maxBytes: 10,
+      fetchImpl: async () => new Response('{"data":"this-is-more-than-10-bytes"}')
+    }),
+    /too large/
+  );
+  const ok = await fetchJsonBounded('https://example.invalid/ok.json', {
+    maxBytes: 64,
+    fetchImpl: async () => new Response('{"ok":true}')
+  });
+  assert.deepEqual(ok.json, { ok: true });
 });

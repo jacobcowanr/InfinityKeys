@@ -49,7 +49,7 @@ test('changing the language in Settings gives the same page as opening it in tha
 
 test('changing the language keeps unsaved edits, shown passwords, the open place and the focus', async () => {
   await settings();
-  const boxes = ['#setClip', '#netLan', '#profNewSwitch', '#setNotices'];
+  const boxes = ['#setClip', '#netOn', '#profNewSwitch', '#setNotices'];
   const fields = { '#setPort': '24444', '#setLead': '21', '#setFeed': 'https://example.com/list.json', '#appPass': 'fixture words 1', '#vpNew': 'fixture words 2',
     '#setHook': 'https://example.com/hook', '#exPass': 'fixture words 3', '#bkPass': 'fixture words 4', '#netPass': 'fixture words 5', '#profNew': 'Draft profile' };
   for (const [id, value] of Object.entries(fields)) await page.fill(id, value);

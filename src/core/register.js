@@ -12,7 +12,14 @@ const day = (iso) => (iso ? String(iso).slice(0, 10) : '');
 
 /** Make text safe inside one Markdown table cell. */
 export function cell(v) {
-  return String(v ?? '').replace(/[\r\n]+/g, ' ').replace(/\|/g, '\\|').replace(/\s+/g, ' ').trim();
+  return String(v ?? '')
+    .replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/\\/g, '\\\\')
+    .replace(/\|/g, '\\|')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
 }
 
 function rotateBy(k) {
@@ -31,6 +38,10 @@ function accessFor(k, data, now) {
   const parts = [];
   if (pos >= 0) parts.push(`universal key (chain #${pos + 1})`);
   else if (anthropic) parts.push('universal key (/anthropic)');
+  for (const u of data.universals || []) {
+    const i = (u.chain || []).findIndex(c => c.keyId === k.id);
+    if (i >= 0) parts.push(`${u.name || `universal key ${u.slot}`} (chain #${i + 1})`);
+  }
   if (viaGateway) {
     const agents = (data.scopedKeys || [])
       .filter(s => !s.revokedAt && !(s.expiresAt && Date.parse(s.expiresAt) <= now))

@@ -52,6 +52,7 @@ export function normalizeCredential(input = {}, prev = null) {
   if (!fields.endpoint) fields.endpoint = endpointFor(provider, fields);
   if (!fields.region && cloudProvider(provider).defaultRegion && provider !== 's3-compatible') fields.region = cloudProvider(provider).defaultRegion;
   if (fields.endpoint && !/^https:\/\//i.test(fields.endpoint) && !/^http:\/\/(localhost|127\.|10\.|192\.168\.)/i.test(fields.endpoint)) throw new Error('Endpoint must be an https:// URL');
+  for (const id of FIELD_IDS) if (typeof fields[id] === 'string' && /[\r\n\0]/.test(fields[id])) throw new Error('Credential fields must be single lines.');
   if (!fields.accessKeyId && !fields.secretAccessKey && !fields.apiToken) throw new Error('Add at least an access key ID and secret, or an API token');
   const name = String(input.name ?? prev?.name ?? '').trim() || `${cloudProvider(provider).name}${fields.bucket ? ` · ${fields.bucket}` : ''}`;
   return { provider, name: name.slice(0, 100), fields, notes: String(input.notes ?? prev?.notes ?? '').slice(0, 2000) };
@@ -70,31 +71,36 @@ export function publicCredential(c) {
     createdAt: c.createdAt, updatedAt: c.updatedAt, consoleUrl: cloudProvider(c.provider).consoleUrl };
 }
 
+/** One POSIX single-quoted shell word ('' for an empty value). */
+export const shQuote = (value) => `'${String(value ?? '').replace(/'/g, `'\\''`)}'`;
+/** One single-line INI value; newlines/NUL cannot start another setting. */
+const iniValue = (value) => String(value ?? '').replace(/[\r\n\0]+/g, ' ').trim();
+
 /** Copy-ready snippets. Pass a masked credential for display, the real one for the clipboard. */
 export function cloudSnippets(c) {
-  const f = c.fields || {};
+  const f = c.fields || {}, q = shQuote;
   const out = [];
   if (f.accessKeyId || f.secretAccessKey) {
     out.push({ id: 'env', label: 'Environment variables', text: [
-      `export AWS_ACCESS_KEY_ID=${f.accessKeyId || ''}`, `export AWS_SECRET_ACCESS_KEY=${f.secretAccessKey || ''}`,
-      f.endpoint && `export AWS_ENDPOINT_URL=${f.endpoint}`, `export AWS_REGION=${f.region || 'auto'}`, f.bucket && `export S3_BUCKET=${f.bucket}`
+      `export AWS_ACCESS_KEY_ID=${q(f.accessKeyId || '')}`, `export AWS_SECRET_ACCESS_KEY=${q(f.secretAccessKey || '')}`,
+      f.endpoint && `export AWS_ENDPOINT_URL=${q(f.endpoint)}`, `export AWS_REGION=${q(f.region || 'auto')}`, f.bucket && `export S3_BUCKET=${q(f.bucket)}`
     ].filter(Boolean).join('\n') });
     out.push({ id: 'awscli', label: 'AWS CLI', text: [
-      `aws configure set aws_access_key_id ${f.accessKeyId || ''} --profile ${profileName(c)}`,
-      `aws configure set aws_secret_access_key ${f.secretAccessKey || ''} --profile ${profileName(c)}`,
-      `aws configure set region ${f.region || 'auto'} --profile ${profileName(c)}`,
-      f.endpoint && `aws configure set endpoint_url ${f.endpoint} --profile ${profileName(c)}`,
-      `aws s3 ls ${f.bucket ? `s3://${f.bucket}` : ''} --profile ${profileName(c)}`.trim()
+      `aws configure set aws_access_key_id ${q(f.accessKeyId || '')} --profile ${q(profileName(c))}`,
+      `aws configure set aws_secret_access_key ${q(f.secretAccessKey || '')} --profile ${q(profileName(c))}`,
+      `aws configure set region ${q(f.region || 'auto')} --profile ${q(profileName(c))}`,
+      f.endpoint && `aws configure set endpoint_url ${q(f.endpoint)} --profile ${q(profileName(c))}`,
+      `aws s3 ls ${f.bucket ? q(`s3://${f.bucket}`) : ''} --profile ${q(profileName(c))}`.trim()
     ].filter(Boolean).join('\n') });
     const rcProvider = { 'cloudflare-r2': 'Cloudflare', 'aws-s3': 'AWS', 'do-spaces': 'DigitalOcean', wasabi: 'Wasabi', 'backblaze-b2': 'Other' }[c.provider] || 'Other';
     out.push({ id: 'rclone', label: 'rclone (~/.config/rclone/rclone.conf)', text: [
-      `[${profileName(c)}]`, 'type = s3', `provider = ${rcProvider}`, `access_key_id = ${f.accessKeyId || ''}`, `secret_access_key = ${f.secretAccessKey || ''}`,
-      f.endpoint && `endpoint = ${f.endpoint}`, `region = ${f.region || 'auto'}`, c.provider === 'cloudflare-r2' && 'acl = private'
+      `[${profileName(c)}]`, 'type = s3', `provider = ${iniValue(rcProvider)}`, `access_key_id = ${iniValue(f.accessKeyId)}`, `secret_access_key = ${iniValue(f.secretAccessKey)}`,
+      f.endpoint && `endpoint = ${iniValue(f.endpoint)}`, `region = ${iniValue(f.region || 'auto')}`, c.provider === 'cloudflare-r2' && 'acl = private'
     ].filter(Boolean).join('\n') });
   }
   if (f.apiToken) {
     out.push({ id: 'cfapi', label: 'Cloudflare API (wrangler / curl)', text: [
-      `export CLOUDFLARE_API_TOKEN=${f.apiToken}`, f.accountId && `export CLOUDFLARE_ACCOUNT_ID=${f.accountId}`, '',
+      `export CLOUDFLARE_API_TOKEN=${q(f.apiToken)}`, f.accountId && `export CLOUDFLARE_ACCOUNT_ID=${q(f.accountId)}`, '',
       'curl https://api.cloudflare.com/client/v4/user/tokens/verify -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN"'
     ].filter(x => x !== false && x != null).join('\n') });
   }
@@ -139,7 +145,9 @@ function fieldFor(name, family) {
 export function groupCloudVars(text = '', filename = 'pasted text') {
   const groups = new Map();
   String(text).split(/\r?\n/).forEach((raw, i) => {
-    let m = raw.replace(/^\s*(#|\/\/)\s*/, '').match(/^\s*(?:export\s+|set\s+|\$env:)?["']?([A-Za-z_][A-Za-z0-9_]*)["']?\s*(?:=|:=|:)\s*["'`]?(.*?)["'`]?\s*[,;]?\s*$/);
+    let m = raw.trim().replace(/^(#|\/\/)\s*/, '').match(/^(?:export\s+|set\s+|\$env:)?["']?([A-Za-z_][A-Za-z0-9_]*)["']?\s*(?:=|:=|:)(.*)$/);
+    // The end of the value is cut off in steps: one pattern for all of it takes minutes on a line with a very long gap.
+    if (m) m[2] = m[2].trim().replace(/[,;]$/, '').trimEnd().replace(/^["'`]/, '').replace(/["'`]$/, '');
     // Table rows (CSV/TSV arrive tab-separated): the first cell names the field, either as a variable
     // (CLOUDFLARE_R2_ACCESS_KEY_ID) or in words ("Cloudflare R2 access key ID"); the next filled cell is its value.
     if (raw.includes('\t')) {

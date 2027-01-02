@@ -2,6 +2,7 @@
 // Stored as key.server in the vault. It holds no secret: the account key is referenced by its id.
 import { isPodKey } from '../renderer/pod-key.js';
 import { isUncensored } from '../renderer/uncensored.js';
+import { secretSafeUrl } from './net.js';
 
 export const IDLE_DEFAULT = 20;   // minutes; 0 turns auto-stop off
 export const SERVER_HOSTS = {
@@ -30,7 +31,7 @@ const ipAddressHost = (url) => {
 
 /** A RunPod account key (rpa_…): it belongs to RunPod's account API, never to a pod — even if a
  *  pod address was saved on its row by mistake. (isPodKey already excludes it; this is the same guard.) */
-export const isRunPodAccountKey = (key) => key?.provider === 'runpod' && String(key?.secret ?? '').startsWith('rpa_');
+export const isRunPodAccountKey = (key) => String(key?.secret ?? '').startsWith('rpa_');
 
 /** A key whose endpoint is a rented GPU server InfinityKeys controls: linked to one, at a
  *  Thunder or instance address, at a bare-IP instance address, or a RunPod pod's own key. */
@@ -67,6 +68,7 @@ export function cleanServerLink(input, { key, keys }) {
   const host = SERVER_HOSTS[input?.host];
   if (!host) throw new Error('Choose Thunder Compute or RunPod.');
   if (!key || !['custom', 'runpod'].includes(key.provider)) throw new Error('Only a Custom or RunPod key can be linked to a server.');
+  if (isRunPodAccountKey(key)) throw new Error('A RunPod account key cannot be linked as a model key. Save the pod\'s model key separately.');
   if (input.accountKeyId === key.id) throw new Error('A key cannot be its own account key. Save the server\'s model key and your account key separately.');
   const account = (keys || []).find(k => k.id === input.accountKeyId);
   if (!account || account.provider !== host.accountProvider || isPodKey(account)) throw new Error(`Choose a saved ${host.name} account key.`);
@@ -81,6 +83,8 @@ export function cleanServerLink(input, { key, keys }) {
     const podId = String(input.podId || '').trim();
     if (!/^[A-Za-z0-9-]{1,64}$/.test(podId)) throw new Error('Enter the pod ID (letters, numbers and dashes).');
     if (!key.baseUrl) throw new Error('Set this key\'s base URL to the pod\'s address first (Edit).');
+    const safe = secretSafeUrl(key.baseUrl);
+    if (!safe.ok) throw new Error(`This key's base URL cannot carry a secret: ${safe.reason}.`);
     return { ...link, podId };
   }
 

@@ -20,7 +20,7 @@ test('doctor probes loopback only, summarizes chain state, and never returns pri
   const result = await gatewayDoctor({ read: () => snapshot }, { fetchImpl: async (url, init) => {
     seen.push(url);
     assert.equal(init.headers, undefined);
-    assert.equal(init.redirect, 'error');
+    assert.equal(init.redirect, 'manual');
     return Response.json({ ok: true, data: 'raw details are not returned' });
   } });
   assert.deepEqual(seen, ['http://127.0.0.1:8877/health']);

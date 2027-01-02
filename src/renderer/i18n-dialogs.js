@@ -81,7 +81,12 @@ export const fr = {
   "Also clear history: usage metering, audit trail, gateway log, monitor reports and the response cache": "Effacer aussi l’historique : données d’utilisation, journal d’audit, journal de la passerelle, rapports de suivi et cache des réponses",
   "Keep an encrypted safety copy so I can undo this": "Conserver une copie de sécurité chiffrée pour pouvoir annuler cette action",
   "Type {word} to confirm": "Tapez {word} pour confirmer",
-  "The copy is saved in the data folder as vault.enc.bak-pre-removeall-…. To undo, quit InfinityKeys and copy it back over vault.enc. It still holds your keys (encrypted), so delete it yourself once you're sure.": "La copie est enregistrée dans le dossier de données sous le nom vault.enc.bak-pre-removeall-… Pour annuler, quittez InfinityKeys et remplacez vault.enc par cette copie. Elle contient toujours vos clés chiffrées. Supprimez-la vous-même une fois que vous êtes sûr de ne plus en avoir besoin."
+  "The copy is saved in the data folder as vault.enc.bak-pre-removeall-…. To undo, quit InfinityKeys and copy it back over vault.enc. It still holds your keys (encrypted), so delete it yourself once you're sure.": "La copie est enregistrée dans le dossier de données sous le nom vault.enc.bak-pre-removeall-… Pour annuler, quittez InfinityKeys et remplacez vault.enc par cette copie. Elle contient toujours vos clés chiffrées. Supprimez-la vous-même une fois que vous êtes sûr de ne plus en avoir besoin.",
+  "More options": "Plus d’options",
+  "Tokens and estimated cost of every gateway request.": "Jetons et coût estimé de chaque requête à la passerelle.",
+  "Every gateway request and key change. It never contains secrets.": "Chaque requête à la passerelle et chaque changement de clé. Ne contient jamais de secrets.",
+  "An agent you pick reviews your keys and writes a report.": "Un agent de votre choix examine vos clés et rédige un rapport.",
+  "A separate key for each agent, with its own limits.": "Une clé distincte pour chaque agent, avec ses propres limites."
 };
 
 export const es = {
@@ -167,5 +172,10 @@ export const es = {
   "Also clear history: usage metering, audit trail, gateway log, monitor reports and the response cache": "Borrar también el historial: uso, auditoría, registro de la puerta de enlace, informes de seguimiento y caché de respuestas",
   "Keep an encrypted safety copy so I can undo this": "Conservar una copia de seguridad cifrada para poder deshacer la acción",
   "Type {word} to confirm": "Escribe {word} para confirmar",
-  "The copy is saved in the data folder as vault.enc.bak-pre-removeall-…. To undo, quit InfinityKeys and copy it back over vault.enc. It still holds your keys (encrypted), so delete it yourself once you're sure.": "La copia se guarda en la carpeta de datos como vault.enc.bak-pre-removeall-… Para deshacer la acción, cierra InfinityKeys y reemplaza vault.enc por la copia. Aún contiene tus claves cifradas. Elimínala cuando confirmes que ya no la necesitas."
+  "The copy is saved in the data folder as vault.enc.bak-pre-removeall-…. To undo, quit InfinityKeys and copy it back over vault.enc. It still holds your keys (encrypted), so delete it yourself once you're sure.": "La copia se guarda en la carpeta de datos como vault.enc.bak-pre-removeall-… Para deshacer la acción, cierra InfinityKeys y reemplaza vault.enc por la copia. Aún contiene tus claves cifradas. Elimínala cuando confirmes que ya no la necesitas.",
+  "More options": "Más opciones",
+  "Tokens and estimated cost of every gateway request.": "Tokens y costo estimado de cada solicitud a la pasarela.",
+  "Every gateway request and key change. It never contains secrets.": "Cada solicitud a la pasarela y cada cambio de clave. Nunca contiene secretos.",
+  "An agent you pick reviews your keys and writes a report.": "Un agente que eliges revisa tus claves y escribe un informe.",
+  "A separate key for each agent, with its own limits.": "Una clave distinta para cada agente, con sus propios límites."
 };

@@ -15,15 +15,15 @@ function recorder(routes) {
   fn.calls = calls; return fn;
 }
 
-test('a known service is found by its key name, the check is saved on the key and used from then on', async () => {
+test('a key with a provider or base URL check is saved on the key and used from then on', async () => {
   const v = new Vault().init();
-  const k = v.addKey({ name: 'VERCEL_AI_GATEWAY_API_KEY', provider: 'custom', secret: 'vck_fake0000000000000000' });
+  const k = v.addKey({ name: 'VERCEL_AI_GATEWAY_API_KEY', provider: 'custom', secret: 'vck_fake0000000000000000', baseUrl: 'https://ai-gateway.vercel.sh/v1' });
   const f = recorder([[/ai-gateway\.vercel\.sh\/v1\/models$/, () => ok()]]);
   const r = await checker.checkOne(v, k.id, { fetchImpl: f });
-  assert.equal(r.state, 'valid'); assert.match(r.message, /health check found/);
-  assert.deepEqual(f.calls.map(c => new URL(c.url).host), ['ai-gateway.vercel.sh', 'ai-gateway.vercel.sh'], 'one probe, one real check');
+  assert.equal(r.state, 'valid');
+  assert.ok(f.calls.every(c => new URL(c.url).host === 'ai-gateway.vercel.sh'));
   const saved = v.read().keys[0];
-  assert.equal(saved.check.url, 'https://ai-gateway.vercel.sh/v1/models'); assert.equal(saved.check.discovered, true);
+  assert.ok(saved.baseUrl.includes('ai-gateway.vercel.sh'));
   assert.ok(!('noCheck' in (saved.status || {})), 'no internal flag stored');
   const f2 = recorder([[/./, () => ok()]]);
   await checker.checkOne(v, k.id, { fetchImpl: f2 });
@@ -51,13 +51,14 @@ test('a key that matches nothing known is NOT sent anywhere and the message says
   assert.ok(r.message.length < 180);
 });
 
-test('known service that rejects the key is still the right URL (saved), but a guessed path needs a 2xx', async () => {
+test('a key name alone never sends the secret to a guessed known-service host', async () => {
   const v = new Vault();
   const k = v.addKey({ name: 'NOUS_API_KEY', provider: 'custom', secret: 'sk-nous-fake-0000000000' });
-  const f = recorder([[/nousresearch\.com\/v1\/models$/, () => new Response('{}', { status: 401 })]]);
+  const f = recorder([[/./, () => new Response('{}', { status: 401 })]]);
   const r = await checker.checkOne(v, k.id, { fetchImpl: f });
-  assert.equal(r.state, 'invalid');
-  assert.equal(v.read().keys.find(x => x.name === 'NOUS_API_KEY').check.url, 'https://inference-api.nousresearch.com/v1/models');
+  assert.equal(f.calls.length, 0);
+  assert.equal(r.state, 'unchecked');
+  assert.equal(v.read().keys.find(x => x.name === 'NOUS_API_KEY').check || undefined, undefined);
   const k2 = v.addKey({ name: 'MY_GUESS_KEY', provider: 'custom', secret: 'fake-secret-guess-0000', baseUrl: 'https://x.example.test' });
   const g = recorder([[/./, () => new Response('{}', { status: 401 })]]);
   await checker.checkOne(v, k2.id, { fetchImpl: g });
@@ -66,15 +67,14 @@ test('known service that rejects the key is still the right URL (saved), but a g
 
 test('a failed scan runs at most once a day on its own; pressing Check scans again; Check all does not repeat it', async () => {
   const v = new Vault();
-  const k = v.addKey({ name: 'COMET_API_KEY', provider: 'custom', secret: 'sk-comet-fake-0000000000' });
-  const down = recorder([[/./, () => new Response('x', { status: 500 })]]);
+  const k = v.addKey({ name: 'COMET_API_KEY', provider: 'custom', secret: 'sk-comet-fake-0000000000', baseUrl: 'https://api.cometapi.com/v1' });
+  const down = recorder([[/./, () => new Response('x', { status: 404 })]]);
   await checker.checkOne(v, k.id, { fetchImpl: down });
-  const n1 = down.calls.length; assert.ok(n1 > 0);
-  const before = down.calls.filter(c => /cometapi/.test(c.url)).length;
+  const n1 = down.calls.filter(c => /cometapi/.test(c.url)).length; assert.ok(n1 > 0);
   await checker.checkAllKeys(v, { fetchImpl: down });
-  assert.equal(down.calls.filter(c => /cometapi/.test(c.url)).length, before, 'the automatic pass skips a recently scanned key');
+  assert.equal(down.calls.filter(c => /cometapi/.test(c.url)).length, n1 + 1, 'the automatic pass may recheck the guessed URL but does not rescan');
   await checker.checkOne(v, k.id, { fetchImpl: down });
-  assert.ok(down.calls.filter(c => /cometapi/.test(c.url)).length > before, 'pressing Check scans again');
+  assert.ok(down.calls.filter(c => /cometapi/.test(c.url)).length > n1 + 1, 'pressing Check scans again');
 });
 
 test('the scan never plans a request to plain http on a public host', () => {

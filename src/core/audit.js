@@ -1,10 +1,14 @@
 // Append-only audit trail (~/.infinitykeys/audit.jsonl): who used which key,
 // when, tokens, cost and outcome. Never contains secrets. When the file passes
 // the size cap it is rotated to audit.1.jsonl (one old file is kept).
+// Remote connection entries go to audit-remote.jsonl and rotate there, so a busy
+// relay connection can never push local key-use entries out of the local trail.
 import fs from 'node:fs';
-import { auditFile } from './paths.js';
+import { auditFile, remoteAuditFile } from './paths.js';
 
 export const AUDIT_MAX_BYTES = 5 * 1024 * 1024;
+const rotated = (file) => file.replace(/\.jsonl$/, '.1.jsonl');
+const trail = (file) => [...readLines(rotated(file)), ...readLines(file)];
 const FORBIDDEN = /secret|password|authorization|api[-_]?key|token$/i;
 const SECRETISH = /\b(sk-[A-Za-z0-9_-]{8,}|ik-[A-Za-z0-9_-]{16,}|gsk_[A-Za-z0-9]{8,}|AIza[0-9A-Za-z_-]{20,}|xai-[A-Za-z0-9]{8,})/g;
 
@@ -20,11 +24,11 @@ function clean(entry) {
   return out;
 }
 
-export function appendAudit(entry, { maxBytes = AUDIT_MAX_BYTES } = {}) {
+export function appendAudit(entry, { maxBytes = AUDIT_MAX_BYTES, remote = false } = {}) {
   const e = clean({ at: new Date().toISOString(), ...entry });
-  const file = auditFile();
+  const file = remote ? remoteAuditFile() : auditFile();
   try {
-    if (fs.existsSync(file) && fs.statSync(file).size > maxBytes) fs.renameSync(file, file.replace(/\.jsonl$/, '.1.jsonl'));
+    if (fs.existsSync(file) && fs.statSync(file).size > maxBytes) fs.renameSync(file, rotated(file));
     fs.appendFileSync(file, JSON.stringify(e) + '\n', { mode: 0o600 });
   } catch {}
   return e;
@@ -40,11 +44,17 @@ function readLines(file) {
 export function searchAudit(filters = {}) {
   const { q, agent, provider, keyId, event, status, since, until } = filters;
   const limit = Math.min(Math.max(Number(filters.limit) || 100, 1), 2000);
-  const lines = [...readLines(auditFile().replace(/\.jsonl$/, '.1.jsonl')), ...readLines(auditFile())];
+  const local = trail(auditFile()), remote = trail(remoteAuditFile());
+  // Remote entries are kept apart. Merge both trails newest first; at the same instant the line written later comes first.
+  const lines = remote.length
+    ? [...local, ...remote].map((line, seq) => { let at = NaN; try { at = Date.parse(JSON.parse(line).at); } catch { /* broken line */ } return { line, seq, at: Number.isFinite(at) ? at : -1 }; })
+      .sort((a, b) => b.at - a.at || b.seq - a.seq)
+    : local.reverse();
   const needle = q ? String(q).toLowerCase() : '';
   const out = [];
-  for (let i = lines.length - 1; i >= 0 && out.length < limit; i--) {
-    let e; try { e = JSON.parse(lines[i]); } catch { continue; }
+  for (let i = 0; i < lines.length && out.length < limit; i++) {
+    const line = typeof lines[i] === 'string' ? lines[i] : lines[i].line;
+    let e; try { e = JSON.parse(line); } catch { continue; }
     if (agent && e.agent !== agent && e.agentLabel !== agent) continue;
     if (provider && e.provider !== provider) continue;
     if (keyId && e.keyId !== keyId) continue;
@@ -54,7 +64,7 @@ export function searchAudit(filters = {}) {
     if (status && /^\d+$/.test(String(status)) && String(e.status) !== String(status)) continue;
     if (since && e.at < new Date(since).toISOString()) continue;
     if (until && e.at > new Date(until).toISOString()) continue;
-    if (needle && !lines[i].toLowerCase().includes(needle)) continue;
+    if (needle && !line.toLowerCase().includes(needle)) continue;
     out.push(e);
   }
   return out;

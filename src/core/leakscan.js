@@ -84,7 +84,7 @@ async function listFiles(root, { maxFiles, repos, exclude, cover }) {
       if (exclude.some(x => p === x || p.startsWith(x + path.sep))) continue;
       if (e.isSymbolicLink()) continue;
       if (e.isDirectory()) {
-        if (e.name === '.git') { repos.add(dir); continue; }
+        if (e.name === '.git') { if (!root.dotfilesOnly) repos.add(dir); continue; }
         if (root.dotfilesOnly || SKIP_DIRS.has(e.name)) continue;
         await walk(p, depth + 1);
       } else if (e.isFile()) {
@@ -134,7 +134,7 @@ function findingsFromText(text, displayFile, vaultHashes, extra = {}) {
 
 function gitLog(repo, maxCommits) {
   return new Promise(resolve => {
-    execFile('git', ['-C', repo, 'log', '--all', '-p', '--no-color', '--no-ext-diff', '-U0', `--max-count=${maxCommits}`, '--format=commit %H'],
+    execFile('git', ['-C', repo, 'log', '--all', '-p', '--no-color', '--no-ext-diff', '--no-textconv', '-U0', `--max-count=${maxCommits}`, '--format=commit %H'],
       { maxBuffer: 64 * 1024 * 1024, timeout: 60_000 }, (err, stdout) => resolve({ patch: String(stdout || ''),
         failure: !err ? null : err.killed ? 'timed out' : err.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' ? 'history too large' : err.code === 'ENOENT' ? 'git not found' : 'git failed' }));
   });
@@ -172,6 +172,7 @@ export async function scanForLeaks({ roots, includeGitHistory = false, maxCommit
     let text; try { text = await fs.promises.readFile(f, 'utf8'); } catch { skipped++; continue; }
     scanned++;
     findings.push(...findingsFromText(text, f, vaultHashes));
+    if (findings.length >= 5000) { cover.truncated = true; break; }
   }
   let commitsScanned = 0;
   if (includeGitHistory) {
@@ -180,7 +181,11 @@ export async function scanForLeaks({ roots, includeGitHistory = false, maxCommit
       if (failure) cover.gitFailures.push({ repo, reason: failure });
       const added = parseGitPatch(patch);
       commitsScanned += new Set(added.map(a => a.commit)).size;
-      for (const a of added) findings.push(...findingsFromText(a.text, path.join(repo, a.file), vaultHashes, { line: `commit ${a.commit}`, inGitHistory: true, commit: a.commit }));
+      for (const a of added) {
+        findings.push(...findingsFromText(a.text, path.join(repo, a.file), vaultHashes, { line: `commit ${a.commit}`, inGitHistory: true, commit: a.commit }));
+        if (findings.length >= 5000) { cover.truncated = true; break; }
+      }
+      if (findings.length >= 5000) break;
     }
   }
   // De-duplicate: same value in the same file and line.
@@ -207,12 +212,17 @@ export function importFindings(vault, findings, ids, { nameFor = (p) => p, canCh
     let k;
     try {
       k = vault.addKey({ name: `${nameFor(provider)} · ${path.basename(f.file)}`, provider, secret: f.value,
-        tags: ['imported', 'leak-scan'], notes: `Found by leak scan in ${f.file} (${typeof f.line === 'number' ? `line ${f.line}` : f.line})` });
+        tags: ['imported', 'leak-scan'], notes: `Found by leak scan in ${f.file} (${typeof f.line === 'number' ? `line ${f.line}` : f.line})`,
+        destinationConfirmed: false, destinationSource: 'inferred' });
     } catch (e) { failed.push({ id, error: String(e.message).split(f.value).join('[key]').slice(0, 200) }); continue; }
     added.push(k); stored.set(f.hash, k.name);
     imported.push({ id, vaultKey: k.name });
     // The key is stored by now: a chain problem must not report the import as failed.
-    if (addToChain && canChain(provider)) { try { vault.setChain([...vault.read().chain, { keyId: k.id, model: '' }]); } catch { /* left out of the chain */ } }
+    if (addToChain && canChain(provider)) {
+      try {
+        vault.mutate(d => { if (!d.chain.some(c => c.keyId === k.id)) d.chain.push({ keyId: k.id, model: '' }); });
+      } catch { /* left out of the chain */ }
+    }
   }
   const updated = [];
   for (const f of findings) if (!f.vaultKey && stored.has(f.hash)) { f.vaultKey = stored.get(f.hash); updated.push({ id: f.id, vaultKey: f.vaultKey }); }

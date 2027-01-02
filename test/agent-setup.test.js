@@ -8,7 +8,7 @@ import http from 'node:http';
 import { spawnSync } from 'node:child_process';
 import { tempHome, assertMode } from './helpers.js';
 import { responsesToChatRequest, chatToResponsesResponse, ChatToResponsesStream, responsesToSse, responsesTranslatable } from '../src/core/responses.js';
-import { launchPlan, launchEnv, describePlan, configChange, applyConfigChange, applyHermesSteps, configPath, toolId, KEY_ENV } from '../src/core/agent-setup.js';
+import { launchPlan, launchEnv, describePlan, configChange, applyConfigChange, applyHermesSteps, configPath, toolId, KEY_ENV, resolveWinCommand, spawnSpec } from '../src/core/agent-setup.js';
 import { agentSnippet } from '../src/core/agents.js';
 import { writePrivate, gitWorkTreeOf } from '../src/core/exporter.js';
 
@@ -422,4 +422,52 @@ test('Hermes named setup preserves an existing OpenAI configuration', () => {
     assert.equal(fs.readFileSync(path.join(dir, 'config.yaml'), 'utf8'), config);
     assert.ok(fs.readFileSync(path.join(dir, '.env'), 'utf8').startsWith(originalEnv));
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('Hermes setup replaces only exact matching env variable names without touching prefix lookalikes', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ik-hermes-env-'));
+  try {
+    const existing = 'export HERMES_PROVIDER_INFINITYKEYS_IK_API_KEY=old\nHERMES_PROVIDER_INFINITYKEYS_IK_API_KEY_EXTRA=keep\n';
+    fs.writeFileSync(path.join(dir, '.env'), existing);
+    const change = configChange('hermes', { baseUrl: BASE, key: KEY, env: { HERMES_HOME: dir } });
+    applyHermesSteps(change, { gitWorkTreeOf: () => null, run: () => ({ status: 0 }) });
+    const next = fs.readFileSync(path.join(dir, '.env'), 'utf8');
+    assert.ok(!next.includes('=old\n'));
+    assert.ok(next.includes('HERMES_PROVIDER_INFINITYKEYS_IK_API_KEY_EXTRA=keep'));
+    assert.ok(next.includes(`HERMES_PROVIDER_INFINITYKEYS_IK_API_KEY=${KEY}`));
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('Windows spawnSpec resolves executables directly and batch-escapes .cmd shims without shell: true', () => {
+  const linux = spawnSpec('claude', ['-p', 'hi & %OS%'], { platform: 'linux' });
+  assert.deepEqual(linux, { command: 'claude', args: ['-p', 'hi & %OS%'], options: {} });
+
+  const env = { PATH: 'C:\\tools;C:\\npm', PATHEXT: '.COM;.EXE;.BAT;.CMD', ComSpec: 'C:\\Windows\\System32\\cmd.exe' };
+  const files = new Set(['C:\\tools\\codex.exe', 'C:\\npm\\claude', 'C:\\npm\\claude.cmd', 'C:\\npm\\hermes.BAT']);
+  const exists = (p) => files.has(p);
+
+  const exe = spawnSpec('codex', ['arg" & calc', '%OS%'], { platform: 'win32', env, exists });
+  assert.equal(exe.command, 'C:\\tools\\codex.exe');
+  assert.deepEqual(exe.args, ['arg" & calc', '%OS%']);
+  assert.deepEqual(exe.options, {});
+
+  assert.equal(resolveWinCommand('claude', { env, exists }), 'C:\\npm\\claude.cmd');
+  const cmd = spawnSpec('claude', ['a" & calc.exe', '%USERPROFILE%', 'C:\\dir\\'], { platform: 'win32', env, exists });
+  assert.equal(cmd.command, 'C:\\Windows\\System32\\cmd.exe');
+  assert.equal(cmd.options.windowsVerbatimArguments, true);
+  assert.equal('shell' in cmd.options, false);
+  assert.deepEqual(cmd.args.slice(0, 5), ['/d', '/e:on', '/v:off', '/s', '/c']);
+  assert.equal(cmd.args[5], '""C:\\npm\\claude.cmd" "a"" & calc.exe" "%%cd:~,%USERPROFILE%%cd:~,%" "C:\\dir\\\\""');
+
+  const trailingDot = spawnSpec('"hermes.BAT . "', ['--flag'], { platform: 'win32', env, exists });
+  assert.equal(trailingDot.command, 'C:\\Windows\\System32\\cmd.exe');
+  assert.match(trailingDot.args[5], /"C:\\npm\\hermes\.BAT"/);
+
+  const relativeCmd = spawnSpec('claude', ['ok'], { platform: 'win32', env: { ...env, ComSpec: 'cmd.exe', SystemRoot: 'C:\\Windows' }, exists });
+  assert.equal(relativeCmd.command, 'C:\\Windows\\System32\\cmd.exe');
+
+  assert.throws(() => spawnSpec('not-installed', ['x'], { platform: 'win32', env, exists }), e => e.code === 'ENOENT');
+
+  assert.throws(() => spawnSpec('claude', ['line1\ncalc'], { platform: 'win32', env, exists }), /line breaks/);
+  assert.throws(() => spawnSpec('claude\ncalc', [], { platform: 'win32', env, exists }), /Invalid Windows command/);
 });

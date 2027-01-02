@@ -21,6 +21,8 @@ export function applyTestingEnv(env, execPath = '') {
   env.INFINITYKEYS_USER_DATA = path.join(os.homedir(), 'Library', 'Application Support', 'InfinityKeys (Testing)');
   env.INFINITYKEYS_KEYCHAIN_SERVICE = 'InfinityKeys Vault (Testing)';
   env.INFINITYKEYS_GATEWAY_PORT = '18790';
+  env.INFINITYKEYS_RELAY_HOST = 'mcp-test.infinitykeys.app';
+  env.INFINITYKEYS_LINK_SCHEME = 'infinitykeys-testing';
   return true;
 }
 

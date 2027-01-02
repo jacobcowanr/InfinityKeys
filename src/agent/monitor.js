@@ -15,7 +15,8 @@ import { healthReport } from '../core/health.js';
 import { readGatewayLog, errorCategory } from '../core/gateway.js';
 import { usageSummary, capStatus } from '../core/usage.js';
 import { dueKeys } from '../core/reminders.js';
-import { loadProviders, isTypeSafeCredential, isDirectNonChatCredential } from '../core/providers.js';
+import { loadProviders, isTypeSafeCredential, isDirectNonChatCredential, keyDestinationConfirmed } from '../core/providers.js';
+import { fetchSameOrigin } from '../core/net.js';
 
 export const MONITOR_AGENT = 'Agent Monitor';
 
@@ -218,8 +219,8 @@ function buildQuery(prompt, snapshot) { return `${prompt}\n\nSnapshot:\n\`\`\`js
 /** One chat-completions call (universal key through the gateway, or one saved key at its provider). */
 async function runChat({ url, key, model, query, fetchImpl, timeoutMs, extraHeaders = {} }) {
   const body = { messages: [{ role: 'user', content: query }], ...(model ? { model } : {}) };
-  const r = await fetchImpl(url, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}`, ...extraHeaders },
-    body: JSON.stringify(body), redirect: 'error', signal: AbortSignal.timeout(timeoutMs) });
+  const r = await fetchSameOrigin(fetchImpl, url, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}`, ...extraHeaders },
+    body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs) });
   const text = await r.text();
   let j = null; try { j = JSON.parse(text); } catch {}
   if (!r.ok) return { ok: false, output: `The provider answered ${r.status}: ${(j?.error?.message || text || '').slice(0, 400)}` };
@@ -274,6 +275,7 @@ export async function runMonitor({ vault, choice, prompt = MONITOR_PROMPT, timeo
       if (isTypeSafeCredential(k)) return done({ ok: false, output: 'TypeSafe is a decision API, not a chat provider for Agent Monitor. Pick a different key.' });
       if (isDirectNonChatCredential(k)) return done({ ok: false, output: 'That key is stored only, never used for AI requests. Pick a different key.' });
       const p = loadProviders().providers.find(x => x.id === k.provider);
+      if (!keyDestinationConfirmed(k, p)) return done({ ok: false, output: 'Not run: confirm this key’s destination before sending the credential.' });
       const base = (k.baseUrl || p?.openaiBaseUrl || '').replace(/\/$/, '');
       label = `${p?.name || k.provider} · ${k.name}`;
       if (!/^https:\/\//.test(base)) return done({ ok: false, output: `${label} has no HTTPS chat /v1 endpoint.` });

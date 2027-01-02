@@ -130,7 +130,7 @@ test('routes, cache and audit tools', async () => {
 test('guardrails MCP reads and tightens directly, but always asks before loosening', async () => {
   const n = approvals.length;
   vault.updateSettings({ secretAccess: 'on' }); // This must not bypass guardrail approval.
-  assert.deepEqual(await J('configure_guardrails'), { secrets: 'log', pii: 'off', injection: 'log' });
+  assert.deepEqual(await J('configure_guardrails'), { secrets: 'block', pii: 'redact', injection: 'log' });
   assert.equal((await J('configure_guardrails', { secrets: 'block' })).secrets, 'block');
   assert.equal(approvals.length, n);
   gw.setApprover(async info => { approvals.push(info); return { approved: false, reason: 'test denial' }; });
@@ -144,5 +144,169 @@ test('guardrails MCP reads and tightens directly, but always asks before looseni
   } finally {
     vault.updateSettings({ secretAccess: 'ask' });
     gw.setApprover(null);
+  }
+});
+
+// The app stays usable while a request waits for Allow, so a setting can change under it. What was approved
+// described the old setting: the newer change must win, and the agent must hear that nothing was saved.
+test('an approved change is not saved over a setting that changed while the request was open', async () => {
+  const keyId = vault.getKey('groq').id;
+  const combo = (name, model) => ({ name, strategy: 'priority', targets: [{ keyId, model, weight: 1 }] });
+  const setCombos = (...list) => vault.updateSettings({ combos: list });
+  const combos = () => vault.getSettings().combos;
+  const whileOpen = async (change, name, args) => {
+    let asked = 0;
+    gw.setApprover(async () => { asked++; change(); return { approved: true, reason: 'test approval' }; });
+    const r = await call(name, args);
+    assert.equal(asked, 1, `${name} asked`);
+    return r;
+  };
+  const refused = (r) => { assert.equal(r.isError, true, text(r)); assert.match(text(r), /changed while this request was pending/); };
+  const before = structuredClone(vault.getSettings());
+  try {
+    vault.updateSettings({ cache: { enabled: true, ttlSeconds: 60, maxMb: 50 } });
+    refused(await whileOpen(() => vault.updateSettings({ cache: { enabled: false } }), 'configure_cache', { ttlSeconds: 7200 }));
+    assert.equal(vault.getSettings().cache.enabled, false, 'the cache stays off');
+    assert.equal(vault.getSettings().cache.ttlSeconds, 60);
+
+    const edit = { name: 'work', targets: [{ key: 'groq', model: 'agent' }] };
+    setCombos(combo('work', 'old'));
+    refused(await whileOpen(() => setCombos(combo('work', 'person')), 'set_combo', edit));
+    assert.equal(combos()[0].targets[0].model, 'person');
+
+    setCombos();
+    refused(await whileOpen(() => setCombos(combo('work', 'person')), 'set_combo', edit));
+    assert.equal(combos()[0].targets[0].model, 'person', 'a combo made meanwhile is not replaced');
+
+    setCombos(combo('work', 'old'));
+    refused(await whileOpen(() => setCombos(combo('work', 'person')), 'delete_combo', { name: 'work' }));
+    assert.equal(combos().length, 1);
+
+    setCombos(combo('work', 'old'));
+    assert.ok(!(await whileOpen(() => setCombos(combo('work', 'old'), combo('other', 'person')), 'set_combo', edit)).isError);
+    assert.deepEqual(combos().map(c => [c.name, c.targets[0].model]), [['work', 'agent'], ['other', 'person']], 'a change to another combo is kept');
+
+    const route = { alias: 'ik:fast', entries: [{ provider: 'groq', model: 'agent' }] };
+    const person = [{ provider: 'groq', model: 'person' }];
+    refused(await whileOpen(() => vault.updateSettings({ routes: { 'ik:fast': person } }), 'set_model_routes', route));
+    assert.deepEqual(vault.getSettings().routes['ik:fast'], person);
+    assert.ok(!(await whileOpen(() => vault.updateSettings({ routes: { 'ik:fast': person, 'ik:best': person } }), 'set_model_routes', route)).isError);
+    assert.equal(vault.getSettings().routes['ik:fast'][0].model, 'agent');
+    assert.deepEqual(vault.getSettings().routes['ik:best'], person, 'a change to another alias is kept');
+  } finally {
+    vault.mutate(d => { for (const k of ['cache', 'combos', 'routes']) { if (before[k] === undefined) delete d.settings[k]; else d.settings[k] = before[k]; } });
+    gw.setApprover(null);
+  }
+});
+
+test('a route is not saved for a key deleted while the request was open', async () => {
+  const k = vault.addKey({ name: 'short-lived', provider: 'mistral', secret: 'fakeMistralKey000000000000000000' });
+  gw.setApprover(async () => { vault.mutate(d => { d.keys = d.keys.filter(x => x.id !== k.id); }); return { approved: true, reason: 'test approval' }; });
+  try {
+    const r = await call('set_model_routes', { alias: 'ik:fast', entries: [{ provider: 'mistral', model: 'm' }] });
+    assert.equal(r.isError, true); assert.match(text(r), /No saved key for provider/);
+    assert.equal(vault.getSettings().routes?.['ik:fast'], undefined);
+  } finally { gw.setApprover(null); }
+});
+
+test('an approved chain is not saved over a chain that changed while the request was open', async () => {
+  const groq = vault.getKey('groq').id;
+  const before = [1, 2].map(slot => vault.getChain(undefined, slot).map(c => ({ keyId: c.keyId, model: c.model })));
+  const models = (slot) => vault.getChain(undefined, slot).map(c => c.model);
+  const run = (change) => {
+    gw.setApprover(async () => { change(); return { approved: true, reason: 'test approval' }; });
+    return call('set_fallback_chain', { entries: [{ key: 'groq', model: 'agent' }] });
+  };
+  try {
+    vault.setChain([{ keyId: groq, model: 'old' }]);
+    const r = await run(() => vault.setChain([{ keyId: groq, model: 'person' }]));
+    assert.equal(r.isError, true, text(r)); assert.match(text(r), /changed while this request was pending/);
+    assert.deepEqual(models(1), ['person']);
+    assert.ok(!(await run(() => vault.setChain([{ keyId: groq, model: 'person' }], 2))).isError, 'another universal key’s chain does not matter');
+    assert.deepEqual([models(1), models(2)], [['agent'], ['person']]);
+    vault.mutate(d => { d.chain.push({ keyId: 'deleted-key', model: '' }); });
+    assert.ok(!(await run(() => {})).isError, 'a leftover entry of a deleted key does not count as a change');
+  } finally {
+    before.forEach((chain, i) => vault.setChain(chain, i + 1));
+    gw.setApprover(null);
+  }
+});
+
+test('approval dialogs disclose scoped-key limits, chain models, outside paths, combo renames, and import addToChain', async () => {
+  const { approvalText } = await import('../src/core/approval-text.js');
+  const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ik-mcp-outside-'));
+  const deepA = path.join(outsideDir, 'a'.repeat(180));
+  const deepB = path.join(outsideDir, 'b'.repeat(180));
+  fs.mkdirSync(deepA, { recursive: true });
+  fs.mkdirSync(deepB, { recursive: true });
+  const leakFile = path.join(outsideDir, 'secret.env');
+  fs.writeFileSync(leakFile, 'CEREBRAS_API_KEY=csk-fakemcpoutside0000000000000000\n');
+  const seen = [];
+  gw.setApprover(async (info) => { seen.push(info); return { approved: info.action !== 'scan_folders' || !info.lines?.some(l => l.includes('secret.env')), reason: 'test' }; });
+  try {
+    // 1. create_scoped_key discloses models, budgetPeriod, and expiry
+    const sc = await call('create_scoped_key', { label: 'scoped-full', providers: ['groq'], models: ['llama-3.3-*'], budgetUsd: 5, budgetPeriod: 'daily', expiresAt: '2027-06-01T00:00:00Z' });
+    assert.ok(!sc.isError, text(sc));
+    const scDetail = approvalText(seen.at(-1)).detail;
+    assert.match(scDetail, /llama-3\.3-\*/);
+    assert.match(scDetail, /daily/);
+    assert.match(scDetail, /2027-06-01T00:00:00Z/);
+
+    // 2. set_fallback_chain discloses model overrides without truncation
+    const ch = await call('set_fallback_chain', { entries: [{ key: 'groq', model: 'llama-3.3-70b-versatile' }] });
+    assert.ok(!ch.isError, text(ch));
+    assert.match(approvalText(seen.at(-1)).detail, /groq \/ llama-3\.3-70b-versatile/);
+
+    // 3. scan_for_leaks lists all outside folders even past 300 chars
+    const scLeak = await call('scan_for_leaks', { paths: [deepA, deepB] });
+    assert.ok(!scLeak.isError, text(scLeak));
+    const scanDetail = approvalText(seen.at(-1)).detail;
+    assert.ok(scanDetail.includes('a'.repeat(180)) && scanDetail.includes('b'.repeat(180)));
+
+    // 4. import_leaked_key refuses before reading an outside file when scan_folders is denied
+    const deniedImport = await call('import_leaked_key', { file: leakFile, line: 1 });
+    assert.equal(deniedImport.isError, true);
+    assert.match(text(deniedImport), /Not approved/);
+    assert.equal(seen.at(-1).action, 'scan_folders', 'asked for folder scan before reading file');
+
+    // When allowed, import_leaked_key discloses addToChain
+    gw.setApprover(async (info) => { seen.push(info); return { approved: true, reason: 'test' }; });
+    const imp = await J('import_leaked_key', { file: leakFile, line: 1, addToChain: true });
+    assert.equal(imp.added.provider, 'cerebras');
+    assert.match(approvalText(seen.at(-1)).detail, /append to universal key 1 chain/);
+
+    // 5. set_combo discloses previousName when renaming
+    const c1 = await call('set_combo', { name: 'combo-a', targets: [{ key: 'groq', model: 'm1' }] });
+    assert.ok(!c1.isError, text(c1));
+    const c2 = await call('set_combo', { name: 'combo-b', previousName: 'combo-a', targets: [{ key: 'groq', model: 'm2' }] });
+    assert.ok(!c2.isError, text(c2));
+    const comboDetail = approvalText(seen.at(-1)).detail;
+    assert.match(comboDetail, /Existing combo: combo-a/);
+    assert.match(comboDetail, /Combo: combo-b/);
+
+    // 6. models: [''] shows "Models: all models" instead of dropping the line
+    const blankModels = await call('create_scoped_key', { label: 'blank-models', models: [''] });
+    assert.ok(!blankModels.isError, text(blankModels));
+    assert.match(approvalText(seen.at(-1)).detail, /Models: all models/);
+
+    // 7. Over 60 outside paths are all preserved (not clipped at 60), and long paths split without dropping tail
+    const many = Array.from({ length: 65 }, (_, i) => path.join(outsideDir, `dir-${i}-${'x'.repeat(20)}`));
+    many.forEach(p => fs.mkdirSync(p, { recursive: true }));
+    const longPath = path.join(outsideDir, 'p'.repeat(180), `TAIL_${'z'.repeat(180)}_END`);
+    fs.mkdirSync(longPath, { recursive: true });
+    const manyScan = await call('scan_for_leaks', { paths: [...many, longPath] });
+    assert.ok(!manyScan.isError, text(manyScan));
+    const manyDetail = approvalText(seen.at(-1)).detail;
+    assert.ok(manyDetail.includes('dir-64-'), 'folder 65 reaches approval dialog');
+    assert.ok(manyDetail.includes('_END'), 'tail of >320-char path is preserved');
+
+    // 8. >200 approval lines are refused cleanly before asking rather than truncated
+    const tooMany = Array.from({ length: 205 }, (_, i) => path.join(outsideDir, `too-many-${i}`));
+    const refusedHuge = await call('scan_for_leaks', { paths: tooMany });
+    assert.equal(refusedHuge.isError, true);
+    assert.match(text(refusedHuge), /Too many items to display cleanly/);
+  } finally {
+    gw.setApprover(null);
+    fs.rmSync(outsideDir, { recursive: true, force: true });
   }
 });

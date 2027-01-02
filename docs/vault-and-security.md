@@ -10,7 +10,7 @@
 - **Team and agent access:** Manage named team-member and per-agent keys from one desktop vault. Scope and revoke access without handing out raw provider credentials.
 - **Agent Monitor:** Hands a secret-free snapshot (health, chain, gateway log, usage, reminders) to the universal key, a saved API key, or a local CLI subscription (`claude -p`, `codex exec`, `hermes`, `grok`).
 - **Network & Phone Dashboard:** Optional Tailscale/LAN binding (`Settings → Tailscale Settings`) serves a mobile dashboard at `http://<tailscale-ip>:8790/ui` with QR pairing.
-- **13 WCAG-AA Themes:** Includes System default, Light, Dark, Dark & Red, Modern Galaxy, Pro Terminal, Colorblind (Okabe-Ito + shape/pattern cues), Cotton Candy, Lagoon, Matcha, Blue Hour, Daybreak, and Graphite.
+- **16 WCAG-AA Themes:** Includes System default, Light, Dark, Steel, Dark & Red, Modern Galaxy, Pro Terminal, Colorblind (Okabe-Ito + shape/pattern cues), Cotton Candy, Lagoon, Matcha, Blue Hour, Daybreak, Graphite, Onyx, and California Coast.
 
 <details>
 <summary><b>Deep dive:</b> Failover rules, Usage & Caps, Response Cache, Leak Scanner, Key Register, Profiles & Backups</summary>
@@ -27,7 +27,7 @@
   For a device change, open **Settings → Recovery Backup** and choose **Restore on a new device** in an empty profile. This needs the saved `.ikbackup` file and its backup passphrase, not your old device. Your keys, stored credentials and fallback order come over. Device unlock, gateway access keys and other settings do not. Set up unlock again and review routing and spend limits before reconnecting your clients with the new Universal Key.
 - **Profiles:** Multiple isolated vaults under `~/.infinitykeys/profiles/<id>/`, each with its own keystore entry, theme, gateway state, and lock.
 - **ChatGPT sign-in:** If you choose **Continue with ChatGPT**, its sign-in tokens are kept in the encrypted vault and sent only to OpenAI (`auth.openai.com` and `api.openai.com`). They never reach the app's pages, logs, backups, exports, the gateway, MCP or the CLI. Signing out deletes them and asks OpenAI to cancel them; **Remove all** does the same first. Deleting a whole profile deletes its tokens without telling OpenAI, so sign out before you do that. [How it works](agent-workspace.md#your-chatgpt-plan).
-- **Audit Trail:** Append-only `~/.infinitykeys/audit.jsonl` (mode `600`, rotates at 5 MB) with secret redaction.
+- **Audit Trail:** Append-only `~/.infinitykeys/audit.jsonl` (mode `600`, rotates at 5 MB) with secret redaction. Remote connection entries go to `audit-remote.jsonl`, which rotates on its own, so a busy connection cannot push local key-use entries out.
 
 </details>
 

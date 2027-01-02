@@ -2,13 +2,33 @@
 // HTTP status tells us whether the key is good. Secrets never appear in output.
 import { serverDown, stoppedStatus, serverControlled, serverUncensoredStatus, SERVER_ACCOUNT_PROVIDERS, isRunPodAccountKey } from './server-link.js';
 import { isUncensored } from '../renderer/uncensored.js';
-import { getProvider, isTypeSafeCredential, isOpenWhisprCredential, isDirectNonChatCredential, isManagementCredential, MANAGEMENT_ONLY, vaultOnlyNotice, noCheckNotice } from './providers.js';
+import { getProvider, isTypeSafeCredential, isOpenWhisprCredential, isDirectNonChatCredential, isManagementCredential, keyDestinationConfirmed, MANAGEMENT_ONLY, vaultOnlyNotice, noCheckNotice } from './providers.js';
 import { secretSafeUrl, fetchSameOrigin, REDIRECT_REFUSED } from './net.js';
 import { isRetired } from './lifecycle.js';
 import { statusLine } from '../renderer/status-line.js';
 import { discoverCheck, scanPlan, unscannableReason } from './discover.js';
 import { isTokenKey } from '../renderer/token-kind.js';
 import { isPodKey } from '../renderer/pod-key.js';
+
+const CHECK_BODY_MAX = 64 * 1024;
+async function readCheckBody(res, max = CHECK_BODY_MAX) {
+  if (res?.body && typeof res.body.getReader === 'function') {
+    const reader = res.body.getReader(), chunks = [];
+    let n = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      n += value.byteLength;
+      if (n > max) { try { await reader.cancel(); } catch {} throw Object.assign(new Error('The health-check response was too large.'), { code: 'BODY_TOO_LARGE' }); }
+      chunks.push(Buffer.from(value));
+    }
+    return Buffer.concat(chunks).toString('utf8');
+  }
+  const body = await res.text().catch(() => '');
+  if (body.length > max) throw Object.assign(new Error('The health-check response was too large.'), { code: 'BODY_TOO_LARGE' });
+  return body;
+}
+
 
 export function buildRequest(check, secret) {
   const url = new URL(check.url);
@@ -89,6 +109,11 @@ async function checkCloudflare(key, opts) {
   return account ? atAccount() : { ...user, state: 'unchecked', message: 'Cloudflare does not know this as a user token. If it belongs to an account, add the Account ID under Edit and check again.' };
 }
 
+const destinationUnconfirmed = (checkedAt = new Date().toISOString()) => ({
+  state: 'unchecked', checkedAt, httpStatus: null, latencyMs: null, needsDestinationConfirm: true,
+  message: 'Not checked: confirm this key’s destination before sending the credential.'
+});
+
 /** key = full vault record (with secret). Returns a status object. */
 export async function checkKey(key, { fetchImpl = fetch, timeoutMs = 15000, judge = null } = {}) {
   if (isGlobalKey(key)) return { state: 'unchecked', checkedAt: new Date().toISOString(), httpStatus: null, latencyMs: null, message: CLOUDFLARE_GLOBAL };
@@ -108,6 +133,7 @@ export async function checkKey(key, { fetchImpl = fetch, timeoutMs = 15000, judg
   if (key.provider !== 'typesafe' && isTypeSafeCredential(key)) {
     return { state: 'unchecked', checkedAt, httpStatus: null, latencyMs: null, message: 'This looks like a TypeSafe key. Edit it and select TypeSafe (Jev), then check again. No request was sent.' };
   }
+  if (!keyDestinationConfirmed(key, provider)) return destinationUnconfirmed(checkedAt);
   // A self-hosted provider (OmniRoute) runs wherever you put it, so your own base URL beats its default check address.
   const baseCheck = key.baseUrl ? { method: 'GET', url: `${key.baseUrl.replace(/\/$/, '')}/models`, auth: 'bearer' } : null;
   // A RunPod pod's model key belongs to that pod: RunPod's account API would only reject it.
@@ -134,7 +160,7 @@ export async function checkKey(key, { fetchImpl = fetch, timeoutMs = 15000, judg
   try {
     const res = await fetchSameOrigin(fetchImpl, url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
     const latencyMs = Date.now() - t0;
-    const body = await res.text().catch(() => '');
+    const body = await readCheckBody(res);
     const verdict = judge ? judge(classify(res.status, check, body), body) : { state: classify(res.status, check, body) };
     const { state } = verdict;
     // The provider body is only used to classify. It is not stored: it often echoes the key and a help URL.
@@ -142,6 +168,7 @@ export async function checkKey(key, { fetchImpl = fetch, timeoutMs = 15000, judg
     if (state === 'error' && res.status) message = `${message} (HTTP ${res.status})`;
     return { state, checkedAt, httpStatus: res.status, latencyMs, message: statusLine(message) };
   } catch (e) {
+    if (e.code === 'BODY_TOO_LARGE') return { state: 'error', checkedAt, httpStatus: null, latencyMs: Date.now() - t0, message: 'The health-check response was too large.' };
     if (e.code === REDIRECT_REFUSED && judge) return { state: 'error', checkedAt, httpStatus: null, latencyMs: Date.now() - t0, message: 'Cloudflare redirected the check to another address (not followed). Try again later.' };
     if (e.code === REDIRECT_REFUSED) return { state: 'error', checkedAt, httpStatus: null, latencyMs: Date.now() - t0, message: 'The check was redirected to another address (not followed). Set the final URL under Edit → Advanced.' };
     const why = (e.name === 'TimeoutError' || e.name === 'AbortError') ? 'timeout' : (typeof e.cause?.code === 'string' ? e.cause.code : 'network error');
@@ -156,6 +183,7 @@ export async function checkKey(key, { fetchImpl = fetch, timeoutMs = 15000, judg
  */
 const DAY = 86_400_000;
 async function discoverAndCheck(vault, k, { fetchImpl, timeoutMs, force = false } = {}) {
+  if (!keyDestinationConfirmed(k, getProvider(k.provider))) return destinationUnconfirmed();
   // A token is not an API key: sending it to a provider's key check only produces a false "invalid" (and shares it with that host).
   if (isTokenKey(k))
     return { state: 'unchecked', checkedAt: new Date().toISOString(), httpStatus: null, latencyMs: null, message: 'This is a token, not an API key, so it is not health-checked. Move it to Tokens.' };

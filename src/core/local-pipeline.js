@@ -1,4 +1,5 @@
 // Bounded local text workflows, deliberately separate from normal provider routing.
+import { request } from 'node:http';
 import { applyGuardrails } from './guardrails.js';
 
 export const LOCAL_PIPELINE_PATHS = new Set(['/infinitykeys/pipelines/preview', '/infinitykeys/pipelines/run',
@@ -78,7 +79,21 @@ async function readJsonBounded(res, limit) {
 
 const hasRemoteMarker = m => m.remote_host || m.remote_model || m.details?.remote_host || m.details?.remote_model;
 
-export async function runLocalPipeline(plan, { fetchImpl = fetch, signal, guardrails, secrets = [], authorizeStage = () => {} } = {}) {
+function loopbackFetch(url, init = {}) {
+  return new Promise((resolve, reject) => {
+    const u = new URL(url);
+    const req = request({ hostname: u.hostname, port: u.port, path: u.pathname + u.search, method: init.method || 'GET', headers: init.headers || {}, agent: false, signal: init.signal }, res => {
+      const chunks = [];
+      res.on('data', c => chunks.push(c));
+      res.on('end', () => resolve(new Response(Buffer.concat(chunks), { status: res.statusCode, headers: res.headers })));
+    });
+    req.on('error', reject);
+    if (init.body) req.write(init.body);
+    req.end();
+  });
+}
+
+export async function runLocalPipeline(plan, { fetchImpl = loopbackFetch, signal, guardrails, secrets = [], authorizeStage = () => {} } = {}) {
   const hop = (relative, init, timeout, bytes) => {
     signal?.throwIfAborted();
     return fetchImpl(OLLAMA + relative, {

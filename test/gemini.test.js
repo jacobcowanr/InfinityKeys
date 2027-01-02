@@ -57,7 +57,7 @@ test('a Gemini request becomes Chat Completions: system, turns, images, function
   // Results: by id, then by name to the open call of that name.
   assert.deepEqual(r.messages.slice(3).map(m => [m.role, m.tool_call_id, m.content]),
     [['tool', 'g1', '12:00'], ['tool', a.tool_calls[0].id, '{"temp":3,"sky":"clear"}']]);
-  assert.deepEqual(r.tools.map(t => t.function.name), ['weather', 'time'], 'Google Search is left out');
+  assert.deepEqual(r.tools.map(t => t.function.name), ['weather'], 'Google Search is left out and the allowlist is kept');
   assert.deepEqual(r.tools[0].function.parameters, { type: 'object', properties: { city: { type: 'string' } }, required: ['city'] });
   assert.deepEqual(r.tool_choice, { type: 'function', function: { name: 'weather' } });
   assert.deepEqual([r.temperature, r.top_p, r.max_tokens, r.stop], [0.2, 0.9, 100, ['END']]);

@@ -3,8 +3,8 @@ import './testing-env.js';   // first: the (Testing) bundle self-configures befo
 import { app, BrowserWindow, ipcMain, shell, clipboard, Notification, nativeTheme, dialog, Tray, Menu, nativeImage, systemPreferences, powerMonitor } from 'electron';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { Vault, universalSecrets, universalNames, secretAccessMode, SECRET_ACCESS_MODES, newUniversalKey } from '../core/vault.js';
-import { usageSummary, capStatus } from '../core/usage.js';
+import { Vault, universalSecrets, universalNames, secretAccessMode, agentWriteAccessMode, SECRET_ACCESS_MODES, WRITE_ACCESS_MODES, newUniversalKey, vaultSecrets } from '../core/vault.js';
+import { usageSummary, capStatus, saveUsage, onUsageRepair } from '../core/usage.js';
 import { readSamples, performanceByModel } from '../core/performance.js';
 import { createSpeedTests } from '../core/speed-test.js';
 import { createWorkflowKeys } from './workflow-keys.js';
@@ -20,9 +20,9 @@ import { searchAudit, appendAudit, lastRequests } from '../core/audit.js';
 import { listMembers } from '../core/members.js';
 import { checkAllKeys, checkOne, checkingIds, onCheckingChange } from '../core/checker.js';
 import { shownPrice } from '../core/shown-price.js';
-import { loadProviders, loadStorage, detectProvider, getProvider, updateProvidersFromFeed } from '../core/providers.js';
+import { loadProviders, loadStorage, detectProvider, getProvider, updateProvidersFromFeed, pendingFeedDestinations, confirmFeedDestination, isBundledTrustedProvider } from '../core/providers.js';
 import { isRetired } from '../core/lifecycle.js';
-import { createGateway, readGatewayLog } from '../core/gateway.js';
+import { createApprovalLimiter, createGateway, readGatewayLog } from '../core/gateway.js';
 import { checkClientConnection } from '../core/connection-check.js';
 import { testPromptFailure } from '../core/test-prompt-result.js';
 import { healthReport } from '../core/health.js';
@@ -30,8 +30,10 @@ import { classifyPrice } from '../core/price-class.js';
 import { gradeQuiz, QUIZ_LIMIT_MS, QUIZ_MAX_TOKENS, QUIZ_PROMPT, QUIZ_TOTAL } from '../core/key-quiz.js';
 import { keystoreMode, getDataKey, DPAPI_MIGRATION_REQUIRED, DPAPI_MIGRATION_MESSAGE, resetKeyCache, keyProtection, keyAvailable, unlockWithPassphrase, enablePassphrase, disablePassphrase, changePassphrase, PASSPHRASE_REQUIRED, WRONG_PASSPHRASE, MIN_PASSPHRASE as MIN_VAULT_PASS } from '../core/crypto.js';
 import { runMonitor, findHermes, mcpSnippets, writeMcpConfig, MONITOR_TOOLS, monitorOptions, normalizeMonitorChoice, monitorSnapshot } from '../agent/monitor.js';
-import { detectInterfaces, isTailscaleIp } from '../core/net.js';
+import { UNIVERSAL_KEY_AGENT_RETIREMENT_DATE, universalKeyMigrationNotice, TOOLS } from '../core/agent-setup.js';
+import { detectInterfaces, isTailscaleIp, canBindRemoteHost, urlHost, verifiedTailscale } from '../core/net.js';
 import { createRemoteUI, hashPasscode, verifyPasscode } from '../core/remoteui.js';
+import { inTurn } from '../core/in-turn.js';
 import { trustedDesktopSender, LOCKED_ALLOWED, securityLowering, PASSCODE_REQUIRED, lockAtLaunch, revealNeedsAuth, rendererSettings, lockedState } from './policy.js';
 import { refusedLaunchSwitch } from './launch-guard.js';
 import { createSecretCopy, createClipboardWatcher } from './secret-clipboard.js';
@@ -51,7 +53,7 @@ import { buildRegister } from '../core/register.js';
 import { approvalText } from '../core/approval-text.js';
 import { previewRemoveAll, removeAllData, CONFIRM_PHRASE } from '../core/wipe.js';
 import { installHook } from '../core/hooks.js';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import os from 'node:os';
 import QRCode from 'qrcode';
 import { baseHome, home, profileId, setActiveProfile } from '../core/paths.js';
@@ -70,6 +72,9 @@ import { scanFiles, scanUploads, publicCandidate, normalizeSecret } from '../cor
 import crypto from 'node:crypto';
 import { installPipeGuards, log } from './safe-log.js';
 import { userDataOverride } from './user-data.js';
+import { linkFromArgs, readConnectLink, registersLinkItself } from './connect-link.js';
+import { relayConfig } from './relay-config.js';
+import { createRemoteAccess } from './remote-access.js';
 // A closed stdout (detached launch) must never crash the app; other uncaught errors still show Electron's usual dialog.
 installPipeGuards(process, (e) => { try { dialog.showErrorBox('InfinityKeys error', String(e?.stack || e)); } catch { /* app not ready */ } });
 import fs from 'node:fs';
@@ -152,7 +157,7 @@ async function smokeShots() {
     const snap = async (name) => { const img = await win.webContents.capturePage(); fs.writeFileSync(path.join(SMOKE_DIR, `${name}.png`), img.toPNG()); log(`[smoke] ${name} ${img.getSize().width}x${img.getSize().height}`); };
     const [w, h] = String(process.env.INFINITYKEYS_SMOKE_SIZE || '1440x900').split('x').map(Number);
     win.setContentSize(w || 1440, h || 900); await wait(800);
-    const runs = [['system-light', 'system', 'light'], ['system-dark', 'system', 'dark'], ['dark', 'dark'], ['light', 'light'], ['dark-red', 'dark-red'],
+    const runs = [['system-light', 'system', 'light'], ['system-dark', 'system', 'dark'], ['dark', 'dark'], ['light', 'light'], ['steel', 'steel'], ['dark-red', 'dark-red'],
       ['modern-galaxy', 'modern-galaxy'], ['pro-terminal', 'pro-terminal'], ['colorblind', 'colorblind'],
       ['cotton-candy', 'cotton-candy'], ['lagoon', 'lagoon'], ['matcha', 'matcha'], ['blue-hour', 'blue-hour'], ['daybreak', 'daybreak'], ['graphite', 'graphite'], ['onyx', 'onyx'], ['california-coast', 'california-coast']];
     for (const [name, theme, os] of runs) {
@@ -237,7 +242,7 @@ function createWindow() {
   win.webContents.on('did-finish-load', () => { try { applyAppearanceNative(); } catch {} });
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//.test(url)) shell.openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', e => e.preventDefault());
-  win.on('closed', () => { win = null; });
+  win.on('closed', () => { win = null; remoteAccess.cancel(); });
 }
 
 // Windows: "System default" follows a light/dark switch, so the window buttons must too.
@@ -253,13 +258,18 @@ function openView(v) {
   if (win.webContents.isLoading()) win.webContents.once('did-finish-load', go); else go();
 }
 
-/** Raw-secret approval gate ("ask" mode): a native dialog; no answer within the timeout = deny. */
+/** Raw-secret approval gate ("ask" mode): a native dialog; no answer within the timeout = deny.
+ *  A remote connection's dialog is replaceable: when a request from this computer arrives, it closes and the local one takes the window. */
 const APPROVAL_TIMEOUT_MS = 60_000;
-async function approveSecretRequest(info) {
+const APPROVAL_REPLACED = 'Another request on this computer replaced it.';
+let approvalWindow = null;   // the open one, so that locking closes it
+async function approveSecretRequest(info, { remote = false } = {}) {
   // Someone at a locked Mac must not be able to say yes.
   const whileLocked = { approved: false, reason: 'InfinityKeys is locked. Unlock it and ask again.' };
   if (locked) return { approved: false, reason: whileLocked.reason };
-  const ac = new AbortController();
+  const ac = approvalWindow = new AbortController();
+  let replaced = false;
+  if (remote) approvalLimiter.whenReplaced(() => { replaced = true; ac.abort(); });
   const timer = setTimeout(() => ac.abort(), APPROVAL_TIMEOUT_MS);
   try {
     app.focus({ steal: true });
@@ -272,12 +282,13 @@ async function approveSecretRequest(info) {
       title: 'InfinityKeys', message: txt.message.slice(0, 400), detail: txt.detail
     };
     const r = win && !win.isDestroyed() ? await dialog.showMessageBox(win, opts) : await dialog.showMessageBox(opts);
-    if (ac.signal.aborted) return { approved: false, reason: 'timed out' };
     if (locked) return whileLocked;   // it locked while the dialog was open
+    if (replaced) return { approved: false, reason: APPROVAL_REPLACED };
+    if (ac.signal.aborted) return { approved: false, reason: 'timed out' };
     return r.response === 1 ? { approved: true, reason: 'approved in the app' } : { approved: false, reason: 'denied in the app' };
   } catch {
-    return { approved: false, reason: ac.signal.aborted ? 'timed out' : 'dialog failed' };
-  } finally { clearTimeout(timer); }
+    return { approved: false, reason: replaced ? APPROVAL_REPLACED : ac.signal.aborted ? 'timed out' : 'dialog failed' };
+  } finally { clearTimeout(timer); if (approvalWindow === ac) approvalWindow = null; }
 }
 
 // One tracker and one controller for the life of the app; the controller always asks for the current profile's vault.
@@ -324,6 +335,11 @@ async function detectServer(id, accountKeyId) {
   return found ? { gpuType: found.gpuType, numGpus: found.numGpus, cpuCores: found.cpuCores, diskGb: found.storage } : null;
 }
 
+onUsageRepair(r => {
+  if (r.from === 'memory') return;   // nothing was lost
+  notify('InfinityKeys: usage file damaged', r.from === 'copy' ? 'It was put back from a recent copy. The last few minutes of spending may be missing.' : 'There was no copy, so spending counts from zero. Check your caps and budgets.', () => openView('spend'));
+});
+
 function runReminders() {
   const s = vault.getSettings();
   const due = dueKeys(vault.read().keys, { leadDays: s.reminderLeadDays ?? 7 });
@@ -351,14 +367,22 @@ const agentWorkspace = createAgentWorkspace({ vault: () => vault, gateway: () =>
   priceOf: (key, model, live) => shownPrice({ provider: key.provider, model, overrides: vault.getSettings().pricingOverrides, catalog, live, official: atOwnAddress(key) }), hidden: () => [baseHome(), app.getPath('userData')], chatgpt });
 /** Everything that holds a key for a tool or an agent. Called whenever the vault, the gateway or the profile stops being this one. */
 function dropLiveKeys() { agentWorkspace.stopAll(); workflowKeys.dropAll(); attachments.clear(); }
+// Connections approved on this computer, answered through the InfinityKeys relay (Tools & Permissions → Remote connections).
+const relay = relayConfig(process.env);
+const approvalLimiter = createApprovalLimiter();   // one approval window at a time, whoever asks
+const remoteAccess = createRemoteAccess({ host: relay.host, appVersion: app.getVersion(), getVault: () => vault, isLocked: () => locked, isSealed: servicesSealed, lockRevision: () => lockRevision,
+  profileName: () => getProfile(profileId())?.name || profileId(), askPerson: info => approveSecretRequest(info, { remote: true }), limiter: approvalLimiter,
+  audit: entry => appendAudit(entry, { remote: true }), openExternal: url => shell.openExternal(url),
+  changed: () => send('state:changed', { what: 'remote' }), keysChanged: () => { updateTray(); send('state:changed', { what: 'keys' }); }, showWindow: bringForward });
 const attachments = new Map();   // files chosen for the next message; the page only gets their names
-async function startGateway() {
+/** Starts the gateway, or starts it again. One call at a time: two at once would both try to take the port. */
+const startGateway = inTurn(async () => {
   dropLiveKeys();
   if (gateway?.running) await gateway.stop();
   if (servicesSealed()) return;
   remoteUi = remoteUi || createRemoteUI({ vault, gatewayInfo: () => ({ port: gateway?.port, hosts: gateway?.hosts, stats: gateway?.stats }),
     onChange: (what) => send('state:changed', { what }), isLocked: () => locked });
-  gateway = createGateway({ vault, ui: remoteUi, use: serverUse });
+  gateway = createGateway({ vault, ui: remoteUi, use: serverUse, approvalLimiter });
   gateway.onEvent(e => {
     send('gateway:event', e);
     if (e.type === 'honey_triggered') {
@@ -381,7 +405,7 @@ async function startGateway() {
   catch (e) { gatewayPortBusy = e.code === 'EADDRINUSE'; gatewayError = gatewayPortBusy ? `Port ${vault.getSettings().gatewayPort} is already in use` : e.message; }
   send('state:changed', { what: 'gateway' });
   updateTray();
-}
+});
 
 /** Alert webhook (optional). Only names, providers and states are sent; never a secret. */
 function alert(a) {
@@ -557,8 +581,8 @@ function initializeVault() {
 }
 
 /** Use the native authenticator for sensitive changes, otherwise the app passcode. */
-async function forceAuth(reason) {
-  if (Date.now() < authOkUntil) return;
+async function forceAuth(reason, { ignoreFresh = false } = {}) {
+  if (!ignoreFresh && authFresh()) return;
   if (await confirmForSensitiveAction(reason)) return;
   if (vault.getSettings().security?.appPass?.hash) throw new Error(PASSCODE_REQUIRED);
   throw new Error(`To ${reason}, first set an app passcode in Settings → Security.`);
@@ -585,7 +609,7 @@ async function pickAndCaptionLocalImage(model, locale) {
     if (selection.canceled || selection.filePaths.length !== 1) return null;
     ensureActive();
     const current = vault.read();
-    const secrets = [...current.keys.map(k => ({ value: k.secret })), ...universalSecrets(current).map(value => ({ value })), { value: current.settings.network?.accessKey }];
+    const secrets = vaultSecrets(current);
     const result = await captionLocalImageFile(selection.filePaths[0], {
       model, guardrails: current.settings.guardrails, secrets, ensureActive
     });
@@ -621,7 +645,7 @@ function registerIpc() {
       ...who(), locked: false, unlockWith: unlockMethod(s.security || {}), keyProtection: keyProtection(), home: home(),
       oauthTokenCount: data.oauthTokens.length,   // how many, for the Tokens tab; the tokens stay behind oauth:list
       keys: vault.listKeys(data), chain: vault.getChain(data), universals: vault.listUniversals(data), chainPruned,
-      settings: rendererSettings({ ...s, secretAccess: secretAccessMode(s) }),
+      settings: rendererSettings({ ...s, secretAccess: secretAccessMode(s), agentWriteAccess: agentWriteAccessMode(s) }),
       health: healthReport(vault, data), checking: checkingIds(),
       gateway: { running: !!gateway?.running, port: gateway?.port ?? s.gatewayPort, error: gatewayError, stats: gateway?.stats, resilience: gateway?.resilience?.() || { circuits: [], lockouts: [] } },
       network: { enabled: !!s.network?.enabled, bound: gateway?.hosts || [] }
@@ -662,11 +686,17 @@ function registerIpc() {
         continue;
       }
       try {
-        const k = vault.addKey({ name: it.name || c.name, provider: it.provider || c.provider, secret: c.value, tags: ['imported'],
-          notes: (it.notes != null && String(it.notes).trim()) ? String(it.notes).slice(0, 2000) : `Imported from ${c.source.file} (${typeof c.source.line === 'number' ? `line ${c.source.line}` : c.source.line})${c.fixes.length ? `; fixed: ${c.fixes.join(', ')}` : ''}` });
+        const provider = it.provider || c.provider;
+        const changedToBundled = !!it.provider && it.provider !== c.provider && isBundledTrustedProvider(it.provider);
+        const explicitlyConfirmed = it.destinationConfirmed === true && isBundledTrustedProvider(provider);
+        const destinationConfirmed = changedToBundled || explicitlyConfirmed;
+        const destinationSource = !destinationConfirmed ? 'inferred' : changedToBundled ? 'bundled' : 'user';
+        const k = vault.addKey({ name: it.name || c.name, provider, secret: c.value, tags: ['imported'],
+          notes: (it.notes != null && String(it.notes).trim()) ? String(it.notes).slice(0, 2000) : `Imported from ${c.source.file} (${typeof c.source.line === 'number' ? `line ${c.source.line}` : c.source.line})${c.fixes.length ? `; fixed: ${c.fixes.join(', ')}` : ''}`,
+          destinationConfirmed, destinationSource });
         added.push(k);
         if (addToChain && loadProviders().providers.find(p => p.id === k.provider)?.openaiBaseUrl) {
-          vault.setChain([...vault.read().chain, { keyId: k.id, model: '' }]);
+          vault.mutate(d => { if (!d.chain.some(c => c.keyId === k.id)) d.chain.push({ keyId: k.id, model: '' }); });
         }
       } catch (e) { errors.push(`${it.name || c.name}: ${e.message}`); }
     }
@@ -682,8 +712,12 @@ function registerIpc() {
     if (asKey) input.isApiKey = true;
     if (tok) return { ...vault.addOAuthToken({ provider: tok.provider, name: input.name, fields: { [tok.field]: input.secret }, notes: input.notes || '' }), savedAsToken: true };
     if (!input.provider) throw new Error('Choose a provider first: the key is sent there to be checked.');
+    if (input.destinationConfirmed === undefined) {
+      input.destinationConfirmed = isBundledTrustedProvider(input.provider);
+      input.destinationSource = input.destinationConfirmed ? 'bundled' : 'user';
+    }
     const k = vault.addKey(input);
-    if (addToChain) vault.setChain([...vault.read().chain, { keyId: k.id, model: model || '' }]);
+    if (addToChain) vault.mutate(d => { if (!d.chain.some(c => c.keyId === k.id)) d.chain.push({ keyId: k.id, model: model || '' }); });
     checkOne(vault, k.id).then(r => { send('keys:checked', r); send('state:changed', { what: 'keys' }); }).catch(() => {});
     return k;
   });
@@ -790,7 +824,7 @@ function registerIpc() {
   handle('chain:dismissPruned', () => { chainPruned = 0; return true; });
   handle('settings:update', async patch => {
     const prev = vault.getSettings();
-    const allowed = ['gatewayPort', 'checkIntervalMin', 'monitorIntervalMin', 'providersFeedUrl', 'autoUpdate', 'updateNotices', 'secretAccess', 'reminderLeadDays', 'pricingOverrides', 'agentServerControl', 'zaiMcpKeyId'];
+    const allowed = ['gatewayPort', 'checkIntervalMin', 'monitorIntervalMin', 'providersFeedUrl', 'autoUpdate', 'updateNotices', 'secretAccess', 'agentWriteAccess', 'reminderLeadDays', 'pricingOverrides', 'agentServerControl', 'zaiMcpKeyId'];
     const clean = Object.fromEntries(Object.entries(patch).filter(([k]) => allowed.includes(k)));
     if (clean.zaiMcpKeyId !== undefined) {
       const id = String(clean.zaiMcpKeyId || '');
@@ -905,7 +939,9 @@ function registerIpc() {
     vault.updateSettings({ leakScan: scope.save });
     leakScanRunning = true;
     try {
+      const owner = win, id = profileId(), revision = lockRevision;
       const r = await scanForLeaks({ roots: scope.roots, includeGitHistory: !!includeGitHistory, maxCommits: Number(maxCommits) || 300, vault });
+      assertSameUnlockedContext(owner, id, revision);
       const scanId = crypto.randomUUID();
       leakScans.set(scanId, r.findings);
       setTimeout(() => leakScans.delete(scanId), 30 * 60_000);
@@ -968,6 +1004,22 @@ function registerIpc() {
     return next;
   });
   handle('audit:search', filters => searchAudit(filters || {}));
+  handle('writeGrants:list', () => vault.listWriteGrants());
+  handle('writeGrants:create', async input => { await requireUnlock('grant scoped expiring write access'); return vault.createWriteGrant(input || {}); });
+  handle('writeGrants:revoke', async id => { await requireUnlock('revoke scoped write access'); return vault.revokeWriteGrant(String(id || '')); });
+  handle('keys:confirmDestination', async id => { await requireUnlock('confirm a key destination'); return vault.confirmKeyDestination(String(id || '')); });
+  handle('migration:status', () => {
+    const usage = gateway?.legacyUniversalUsage?.() || { retirementDate: UNIVERSAL_KEY_AGENT_RETIREMENT_DATE, warning: universalKeyMigrationNotice(), affectedIntegrations: [] };
+    const guides = ['claude', 'codex', 'opencode', 'hermes', 'dsh'].map(tool => ({
+      tool, name: TOOLS[tool].name, migrateCommand: 'infinitykeys configure ' + tool, runCommand: 'infinitykeys run ' + tool
+    }));
+    return { retirementDate: usage.retirementDate, warning: usage.warning, internalUniversalKeyRetained: true, affectedIntegrations: usage.affectedIntegrations || [], guides };
+  });
+  handle('migration:copyCommand', async tool => {
+    if (!['claude', 'codex', 'opencode', 'hermes', 'dsh'].includes(tool)) throw new Error('Unknown migration tool');
+    await clipboard.writeText(`infinitykeys configure ${tool}`);
+    return true;
+  });
   handle('universal:copy', async slot => { await requireUnlock('copy the universal key'); await copyThenClear(vault.universalSecret(slot ?? 1)); return true; });
   handle('diagnostics:get', () => {
     const s = vault.getSettings();
@@ -986,6 +1038,8 @@ function registerIpc() {
   handle('providers:list', () => loadProviders());
   handle('storage:list', () => loadStorage());
   handle('providers:update', () => refreshProviders());
+  handle('providers:pending', () => pendingFeedDestinations());
+  handle('providers:confirm', async input => { const id = typeof input === 'string' ? input : input?.id; const pin = input && typeof input === 'object' ? input.pin : undefined; await requireUnlock('confirm a new provider destination'); return confirmFeedDestination(String(id || ''), pin ? String(pin) : undefined); });
   handle('gateway:log', limit => readGatewayLog(limit || 100));
   handle('gateway:checkClient', async slot => {
     const owner = win, id = profileId(), revision = lockRevision, current = gateway;
@@ -1090,10 +1144,16 @@ function registerIpc() {
   registerUpgradeIpc();
 }
 
-app.on('second-instance', () => {
+function bringForward() {
+  if (process.env.IK_UI_BACKGROUND === '1' && !app.isPackaged) return;
   if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
   else if (app.isReady() && vault) openView('vault');
-});
+}
+app.on('second-instance', (_e, argv) => { bringForward(); remoteAccess.openLink(linkFromArgs(argv, relay.scheme)); });
+// macOS hands the link over here, also the one that started the app. Elsewhere it is an argument.
+app.on('open-url', (e, url) => { e.preventDefault(); remoteAccess.openLink(readConnectLink(url, relay.scheme)); });
+remoteAccess.openLink(linkFromArgs(process.argv.slice(1), relay.scheme));
+if (registersLinkItself({ packaged: app.isPackaged, platform: process.platform, windowsStore: process.windowsStore === true })) { try { app.setAsDefaultProtocolClient(relay.scheme); } catch { /* the request code can be typed */ } }
 
 app.whenReady().then(async () => {
   if (process.env.IK_UI_BACKGROUND === '1' && !app.isPackaged) app.dock?.hide();
@@ -1109,9 +1169,10 @@ app.whenReady().then(async () => {
   if (!dpapiRecovery) noteFacts();
   // Start locked when there's more than one profile (the lock screen is the picker) or the data key is sealed.
   // Also whenever a lock is set up (passcode, Touch ID, auto-lock), so quit-and-reopen is not a way past it.
-  if (dpapiRecovery || (!SMOKE_DIR && lockAtLaunch({ profiles: idx.profiles.length, sealed: servicesSealed(), security: servicesSealed() ? {} : vault.getSettings().security }))) locked = true;
+  if (dpapiRecovery || ((app.isPackaged || !SMOKE_DIR) && lockAtLaunch({ profiles: idx.profiles.length, sealed: servicesSealed(), security: servicesSealed() ? {} : vault.getSettings().security }))) locked = true;
   registerIpc();
   if (!servicesSealed()) await startGateway();
+  remoteAccess.start();
   createWindow();
   if (!SMOKE_DIR) { setupTray(); setupClipboardWatch(); lockOnSleep(); }
   if (SMOKE_DIR) { smokeShots().catch(e => { log(`[smoke] failed: ${e.message}`); app.exit(1); }); return; }
@@ -1136,6 +1197,7 @@ async function startServices() {
   try { vault.ensureUniversals(); chainPruned = vault.pruneChain(); } catch { chainPruned = 0; }
   noteFacts();
   await startGateway();
+  remoteAccess.start();
   setupClipboardWatch();
   startBackgroundWork();
 }
@@ -1145,16 +1207,28 @@ app.on('window-all-closed', () => {
   if (process.platform === 'darwin' || (process.platform === 'win32' && tray && !tray.isDestroyed())) return;
   app.quit();
 });
-app.on('before-quit', () => { dropLiveKeys(); gateway?.stop(); });
+app.on('before-quit', () => { dropLiveKeys(); remoteAccess.stop('quit'); gateway?.stop(); });
+// The last usage is saved, and a copied key doesn't outlive the app on the clipboard. Reading the clipboard takes a moment, so quitting waits for it, once.
+let clipboardDone = false;
+app.on('will-quit', e => {
+  saveUsage();
+  if (clipboardDone || !copyThenClear.pending()) return;
+  clipboardDone = true; e.preventDefault();
+  Promise.race([copyThenClear.clearNow(), new Promise(r => setTimeout(r, 1000))]).finally(() => setTimeout(() => app.quit()));   // Electron ignores a quit() made while this event is still running
+});
 
 // ======================= network, remote UI, cloud, security, tray, watcher =======================
 let tray = null;
 let locked = false;
 let authOkUntil = 0;   // OS authentication or passcode verified for this lock revision
+let authOkProfile = '';
+let authOkRevision = -1;
 let lockRevision = 0;
+function rememberAuth() { authOkUntil = Date.now() + 60_000; authOkProfile = profileId(); authOkRevision = lockRevision; }
+function authFresh() { return Date.now() < authOkUntil && authOkProfile === profileId() && authOkRevision === lockRevision; }
 let switchingProfile = false;
 let helloPending = false;
-function lockApp() { locked = true; authOkUntil = 0; lockRevision++; speedTests.stopAll(); dropLiveKeys(); }
+function lockApp() { locked = true; authOkUntil = 0; authOkProfile = ''; authOkRevision = -1; lockRevision++; speedTests.stopAll(); dropLiveKeys(); approvalWindow?.abort(); remoteAccess.lockChanged(); }
 async function confirmWindowsHello(reason) {
   if (helloPending) throw new Error('Windows Hello is already checking.');
   if (switchingProfile) return false;
@@ -1176,8 +1250,10 @@ function assertSameUnlockedContext(owner, id, revision) {
 }
 
 async function confirmForSensitiveAction(reason, sec = vault.getSettings().security || {}) {
-  const hello = wantsWindowsHello(sec);
-  const touch = !!systemPreferences.canPromptTouchID?.();
+  const how = unlockMethod(sec);
+  if (how === 'passcode' || how === 'passphrase' || how === 'unavailable' || how === 'none') return false;
+  const hello = how === 'windows-hello';
+  const touch = how === 'touchid';
   if (!hello && !touch) return false;
   if (hello && !win) openView('vault');  // tray actions need a foreground owner for Hello
   const owner = win, id = profileId(), revision = lockRevision;
@@ -1186,7 +1262,7 @@ async function confirmForSensitiveAction(reason, sec = vault.getSettings().secur
   if (hello) verified = await confirmWindowsHello(reason);
   else { await systemPreferences.promptTouchID(reason); verified = true; }
   assertSameUnlockedContext(owner, id, revision);
-  if (verified) authOkUntil = Date.now() + 60_000;
+  if (verified) rememberAuth();
   return verified;
 }
 const passFails = new Map();   // profile id -> recent wrong-passcode times (kept across switches)
@@ -1206,7 +1282,9 @@ function unlockMethod(settingsSecurity) {
   if (hello) return hello;
   const touch = !!systemPreferences.canPromptTouchID?.();
   if (hasPass && (!touch || profiles > 1)) return 'passcode';
-  return touch ? 'touchid' : 'none';
+  if (touch) return 'touchid';
+  if (security.touchId || security.windowsHello === true) return 'unavailable';
+  return 'none';
 }
 
 /** Run fn with another profile's folder and Keychain item, then go back. Synchronous only. */
@@ -1234,22 +1312,23 @@ async function changeProfile(id) {
   scans.clear(); leakScans.clear(); clipPending = null;
   if (id === profileId()) { send('state:changed', { what: 'lock' }); updateTray(); return listProfiles(); }
   const prev = profileId();
+  remoteAccess.stop('profile');
   for (const t of Object.values(timers)) clearInterval(t);
   clipboardWatcher.stop();
   try { if (gateway?.running) await gateway.stop(); } catch {}
   try { recordActiveProfile(id); resetKeyCache(); vault = initializeVault(); }
-  catch (e) { recordActiveProfile(prev); resetKeyCache(); vault = initializeVault(); remoteUi = null; if (!servicesSealed()) { await startGateway(); if (!SMOKE_DIR) { schedule(); setupClipboardWatch(); } } throw e; }
+  catch (e) { recordActiveProfile(prev); resetKeyCache(); vault = initializeVault(); remoteUi = null; if (!servicesSealed()) { await startGateway(); if (!SMOKE_DIR) { schedule(); setupClipboardWatch(); } } remoteAccess.start(); throw e; }
   try { if (!dpapiRecovery) { vault.ensureUniversals(); chainPruned = vault.pruneChain(); } else chainPruned = 0; } catch { chainPruned = 0; }
   remoteUi = null;   // dashboard sessions belong to the old profile
   // A passphrase-wrapped target opens sealed: no gateway/timers until its passphrase unlocks it.
   if (!servicesSealed()) { await startGateway(); if (!SMOKE_DIR) { schedule(); setupClipboardWatch(); } }
+  remoteAccess.start();
   if (!dpapiRecovery) noteFacts();
   send('state:changed', { what: 'profile' });
   updateTray();
   return listProfiles();
 }
 let remoteUi = null;
-let magicDnsCache = { name: '', at: 0 };
 let clipPending = null;
 
 function detectedInterfaces() { return detectInterfaces(os.networkInterfaces()); }
@@ -1258,27 +1337,13 @@ function networkHostsToBind() {
   const n = vault.getSettings().network || {};
   if (!n.enabled) return [];
   const live = new Set(detectedInterfaces().map(i => i.address));
-  return (n.hosts || []).filter(h => live.has(h));
+  return (n.hosts || []).filter(h => live.has(h) && canBindRemoteHost(h));
 }
 
-/** MagicDNS name from the Tailscale CLI (read-only `tailscale status --json`), cached for 10 minutes. */
+/** MagicDNS name for this computer, from the verified Tailscale status in net.js. */
 function tailscaleMagicDns() {
-  if (Date.now() - magicDnsCache.at < 600_000) return magicDnsCache.name;
-  magicDnsCache = { name: '', at: Date.now() };
-  const bins = process.platform === 'win32'
-    ? ['C:\\Program Files\\Tailscale\\tailscale.exe', 'tailscale.exe']
-    : process.platform === 'linux'
-      ? ['/usr/bin/tailscale', '/usr/local/bin/tailscale', 'tailscale']
-      : ['/Applications/Tailscale.app/Contents/MacOS/Tailscale', '/opt/homebrew/bin/tailscale', '/usr/local/bin/tailscale'];
-  for (const b of bins) {
-    try {
-      if (path.isAbsolute(b) && !fs.existsSync(b)) continue;
-      const j = JSON.parse(execFileSync(b, ['status', '--json'], { encoding: 'utf8', timeout: 4000, stdio: ['ignore', 'pipe', 'ignore'] }));
-      const name = String(j?.Self?.DNSName || '').replace(/\.$/, '');
-      if (/^[a-z0-9.-]+\.ts\.net$/i.test(name)) { magicDnsCache.name = name; break; }
-    } catch {}
-  }
-  return magicDnsCache.name;
+  const v = verifiedTailscale({ maxAgeMs: 30_000 });
+  return [...v.selfNames][0] || '';
 }
 
 function baseUrls() {
@@ -1288,7 +1353,7 @@ function baseUrls() {
   for (const h of gateway?.hosts || []) {
     if (h === '127.0.0.1') continue;
     const i = detectedInterfaces().find(x => x.address === h);
-    out.push({ label: i?.kind === 'tailscale' ? `Tailscale (${i.name})` : `Local network (${i?.name || h})`, kind: i?.kind || 'lan', url: `http://${h}:${port}` });
+    out.push({ label: i?.kind === 'tailscale' ? `Tailscale (${i.name})` : `Local network (${i?.name || h})`, kind: i?.kind || 'lan', url: `http://${urlHost(h)}:${port}` });
   }
   const md = vault.getSettings().network?.enabled ? (vault.getSettings().network.magicDns || '') : '';
   if (md && (gateway?.hosts || []).some(h => isTailscaleIp(h))) out.push({ label: 'Tailscale MagicDNS', kind: 'tailscale', url: `http://${md}:${port}` });
@@ -1298,10 +1363,11 @@ function baseUrls() {
 async function requireUnlock(reason) {
   if (locked) throw new Error('InfinityKeys is locked. Unlock it first.');
   const sec = vault.getSettings().security || {};
-  if (!revealNeedsAuth(sec) || Date.now() < authOkUntil) return;
+  if (!revealNeedsAuth(sec) || authFresh()) return;
   if (await confirmForSensitiveAction(reason, sec)) return;
   if (sec.appPass?.hash) throw new Error(PASSCODE_REQUIRED);
   if (wantsWindowsHello(sec)) throw new Error('Windows Hello did not verify.');
+  throw new Error('Authentication is required, but no authenticator is available.');
 }
 
 function autoLockTick() {
@@ -1322,7 +1388,7 @@ function lockOnSleep() {
   };
   try { powerMonitor.on('suspend', lock); powerMonitor.on('lock-screen', lock); } catch {}
   // Time asleep counts as idle, so look as soon as the computer wakes.
-  try { powerMonitor.on('resume', () => { if (!servicesSealed()) servers().idleTick(); }); } catch {}
+  try { powerMonitor.on('resume', () => { remoteAccess.wake(); if (!servicesSealed()) servers().idleTick(); }); } catch {}
 }
 
 function trayImage() {
@@ -1400,6 +1466,15 @@ function registerUpgradeIpc() {
     return { scanId, candidates: candidates.map(c => (c.skipped ? c : publicCandidate(c))) };
   });
 
+  // ---- remote connections (policy.js decides which of these need a fresh Touch ID or passcode check)
+  handle('remote:get', () => remoteAccess.get());
+  handle('remote:lookup', typed => remoteAccess.lookup(typed));
+  handle('remote:approve', choice => remoteAccess.approve(choice));
+  handle('remote:cancel', () => remoteAccess.cancel());
+  handle('remote:remove', id => remoteAccess.remove(id));
+  handle('remote:removeAll', () => remoteAccess.removeAll());
+  handle('remote:set', patch => remoteAccess.set(patch));
+
   // ---- lock / Touch ID / app passcode
   handle('lock:state', () => ({ locked, touchIdAvailable: !!systemPreferences.canPromptTouchID?.(), hasAppPasscode: !!vault.getSettings().security?.appPass?.hash }));
   handle('lock:now', () => { lockApp(); updateTray(); send('state:changed', { what: 'lock' }); return true; });
@@ -1410,17 +1485,21 @@ function registerUpgradeIpc() {
     if (how === 'passphrase') throw new Error('Enter the vault passphrase first.');
     if (how === 'passcode' || (how === 'windows-hello' && method === 'passcode')) {
       if (!vault.getSettings().security?.appPass?.hash || Date.now() >= authOkUntil) throw new Error(PASSCODE_REQUIRED);
+      if (!authFresh()) throw new Error(PASSCODE_REQUIRED);
     } else if (how === 'windows-hello') {
       if (!await confirmWindowsHello()) throw new Error('Windows Hello did not verify. Try again or use your app passcode.');
-      authOkUntil = Date.now() + 60_000;
+      rememberAuth();
     } else if (how === 'touchid') {
       const revision = lockRevision;
       await systemPreferences.promptTouchID(`unlock the InfinityKeys profile "${getProfile(profileId())?.name || profileId()}"`);
       if (revision !== lockRevision || switchingProfile) throw new Error('The active lock changed. Try again.');
-      authOkUntil = Date.now() + 60_000;
+      rememberAuth();
+    } else if (how !== 'none') {
+      throw new Error('This profile is locked, but its authenticator is not available. Set an app passcode in Settings → Security.');
     }
     lockRevision++; // concurrent authentication from this old lock cannot be reused
-    locked = false; updateTray(); return true;
+    rememberAuth();
+    locked = false; remoteAccess.lockChanged(); updateTray(); return true;
   });
   handle('auth:passcode', async pass => {
     if (switchingProfile) throw new Error('Wait for the profile switch to finish.');
@@ -1430,7 +1509,7 @@ function registerUpgradeIpc() {
     const stored = vault.getSettings().security?.appPass;
     if (!stored?.hash) throw new Error('No app passcode is set.');
     if (!verifyPasscode(String(pass || ''), stored)) { fails.push(t); throw new Error('Wrong passcode'); }
-    passFails.set(pid, []); authOkUntil = Date.now() + 60_000; return true;
+    passFails.set(pid, []); rememberAuth(); return true;
   });
   // ---- vault passphrase (F-1 mitigation: wraps the data key so the Keychain holds only ciphertext)
   handle('security:keyProtection', () => ({ protection: (() => { try { return keyProtection(); } catch { return keystoreMode(); } })(), minPassphrase: MIN_VAULT_PASS, keystore: keystoreMode() }));
@@ -1443,7 +1522,7 @@ function registerUpgradeIpc() {
     if (fails.length >= 5) throw new Error('Too many wrong tries. Wait a few minutes.');
     try { unlockWithPassphrase(String(passphrase || '')); }
     catch (e) { if (e.message === WRONG_PASSPHRASE) { fails.push(t); throw new Error('Wrong passphrase'); } throw e; }
-    passFails.set(pid, []); locked = false; authOkUntil = Date.now() + 60_000;
+    passFails.set(pid, []); locked = false; rememberAuth();
     await startServices(); updateTray(); send('state:changed', { what: 'profile' });
     return true;
   });
@@ -1475,7 +1554,7 @@ function registerUpgradeIpc() {
   });
   handle('security:setAppPasscode', async pass => {
     vault.updateSettings({ security: { appPass: hashPasscode(String(pass || '')) } });
-    authOkUntil = 0; noteFacts(); return true;
+    authOkUntil = 0; authOkProfile = ''; authOkRevision = -1; noteFacts(); return true;
   });
   handle('security:clearAppPasscode', async () => {
     if (vault.getSettings().security?.windowsHello === true) throw new Error('Turn off Windows Hello before removing its fallback app passcode.');
@@ -1491,13 +1570,19 @@ function registerUpgradeIpc() {
     if (switchTo) await switchToProfile(p.id);
     return p;
   });
-  handle('profiles:rename', (id, name) => { const p = renameProfile(String(id || ''), name); send('state:changed', { what: 'profile' }); return p; });
+  handle('profiles:rename', (id, name) => { if (String(id || '') !== profileId()) throw new Error('Switch to that profile before renaming it.'); const p = renameProfile(String(id || ''), name); send('state:changed', { what: 'profile' }); return p; });
   handle('profiles:delete', async (id, confirmName, targetPass) => {
     const p = getProfile(String(id || '')); if (!p) throw new Error('Profile not found');
     if (String(confirmName ?? '') !== p.name) throw new Error(`Type the profile name "${p.name}" exactly to confirm.`);
     // The profile's own passcode, if it has one, so nobody deletes someone else's profile.
     const ap = withProfile(p.id, () => new Vault().getSettings().security?.appPass);
-    if (ap?.hash && !verifyPasscode(String(targetPass || ''), ap)) throw new Error(`Wrong passcode for the profile "${p.name}".`);
+    if (ap?.hash) {
+      const t = Date.now();
+      const fails = (passFails.get(p.id) || []).filter(x => t - x < 5 * 60_000); passFails.set(p.id, fails);
+      if (fails.length >= 5) throw new Error('Too many wrong passcodes. Try again in a few minutes.');
+      if (!verifyPasscode(String(targetPass || ''), ap)) { fails.push(t); throw new Error(`Wrong passcode for the profile "${p.name}".`); }
+      passFails.set(p.id, []);
+    }
     const r = deleteProfile(p.id, { active: profileId() });
     appendAudit({ event: 'profile_deleted', agent: 'app', agentLabel: 'InfinityKeys app', label: p.name, ok: true });
     send('state:changed', { what: 'profile' });
@@ -1582,22 +1667,22 @@ function registerUpgradeIpc() {
     if (!saved || saved.gateway !== gateway || saved.profile !== profileId() || gateway.clientStatus(sessionId).expired) throw new Error('Prepare this client again.');
     await requireUnlock('copy agent setup');
     if (saved.gateway !== gateway || saved.profile !== profileId()) throw new Error('The profile changed.');
-    await copyThenClear(agentSnippet(saved.client, { baseUrl: saved.baseUrl, key: vault.getSettings().universalKey, model: saved.model }).text);
+    await copyThenClear(agentSnippet(saved.client, { baseUrl: saved.baseUrl, key: vault.ensureAgentKey(`agent:${saved.client}`).key, model: saved.model }).text);
     return true;
   });
   handle('agents:list', ({ baseUrl } = {}) => {
     const urls = baseUrls();
     const base = urls.find(u => u.url === baseUrl) || urls[0];
     const s = vault.getSettings();
-    const key = base.kind === 'loopback' ? s.universalKey : (s.network?.accessKey || 'ik-network-key-not-set');
-    return { connections: gateway?.listClientConnections() || [], baseUrls: urls, baseUrl: base.url, keyKind: base.kind === 'loopback' ? 'universal key' : 'network access key',
+    const key = base.kind === 'loopback' ? vault.ensureAgentKey('agent:snippet').key : (s.network?.accessKey || 'ik-network-key-not-set');
+    return { connections: gateway?.listClientConnections() || [], baseUrls: urls, baseUrl: base.url, keyKind: base.kind === 'loopback' ? 'agent key' : 'network access key',
       agents: agentSnippets({ baseUrl: base.url, key, model: 'auto' }) };
   });
   handle('agents:copy', async ({ id, baseUrl }) => {
     const urls = baseUrls();
     const base = urls.find(u => u.url === baseUrl) || urls[0];
     const s = vault.getSettings();
-    const key = base.kind === 'loopback' ? s.universalKey : s.network?.accessKey;
+    const key = base.kind === 'loopback' ? vault.ensureAgentKey(`agent:${id}`).key : s.network?.accessKey;
     if (!key) throw new Error('Turn on network access first to get a network access key.');
     await requireUnlock('copy agent setup');
     await copyThenClear(agentSnippet(id, { baseUrl: base.url, key, model: 'auto' }).text);
@@ -1607,24 +1692,23 @@ function registerUpgradeIpc() {
   // ---- network / Tailscale / remote dashboard
   handle('network:get', async () => {
     const s = vault.getSettings(); const n = s.network || {};
-    const ifaces = detectedInterfaces();
+    const ifaces = detectedInterfaces().map(i => ({ ...i, verified: i.kind === 'loopback' || canBindRemoteHost(i.address) }));
     const md = n.enabled ? tailscaleMagicDns() : '';
     if (md && md !== n.magicDns) vault.updateSettings({ network: { ...vault.getSettings().network, magicDns: md } });
     const urls = baseUrls();
     const ts = urls.find(u => u.kind === 'tailscale');
     const uiUrl = ts && n.remoteUi ? `${ts.url}/ui` : '';
-    return { enabled: !!n.enabled, remoteUi: !!n.remoteUi, hosts: n.hosts || [], magicDns: md || n.magicDns || '', allowLan: (n.hosts || []).some(h => !isTailscaleIp(h)),
+    return { enabled: !!n.enabled, remoteUi: !!n.remoteUi, hosts: n.hosts || [], magicDns: md || n.magicDns || '', allowLan: false,
       accessKeyMasked: n.accessKey ? `${n.accessKey.slice(0, 5)}…${n.accessKey.slice(-4)}` : '', hasPasscode: !!n.uiPass?.hash,
       interfaces: ifaces, bound: gateway?.hosts || [], listenErrors: gateway?.listenErrors || [], baseUrls: urls,
       uiUrl, uiQr: uiUrl ? await QRCode.toDataURL(uiUrl, { margin: 1, width: 220 }) : '' };
   });
-  handle('network:set', async ({ enabled, hosts, remoteUi: rui, allowLan = false }) => {
+  handle('network:set', async ({ enabled, hosts, remoteUi: rui }) => {
     const cur = vault.getSettings().network || {};
     const live = new Set(detectedInterfaces().filter(i => i.kind !== 'loopback').map(i => i.address));
     const next = { ...cur, enabled: !!enabled, remoteUi: !!rui, hosts: (hosts || []).filter(h => live.has(h)) };
-    // Plain-LAN addresses send the bearer token and prompts unencrypted; Tailscale is the default and LAN needs allowLan.
-    const lan = next.hosts.filter(h => !isTailscaleIp(h));
-    if (lan.length && !allowLan) throw new Error('Local-network (non-Tailscale) addresses are unencrypted. Tick "Also allow plain local network" to use them.');
+    // Plain LAN and unverified CGNAT addresses send credentials unencrypted. Only verified Tailscale may be bound.
+    if (next.hosts.some(h => !canBindRemoteHost(h))) throw new Error('Remote access needs a verified Tailscale address. Plain local-network HTTP is not allowed.');
     if (next.enabled && !next.accessKey) next.accessKey = newUniversalKey();
     if (next.remoteUi && !next.uiPass?.hash) throw new Error('Set a remote passcode first.');
     vault.updateSettings({ network: next });
@@ -1665,6 +1749,8 @@ function registerUpgradeIpc() {
     if (r.canceled || r.filePaths.length !== 1) return null;
     assertSameUnlockedContext(owner, id, revision);
     dropLiveKeys();
+    const st = fs.statSync(r.filePaths[0]);
+    if (!st.isFile() || st.size > 32 * 1024 * 1024) throw new Error('That backup file is too large.');
     const out = restoreBackup(vault, fs.readFileSync(r.filePaths[0], 'utf8'), passphrase, { mode });
     appendAudit({ event: 'backup_restored', agent: 'app', agentLabel: 'InfinityKeys app', ok: true, mode: out.mode });
     noteFacts();
@@ -1679,10 +1765,15 @@ function registerUpgradeIpc() {
     if (format !== 'encrypted') {
       if (confirm !== 'EXPORT') throw new Error('Type EXPORT to confirm an unencrypted export');
       if (locked) throw new Error('InfinityKeys is locked. Unlock it first.');
-      // Windows requires a recent Hello or app passcode check for plaintext export.
-      if (process.platform === 'win32') await forceAuth('export every key without encryption');
-      else if (systemPreferences.canPromptTouchID?.()) await confirmForSensitiveAction('export every key without encryption');
-    } else await requireUnlock('export your keys');
+      // Fail closed on every platform: Touch ID, Windows Hello, or the app passcode.
+      if (unlockMethod() === 'touchid') {
+        if (!await confirmForSensitiveAction('export every key without encryption')) throw new Error(PASSCODE_REQUIRED);
+      } else await forceAuth('export every key without encryption');
+    } else {
+      if (locked) throw new Error('InfinityKeys is locked. Unlock it first.');
+      // Encrypted export always asks again: the 60s unlock window is not enough.
+      await forceAuth('export your keys', { ignoreFresh: true });
+    }
     const day = new Date().toISOString().slice(0, 10);
     const name = format === 'encrypted' ? `InfinityKeys-${day}.ikexport.json` : format === 'plain' ? `InfinityKeys-${day}-PLAINTEXT.json` : `InfinityKeys-${day}.env`;
     const filters = format === 'env' ? [{ name: translate(locale, 'Environment file'), extensions: ['env'] }] : [{ name: 'JSON', extensions: ['json'] }];
@@ -1712,6 +1803,7 @@ function registerUpgradeIpc() {
     scans.clear(); leakScans.clear(); clipPending = null;   // import / leak scans can hold secrets
     appendAudit({ event: 'remove_all', agent: 'app', agentLabel: 'InfinityKeys app', ok: true, keys: r.removed.keys, credentials: r.removed.credentials, oauthTokens: r.removed.oauthTokens,
       scopedKeys: r.removed.scopedKeys, history: r.history, safetyCopy: r.safetyCopy ? path.basename(r.safetyCopy) : null });
+    remoteAccess.sync();   // the relay is told that the connections are gone
     chainPruned = 0; noteFacts(); updateTray(); send('state:changed', { what: 'keys' });
     return { removed: r.removed, history: r.history, safetyCopy: r.safetyCopy ? path.basename(r.safetyCopy) : null };
   });
@@ -1719,6 +1811,7 @@ function registerUpgradeIpc() {
   // Key register: metadata-only Markdown (no secrets), same shape as a hand-kept "API Key Register" note.
   handle('register:export', async locale => {
     await requireUnlock('export the key register');
+    const owner = win, id = profileId(), revision = lockRevision;
     vault.assignRegisterNumbers();
     const profileName = getProfile(profileId())?.name || 'Default';
     const md = buildRegister(vault.read(), { profileName, appVersion: app.getVersion() });
@@ -1727,14 +1820,19 @@ function registerUpgradeIpc() {
     const r = await dialog.showSaveDialog(win, { title: translate(locale, 'Save key register (no secrets)'), defaultPath: path.join(os.homedir(), 'Documents', `InfinityKeys-Register-${slug}-${day}.md`),
       filters: [{ name: 'Markdown', extensions: ['md'] }] });
     if (r.canceled || !r.filePath) return null;
+    assertSameUnlockedContext(owner, id, revision);
     writePrivate(r.filePath, md);
     const d = vault.read();
     appendAudit({ event: 'register_exported', agent: 'app', agentLabel: 'InfinityKeys app', ok: true, keys: d.keys.length, file: path.basename(r.filePath) });
     return { file: r.filePath, keys: d.keys.length };
   });
   handle('export:import', async ({ password = '' } = {}, locale) => {
+    const owner = win, id = profileId(), revision = lockRevision;
     const r = await dialog.showOpenDialog(win, { title: translate(locale, 'Import an InfinityKeys export'), defaultPath: path.join(os.homedir(), 'Documents'), properties: ['openFile'], filters: [{ name: translate(locale, 'InfinityKeys export'), extensions: ['json'] }] });
     if (r.canceled || !r.filePaths[0]) return null;
+    assertSameUnlockedContext(owner, id, revision);
+    const st = fs.statSync(r.filePaths[0]);
+    if (!st.isFile() || st.size > 32 * 1024 * 1024) throw new Error('That export file is too large.');
     const payload = readExport(fs.readFileSync(r.filePaths[0], 'utf8'), password);
     const out = importExport(vault, payload);
     appendAudit({ event: 'keys_imported', agent: 'app', agentLabel: 'InfinityKeys app', ok: true, encrypted: !!payload.encrypted, added: out.added, skipped: out.skipped, file: path.basename(r.filePaths[0]) });
@@ -1825,8 +1923,9 @@ function registerUpgradeIpc() {
   handle('clipwatch:save', ({ name, addToChain }) => {
     if (!clipPending || Date.now() - clipPending.at > 10 * 60_000) throw new Error('That copied key is no longer available. Copy it again.');
     const { value, provider } = clipPending; clipPending = null;
-    const k = vault.addKey({ name: name || provider, provider, secret: value, tags: ['clipboard'] });
-    if (addToChain && loadProviders().providers.find(p => p.id === provider)?.openaiBaseUrl) vault.setChain([...vault.read().chain, { keyId: k.id, model: '' }]);
+    const k = vault.addKey({ name: name || provider, provider, secret: value, tags: ['clipboard'],
+      destinationConfirmed: false, destinationSource: 'inferred' });
+    if (addToChain && loadProviders().providers.find(p => p.id === provider)?.openaiBaseUrl) vault.mutate(d => { if (!d.chain.some(c => c.keyId === k.id)) d.chain.push({ keyId: k.id, model: '' }); });
     checkOne(vault, k.id).then(r => { send('keys:checked', r); send('state:changed', { what: 'keys' }); }).catch(() => {});
     return k;
   });
